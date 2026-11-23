@@ -18,7 +18,7 @@ Both render through the same [[file:highlight-groups.html][decoration]] pipeline
 * Grammars compiled in
 
 =apl= (GNU APL and Dyalog: =.apl= =.apls= =.aplf= =.aplo= =.apln= =.aplc= =.apli= =.dyalog=), =bash=, =c=, =c_sharp=, =clojure=, =cobol= (fixed and free format), =commonlisp=, =cpp=, =crystal=, =fish=, =fortran= (free and fixed form), =go=, =java=, =javascript=, =julia=, =just=, =lua=, =markdown=, =matlab=
-(=.m=: MATLAB and Octave), =maxima=, =mepml=, =nix=, =ocaml= (=.ml=; =ocaml_interface= for =.mli=), =org=, =python=, =r=, =ruby=, =rust=, =scheme=, =sql=, =tcl=, =tsx=, =typescript=, =zig=.
+(=.m=: MATLAB and Octave), =maxima=, =mepml=, =nix=, =ocaml= (=.ml=; =ocaml_interface= for =.mli=), =org=, =perl= (=.pl= =.pm= =.t=), =php= (=.php= =.phtml= =.php8= =.phpt=), =python=, =r=, =ruby=, =rust=, =scheme=, =sql=, =swift=, =tcl=, =tsx=, =typescript=, =vb= (Visual Basic, VB.NET: mep's own grammar), =zig=.
 
 * Grammars you can add
 

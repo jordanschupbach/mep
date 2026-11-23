@@ -7,20 +7,77 @@
 
 Rust files get a language server of their own, =mep-rust-lsp=, built
 and shipped with mep. Open a =.rs= file and it attaches by itself --
-nothing to install.
+nothing to install, no =cargo check= run, no build directory written.
 
-The same binary is a command-line linter; see /Linting from the command line/ below.
+It knows the file, the Cargo workspace around it and the standard library:
+hover, completion, signature help and go-to-definition follow names into
+the workspace's other crates, so in an example program of a crate,
+=df.select(= is that crate's =DataFrame::select= with its =///= docs.
+
+The same binary is a command-line linter and documentation tool; see
+/From the command line/ below. The [[file:rust-mode.html][Rust mode]]'s
+console uses it for =gh=, the Members panel and choosing the =cargo run=
+target.
+
+* What it reads
+
+- *The file* as you edit it.
+- *The Cargo workspace*: the workspace given by the editor's root (mep's
+  working directory) and the one around each file you open -- the
+  workspace's members (=members = ["crates/*"]= globs too) and every
+  package a =path= dependency points at, each package's =src/=,
+  =examples/=, =tests/=, =benches/= and declared =[[example]]= / =[[bin]]=
+  files. It skips =target/=, =build/=, =node_modules/=, CMake trees,
+  hidden directories and symlinked directories (a =result= link into
+  =/nix/store=, a =.venv=), and stops after a few seconds or 200,000
+  entries, so opening a file in a large checkout stays quick. A saved file
+  is read again.
+- *=MEP_RUST_PATH=*: more directories of =.rs= files (=:=-separated).
+- *The standard library*: the items, signatures and docs of =std=, =core=
+  and =alloc= (rustc 1.97's), built in.
+
+On datamunge -- a Cargo workspace whose generated =lib.rs= is 84,000 lines
+-- indexing takes well under a tenth of a second.
 
 * What it reports
 
-| Code | Severity | What it means |
-|------+----------+---------------|
+| Code           | Severity | What it means                                              |
+|----------------+----------+------------------------------------------------------------|
+| =syntax-error= | error    | rustc's own parse error, message and place (mep's port of rustc's parser) |
+
+Only what rustc's parser itself would report: after a fatal error, only the
+first is shown. Type and borrow errors need =cargo check= (in the
+[[file:rust-mode.html][Rust mode]]'s console, or the =rust-analyzer=
+server below).
 
 * What else it does
 
-- *Completion* offers the words of the document.
+- *Hover* shows the item's full path, signature and =///= docs; over a
+  local, its type, inferred from its =let= (a call's return type through
+  =?=, =.unwrap()=, =.expect()=, =Some(x)= patterns, =for= loops over a
+  =Vec=, struct literals, literals).
+- *Completion* after =.= offers the receiver type's methods and fields --
+  its own first, then those of the traits it implements (provided methods
+  included), then what it =Deref=s to; std types' methods (=Vec=,
+  =Option=, =Result=, =String=, slices) with generics filled in. After
+  =Type::= it offers the associated functions and constants, after
+  =path::= a module's items; elsewhere locals in scope, the file's items,
+  =use=d and glob-imported names, the prelude, keywords and std macros.
+  Another crate's private items are left out. When the receiver's type is
+  unknown, it offers the document's words.
+- *Signature help* inside a call: the signature with the current argument
+  marked (=self= not counted).
+- *Go to definition* (=gd=) jumps to the item -- in another file of the
+  workspace too -- or to a local's =let=.
+- *References* and *rename*: a local's within its function, an item's
+  within the document.
+- *Outline* (document symbols) and *folding*: items with =impl= blocks
+  as parents; brace blocks, comment runs and =use= runs.
+- *Formatting* (=gf= and the server's formatting): mep's Rust formatter
+  (see [[file:formatting.html][Formatting]]) with the crate's edition and
+  the nearest =rustfmt.toml=, replacing only the lines that changed.
 
-* Linting from the command line
+* From the command line
 
 #+begin_src sh
 mep-rust-lsp --lint FILE...
@@ -32,6 +89,36 @@ prints every diagnostic as =path:line:col: severity: message [code]= --
 error or a warning, 2 if a file could not be read, and 0 otherwise. With no
 arguments, =mep-rust-lsp= is the language server on stdio.
 
+#+begin_src sh
+mep-rust-lsp --doc NAME [--dir DIR] [--file FILE [--line N]]
+mep-rust-lsp --outline FILE
+mep-rust-lsp --cargo-command [--verb run|build|test] FILE
+mep-rust-lsp --format FILE...
+#+end_src
+
+- =--doc= prints the Markdown docs of =NAME= (=DataFrame=,
+  =DataFrame::select=, =Vec::push=, =println=) from =FILE=, its Cargo
+  workspace (or =DIR='s) and std; with =--line= (1-based), =NAME= as it is
+  used on that line of =FILE= (=df.select=). It exits 1 when nothing is
+  found.
+- =--outline= prints one line per item: depth, kind, name, line,
+  signature and summary, tab-separated.
+- =--cargo-command= prints the cargo line that runs, builds or tests the
+  file (=cd 'PKG' && cargo run --example NAME=); it exits 1 when no
+  =Cargo.toml= is above the file.
+- =--format= prints each file formatted (='-'= reads stdin).
+
+* Using rust-analyzer instead
+
+=rust-analyzer= is registered too, but claims no files. To use it, in
+=init.lua=:
+
+#+begin_src lua
+mep.lsp_servers.rust_analyzer.filetypes = {'rs'}
+mep.lsp_servers.rust_ls.filetypes = {}
+#+end_src
+
 * See also
 
+- [[file:rust-mode.html][Rust mode]] -- the console, =:run= with cargo, =gh=.
 - [[file:lsp.html][Language servers]] -- the keys, the diagnostics popup, and the other servers.

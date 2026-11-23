@@ -1,0 +1,86 @@
+#+TITLE: PHP mode
+#+HTML_HEAD: <meta name="help-section" content="Languages">
+#+HTML_HEAD: <meta name="help-order" content="57">
+#+HTML_HEAD: <link rel="stylesheet" href="help.css">
+
+* Opening it
+
+The language UI toggle (see [[file:language-ui.html][Language UI modes]]) in a =.php= file. The tab
+becomes a PHP workspace: your file, a console below it, a Members and a
+History panel at the top right and Help at the bottom right.
+
+It needs =python3=, and =php= on =PATH= to run a file without a =CMD:=
+line. Docs and members come from mep's own server (see
+[[file:php-lsp.html][The PHP language server]]) and work without =php=.
+
+* The console
+
+The console shows run output and documentation:
+
+| Input              | Does                                                                    |
+|--------------------+-------------------------------------------------------------------------|
+| =:run FILE=        | what =<leader>rr= does                                                  |
+| =:doc NAME [FILE]= | the PHPDoc of =NAME= in the Help panel                                  |
+| =:members [FILE]=  | a file's declarations in the Members panel (the source file by default) |
+| =:cd DIR=          | the directory commands run in (the file's by default)                   |
+| =:help=, =:quit=   | the commands; leave                                                     |
+| anything else      | a shell command, run in that directory: =composer test=, =php -a=       |
+
+* Running
+
+=<leader>rr= (or the Run button, or =<leader>re=) saves the file and runs:
+
+- its =CMD:= line (see [[file:run-button.html][Run button]]), typed in
+  mep's working directory as the Run button would -- datamunge's examples
+  start with =// CMD: just TARGET=lm_ex run-php=, which builds the binding
+  and runs the example with its library;
+- otherwise =php FILE= in the file's directory (=mep.opt.php_ui_php=
+  names another interpreter).
+
+=:MepPhpRunOnSave= turns re-running on and off: when it is on, saving any
+=.php= file of the file's directory runs it again.
+=mep.opt.php_ui_run_on_save= sets the default. Each save also refreshes
+the Members panel.
+
+* Panels
+
+- *Members*: the file's namespaces, classes, interfaces, traits, enums,
+  their members and functions, indented by nesting, each as declared;
+  hovering shows its summary and line, clicking shows its doc.
+- *History*: runs and commands. Clicking one runs it again.
+- *Help*: what =gh= and =:doc= show.
+
+* Help
+
+=gh= over a name (or =:doc NAME=) shows its PHPDoc as Markdown:
+description, parameters, return type, exceptions. =NAME= is matched
+against the end of each declaration's full name, ignoring case:
+=Datamunge\DataFrame=, =DataFrame::select=, =select=. Over
+=$df->select=, =gh= asks for =select=; hovering in the editor types =$df=
+and shows exactly =DataFrame::select=. The server reads the file itself,
+every =.php= file of the enclosing git checkout (else the file's
+directory) and =MEP_PHP_PATH=.
+
+Rosetta's PHP binding of datamunge carries its documentation as PHPDoc, so
+putting its directory on =MEP_PHP_PATH= (datamunge's dev shell does) or
+opening the checkout is enough for =gh= and hover to show it.
+
+* Options
+
+#+begin_src lua
+mep.opt.php_ui_cmd = {'python3'}      -- what runs the console program
+mep.opt.php_ui_php = 'php'            -- the interpreter :run uses without a CMD: line
+mep.opt.php_ui_run_on_save = false    -- re-run on save from the start
+mep.opt.php_ui_info_share = 0.34      -- the panels' share of the width
+#+end_src
+
+=:MepPhpRestart= starts a fresh console.
+
+* Checking it
+
+=just test-php-ui= runs =tools/php_ui_check.py=: the mode's Lua on stubs,
+the console with a built =mep-php-lsp= on a copy of =test/fixtures/php= (a
+datamunge-shaped binding and a script using it) for =:doc= and
+=:members=, =:run= of a =CMD:= line and of a lone file with a real =php=,
+and the console under a pty. The parts that need =php= or the server skip
+without them.

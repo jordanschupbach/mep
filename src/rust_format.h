@@ -41,4 +41,9 @@ Result Format(std::string_view src, const Options &opts = {});
  *  `edition.workspace = true`), else 2015 for a package that names none, else 2021. */
 int DetectEdition(std::string_view path, std::string_view head);
 
+/** @brief Options for the file at `path`: its edition (DetectEdition) and the nearest
+ *  rustfmt.toml / .rustfmt.toml above it, up to the checkout's root (`max_width`,
+ *  `tab_spaces`, `edition`), over `opts`. */
+Options OptionsFor(std::string_view path, std::string_view head, Options opts = {});
+
 }  // namespace rustfmt

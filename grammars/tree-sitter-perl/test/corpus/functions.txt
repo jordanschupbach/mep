@@ -1,0 +1,655 @@
+================================================================================
+Function call (0 args)
+================================================================================
+foo();
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (function_call_expression
+      (function))))
+
+================================================================================
+Function call (1 arg)
+================================================================================
+foo(123);
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (function_call_expression
+      (function)
+      (number))))
+
+================================================================================
+Function call (2 args)
+================================================================================
+foo(12, 34);
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (function_call_expression
+      (function)
+      (list_expression
+        (number)
+        (number)))))
+
+================================================================================
+Method call (no parens)
+================================================================================
+$obj->meth;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (method_call_expression
+      invocant: (scalar
+        (varname))
+      method: (method))))
+
+================================================================================
+Method call (0 args)
+================================================================================
+$obj->meth();
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (method_call_expression
+      invocant: (scalar
+        (varname))
+      method: (method))))
+
+================================================================================
+Method call (1 arg)
+================================================================================
+$obj->meth(123);
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (method_call_expression
+      invocant: (scalar
+        (varname))
+      method: (method)
+      arguments: (number))))
+
+================================================================================
+Method call (2 args)
+================================================================================
+$obj->meth(12, 34);
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (method_call_expression
+      invocant: (scalar
+        (varname))
+      method: (method)
+      arguments: (list_expression
+        (number)
+        (number)))))
+
+================================================================================
+Method call on class
+================================================================================
+Some::Module->new(1234);
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (method_call_expression
+      invocant: (bareword)
+      method: (method)
+      arguments: (number))))
+
+================================================================================
+Func0 Ops
+================================================================================
+__FILE__;
+wait;
+time();
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (func0op_call_expression))
+  (expression_statement
+    (func0op_call_expression))
+  (expression_statement
+    (func0op_call_expression)))
+
+================================================================================
+Func1 Ops
+================================================================================
+defined $x;
+int($num);
+int;
+int();
+int $x, int $y;
+shift @arr;
+keys %hash;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (func1op_call_expression
+      (scalar
+        (varname))))
+  (expression_statement
+    (func1op_call_expression
+      (scalar
+        (varname))))
+  (expression_statement
+    (func1op_call_expression))
+  (expression_statement
+    (func1op_call_expression))
+  (expression_statement
+    (list_expression
+      (func1op_call_expression
+        (scalar
+          (varname)))
+      (func1op_call_expression
+        (scalar
+          (varname)))))
+  (expression_statement
+    (func1op_call_expression
+      (array
+        (varname))))
+  (expression_statement
+    (func1op_call_expression
+      (hash
+        (varname)))))
+
+================================================================================
+Filetest operators
+================================================================================
+-r "path";
+-w $path;
+-s $file;
+-x _;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (func1op_call_expression
+      (interpolated_string_literal
+        (string_content))))
+  (expression_statement
+    (func1op_call_expression
+      (scalar
+        (varname))))
+  (expression_statement
+    (func1op_call_expression
+      (scalar
+        (varname))))
+  (expression_statement
+    (func1op_call_expression
+      (bareword))))
+
+================================================================================
+ambiguous funcs
+================================================================================
+croak 'thing', 'stuff';
+print 'things', sum 1, 2, 3;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (list_expression
+        (string_literal
+          (string_content))
+        (string_literal
+          (string_content)))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (list_expression
+        (string_literal
+          (string_content))
+        (ambiguous_function_call_expression
+          (function)
+          (list_expression
+            (number)
+            (number)
+            (number)))))))
+
+================================================================================
+ambiguous funcs with indirect objects
+================================================================================
+print $sner 'herro';
+print { $sner{boppers} } 'herro';
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (indirect_object
+        (scalar
+          (varname)))
+      (string_literal
+        (string_content))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (indirect_object
+        (block
+          (expression_statement
+            (hash_element_expression
+              (container_variable
+                (varname))
+              (autoquoted_bareword)))))
+      (string_literal
+        (string_content)))))
+
+================================================================================
+ambiguous funcs - indirect object fakeouts
+================================================================================
+print print 'herro';
+print $sner{bop};
+print $sner, $bler;
+print $sner and die;
+print $sner / 2;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (ambiguous_function_call_expression
+        (function)
+        (string_literal
+          (string_content)))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (hash_element_expression
+        (container_variable
+          (varname))
+        (autoquoted_bareword))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (list_expression
+        (scalar
+          (varname))
+        (scalar
+          (varname)))))
+  (expression_statement
+    (lowprec_logical_expression
+      (ambiguous_function_call_expression
+        (function)
+        (scalar
+          (varname)))
+      (function)))
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (binary_expression
+        (scalar
+          (varname))
+        (number)))))
+
+================================================================================
+ambiguous funcs - tricky block vs hashref
+================================================================================
+takes_a_hash { 1, 2, 3, 4 };
+first { $_ > 19 } @numbas;
+for_sure_a_hash { hi => 'there' }, 9001;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (anonymous_hash_expression
+        (list_expression
+          (number)
+          (number)
+          (number)
+          (number)))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (indirect_object
+        (block
+          (expression_statement
+            (relational_expression
+              (scalar
+                (varname))
+              (number)))))
+      (array
+        (varname))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (list_expression
+        (anonymous_hash_expression
+          (list_expression
+            (autoquoted_bareword)
+            (string_literal
+              (string_content))))
+        (number)))))
+
+================================================================================
+non-ambiguous indirob handling (for builtins)
+================================================================================
+print($sner 'herro');
+print({ $sner{boppers} } 'herro');
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (function_call_expression
+      (function)
+      (indirect_object
+        (scalar
+          (varname)))
+      (string_literal
+        (string_content))))
+  (expression_statement
+    (function_call_expression
+      (function)
+      (indirect_object
+        (block
+          (expression_statement
+            (hash_element_expression
+              (container_variable
+                (varname))
+              (autoquoted_bareword)))))
+      (string_literal
+        (string_content)))))
+
+================================================================================
+paren call to a user sub takes no indirect object
+================================================================================
+foo($h{x}, 1);
+foo($h{x});
+foo($a), $b;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (function_call_expression
+      (function)
+      (list_expression
+        (hash_element_expression
+          (container_variable
+            (varname))
+          (autoquoted_bareword))
+        (number))))
+  (expression_statement
+    (function_call_expression
+      (function)
+      (hash_element_expression
+        (container_variable
+          (varname))
+        (autoquoted_bareword))))
+  (expression_statement
+    (list_expression
+      (function_call_expression
+        (function)
+        (scalar
+          (varname)))
+      (scalar
+        (varname)))))
+
+================================================================================
+paren call to a user sub with an indirect object is an error
+:error
+================================================================================
+myfunc($fh "x");
+--------------------------------------------------------------------------------
+
+================================================================================
+Bareword filehandle in indirect-object slot - standard handles only (G4)
+================================================================================
+print STDERR "oops";
+binmode STDOUT, ":utf8";
+print FH @list;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (indirect_object
+        (filehandle))
+      (interpolated_string_literal
+        (string_content))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (list_expression
+        (filehandle)
+        (interpolated_string_literal
+          (string_content)))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (ambiguous_function_call_expression
+        (function)
+        (array
+          (varname))))))
+
+================================================================================
+list-op block is a hashref arg, except for the indirect-object set
+================================================================================
+bless {@_}, $class;
+join {x}, @y;
+print {$fh} @x;
+exec {$prog} @args;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (ambiguous_function_call_expression
+      function: (function)
+      arguments: (list_expression
+        (anonymous_hash_expression
+          (array
+            (varname)))
+        (scalar
+          (varname)))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      function: (function)
+      arguments: (list_expression
+        (anonymous_hash_expression
+          (bareword))
+        (array
+          (varname)))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      function: (function)
+      (indirect_object
+        (block
+          (expression_statement
+            (scalar
+              (varname)))))
+      arguments: (array
+        (varname))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      function: (function)
+      (indirect_object
+        (block
+          (expression_statement
+            (scalar
+              (varname)))))
+      arguments: (array
+        (varname)))))
+
+================================================================================
+a nested parenless list-op gobbles the comma list
+================================================================================
+return bless {}, $class;
+print join ',', @list;
+return sort { $a <=> $b } @x, @y;
+return map { $_ } @x, @y;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (return_expression
+      (ambiguous_function_call_expression
+        (function)
+        (list_expression
+          (anonymous_hash_expression)
+          (scalar
+            (varname))))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (ambiguous_function_call_expression
+        (function)
+        (list_expression
+          (string_literal
+            (string_content))
+          (array
+            (varname))))))
+  (expression_statement
+    (return_expression
+      (sort_expression
+        (block
+          (expression_statement
+            (equality_expression
+              (scalar
+                (varname))
+              (scalar
+                (varname)))))
+        (list_expression
+          (array
+            (varname))
+          (array
+            (varname))))))
+  (expression_statement
+    (return_expression
+      (map_grep_expression
+        (block
+          (expression_statement
+            (scalar
+              (varname))))
+        (list_expression
+          (array
+            (varname))
+          (array
+            (varname)))))))
+
+================================================================================
+self-nested parenless list-ops gobble at any depth (adversarial)
+================================================================================
+print print 1, 2;
+print join ",", print join ",", print join ",", print join ",", @x;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (ambiguous_function_call_expression
+        (function)
+        (list_expression
+          (number)
+          (number)))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (ambiguous_function_call_expression
+        (function)
+        (list_expression
+          (interpolated_string_literal
+            (string_content))
+          (ambiguous_function_call_expression
+            (function)
+            (ambiguous_function_call_expression
+              (function)
+              (list_expression
+                (interpolated_string_literal
+                  (string_content))
+                (ambiguous_function_call_expression
+                  (function)
+                  (ambiguous_function_call_expression
+                    (function)
+                    (list_expression
+                      (interpolated_string_literal
+                        (string_content))
+                      (ambiguous_function_call_expression
+                        (function)
+                        (ambiguous_function_call_expression
+                          (function)
+                          (list_expression
+                            (interpolated_string_literal
+                              (string_content))
+                            (array
+                              (varname))))))))))))))))
+
+================================================================================
+parenthesized list-op call: `{…}` is a hashref arg, except the indirob set
+================================================================================
+bless({%$arg}, $class);
+print({$fh} @list);
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (function_call_expression
+      function: (function)
+      arguments: (list_expression
+        (anonymous_hash_expression
+          (hash
+            (varname
+              (scalar
+                (varname)))))
+        (scalar
+          (varname)))))
+  (expression_statement
+    (function_call_expression
+      function: (function)
+      (indirect_object
+        (block
+          (expression_statement
+            (scalar
+              (varname)))))
+      arguments: (array
+        (varname)))))
+
+================================================================================
+builtin list-ops keep regex after the bareword; userland needs parens
+================================================================================
+my @a = split /,/, $s;
+print /x/;
+my @b = myfunc(/x/);
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (assignment_expression
+      (variable_declaration
+        (array
+          (varname)))
+      (ambiguous_function_call_expression
+        (function)
+        (list_expression
+          (match_regexp
+            (regexp_content))
+          (scalar
+            (varname))))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (match_regexp
+        (regexp_content))))
+  (expression_statement
+    (assignment_expression
+      (variable_declaration
+        (array
+          (varname)))
+      (function_call_expression
+        (function)
+        (match_regexp
+          (regexp_content))))))

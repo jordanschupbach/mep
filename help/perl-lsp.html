@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Perl language server</title>
+<style>body{max-width:48em;margin:2em auto;padding:0 1em;background:#fff;font-family:sans-serif;line-height:1.5;color:#222}pre{background:#f2f2f2;padding:0.6em;overflow:auto;border-radius:3px}code{background:#f2f2f2;padding:0.1em 0.3em;border-radius:3px}img{max-width:100%}h1,h2,h3{line-height:1.25}table{border-collapse:collapse;margin:1.2em 0;width:100%}th{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top;background:#f6f8fa;font-weight:600}td{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top}.org-code-block{margin:1.2em 0;border-top:1px solid #d0d7de;border-right:1px solid #d0d7de;border-bottom:1px solid #d0d7de;border-left:4px solid #6b8afd;border-radius:4px;overflow:hidden;background:#fff;color:#24292e;font-size:0.95em}.org-code-header{display:flex;justify-content:space-between;align-items:center;gap:0.6em;padding:0.35em 0.8em;background:#f6f8fa;border-bottom:1px solid #d0d7de;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.8em;color:#57606a}.org-code-lang{text-transform:lowercase;letter-spacing:0.02em}.org-code-copy{background:#eaeef2;color:#24292e;border:none;border-radius:3px;padding:0.2em 0.7em;font-size:0.85em;cursor:pointer;font-family:inherit}.org-code-copy:hover{background:#d0d7de}.org-code-pre{margin:0;padding:0.8em 1em;background:#fff;border-radius:0;overflow:auto}.org-code-body{background:#fff;padding:0;border-radius:0;color:#24292e;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.9em;line-height:1.5}.tok-comment{color:#6b7280;font-style:italic}.tok-green{color:#1a7f37}.tok-cyan{color:#0b7285}.tok-purple{color:#8250df}.tok-blue{color:#0550ae}.tok-orange{color:#953800}.tok-red{color:#cf222e}.tok-yellow{color:#9a6700}.hl-red{color:#cf222e;font-weight:bold}.hl-orange{color:#953800;font-weight:bold}.hl-yellow{color:#9a6700;font-weight:bold}.hl-green{color:#1a7f37;font-weight:bold}.hl-cyan{color:#0b7285;font-weight:bold}.hl-blue{color:#0550ae;font-weight:bold}.hl-purple{color:#8250df;font-weight:bold}</style>
+<script>function mepCopyCode(btn){var block=btn.closest(".org-code-block");var code=block&&block.querySelector("code");if(!code)return;var text=code.innerText;var restore=function(){setTimeout(function(){btn.textContent="Copy";},1200);};btn.textContent="Copied!";if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(restore,restore);}else{var ta=document.createElement("textarea");ta.value=text;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy");}catch(e){}document.body.removeChild(ta);restore();}}</script>
+<meta name="help-section" content="Code">
+<meta name="help-order" content="14">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<h1>The Perl language server</h1>
+<h1>What it is</h1>
+<p>Perl files get a language server of their own, <code>mep-perl-lsp</code>, built and
+shipped with mep. Open a <code>.pl</code>, <code>.pm</code> or <code>.t</code> file and it attaches by
+itself -- nothing to install from CPAN, and no Perl is needed for anything
+but running scripts (and the optional <code>perl -c</code> check below).</p>
+<p>It parses with the tree-sitter-perl grammar that highlights Perl files and
+reads documentation the way Perl modules write it: POD. A sub's doc is the
+POD block right before it (how Rosetta's generated bindings document every
+sub), else an <code>=head2 name</code> or <code>=item name</code> section anywhere in the file
+(CPAN style, also after <code>__END__</code>), else the <code>#</code> comments above it -- all
+rendered as Markdown: headings, lists, verbatim blocks as code, <code>B&lt;&gt;</code>,
+<code>I&lt;&gt;</code>, <code>C&lt;&gt;</code>, <code>L&lt;&gt;</code> and <code>E&lt;&gt;</code>. datamunge's 76,000-line generated
+<code>Datamunge.pm</code> is indexed in about a fifth of a second.</p>
+<p><code>.pl</code> is also Prolog's extension. A <code>.pl</code> file that reads as Prolog (a
+<code>swipl</code> <code>#!</code> line, or <code>:-</code> directives and clauses before any Perl) is left
+alone: no Perl diagnostics, not indexed, not formatted. <code>.pm</code> files are
+always Perl. The test is <code>mep.pl_dialect(text)</code>; a function added to
+<code>mep.pl_dialect_detectors</code> (given the text and the file name, returning
+='perl'=, ='prolog'= or <code>nil</code>) decides first.</p>
+<p><code>Perl::LanguageServer</code> is still registered (as <code>perl_languageserver</code>), but
+claims no files; to use it instead, give it the file types back and clear
+<code>perl_ls</code>'s:</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">lua</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="lua"><span class="tok-cyan">mep</span>.lsp_servers.perl_languageserver.filetypes = <span class="tok-blue">{</span><span class="tok-green">'pl'</span>, <span class="tok-green">'pm'</span><span class="tok-blue">}</span>
+<span class="tok-cyan">mep</span>.lsp_servers.perl_ls.filetypes = <span class="tok-blue">{</span><span class="tok-blue">}</span></code></pre></div>
+<h1>Where it looks for code</h1>
+<p>Beyond the file itself, the server indexes the declarations of</p>
+<ul>
+<li>every <code>.pm</code>, <code>.pl</code>, <code>.t</code> and <code>.psgi</code> file under the workspace folder(s) the editor opens it with (<code>build/</code>, <code>target/</code>, <code>blib/</code>, <code>obj/</code>, CMake build trees, <code>node_modules/</code>, <code>venv/</code>, symlinked and dot directories are skipped, and the walk stops after a second), and</li>
+<li>every entry of <code>MEP_PERL_PATH</code> -- a colon-separated list of directories (scanned the same way) or single files, read first. datamunge's dev shell sets it to the binding's <code>lib</code> directory.</li>
+</ul>
+<p>A saved file is read again. One file reached under two names (a symlinked
+checkout) is indexed once.</p>
+<p>Declarations are packages (<code>package X;</code> and <code>package X { ... }</code>, also
+inside a bare block, and <code>class</code>), subs and methods, and <code>use constant</code>
+names. A package's bases come from <code>our @ISA = (...)</code>, <code>use parent</code>,
+<code>use base</code> and <code>class X :isa(Y)</code>, and inherited subs are found through
+them.</p>
+<h1>What it reports</h1>
+<table>
+<tr><th>Code</th><th>Severity</th><th>What it means</th></tr>
+<tr><td><code>syntax-error</code></td><td>error</td><td>the file does not parse there (an unexpected <code>;</code> or <code>)</code>, an unclosed <code>{</code> ...)</td></tr>
+<tr><td><code>missing</code></td><td>error</td><td>a token the grammar needs is missing</td></tr>
+<tr><td><code>perl-c</code></td><td>error</td><td><code>perl -c</code>'s first error, on open and save, when tree-sitter saw none</td></tr>
+</table>
+<p><code>perl-c</code> is off unless <code>MEP_PERL_CHECK=1</code> is set and <code>perl</code> is on <code>PATH</code>:
+<code>perl -c</code> runs <code>BEGIN</code> blocks and loads every =use=d module, so it is
+opt-in. Strictness, warnings and undefined subs are Perl's (or
+Perl::Critic's) business.</p>
+<h1>What else it does</h1>
+<ul>
+<li><b>Completion</b> after <code>-&gt;</code> offers the subs of the receiver's class and its bases (<code>_private</code> ones once you type the <code>_</code>), with each one's POD. The receiver's class comes from assignments: <code>my $x = P-&gt;new(...)</code>, <code>$x = P::f()</code>, <code>$x = f()</code> and <code>$x = $y-&gt;m()</code> through the sub's return type -- its POD's "Returns P::Q", a constructor (<code>new</code>, <code>bless</code>, <code>return $self</code>), <code>return P-&gt;new</code> -- <code>my ($self) = @_</code> and <code>shift</code> in a package's sub, <code>__PACKAGE__</code>, and chains of these, also across lines (<code>-&gt;</code> at the start of a continuation line). After <code>P::</code>, the packages and subs under it; after <code>$</code>, <code>@</code> or <code>%</code>, the variables in scope; elsewhere, the file's subs, the =use=d modules' subs, packages, builtins and keywords. It works while the line being typed does not parse.</li>
+<li><b>Hover</b> shows the sub's signature (from a signature, <code>my (...) = @_</code>, <code>shift</code> lines, else the POD's usage line), its package and its POD. Over a variable, its class (<code>$top: Datamunge::DataFrame</code>); over a builtin, a line of help and the <code>perldoc -f</code> to run.</li>
+<li><b>Signature help</b> inside a call's parentheses -- methods, functions, <code>P::f(</code> and builtins -- shows the parameters and the current one.</li>
+<li><b>Go to definition</b> jumps to a package or sub in any indexed file (from a method call, a function call, a class name), <code>SUPER::m</code> to the base's, or to a variable's <code>my=/=our</code>.</li>
+<li><b>Find references</b> and <b>highlight</b>: a variable's uses in its sub; a sub's declaration and calls in the file. <b>Rename</b> renames those.</li>
+<li><b>Outline</b>: packages, their subs and constants, nested as in the source. <b>Folding</b> of blocks, POD, heredocs, anonymous arrays and hashes, comment runs and runs of <code>use</code> lines.</li>
+<li><b>Formatting</b> and <b>range formatting</b> are mep's Perl formatter (see <a href="formatting.html">Formatting</a>), the same one <code>gf</code> runs; the indentation step is read off the file.</li>
+</ul>
+<h1>From the command line</h1>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-perl-lsp</span> <span class="tok-red">--lint</span> FILE...</code></pre></div>
+<p>prints every diagnostic as <code>path:line:col: severity: message [code]</code> --
+1-based line and column, then the severity, the message and the code. It
+exits 1 if anything printed is an error or a warning, 2 if a file could not
+be read, and 0 otherwise. With no arguments, <code>mep-perl-lsp</code> is the
+language server on stdio.</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-perl-lsp</span> <span class="tok-red">--doc</span> DataFrame-&gt;select examples/perl/dataframe_ex.pl</code></pre></div>
+<p>prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. The name is matched against the end of each
+declaration's full name: <code>Datamunge::DataFrame</code>, <code>DataFrame</code>,
+<code>DataFrame::select</code>, <code>DataFrame-&gt;select</code>, <code>select</code> and <code>read_csv</code> all
+work, <code>DataFrame-&gt;close</code> also finds an inherited sub, and <code>$df-&gt;select</code>
+types <code>$df</code> from the file given. The Perl files under <code>--dir</code> (default:
+the current directory) and <code>MEP_PERL_PATH</code> are searched, after the files
+given (<code>FILE</code> or <code>--file FILE</code>). A package's page lists its subs with
+their first sentences. The Perl UI mode's Help tab (see
+<a href="perl-mode.html">Perl mode</a>) is built on it.</p>
+<table>
+<tr><th>Also</th><th>Prints</th></tr>
+<tr><td><code>--outline FILE</code></td><td>the file's declarations: depth, kind, name, line, signature, summary</td></tr>
+<tr><td><code>--format [--indent N] FILE...</code></td><td>the files formatted</td></tr>
+</table>
+<h1>See also</h1>
+<ul>
+<li><a href="lsp.html">Language servers</a> -- the keys, the diagnostics popup, and the other servers.</li>
+<li><a href="perl-mode.html">Perl mode</a> -- run output, docs and the file's members in panels.</li>
+<li><a href="formatting.html">Formatting</a> -- the Perl formatter.</li>
+</ul>
+</body>
+</html>

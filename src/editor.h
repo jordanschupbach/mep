@@ -9864,7 +9864,7 @@ public:
      * @param buffer_id The id of the buffer to replace.
      * @param lines The new full content of the buffer.
      */
-    void SetBufferLinesForLua(int buffer_id, const std::vector<std::string> &lines);
+    void SetBufferLinesForLua(int buffer_id, const std::vector<std::string> &lines, bool reset_undo = false);
 
     // --- Participant-addressed editing (COLLAB_CURSORS_PLAN.md) ---
     // Same shape as ReplaceLinesForLua/SetLineForLua above, but take an
@@ -10400,7 +10400,7 @@ public:
     // so images/PDFs/HTML/office files get their viewers exactly as `:e`
     // would; the new pane becomes the active one.
     void OpenFileInPane(int dest_pane_id, const std::string &path, bool split, SplitDir dir, bool before);
-    void OpenFileToRight(const std::string &path);
+    void OpenFileToRight(const std::string &path, int keep_buffer = -1);
     bool CanInsertAtTextCursor() const;
     // OpenFileInPane's counterpart for a buffer that is already open: the
     // drop target for a row dragged out of the Buffers sidebar
@@ -13933,10 +13933,9 @@ public:
     // editable tree view is the first caller: its lines are a directory
     // listing, `:w` diffs them against the last snapshot and applies
     // fs_rename/fs_delete/fs_mkdir/fs_create_file) claim `:w`/`:wq`/`ZZ`
-    // with no real save to fall back to. Always treated as handled (buffer
-    // marked unmodified, save_epoch_ bumped) since -- unlike the Enter hook,
-    // which can legitimately want to defer to "no default behavior" --
-    // every registered write hook so far replaces the write outright.
+    // with no real save to fall back to. Returning false rejects the save
+    // and keeps the buffer modified. A successful hook clears the modified
+    // flag and advances the save epoch.
     // One callback per buffer, same as SetBufferOnEnter above.
     void SetBufferOnWrite(int buffer_id, int lua_ref) { SetBufferHookRef(&write_hook_refs_, buffer_id, lua_ref); }
 
@@ -14858,6 +14857,8 @@ private:
     // (mod1 only ever scans letters/Tab, never digits -- see
     // HandleMod1Shortcuts), so they can't just be mod1 mappings themselves.
     bool HandleTabShortcuts();
+    void MoveActiveBufferToNewTab();
+    void TabNewWithPane(Pane pane);
 
     bool DispatchNormalKey(int codepoint);
     bool TryLuaMapping(Mode mode, const std::string &key);

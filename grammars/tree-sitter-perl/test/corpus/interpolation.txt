@@ -1,0 +1,663 @@
+================================================================================
+Fancy indirob interpolation
+================================================================================
+"${\$obj->method}";
+"@{[1,2,3]}";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (block
+            (expression_statement
+              (refgen_expression
+                (method_call_expression
+                  (scalar
+                    (varname))
+                  (method)))))))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (array
+          (block
+            (expression_statement
+              (anonymous_array_expression
+                (list_expression
+                  (number)
+                  (number)
+                  (number))))))))))
+
+================================================================================
+Array element interpolation
+================================================================================
+"an array $elem[0]";
+"an array $elem->[1] deref";
+"an deep $elem->[1][0] deref";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (array_element_expression
+          (container_variable
+            (varname))
+          (number)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (array_element_expression
+          (scalar
+            (varname))
+          (number)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (array_element_expression
+          (array_element_expression
+            (scalar
+              (varname))
+            (number))
+          (number))))))
+
+================================================================================
+Hash element interpolation
+================================================================================
+"a $hash{key}";
+"an $hash->{key} deref";
+"an deep $hash->{key}{deref}";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (hash_element_expression
+          (container_variable
+            (varname))
+          (autoquoted_bareword)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (hash_element_expression
+          (scalar
+            (varname))
+          (autoquoted_bareword)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (hash_element_expression
+          (hash_element_expression
+            (scalar
+              (varname))
+            (autoquoted_bareword))
+          (autoquoted_bareword))))))
+
+================================================================================
+Method calls don't interpolate
+================================================================================
+"this is not a $method->call";
+"this is not a $method->$call";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (varname)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (varname))
+        (scalar
+          (varname))))))
+
+================================================================================
+A dangling arrow after an interpolated element stays literal
+================================================================================
+"a $x->";
+"a $h{A}->B!";
+qq($c{E}->new);
+"$x->[0]->m $x->{a}->";
+"$x->\n";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (varname)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (hash_element_expression
+          (container_variable
+            (varname))
+          (autoquoted_bareword)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (hash_element_expression
+          (container_variable
+            (varname))
+          (autoquoted_bareword)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (array_element_expression
+          (scalar
+            (varname))
+          (number))
+        (hash_element_expression
+          (scalar
+            (varname))
+          (autoquoted_bareword)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (varname))
+        (escape_sequence)))))
+
+================================================================================
+Space skips interpolation
+================================================================================
+"an array $elem [0]";
+"an array $elem ->[1] deref";
+"an array $elem-> [1] deref and a slice $slice->@ [1..10]";
+"an array $elem->
+[1] deref";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (varname)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (varname)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (varname))
+        (scalar
+          (varname)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (varname))))))
+
+================================================================================
+Slice interpolation
+================================================================================
+"a plain @ary[0,1]";
+"a hash slice @hash{key}";
+"and now postfix $aryref->@[0,1,2]";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (interpolated_string_literal
+      content: (string_content
+        (slice_expression
+          array: (slice_container_variable
+            (varname))
+          (list_expression
+            (number)
+            (number))))))
+  (expression_statement
+    (interpolated_string_literal
+      content: (string_content
+        (slice_expression
+          hash: (slice_container_variable
+            (varname))
+          (autoquoted_bareword)))))
+  (expression_statement
+    (interpolated_string_literal
+      content: (string_content
+        (slice_expression
+          arrayref: (scalar
+            (varname))
+          (list_expression
+            (number)
+            (number)
+            (number)))))))
+
+================================================================================
+Postfix star interpolation
+================================================================================
+"a $scalaref->$* and an unrolled $aryref->@*";
+"but $not-> $* or $here->$ *"
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar_deref_expression
+          (scalar
+            (varname)))
+        (array_deref_expression
+          (scalar
+            (varname))))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (varname))
+        (scalar
+          (varname))
+        (scalar
+          (varname))))))
+
+================================================================================
+Punctuation vars that interpolate
+================================================================================
+"$+";
+"$(";
+"$!";
+"@+";
+"@-";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (varname)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (varname)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (varname)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (array
+          (varname)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (array
+          (varname))))))
+
+================================================================================
+Punctuation vars that do not interpolate
+================================================================================
+"@(";
+"@)";
+"@";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (interpolated_string_literal
+      (string_content)))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content)))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content))))
+
+================================================================================
+braced vars do not subscript
+================================================================================
+"${herro}[not an index]";
+"@{herro}[not an index]";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (varname)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (array
+          (varname))))))
+
+================================================================================
+Nested quotes! (#98)
+================================================================================
+qq(things ${\q(and $shtuff)} and $shtuff);
+s[things ${\q{hello}} ][ ${\q[hi again]}];
+print "$test{'value'}";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (block
+            (expression_statement
+              (refgen_expression
+                (string_literal
+                  (string_content))))))
+        (scalar
+          (varname)))))
+  (expression_statement
+    (substitution_regexp
+      (regexp_content
+        (scalar
+          (block
+            (expression_statement
+              (refgen_expression
+                (string_literal
+                  (string_content)))))))
+      (replacement
+        (scalar
+          (block
+            (expression_statement
+              (refgen_expression
+                (string_literal
+                  (string_content)))))))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (interpolated_string_literal
+        (string_content
+          (hash_element_expression
+            (container_variable
+              (varname))
+            (string_literal
+              (string_content))))))))
+
+================================================================================
+Array last-index ($#name) interpolation (gh#230 / G1)
+================================================================================
+my $x = "last is $#_, also $#array here";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (assignment_expression
+      (variable_declaration
+        (scalar
+          (varname)))
+      (interpolated_string_literal
+        (string_content
+          (arraylen
+            (varname))
+          (arraylen
+            (varname)))))))
+
+================================================================================
+Deeply nested interpolation does not overflow serialize buffer (X1)
+:error
+================================================================================
+my $z = qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{${\ qq{x}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}};
+--------------------------------------------------------------------------------
+
+
+
+================================================================================
+Punctuation-variable block interpolation ${@} vs array deref ${@foo} (G7)
+================================================================================
+my $a = "x ${@} y";
+my $b = "z ${@foo} w";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (assignment_expression
+      (variable_declaration
+        (scalar
+          (varname)))
+      (interpolated_string_literal
+        (string_content
+          (scalar
+            (varname))))))
+  (expression_statement
+    (assignment_expression
+      (variable_declaration
+        (scalar
+          (varname)))
+      (interpolated_string_literal
+        (string_content
+          (scalar
+            (block
+              (expression_statement
+                (array
+                  (varname))))))))))
+
+================================================================================
+Chained subscripts with explicit arrows interpolate (gh gap)
+================================================================================
+my $s = "$h->{a}->{b} $_[0]->{k}";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (assignment_expression
+      left: (variable_declaration
+        variable: (scalar
+          (varname)))
+      right: (interpolated_string_literal
+        content: (string_content
+          (hash_element_expression
+            (hash_element_expression
+              (scalar
+                (varname))
+              key: (autoquoted_bareword))
+            key: (autoquoted_bareword))
+          (hash_element_expression
+            (array_element_expression
+              array: (container_variable
+                (varname))
+              index: (number))
+            key: (autoquoted_bareword)))))))
+
+================================================================================
+Escaped double quotes in an interpolated block open a nested string
+================================================================================
+$code .= "vmovdqu64 $Z,@{[HashKeyByIdx($i,\"%rsp\")]}\n";
+my $s = "${\ join(\",\", @x)} @{[ f(\"$y\") ]}";
+print "$h{\"k\"}";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (assignment_expression
+      (scalar
+        (varname))
+      (interpolated_string_literal
+        (string_content
+          (scalar
+            (varname))
+          (array
+            (block
+              (expression_statement
+                (anonymous_array_expression
+                  (function_call_expression
+                    (function)
+                    (list_expression
+                      (scalar
+                        (varname))
+                      (interpolated_string_literal
+                        (string_content))))))))
+          (escape_sequence)))))
+  (expression_statement
+    (assignment_expression
+      (variable_declaration
+        (scalar
+          (varname)))
+      (interpolated_string_literal
+        (string_content
+          (scalar
+            (block
+              (expression_statement
+                (refgen_expression
+                  (function_call_expression
+                    (function)
+                    (list_expression
+                      (interpolated_string_literal
+                        (string_content))
+                      (array
+                        (varname))))))))
+          (array
+            (block
+              (expression_statement
+                (anonymous_array_expression
+                  (function_call_expression
+                    (function)
+                    (interpolated_string_literal
+                      (string_content
+                        (scalar
+                          (varname)))))))))))))
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (interpolated_string_literal
+        (string_content
+          (hash_element_expression
+            (container_variable
+              (varname))
+            (interpolated_string_literal
+              (string_content))))))))
+
+================================================================================
+Lone @ before an escaped character stays literal
+================================================================================
+my $s = "split(\$NF, sym_lib, \"@\");";
+$line =~ m/\G[^@\/\{\"]*/g;
+tr/@\//x/;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (assignment_expression
+      (variable_declaration
+        (scalar
+          (varname)))
+      (interpolated_string_literal
+        (string_content
+          (escape_sequence)
+          (escaped_delimiter)
+          (escaped_delimiter)))))
+  (expression_statement
+    (binary_expression
+      (scalar
+        (varname))
+      (match_regexp
+        (regexp_content
+          (escape_sequence)
+          (escaped_delimiter)
+          (escape_sequence)
+          (escape_sequence))
+        (match_regexp_modifiers))))
+  (expression_statement
+    (transliteration_expression
+      (transliteration_content
+        (escaped_delimiter))
+      (replacement))))
+
+================================================================================
+Subscripts inside a bracket-quoted string (qq{$h{k}}, qq[$a[0]])
+================================================================================
+qq{$h{a}};
+qq{$h{$k}{x} {y}};
+qq[$a[0]];
+qq{@h{a}};
+qq{[{"a":1}]};
+qq{\n{x}};
+qq{$a {x}};
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (hash_element_expression
+          (container_variable
+            (varname))
+          (autoquoted_bareword)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (hash_element_expression
+          (hash_element_expression
+            (container_variable
+              (varname))
+            (scalar
+              (varname)))
+          (autoquoted_bareword)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (array_element_expression
+          (container_variable
+            (varname))
+          (number)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (slice_expression
+          (slice_container_variable
+            (varname))
+          (autoquoted_bareword)))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content)))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (escape_sequence))))
+  (expression_statement
+    (interpolated_string_literal
+      (string_content
+        (scalar
+          (varname))))))
+
+================================================================================
+A sigil before # stays literal instead of starting a comment
+================================================================================
+my $s = "a@#b";
+$s =~ /[~!@#%&*]/;
+my $t = "$x->#"; # trailing
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (assignment_expression
+      (variable_declaration
+        (scalar
+          (varname)))
+      (interpolated_string_literal
+        (string_content))))
+  (expression_statement
+    (binary_expression
+      (scalar
+        (varname))
+      (match_regexp
+        (regexp_content))))
+  (expression_statement
+    (assignment_expression
+      (variable_declaration
+        (scalar
+          (varname)))
+      (interpolated_string_literal
+        (string_content
+          (scalar
+            (varname))))))
+  (comment))

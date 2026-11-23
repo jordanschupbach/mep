@@ -1,0 +1,20 @@
+{
+  "grammars": [
+    {
+      "name": "vb",
+      "camelcase": "Vb",
+      "scope": "source.vb",
+      "path": ".",
+      "file-types": ["vb"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "MIT",
+    "description": "Visual Basic (VB.NET), mep's own grammar",
+    "links": {
+      "repository": "https://github.com/jordanschupbach/mep"
+    }
+  }
+}

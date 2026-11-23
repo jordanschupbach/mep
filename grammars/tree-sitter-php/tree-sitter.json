@@ -1,0 +1,21 @@
+{
+  "grammars": [
+    {
+      "name": "php",
+      "camelcase": "Php",
+      "scope": "source.php",
+      "path": ".",
+      "external-files": "common/scanner.h",
+      "file-types": ["php", "phtml", "php8", "phpt"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "MIT",
+    "description": "PHP, mep's own copy of tree-sitter-php 0.24.2 (MIT)",
+    "links": {
+      "repository": "https://github.com/jordanschupbach/mep"
+    }
+  }
+}

@@ -1,0 +1,171 @@
+=========
+if blocks
+=========
+
+Module M
+    Sub S()
+        If a Then
+            b()
+        ElseIf c Then
+            d()
+        Else
+            e()
+        End If
+        If a Then Return Else Exit Sub
+    End Sub
+End Module
+
+---
+
+(source_file
+  (module_block name: (identifier) body: (type_body
+      (method_block name: (identifier) parameters: (parameter_list) body: (block
+          (if_block condition: (identifier) consequence: (block
+              (expression_statement
+                (invocation function: (identifier) arguments: (argument_list))))
+            (elseif_clause condition: (identifier) consequence: (block
+                (expression_statement
+                  (invocation function: (identifier) arguments: (argument_list)))))
+            (else_clause body: (block
+                (expression_statement
+                  (invocation function: (identifier) arguments: (argument_list))))))
+          (single_line_if condition: (identifier) consequence: (return_statement) alternative: (exit_statement)))))))
+
+=====
+loops
+=====
+
+Module M
+    Sub S()
+        For i = 1 To 10 Step 2
+        Next
+        For Each x As Integer In xs
+        Next x
+        Do While a
+        Loop
+        While b
+        End While
+    End Sub
+End Module
+
+---
+
+(source_file
+  (module_block name: (identifier) body: (type_body
+      (method_block name: (identifier) parameters: (parameter_list) body: (block
+          (for_block variable: (identifier) start: (integer_literal) end: (integer_literal) step: (integer_literal))
+          (for_each_block variable: (identifier) variable: (primitive_type) collection: (identifier)
+            (identifier))
+          (do_block condition: (identifier))
+          (while_block condition: (identifier)))))))
+
+===========
+select case
+===========
+
+Module M
+    Sub S()
+        Select Case n
+            Case 1, 2
+            Case 3 To 5
+            Case Is > 9
+            Case Else
+        End Select
+    End Sub
+End Module
+
+---
+
+(source_file
+  (module_block name: (identifier) body: (type_body
+      (method_block name: (identifier) parameters: (parameter_list) body: (block
+          (select_block value: (identifier)
+            (case_clause
+              (integer_literal)
+              (integer_literal))
+            (case_clause
+              (integer_literal)
+              (integer_literal))
+            (case_clause
+              (integer_literal))
+            (case_clause)))))))
+
+=======================
+try using with synclock
+=======================
+
+Module M
+    Sub S()
+        Try
+            Using r As New Reader()
+            End Using
+        Catch ex As Exception When ex IsNot Nothing
+            Throw
+        Finally
+            With o
+                .A = 1
+            End With
+        End Try
+        SyncLock gate
+        End SyncLock
+    End Sub
+End Module
+
+---
+
+(source_file
+  (module_block name: (identifier) body: (type_body
+      (method_block name: (identifier) parameters: (parameter_list) body: (block
+          (try_block body: (block
+              (using_block
+                (variable_declarator name: (identifier)
+                  (as_clause
+                    (new_expression type: (type_name
+                        (identifier)) arguments: (argument_list))))))
+            (catch_clause name: (identifier) type: (type_name
+                (identifier)) filter: (binary_expression left: (identifier) right: (nothing)) body: (block
+                (throw_statement)))
+            (finally_clause body: (block
+                (with_block object: (identifier) body: (block
+                    (assignment_statement left: (member_access member: (identifier)) right: (integer_literal)))))))
+          (synclock_block lock: (identifier)))))))
+
+===========================
+declarations and assignment
+===========================
+
+Module M
+    Sub S()
+        Dim a, b As Integer
+        Dim c = New List(Of String)() From {"x"}
+        Const k As Long = 1L
+        a += 1 : b = a
+        ReDim Preserve arr(5)
+    End Sub
+End Module
+
+---
+
+(source_file
+  (module_block name: (identifier) body: (type_body
+      (method_block name: (identifier) parameters: (parameter_list) body: (block
+          (local_declaration
+            (variable_declarator name: (identifier))
+            (variable_declarator name: (identifier)
+              (as_clause type: (primitive_type))))
+          (local_declaration
+            (variable_declarator name: (identifier) value: (new_expression type: (type_name
+                  (identifier)
+                  (type_argument_list
+                    (primitive_type))) arguments: (argument_list)
+                (collection_initializer
+                  (string_literal)))))
+          (local_declaration
+            (variable_declarator name: (identifier)
+              (as_clause type: (primitive_type)) value: (integer_literal)))
+          (assignment_statement left: (identifier) right: (integer_literal))
+          (assignment_statement left: (identifier) right: (identifier))
+          (redim_statement
+            (invocation function: (identifier) arguments: (argument_list
+                (argument
+                  (integer_literal))))))))))

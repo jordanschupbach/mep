@@ -1,0 +1,163 @@
+================================================================================
+POD
+================================================================================
+=head1 NAME
+
+Foo
+
+=cut
+1234;
+
+=head2 Things
+
+=cut
+
+5678;
+--------------------------------------------------------------------------------
+
+(source_file
+  (pod)
+  (expression_statement
+    (number))
+  (pod)
+  (expression_statement
+    (number)))
+
+================================================================================
+not confused by leading whitespace
+================================================================================
+my $x
+  =head1() ;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (assignment_expression
+      (variable_declaration
+        (scalar
+          (varname)))
+      (function_call_expression
+        (function)))))
+
+================================================================================
+POD can appear anywhere within an expression
+================================================================================
+my $total =
+  1 +
+
+=head1 TITLE
+
+=cut
+
+  2;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (assignment_expression
+      (variable_declaration
+        (scalar
+          (varname)))
+      (binary_expression
+        (number)
+        (pod)
+        (number)))))
+
+================================================================================
+a line-initial = that is not followed by a letter is code, not POD
+================================================================================
+%h = (key
+=> 1);
+my $x
+= 5;
+my $y = 1
+== 1;
+$x
+=~ /a/;
+my $z
+=_foo;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (assignment_expression
+      (hash
+        (varname))
+      (parenthesized_expression
+        (list_expression
+          (autoquoted_bareword)
+          (number)))))
+  (expression_statement
+    (assignment_expression
+      (variable_declaration
+        (scalar
+          (varname)))
+      (number)))
+  (expression_statement
+    (assignment_expression
+      (variable_declaration
+        (scalar
+          (varname)))
+      (equality_expression
+        (number)
+        (number))))
+  (expression_statement
+    (binary_expression
+      (scalar
+        (varname))
+      (match_regexp
+        (regexp_content))))
+  (expression_statement
+    (assignment_expression
+      (variable_declaration
+        (scalar
+          (varname)))
+      (bareword))))
+
+================================================================================
+a line-initial = that delimits a quote-like is not POD
+================================================================================
+print q
+=head1 x=;
+s=a
+=b=;
+tr=a
+=X=;
+s{a}
+=b=;
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (string_literal
+        (string_content))))
+  (expression_statement
+    (substitution_regexp
+      (regexp_content)
+      (replacement)))
+  (expression_statement
+    (transliteration_expression
+      (transliteration_content)
+      (replacement)))
+  (expression_statement
+    (substitution_regexp
+      (regexp_content)
+      (replacement))))
+
+================================================================================
+a line-initial = inside a string is content, not POD
+================================================================================
+print "\n
+=head1 not pod
+";
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (ambiguous_function_call_expression
+      (function)
+      (interpolated_string_literal
+        (string_content
+          (escape_sequence))))))

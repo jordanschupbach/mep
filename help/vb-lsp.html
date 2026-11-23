@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Visual Basic language server</title>
+<style>body{max-width:48em;margin:2em auto;padding:0 1em;background:#fff;font-family:sans-serif;line-height:1.5;color:#222}pre{background:#f2f2f2;padding:0.6em;overflow:auto;border-radius:3px}code{background:#f2f2f2;padding:0.1em 0.3em;border-radius:3px}img{max-width:100%}h1,h2,h3{line-height:1.25}table{border-collapse:collapse;margin:1.2em 0;width:100%}th{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top;background:#f6f8fa;font-weight:600}td{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top}.org-code-block{margin:1.2em 0;border-top:1px solid #d0d7de;border-right:1px solid #d0d7de;border-bottom:1px solid #d0d7de;border-left:4px solid #6b8afd;border-radius:4px;overflow:hidden;background:#fff;color:#24292e;font-size:0.95em}.org-code-header{display:flex;justify-content:space-between;align-items:center;gap:0.6em;padding:0.35em 0.8em;background:#f6f8fa;border-bottom:1px solid #d0d7de;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.8em;color:#57606a}.org-code-lang{text-transform:lowercase;letter-spacing:0.02em}.org-code-copy{background:#eaeef2;color:#24292e;border:none;border-radius:3px;padding:0.2em 0.7em;font-size:0.85em;cursor:pointer;font-family:inherit}.org-code-copy:hover{background:#d0d7de}.org-code-pre{margin:0;padding:0.8em 1em;background:#fff;border-radius:0;overflow:auto}.org-code-body{background:#fff;padding:0;border-radius:0;color:#24292e;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.9em;line-height:1.5}.tok-comment{color:#6b7280;font-style:italic}.tok-green{color:#1a7f37}.tok-cyan{color:#0b7285}.tok-purple{color:#8250df}.tok-blue{color:#0550ae}.tok-orange{color:#953800}.tok-red{color:#cf222e}.tok-yellow{color:#9a6700}.hl-red{color:#cf222e;font-weight:bold}.hl-orange{color:#953800;font-weight:bold}.hl-yellow{color:#9a6700;font-weight:bold}.hl-green{color:#1a7f37;font-weight:bold}.hl-cyan{color:#0b7285;font-weight:bold}.hl-blue{color:#0550ae;font-weight:bold}.hl-purple{color:#8250df;font-weight:bold}</style>
+<script>function mepCopyCode(btn){var block=btn.closest(".org-code-block");var code=block&&block.querySelector("code");if(!code)return;var text=code.innerText;var restore=function(){setTimeout(function(){btn.textContent="Copy";},1200);};btn.textContent="Copied!";if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(restore,restore);}else{var ta=document.createElement("textarea");ta.value=text;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy");}catch(e){}document.body.removeChild(ta);restore();}}</script>
+<meta name="help-section" content="Code">
+<meta name="help-order" content="14">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<h1>The Visual Basic language server</h1>
+<h1>What it is</h1>
+<p>Visual Basic (VB.NET) files get a language server of their own,
+<code>mep-vb-lsp</code>, built and shipped with mep. Open a <code>.vb</code> file and it attaches
+by itself -- nothing to install, and no .NET SDK is needed for anything
+but running programs.</p>
+<p>It parses with mep's own tree-sitter-vb grammar (the one that highlights
+<code>.vb</code> files) and reads documentation the way the VB compiler writes it:
+=''' &lt;summary&gt;=, <code>&lt;param&gt;</code>, <code>&lt;returns&gt;</code>, <code>&lt;value&gt;</code>, <code>&lt;exception&gt;</code>,
+<code>&lt;remarks&gt;</code>, <code>&lt;example&gt;</code> with <code>&lt;code&gt;</code>, <code>&lt;typeparam&gt;</code>, <code>&lt;c&gt;</code>, <code>&lt;para&gt;</code>,
+<code>&lt;list&gt;</code>, <code>&lt;see cref&gt;</code> and <code>&lt;paramref&gt;</code> in the =''' = lines above a
+declaration, rendered as Markdown. That fits libraries whose VB side is
+generated with the C++ documentation carried along as XML doc comments --
+a Rosetta-generated binding such as datamunge's.</p>
+<h1>Where it looks for code</h1>
+<p>Beyond the file itself, the server indexes the declarations of</p>
+<ul>
+<li>every <code>.vb</code> file under the workspace folder(s) the editor opens it with (<code>bin/</code>, <code>obj/</code>, <code>build/</code>, CMake build trees, <code>node_modules/</code>, <code>venv/</code>, symlinked and dot directories are skipped, and the walk stops after two seconds), and</li>
+<li>every entry of <code>MEP_VB_PATH</code> -- a colon-separated list of directories (scanned the same way) or single files.</li>
+</ul>
+<p>A saved file is read again. Partial classes are put together across files,
+and members inherited through <code>Inherits</code> and <code>Implements</code> are found.</p>
+<h1>What it reports</h1>
+<table>
+<tr><th>Code</th><th>Severity</th><th>What it means</th></tr>
+<tr><td><code>syntax-error</code></td><td>error</td><td>the file does not parse there (<code>syntax error near `...`</code>)</td></tr>
+<tr><td><code>missing</code></td><td>error</td><td>a token the grammar needs is missing (<code>End If</code>, a <code>)</code> ...)</td></tr>
+</table>
+<p>That is the whole list: names, types and overloads are the compiler's
+business (<code>dotnet build</code>, or the Run button).</p>
+<h1>What else it does</h1>
+<ul>
+<li><b>Completion</b> after <code>.</code> offers the members of the receiver's type, its partial parts and its base types; after a type, its <code>Shared</code> members and enum members; after a module, its members; after a namespace, its types and namespaces. The receiver's type comes from declarations: =Dim x As T=, <code>Dim x As New T(...)</code>, <code>Dim x = New T(...)</code>, <code>Dim x = Data.Iris()</code> or <code>x = df.SortBy(...)</code> through the called function's <code>As</code> type, <code>CType</code>, <code>DirectCast</code> and <code>TryCast</code>, parameters, fields, properties, <code>Me</code>, <code>MyBase</code>, <code>For Each x As T</code>, and chains of these. Elsewhere: locals and parameters in scope, the members of the enclosing type, every type and module member, namespaces and keywords. It works while the line being typed does not parse.</li>
+<li><b>Hover</b> shows the declaration as written, where it is declared and its doc comment: parameters, return value, exceptions, remarks and examples. Over a local, its type (<code>Dim df As DataFrame</code>), worked out the same way.</li>
+<li><b>Signature help</b> inside a call's parentheses -- also <code>New T(</code> -- shows the parameters with the current one's <code>&lt;param&gt;</code> text; with overloads, the first that has enough parameters for the arguments typed.</li>
+<li><b>Go to definition</b> jumps to a type, member or enum member in any indexed file, or to a local's <code>Dim</code> or a parameter.</li>
+<li><b>Find references</b> and <b>highlight</b>: a local's uses in its member; other names, by name in the file (as VB does, ignoring case). <b>Rename</b> renames those; a reserved word is refused unless written <code>[Name]</code>.</li>
+<li><b>Outline</b>: namespaces, types, members and enum members, nested as in the source. <b>Folding</b> of every block, comment runs and <code>#Region</code>.</li>
+<li><b>Formatting</b> and <b>range formatting</b> are mep's Visual Basic formatter (see <a href="formatting.html">Formatting</a>), the same one <code>gf</code> runs.</li>
+</ul>
+<p>A file of 100,000 lines is parsed in well under half a second, and the
+queries above only look at the lines around the cursor.</p>
+<h1>From the command line</h1>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-vb-lsp</span> <span class="tok-red">--lint</span> FILE...</code></pre></div>
+<p>prints every diagnostic as <code>path:line:col: severity: message [code]</code> --
+1-based line and column, then the severity, the message and the code. It
+exits 1 if anything printed is an error or a warning, 2 if a file could not
+be read, and 0 otherwise. With no arguments, <code>mep-vb-lsp</code> is the language
+server on stdio.</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-vb-lsp</span> <span class="tok-red">--doc</span> DataFrame.SortBy <span class="tok-red">--dir</span> ~/projects/datamunge</code></pre></div>
+<p>prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. The name is matched against the end of each
+declaration's full name, a part at a time and ignoring case:
+<code>Datamunge.DataFrame</code>, <code>DataFrame.SortBy</code> and <code>SortBy</code> all work. The
+<code>.vb</code> files under <code>--dir</code> (default: the current directory) and
+<code>MEP_VB_PATH</code> are searched, after any <code>--file FILE</code>. A type's page lists
+its members. The Visual Basic UI mode's Help tab (see
+<a href="vb-mode.html">Visual Basic mode</a>) is built on it.</p>
+<table>
+<tr><th>Also</th><th>Prints</th></tr>
+<tr><td><code>--outline FILE</code></td><td>the file's declarations: depth, kind, name, line, signature, summary</td></tr>
+<tr><td><code>--run-project FILE [--cache DIR]</code></td><td>the <code>.vbproj</code> to <code>dotnet run --project</code> for the file (see below)</td></tr>
+<tr><td><code>--format [--indent N] FILE...</code></td><td>the files formatted</td></tr>
+</table>
+<p><code>--run-project</code> answers the nearest <code>.vbproj</code> in the file's directory or
+above it; when there is none it writes one (an <code>Exe</code> compiling only that
+file, for the installed SDK's <code>netN.0</code>) under <code>--cache</code> (default
+<code>$XDG_CACHE_HOME/mep/vb-run</code>) and answers that. It is how the Run button
+runs a lone <code>.vb</code> file.</p>
+<h1>See also</h1>
+<ul>
+<li><a href="lsp.html">Language servers</a> -- the keys, the diagnostics popup, and the other servers.</li>
+<li><a href="vb-mode.html">Visual Basic mode</a> -- run output, docs and the file's members in panels.</li>
+<li><a href="formatting.html">Formatting</a> -- the Visual Basic formatter.</li>
+</ul>
+</body>
+</html>

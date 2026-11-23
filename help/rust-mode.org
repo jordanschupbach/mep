@@ -1,0 +1,106 @@
+#+TITLE: Rust mode
+#+HTML_HEAD: <meta name="help-section" content="Languages">
+#+HTML_HEAD: <meta name="help-order" content="56">
+#+HTML_HEAD: <link rel="stylesheet" href="help.css">
+
+* Opening it
+
+The language UI toggle (see [[file:language-ui.html][Language UI modes]]) in a =.rs= file. The tab
+becomes a Rust workspace: your file, a console below it, a Members and a
+History panel at the top right and Help at the bottom right.
+
+It needs =python3=, and =cargo= and =rustc= on =PATH= to build anything.
+Docs and members come from mep's own server (see
+[[file:rust-lsp.html][The Rust language server]]) and work without a Rust
+toolchain.
+
+* The console
+
+Rust has no REPL, so the console shows cargo's output and documentation:
+
+| Input                     | Does                                                                    |
+|---------------------------+-------------------------------------------------------------------------|
+| =:run FILE=               | what =<leader>rr= does                                                  |
+| =:build FILE=             | =cargo build= of the target =:run= would run                            |
+| =:test FILE=              | =cargo test= (=cargo test --test NAME= for a file in =tests/=)          |
+| =:doc NAME [FILE [LINE]]= | the docs of =NAME= in the Help panel                                    |
+| =:members [FILE]=         | a file's items in the Members panel (the source file by default)        |
+| =:cd DIR=                 | the directory commands run in (the file's by default)                   |
+| =:help=, =:quit=          | the commands; leave                                                     |
+| anything else             | a shell command, run in that directory: =cargo clippy=, =cargo doc=     |
+
+* Running
+
+=<leader>rr= (or the Run button, or =<leader>re=) saves the file and runs:
+
+- its =CMD:= line (see [[file:run-button.html][Run button]]), typed in
+  mep's working directory as the Run button would -- for instance
+  =// CMD: just TARGET=lm_ex run-rust= on the file's first line;
+- otherwise =cargo run= in the nearest Cargo package above the file
+  (=cd PKG && cargo run ...=), with the target the file is:
+  =--example NAME= for a file in =examples/= or one an =[[example]]= table
+  names by its =path= (=autoexamples = false= packages included),
+  =--bin NAME= for =src/bin/NAME.rs= or a =[[bin]]=, and =cargo test --test
+  NAME= for a file in =tests/=;
+- for a lone file with no =Cargo.toml= above it, =rustc --edition 2021=
+  builds it into the session directory and runs it (=:test= builds it with
+  =--test=).
+
+Outside the mode, the Run button does the same for a =.rs= file of a Cargo
+package: =cargo run= with the file's target, in a subshell, unless a =CMD:=
+line or =Setup...= (=<leader>rs=) gave =.rs= a command of its own. A lone
+file keeps the =rustc= default, which the debugger also uses.
+
+=:MepRustRunOnSave= turns re-running on and off: when it is on, saving any
+=.rs= file of the file's package runs it again.
+=mep.opt.rust_ui_run_on_save= sets the default. Each save of the file also
+refreshes the Members panel.
+
+* Panels
+
+- *Members*: the file's items -- structs and their fields, enums and their
+  variants, traits, =impl= blocks and their methods, functions, constants,
+  modules, macros -- indented by nesting, each as declared; hovering shows
+  its summary and line, clicking shows its docs.
+- *History*: runs and commands. Clicking one runs it again.
+- *Help*: what =gh= and =:doc= show.
+
+* Help
+
+=gh= over a name (or =:doc NAME=) shows its =///= docs as Markdown: a
+title with the item's full path, its signature, the docs, and for a type
+its members (one line each) and the traits it implements. =NAME= can be a
+path (=DataFrame=, =DataFrame::select=, =datamunge::stats::LM=, =Vec::push=)
+or a bare name (=select=). From the source, =gh= also passes the file and
+the cursor's line, so a name is resolved as it is used there: over
+=df.select=, where =df= is a =DataFrame=, it shows =DataFrame::select=;
+over a local, its inferred type and that type's docs.
+
+The server reads the file itself, its Cargo workspace (the members and the
+=path= dependencies of the workspace or package above the file, skipping
+=target/=, =build/=, hidden directories and symlinked directories),
+=MEP_RUST_PATH= and its own copy of the standard library's docs.
+
+Rosetta's Rust binding of datamunge is a generated crate whose =lib.rs=
+carries the C++ documentation as =///= comments, so opening any file of the
+datamunge checkout is enough for =gh= and hover to show it.
+
+* Options
+
+#+begin_src lua
+mep.opt.rust_ui_cmd = {'python3'}      -- what runs the console program
+mep.opt.rust_ui_run_on_save = false    -- re-run on save from the start
+mep.opt.rust_ui_info_share = 0.34      -- the panels' share of the width
+#+end_src
+
+=:MepRustRestart= starts a fresh console.
+
+* Checking it
+
+=just test-rust-ui= runs =tools/rust_ui_check.py=: the mode's Lua on stubs,
+the console with a built =mep-rust-lsp= on a copy of =test/fixtures/rust= (a
+datamunge-shaped Cargo workspace: a library crate and an examples package
+using it) for =:doc= and =:members=, =:run= of a =CMD:= line, =cargo run
+--example=, =cargo build= and =cargo test= with a real cargo, =rustc= on a
+lone file, and the console under a pty. The parts that need cargo or the
+server skip without them.

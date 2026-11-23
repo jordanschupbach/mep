@@ -125,6 +125,13 @@ def check(editor, project, library, folder):
     editor.cmd('MepRefManager')
     assert editor.lua_value("mep.filename():match('Reference Manager$')") == 'Reference Manager'
     manager_pane = int(editor.lua_value('mep.current_pane_id()'))
+    details = int(editor.lua_value('mep.pane_buffers()[2]'))
+    assert editor.lua_value(f'mep.buffer_get_lines({details})[2]') == 'title = Project citation'
+    editor.key('j', 6)
+    assert editor.lua_value(f'mep.buffer_get_lines({details})[1]') == 'key = projectbib'
+    editor.key('e')
+    assert int(editor.lua_value('mep.current_buffer()')) == details
+    editor.cmd(f'lua mep.pane_focus({manager_pane})')
     editor.cmd('MepRefEdit')
     choose(editor, 'loose-notes')
     choose(editor, 'save to library')
@@ -170,8 +177,44 @@ def check(editor, project, library, folder):
     state = editor.rpc.call('state.dump')
     root = state['tabs'][state['active_tab']]['root']
     assert root['dir'] == 'vertical'
-    left, right = (child['pane']['id'] for child in root['children'])
-    assert left == manager_pane and right == int(editor.lua_value('mep.current_pane_id()'))
+    left, middle = (child['pane']['id'] for child in root['children'][0]['children'])
+    assert left == manager_pane and middle == int(editor.lua_value('mep.current_pane_id()'))
+    assert root['children'][1]['pane']['buffer_id'] == details
+    editor.cmd(f'lua mep.pane_focus_buffer({details})')
+    assert editor.line(1) == 'key = loose-notes'
+    assert editor.line(2) == 'title = loose notes'
+
+    # Invalid edits keep the buffer dirty even when the user tries :wq.
+    editor.cmd('lua mep.set_cursor(1,1)')
+    editor.shift_key('c')
+    type_keys(editor, 'key = different')
+    editor.key('Escape', 2)
+    type_keys(editor, ':wq')
+    editor.key('Return')
+    assert int(editor.lua_value('mep.current_buffer()')) == details
+    assert editor.lua_value(f'mep.buffer_modified({details})') == 'true'
+    editor.key('u')
+    editor.cmd('lua mep.set_cursor(2,1)')
+    editor.shift_key('c')
+    type_keys(editor, 'title = Reviewed loose notes')
+    editor.key('Escape', 2)
+    assert editor.line(2) == 'title = Reviewed loose notes'
+
+    # Moving the list selection preserves unsaved text in the details pane.
+    editor.cmd(f'lua mep.pane_focus({manager_pane})')
+    editor.key('g', 2)
+    editor.key('j', 5)
+    assert editor.lua_value(f'mep.buffer_get_lines({details})[2]') == 'title = Reviewed loose notes'
+    editor.cmd(f'lua mep.pane_focus_buffer({details})')
+    type_keys(editor, ':w')
+    editor.key('Return')
+    assert editor.lua_value(f'tostring(mep.buffer_modified({details}))') == 'false'
+    assert 'title = {Reviewed loose notes}' in (library / 'library.mepml').read_text()
+    editor.cmd(f'lua mep.pane_focus({manager_pane})')
+    editor.key('g', 2)
+    editor.key('j', 5)
+    assert editor.lua_value(f'mep.buffer_get_lines({details})[1]') == 'key = duplicate'
+    editor.cmd(f'lua mep.pane_focus({middle})')
 
     editor.cmd('MepRefUnsubscribe')
     editor.key('Return')
@@ -351,7 +394,7 @@ def main():
             if editor:
                 editor.kill()
             display.close()
-    print('Reference lookup order, preview, insertion, collections, promotion, right pane, half-page scrolling and command bar passed')
+    print('Reference lookup order, preview, insertion, collections, promotion, right pane, half-page scrolling command bar and editable details passed')
 
 
 if __name__ == '__main__':

@@ -66,6 +66,11 @@
 #include "nim_queries.h"
 #include "cobol_queries.h"
 #include "apl_queries.h"
+#include "vb_queries.h"
+#include "php_queries.h"
+#include "perl_queries.h"
+#include "swift_queries.h"
+#include "pascal_queries.h"
 #include "rust_queries.h"
 #include "zig_queries.h"
 #include "d_queries.h"
@@ -114,6 +119,11 @@ const TSLanguage *tree_sitter_ocaml_interface(void);  // mep's own: grammars/tre
 const TSLanguage *tree_sitter_nim(void);              // mep's own: grammars/tree-sitter-nim
 const TSLanguage *tree_sitter_cobol(void);            // mep's own: grammars/tree-sitter-cobol
 const TSLanguage *tree_sitter_apl(void);              // mep's own: grammars/tree-sitter-apl
+const TSLanguage *tree_sitter_vb(void);               // mep's own: grammars/tree-sitter-vb
+const TSLanguage *tree_sitter_php(void);              // mep's own: grammars/tree-sitter-php
+const TSLanguage *tree_sitter_perl(void);             // mep's own: grammars/tree-sitter-perl
+const TSLanguage *tree_sitter_swift(void);            // mep's own: grammars/tree-sitter-swift
+const TSLanguage *tree_sitter_pascal(void);           // mep's own: grammars/tree-sitter-pascal
 const TSLanguage *tree_sitter_rust(void);             // mep's own: grammars/tree-sitter-rust
 const TSLanguage *tree_sitter_zig(void);              // mep's own: grammars/tree-sitter-zig
 const TSLanguage *tree_sitter_d(void);                // mep's own: grammars/tree-sitter-d
@@ -337,6 +347,20 @@ const std::unordered_map<std::string, LangEntry> &LanguageTable() {
         {"d", {tree_sitter_d, kHighlightsD}},
         {"di", {tree_sitter_d, kHighlightsD}},
         {"jl", {tree_sitter_julia, kHighlightsJulia}},
+        {"vb", {tree_sitter_vb, kHighlightsVb}},
+        {"php", {tree_sitter_php, kHighlightsPhp}},
+        {"phtml", {tree_sitter_php, kHighlightsPhp}},
+        {"php8", {tree_sitter_php, kHighlightsPhp}},
+        {"phpt", {tree_sitter_php, kHighlightsPhp}},
+        {"pl", {tree_sitter_perl, kHighlightsPerl}},
+        {"pm", {tree_sitter_perl, kHighlightsPerl}},
+        {"t", {tree_sitter_perl, kHighlightsPerl}},
+        {"swift", {tree_sitter_swift, kHighlightsSwift}},
+        {"pas", {tree_sitter_pascal, kHighlightsPascal}},
+        {"pp", {tree_sitter_pascal, kHighlightsPascal}},
+        {"lpr", {tree_sitter_pascal, kHighlightsPascal}},
+        {"dpr", {tree_sitter_pascal, kHighlightsPascal}},
+        {"inc", {tree_sitter_pascal, kHighlightsPascal}},
         {"rb", {tree_sitter_ruby, kHighlightsRuby}},
         {"rake", {tree_sitter_ruby, kHighlightsRuby}},
         {"gemspec", {tree_sitter_ruby, kHighlightsRuby}},
@@ -455,6 +479,20 @@ const std::unordered_map<std::string, LangEntry> &FoldQueryTable() {
         {"d", {tree_sitter_d, kFoldsD}},
         {"di", {tree_sitter_d, kFoldsD}},
         {"jl", {tree_sitter_julia, kFoldsJulia}},
+        {"vb", {tree_sitter_vb, kFoldsVb}},
+        {"php", {tree_sitter_php, kFoldsPhp}},
+        {"phtml", {tree_sitter_php, kFoldsPhp}},
+        {"php8", {tree_sitter_php, kFoldsPhp}},
+        {"phpt", {tree_sitter_php, kFoldsPhp}},
+        {"pl", {tree_sitter_perl, kFoldsPerl}},
+        {"pm", {tree_sitter_perl, kFoldsPerl}},
+        {"t", {tree_sitter_perl, kFoldsPerl}},
+        {"swift", {tree_sitter_swift, kFoldsSwift}},
+        {"pas", {tree_sitter_pascal, kFoldsPascal}},
+        {"pp", {tree_sitter_pascal, kFoldsPascal}},
+        {"lpr", {tree_sitter_pascal, kFoldsPascal}},
+        {"dpr", {tree_sitter_pascal, kFoldsPascal}},
+        {"inc", {tree_sitter_pascal, kFoldsPascal}},
         {"rb", {tree_sitter_ruby, kFoldsRuby}},
         {"rake", {tree_sitter_ruby, kFoldsRuby}},
         {"gemspec", {tree_sitter_ruby, kFoldsRuby}},
@@ -572,6 +610,20 @@ const std::unordered_map<std::string, LangEntry> &StructureQueryTable() {
         {"d", {tree_sitter_d, kStructureD}},
         {"di", {tree_sitter_d, kStructureD}},
         {"jl", {tree_sitter_julia, kStructureJulia}},
+        {"vb", {tree_sitter_vb, kStructureVb}},
+        {"php", {tree_sitter_php, kStructurePhp}},
+        {"phtml", {tree_sitter_php, kStructurePhp}},
+        {"php8", {tree_sitter_php, kStructurePhp}},
+        {"phpt", {tree_sitter_php, kStructurePhp}},
+        {"pl", {tree_sitter_perl, kStructurePerl}},
+        {"pm", {tree_sitter_perl, kStructurePerl}},
+        {"t", {tree_sitter_perl, kStructurePerl}},
+        {"swift", {tree_sitter_swift, kStructureSwift}},
+        {"pas", {tree_sitter_pascal, kStructurePascal}},
+        {"pp", {tree_sitter_pascal, kStructurePascal}},
+        {"lpr", {tree_sitter_pascal, kStructurePascal}},
+        {"dpr", {tree_sitter_pascal, kStructurePascal}},
+        {"inc", {tree_sitter_pascal, kStructurePascal}},
         {"rb", {tree_sitter_ruby, kStructureRuby}},
         {"rake", {tree_sitter_ruby, kStructureRuby}},
         {"gemspec", {tree_sitter_ruby, kStructureRuby}},
@@ -620,7 +672,6 @@ const std::unordered_map<std::string, DynLangEntry> &DynamicLanguageTable() {
         {"html", {"html", kHighlightsHtml}},
         {"htm", {"html", kHighlightsHtml}},
         {"json", {"json", kHighlightsJson}},
-        {"php", {"php", kHighlightsPhp}},
         {"scala", {"scala", kHighlightsScala}},
         {"sbt", {"scala", kHighlightsScala}},
         {"v", {"verilog", kHighlightsVerilog}},
@@ -660,8 +711,7 @@ const std::unordered_map<std::string, DynLangEntry> &DynamicLanguageTable() {
         // Added for org-babel src-block highlighting (mep_org_babel_lang_ts_ft
         // in main.cpp's kBuiltinSyntax) -- mep.org_babel_langs already
         // supports all five, but no grammar query existed for them until now.
-        {"pl", {"perl", kHighlightsPerl}},
-        {"pm", {"perl", kHighlightsPerl}},
+        // (Perl is compiled in: grammars/tree-sitter-perl.)
         // LaTeX + BibTeX (latex-lsp's grammars; see kHighlightsLatex's
         // own comment for why the query is written from scratch). .sty/
         // .cls are the same language as .tex proper -- package/class
@@ -687,9 +737,9 @@ const std::unordered_map<std::string, DynLangEntry> &DynamicLanguageTable() {
  * @return Reference to the static filetype-to-DynLangEntry structure-query table.
  */
 const std::unordered_map<std::string, DynLangEntry> &DynamicStructureQueryTable() {
-    static const std::unordered_map<std::string, DynLangEntry> table = {
-        {"php", {"php", kStructurePhp}},
-    };
+    // Empty for now: PHP's, the last one, moved to grammars/tree-sitter-php
+    // when that grammar was compiled in.
+    static const std::unordered_map<std::string, DynLangEntry> table = {};
     return table;
 }
 #if defined(_WIN32)

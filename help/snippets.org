@@ -336,7 +336,11 @@ The same triggers in a C++ file write a whole program on [[https://github.com/jo
 the C++ library behind the =*dm= bindings. Build and run it in a
 =dmcppflake= shell with the command on its first line,
 =c++ -std=c++23 main.cpp $(pkg-config --cflags --libs datamunge)=, then
-=./a.out=.
+=./a.out=. In a MEPML document that line is only a comment: mep compiles a
+C++ block with the block's own =flags=, so expand the analysis inside a
+=dmcppsrc= block, whose header carries
+=flags="-std=c++23 $(pkg-config --cflags --libs datamunge)"=. The flake's
+dev shell needs =pkg-config= for that (=dmcppflake='s has it).
 
 datamunge bundles iris, mtcars, airquality, faithful and AirPassengers, so
 nothing is downloaded. Analyses whose R dataset it lacks use iris, as Python
@@ -618,6 +622,7 @@ way on any machine that has the flake.
 | =src=     | a block, the language a choice                                  |
 | =pysrc= =rsrc= =cppsrc= =jlsrc= =luasrc= =jssrc= | a Python, R, C++, Julia, Lua or JavaScript block |
 | =shsrc=   | a bash block                                                    |
+| =dmcppsrc= | a C++ block on datamunge, its compiler flags in =flags==       |
 | =pyfig=   | a complete matplotlib figure: the block, caption and alt text   |
 | =rfig=    | the same in R, with base graphics                               |
 | =figsrc=  | an empty Python or R figure block, with its caption             |

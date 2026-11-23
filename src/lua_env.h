@@ -62,6 +62,7 @@ public:
      * @param ref Registry reference of the function to call.
      */
     void CallRef(int ref);
+    bool CallWriteHook(int ref);
     /**
      * @brief Calls a Lua callback with no arguments and reports whether it handled the call.
      *

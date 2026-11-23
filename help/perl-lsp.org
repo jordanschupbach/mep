@@ -1,0 +1,140 @@
+#+TITLE: The Perl language server
+#+HTML_HEAD: <meta name="help-section" content="Code">
+#+HTML_HEAD: <meta name="help-order" content="14">
+#+HTML_HEAD: <link rel="stylesheet" href="help.css">
+
+* What it is
+
+Perl files get a language server of their own, =mep-perl-lsp=, built and
+shipped with mep. Open a =.pl=, =.pm= or =.t= file and it attaches by
+itself -- nothing to install from CPAN, and no Perl is needed for anything
+but running scripts (and the optional =perl -c= check below).
+
+It parses with the tree-sitter-perl grammar that highlights Perl files and
+reads documentation the way Perl modules write it: POD. A sub's doc is the
+POD block right before it (how Rosetta's generated bindings document every
+sub), else an ~=head2 name~ or ~=item name~ section anywhere in the file
+(CPAN style, also after =__END__=), else the =#= comments above it -- all
+rendered as Markdown: headings, lists, verbatim blocks as code, =B<>=,
+=I<>=, =C<>=, =L<>= and =E<>=. datamunge's 76,000-line generated
+=Datamunge.pm= is indexed in about a fifth of a second.
+
+=.pl= is also Prolog's extension. A =.pl= file that reads as Prolog (a
+=swipl= =#!= line, or =:-= directives and clauses before any Perl) is left
+alone: no Perl diagnostics, not indexed, not formatted. =.pm= files are
+always Perl. The test is =mep.pl_dialect(text)=; a function added to
+=mep.pl_dialect_detectors= (given the text and the file name, returning
+='perl'=, ='prolog'= or =nil=) decides first.
+
+=Perl::LanguageServer= is still registered (as =perl_languageserver=), but
+claims no files; to use it instead, give it the file types back and clear
+=perl_ls='s:
+
+#+begin_src lua
+mep.lsp_servers.perl_languageserver.filetypes = {'pl', 'pm'}
+mep.lsp_servers.perl_ls.filetypes = {}
+#+end_src
+
+* Where it looks for code
+
+Beyond the file itself, the server indexes the declarations of
+
+- every =.pm=, =.pl=, =.t= and =.psgi= file under the workspace folder(s)
+  the editor opens it with (=build/=, =target/=, =blib/=, =obj/=, CMake
+  build trees, =node_modules/=, =venv/=, symlinked and dot directories are
+  skipped, and the walk stops after a second), and
+- every entry of =MEP_PERL_PATH= -- a colon-separated list of directories
+  (scanned the same way) or single files, read first. datamunge's dev
+  shell sets it to the binding's =lib= directory.
+
+A saved file is read again. One file reached under two names (a symlinked
+checkout) is indexed once.
+
+Declarations are packages (=package X;= and =package X { ... }=, also
+inside a bare block, and =class=), subs and methods, and =use constant=
+names. A package's bases come from =our @ISA = (...)=, =use parent=,
+=use base= and =class X :isa(Y)=, and inherited subs are found through
+them.
+
+* What it reports
+
+| Code           | Severity | What it means                                                         |
+|----------------+----------+-----------------------------------------------------------------------|
+| =syntax-error= | error    | the file does not parse there (an unexpected =;= or =)=, an unclosed ={= ...) |
+| =missing=      | error    | a token the grammar needs is missing                                  |
+| =perl-c=       | error    | =perl -c='s first error, on open and save, when tree-sitter saw none  |
+
+=perl-c= is off unless =MEP_PERL_CHECK=1= is set and =perl= is on =PATH=:
+=perl -c= runs =BEGIN= blocks and loads every =use=d module, so it is
+opt-in. Strictness, warnings and undefined subs are Perl's (or
+Perl::Critic's) business.
+
+* What else it does
+
+- *Completion* after =->= offers the subs of the receiver's class and its
+  bases (=_private= ones once you type the =_=), with each one's POD.
+  The receiver's class comes from assignments: =my $x = P->new(...)=,
+  =$x = P::f()=, =$x = f()= and =$x = $y->m()= through the sub's return
+  type -- its POD's "Returns P::Q", a constructor (=new=, =bless=,
+  =return $self=), =return P->new= -- =my ($self) = @_= and =shift= in a
+  package's sub, =__PACKAGE__=, and chains of these, also across lines
+  (=->= at the start of a continuation line). After =P::=, the packages
+  and subs under it; after =$=, =@= or =%=, the variables in scope;
+  elsewhere, the file's subs, the =use=d modules' subs, packages,
+  builtins and keywords. It works while the line being typed does not
+  parse.
+- *Hover* shows the sub's signature (from a signature, =my (...) = @_=,
+  =shift= lines, else the POD's usage line), its package and its POD.
+  Over a variable, its class (=$top: Datamunge::DataFrame=); over a
+  builtin, a line of help and the =perldoc -f= to run.
+- *Signature help* inside a call's parentheses -- methods, functions,
+  =P::f(= and builtins -- shows the parameters and the current one.
+- *Go to definition* jumps to a package or sub in any indexed file (from a
+  method call, a function call, a class name), =SUPER::m= to the base's,
+  or to a variable's =my=/=our=.
+- *Find references* and *highlight*: a variable's uses in its sub; a sub's
+  declaration and calls in the file. *Rename* renames those.
+- *Outline*: packages, their subs and constants, nested as in the source.
+  *Folding* of blocks, POD, heredocs, anonymous arrays and hashes, comment
+  runs and runs of =use= lines.
+- *Formatting* and *range formatting* are mep's Perl formatter (see
+  [[file:formatting.html][Formatting]]), the same one =gf= runs; the
+  indentation step is read off the file.
+
+* From the command line
+
+#+begin_src sh
+mep-perl-lsp --lint FILE...
+#+end_src
+
+prints every diagnostic as =path:line:col: severity: message [code]= --
+1-based line and column, then the severity, the message and the code. It
+exits 1 if anything printed is an error or a warning, 2 if a file could not
+be read, and 0 otherwise. With no arguments, =mep-perl-lsp= is the
+language server on stdio.
+
+#+begin_src sh
+mep-perl-lsp --doc DataFrame->select examples/perl/dataframe_ex.pl
+#+end_src
+
+prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. The name is matched against the end of each
+declaration's full name: =Datamunge::DataFrame=, =DataFrame=,
+=DataFrame::select=, =DataFrame->select=, =select= and =read_csv= all
+work, =DataFrame->close= also finds an inherited sub, and =$df->select=
+types =$df= from the file given. The Perl files under =--dir= (default:
+the current directory) and =MEP_PERL_PATH= are searched, after the files
+given (=FILE= or =--file FILE=). A package's page lists its subs with
+their first sentences. The Perl UI mode's Help tab (see
+[[file:perl-mode.html][Perl mode]]) is built on it.
+
+| Also                            | Prints                                                               |
+|---------------------------------+----------------------------------------------------------------------|
+| =--outline FILE=                | the file's declarations: depth, kind, name, line, signature, summary |
+| =--format [--indent N] FILE...= | the files formatted                                                  |
+
+* See also
+
+- [[file:lsp.html][Language servers]] -- the keys, the diagnostics popup, and the other servers.
+- [[file:perl-mode.html][Perl mode]] -- run output, docs and the file's members in panels.
+- [[file:formatting.html][Formatting]] -- the Perl formatter.

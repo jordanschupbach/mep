@@ -571,6 +571,16 @@ mep_grammar(java Java)
 mep_grammar(nim Nim)
 mep_grammar(cobol Cobol)
 mep_grammar(apl Apl)
+# Visual Basic (VB.NET): mep's own grammar.
+mep_grammar(vb Vb)
+# PHP: tree-sitter-php 0.24.2 (its `php` dialect), vendored.
+mep_grammar(php Php)
+# Perl: tree-sitter-perl 2.1.2 (tree-sitter-perl/tree-sitter-perl), vendored.
+mep_grammar(perl Perl)
+# Swift: tree-sitter-swift 0.7.4 (alex-pinkus/tree-sitter-swift), vendored.
+mep_grammar(swift Swift)
+# Pascal (Free Pascal, Delphi): tree-sitter-pascal 0.10.3 (Isopod/tree-sitter-pascal), vendored.
+mep_grammar(pascal Pascal)
 # OCaml (.ml) and its interface dialect (.mli): tree-sitter-ocaml, vendored.
 mep_grammar(ocaml Ocaml)
 mep_grammar(ocaml_interface OcamlInterface)
@@ -883,13 +893,13 @@ if(NOT DEFINED MEP_RUST_FORMAT_SOURCES)
         src/rust_format_closures.cpp src/rust_format_patterns.cpp src/rust_format_types.cpp
         src/rust_format_items.cpp src/rust_format_visitor.cpp src/rust_format_missed_spans.cpp
         src/rust_format_imports.cpp src/rust_format_reorder.cpp src/rust_format_macros.cpp
-        src/rust_format_stubs.cpp src/rust_format_parse_stubs.cpp ${MEP_RUST_PARSE_SOURCES})
-    # The stubs are __attribute__((weak)) placeholders, which MSVC has no
-    # equivalent of. Every one of them has a real definition by now, so
-    # MSVC builds simply go without them.
-    if(MSVC)
-        list(REMOVE_ITEM MEP_RUST_FORMAT_SOURCES src/rust_format_stubs.cpp src/rust_format_parse_stubs.cpp)
-    endif()
+        ${MEP_RUST_PARSE_SOURCES})
+    # src/rust_format_stubs.cpp and src/rust_format_parse_stubs.cpp (weak
+    # placeholders from the port's early days) are left out: every stub has a
+    # real definition by now, and in mep_core -- a static library -- an
+    # already-pulled stub object's weak rust::lex satisfied rust_parse's
+    # reference, so rust_lex.o was never linked and `gf` in a Rust buffer
+    # crashed the editor in the parser.
 endif()
 if(NOT DEFINED MEP_ZIG_FORMAT_SOURCES)
     # The formatter (a port of `zig fmt`'s Ast/Render.zig) over the port of
@@ -907,6 +917,21 @@ if(NOT DEFINED MEP_NIM_FORMAT_SOURCES)
 endif()
 if(NOT DEFINED MEP_RUBY_FORMAT_SOURCES)
     set(MEP_RUBY_FORMAT_SOURCES src/ruby_format.cpp)
+endif()
+if(NOT DEFINED MEP_VB_FORMAT_SOURCES)
+    set(MEP_VB_FORMAT_SOURCES src/vb_format.cpp)
+endif()
+if(NOT DEFINED MEP_PHP_FORMAT_SOURCES)
+    set(MEP_PHP_FORMAT_SOURCES src/php_format.cpp)
+endif()
+if(NOT DEFINED MEP_PERL_FORMAT_SOURCES)
+    set(MEP_PERL_FORMAT_SOURCES src/perl_format.cpp)
+endif()
+if(NOT DEFINED MEP_SWIFT_FORMAT_SOURCES)
+    set(MEP_SWIFT_FORMAT_SOURCES src/swift_format.cpp)
+endif()
+if(NOT DEFINED MEP_PASCAL_FORMAT_SOURCES)
+    set(MEP_PASCAL_FORMAT_SOURCES src/pascal_format.cpp)
 endif()
 if(NOT DEFINED MEP_APL_FORMAT_SOURCES)
     set(MEP_APL_FORMAT_SOURCES src/apl_format.cpp src/apl_lex.cpp)
@@ -1202,6 +1227,16 @@ add_library(mep_core STATIC
     ${MEP_APL_FORMAT_SOURCES}
     # mep.format_ruby: mep's own Ruby formatter.
     ${MEP_RUBY_FORMAT_SOURCES}
+    # mep.format_vb: mep's own Visual Basic formatter.
+    ${MEP_VB_FORMAT_SOURCES}
+    # mep.format_php: mep's own PHP formatter.
+    ${MEP_PHP_FORMAT_SOURCES}
+    # mep.format_perl: mep's own Perl formatter (over tree-sitter-perl).
+    ${MEP_PERL_FORMAT_SOURCES}
+    # mep.format_swift: mep's own Swift formatter.
+    ${MEP_SWIFT_FORMAT_SOURCES}
+    # mep.format_pascal: mep's own Pascal formatter.
+    ${MEP_PASCAL_FORMAT_SOURCES}
     # mep.format_nim: mep's own Nim formatter.
     ${MEP_NIM_FORMAT_SOURCES}
     # mep.format_java: mep's own Java formatter.
@@ -2800,7 +2835,7 @@ add_dependencies(tests mep-go-lsp-test)
 # mep's own Rust language server and linter: the wire half
 # (src/rust_lsp_server.cpp, also `mep-rust-lsp --lint FILE...`) over the
 # analysis half (src/rust_lsp.cpp). Same reasoning as mep-nix-lsp above.
-set(MEP_RUST_LSP_SOURCES src/rust_lsp.cpp src/rust_lsp_vocab.cpp src/rust_lsp_vocab_data.cpp ${MEP_RUST_FORMAT_SOURCES})
+set(MEP_RUST_LSP_SOURCES src/rust_lsp.cpp src/rust_lsp_index.cpp src/rust_lsp_vocab.cpp src/rust_lsp_vocab_data.cpp ${MEP_RUST_FORMAT_SOURCES})
 if(NOT EMSCRIPTEN)
     add_executable(mep-rust-lsp src/rust_lsp_server.cpp ${MEP_RUST_LSP_SOURCES})
     target_include_directories(mep-rust-lsp PRIVATE src)
@@ -2950,6 +2985,125 @@ target_compile_definitions(mep-ruby-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOU
 target_compile_options(mep-ruby-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-ruby-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-ruby-lsp-test)
+
+# mep's own Visual Basic (VB.NET) language server: the wire half
+# (src/vb_lsp_server.cpp, also `mep-vb-lsp --lint FILE...`, `--doc NAME`,
+# `--outline FILE` and `--run-project FILE`) over the analysis half
+# (src/vb_lsp.cpp: the tree-sitter-vb tree, XML doc comments, the
+# workspace/MEP_VB_PATH index) and the formatter (src/vb_format.cpp).
+set(MEP_VB_LSP_SOURCES src/vb_lsp.cpp ${MEP_VB_FORMAT_SOURCES})
+if(NOT EMSCRIPTEN)
+    add_executable(mep-vb-lsp src/vb_lsp_server.cpp ${MEP_VB_LSP_SOURCES})
+    target_include_directories(mep-vb-lsp PRIVATE src)
+    target_link_libraries(mep-vb-lsp PRIVATE tree_sitter ts_vb)
+    target_compile_options(mep-vb-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+    target_link_options(mep-vb-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
+    install(TARGETS mep-vb-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+
+add_executable(mep-vb-lsp-test EXCLUDE_FROM_ALL src/vb_lsp_test.cpp ${MEP_VB_LSP_SOURCES})
+target_include_directories(mep-vb-lsp-test PRIVATE src)
+target_link_libraries(mep-vb-lsp-test PRIVATE tree_sitter ts_vb)
+target_compile_definitions(mep-vb-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(mep-vb-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-vb-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
+add_dependencies(tests mep-vb-lsp-test)
+
+# mep's own PHP language server: the wire half (src/php_lsp_server.cpp, also
+# `mep-php-lsp --lint FILE...`, `--doc NAME [FILE]`, `--outline FILE` and
+# `--format FILE...`) over the analysis half (src/php_lsp.cpp: a token walk
+# over php_format.h's lexer for declarations and PHPDoc, the tree-sitter-php
+# tree for syntax errors, the workspace/MEP_PHP_PATH index) and the
+# formatter (src/php_format.cpp).
+set(MEP_PHP_LSP_SOURCES src/php_lsp.cpp src/php_format.cpp)
+if(NOT EMSCRIPTEN)
+    add_executable(mep-php-lsp src/php_lsp_server.cpp ${MEP_PHP_LSP_SOURCES})
+    target_include_directories(mep-php-lsp PRIVATE src)
+    target_link_libraries(mep-php-lsp PRIVATE tree_sitter ts_php)
+    target_compile_options(mep-php-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+    target_link_options(mep-php-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
+    install(TARGETS mep-php-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+
+add_executable(mep-php-lsp-test EXCLUDE_FROM_ALL src/php_lsp_test.cpp ${MEP_PHP_LSP_SOURCES})
+target_include_directories(mep-php-lsp-test PRIVATE src)
+target_link_libraries(mep-php-lsp-test PRIVATE tree_sitter ts_php)
+target_compile_definitions(mep-php-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(mep-php-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-php-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
+add_dependencies(tests mep-php-lsp-test)
+
+# mep's own Perl language server: the wire half (src/perl_lsp_server.cpp, also
+# `mep-perl-lsp --lint FILE...`, `--doc NAME [FILE]`, `--outline FILE` and
+# `--format FILE...`) over the analysis half (src/perl_lsp.cpp: the
+# tree-sitter-perl tree for declarations, POD and syntax errors, the
+# workspace/MEP_PERL_PATH index) and the formatter (src/perl_format.cpp).
+set(MEP_PERL_LSP_SOURCES src/perl_lsp.cpp ${MEP_PERL_FORMAT_SOURCES})
+if(NOT EMSCRIPTEN)
+    add_executable(mep-perl-lsp src/perl_lsp_server.cpp ${MEP_PERL_LSP_SOURCES})
+    target_include_directories(mep-perl-lsp PRIVATE src)
+    target_link_libraries(mep-perl-lsp PRIVATE tree_sitter ts_perl)
+    target_compile_options(mep-perl-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+    target_link_options(mep-perl-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
+    install(TARGETS mep-perl-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+
+add_executable(mep-perl-lsp-test EXCLUDE_FROM_ALL src/perl_lsp_test.cpp ${MEP_PERL_LSP_SOURCES})
+target_include_directories(mep-perl-lsp-test PRIVATE src)
+target_link_libraries(mep-perl-lsp-test PRIVATE tree_sitter ts_perl)
+target_compile_definitions(mep-perl-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(mep-perl-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-perl-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
+add_dependencies(tests mep-perl-lsp-test)
+
+# mep's own Swift language server: the wire half (src/swift_lsp_server.cpp, also
+# `mep-swift-lsp --lint FILE...`, `--doc NAME [FILE]`, `--outline FILE` and
+# `--format FILE...`) over the analysis half (src/swift_lsp.cpp: a token walk
+# over swift_format.h's lexer for declarations, DocC comments and locals, the
+# tree-sitter-swift tree for syntax errors, the workspace/MEP_SWIFT_PATH
+# index) and the formatter (src/swift_format.cpp).
+set(MEP_SWIFT_LSP_SOURCES src/swift_lsp.cpp ${MEP_SWIFT_FORMAT_SOURCES})
+if(NOT EMSCRIPTEN)
+    add_executable(mep-swift-lsp src/swift_lsp_server.cpp ${MEP_SWIFT_LSP_SOURCES})
+    target_include_directories(mep-swift-lsp PRIVATE src)
+    target_link_libraries(mep-swift-lsp PRIVATE tree_sitter ts_swift)
+    target_compile_options(mep-swift-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+    target_link_options(mep-swift-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
+    install(TARGETS mep-swift-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+
+add_executable(mep-swift-lsp-test EXCLUDE_FROM_ALL src/swift_lsp_test.cpp ${MEP_SWIFT_LSP_SOURCES})
+target_include_directories(mep-swift-lsp-test PRIVATE src)
+target_link_libraries(mep-swift-lsp-test PRIVATE tree_sitter ts_swift)
+target_compile_definitions(mep-swift-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(mep-swift-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-swift-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
+add_dependencies(tests mep-swift-lsp-test)
+
+# mep's own Pascal language server (Free Pascal, Delphi): the wire half
+# (src/pascal_lsp_server.cpp, also `mep-pascal-lsp --lint FILE...`, `--doc NAME
+# [FILE]`, `--outline FILE`, `--format FILE...` and `--run FILE`) over the
+# analysis half (src/pascal_lsp.cpp: a token walk over pascal_format.h's lexer
+# for declarations, XML doc comments and locals, the tree-sitter-pascal tree for
+# syntax errors and folds, the workspace/MEP_PASCAL_PATH index) and the
+# formatter (src/pascal_format.cpp).
+set(MEP_PASCAL_LSP_SOURCES src/pascal_lsp.cpp ${MEP_PASCAL_FORMAT_SOURCES})
+if(NOT EMSCRIPTEN)
+    add_executable(mep-pascal-lsp src/pascal_lsp_server.cpp ${MEP_PASCAL_LSP_SOURCES})
+    target_include_directories(mep-pascal-lsp PRIVATE src)
+    target_link_libraries(mep-pascal-lsp PRIVATE tree_sitter ts_pascal)
+    target_compile_options(mep-pascal-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+    target_link_options(mep-pascal-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
+    install(TARGETS mep-pascal-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+
+add_executable(mep-pascal-lsp-test EXCLUDE_FROM_ALL src/pascal_lsp_test.cpp ${MEP_PASCAL_LSP_SOURCES})
+target_include_directories(mep-pascal-lsp-test PRIVATE src)
+target_link_libraries(mep-pascal-lsp-test PRIVATE tree_sitter ts_pascal)
+target_compile_definitions(mep-pascal-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(mep-pascal-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-pascal-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
+add_dependencies(tests mep-pascal-lsp-test)
 
 # mep's own APL language server and linter (GNU APL and Dyalog): the wire
 # half (src/apl_lsp_server.cpp, also `mep-apl-lsp --lint FILE...` and
@@ -3454,8 +3608,8 @@ add_dependencies(tests mep-go-format-test)
 
 # The Rust formatter; `--format FILE...` prints each file formatted, for
 # tools/format_compare.py.
-# The parser's sources join here explicitly: targets without them (mep,
-# mep-rust-lsp until they link the parser) get rust_format_parse_stubs.cpp.
+# (MEP_RUST_FORMAT_SOURCES holds the parser's sources too; listing them
+# again here is harmless.)
 add_executable(mep-rust-format-test EXCLUDE_FROM_ALL src/rust_format_test.cpp ${MEP_RUST_FORMAT_SOURCES}
     ${MEP_RUST_PARSE_SOURCES})
 target_include_directories(mep-rust-format-test PRIVATE src)
@@ -3504,6 +3658,48 @@ target_compile_definitions(mep-ruby-format-test PRIVATE MEP_SOURCE_DIR="${CMAKE_
 target_compile_options(mep-ruby-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-ruby-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-ruby-format-test)
+
+# The Visual Basic formatter (lexer-based); `--format FILE...` prints each
+# file formatted.
+add_executable(mep-vb-format-test EXCLUDE_FROM_ALL src/vb_format_test.cpp ${MEP_VB_FORMAT_SOURCES})
+target_include_directories(mep-vb-format-test PRIVATE src)
+target_compile_definitions(mep-vb-format-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(mep-vb-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-vb-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
+add_dependencies(tests mep-vb-format-test)
+
+# The PHP formatter (lexer-based); `--format FILE...` prints each file
+# formatted, `--check FILE...` reports changed lines and fixed points.
+add_executable(mep-php-format-test EXCLUDE_FROM_ALL src/php_format_test.cpp ${MEP_PHP_FORMAT_SOURCES})
+target_include_directories(mep-php-format-test PRIVATE src)
+target_compile_definitions(mep-php-format-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(mep-php-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-php-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
+add_dependencies(tests mep-php-format-test)
+
+add_executable(mep-swift-format-test EXCLUDE_FROM_ALL src/swift_format_test.cpp ${MEP_SWIFT_FORMAT_SOURCES})
+target_include_directories(mep-swift-format-test PRIVATE src)
+target_compile_definitions(mep-swift-format-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(mep-swift-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-swift-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
+add_dependencies(tests mep-swift-format-test)
+
+add_executable(mep-pascal-format-test EXCLUDE_FROM_ALL src/pascal_format_test.cpp ${MEP_PASCAL_FORMAT_SOURCES})
+target_include_directories(mep-pascal-format-test PRIVATE src)
+target_compile_definitions(mep-pascal-format-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(mep-pascal-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-pascal-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
+add_dependencies(tests mep-pascal-format-test)
+
+# The Perl formatter (over tree-sitter-perl); `--format FILE...` prints each
+# file formatted, `--check FILE...` reports changed lines and fixed points.
+add_executable(mep-perl-format-test EXCLUDE_FROM_ALL src/perl_format_test.cpp ${MEP_PERL_FORMAT_SOURCES})
+target_include_directories(mep-perl-format-test PRIVATE src)
+target_link_libraries(mep-perl-format-test PRIVATE tree_sitter ts_perl)
+target_compile_definitions(mep-perl-format-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(mep-perl-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-perl-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
+add_dependencies(tests mep-perl-format-test)
 
 # The APL formatter; `--format FILE...` prints each file formatted, for
 # tools/format_compare.py.
@@ -4456,7 +4652,7 @@ if(NOT EMSCRIPTEN)
         mep-fem-movie-test mep-num-sparse-test mep-fem-test mep-html-doc-test mep-svg-raster-test
         mep-web-ladder-test mep-math-tex-test mep-org-doc-test mep-mepml-doc-test mep-mepml-format-test mep-mepml-style-test
         mep-mepml-ts-test mep-mepml-convert-test mep-org-lsp-test mep-mepml-lsp-test mep-python-lsp-test
-        mep-cpp-lsp-test mep-r-lsp-test mep-c-lsp-test mep-maxima-lsp-test mep-lisp-lsp-test mep-bash-lsp-test mep-sql-lsp-test mep-sql-format-test mep-nix-format-test mep-nix-lsp-test mep-ocaml-lsp-test mep-ocaml-format-test mep-apl-lsp-test mep-apl-format-test mep-ruby-lsp-test mep-ruby-format-test mep-cobol-lsp-test mep-cobol-format-test mep-nim-lsp-test mep-nim-format-test mep-java-lsp-test mep-java-format-test mep-kotlin-lsp-test mep-kotlin-format-test mep-zig-lsp-test mep-zig-format-test mep-rust-lsp-test mep-rust-vocab-test mep-rust-format-test mep-rust-parse-test mep-go-lsp-test mep-go-format-test mep-gap-lsp-test mep-gap-format-test mep-julia-parse-test mep-julia-lsp-test mep-julia-format-test mep-tcl-lsp-test mep-tcl-format-test mep-octave-lsp-test mep-octave-format-test mep-fish-lsp-test mep-fish-format-test mep-fortran-lsp-test mep-fortran-format-test mep-scheme-lsp-test mep-scheme-format-test mep-lua-lsp-test mep-lua-format-test mep-js-parse-test mep-js-format-test mep-js-lsp-test mep-vterm-test mep-spell-test
+        mep-cpp-lsp-test mep-r-lsp-test mep-c-lsp-test mep-maxima-lsp-test mep-lisp-lsp-test mep-bash-lsp-test mep-sql-lsp-test mep-sql-format-test mep-nix-format-test mep-nix-lsp-test mep-ocaml-lsp-test mep-ocaml-format-test mep-apl-lsp-test mep-apl-format-test mep-ruby-lsp-test mep-ruby-format-test mep-vb-lsp-test mep-vb-format-test mep-php-lsp-test mep-php-format-test mep-perl-lsp-test mep-perl-format-test mep-swift-lsp-test mep-swift-format-test mep-pascal-lsp-test mep-pascal-format-test mep-cobol-lsp-test mep-cobol-format-test mep-nim-lsp-test mep-nim-format-test mep-java-lsp-test mep-java-format-test mep-kotlin-lsp-test mep-kotlin-format-test mep-zig-lsp-test mep-zig-format-test mep-rust-lsp-test mep-rust-vocab-test mep-rust-format-test mep-rust-parse-test mep-go-lsp-test mep-go-format-test mep-gap-lsp-test mep-gap-format-test mep-julia-parse-test mep-julia-lsp-test mep-julia-format-test mep-tcl-lsp-test mep-tcl-format-test mep-octave-lsp-test mep-octave-format-test mep-fish-lsp-test mep-fish-format-test mep-fortran-lsp-test mep-fortran-format-test mep-scheme-lsp-test mep-scheme-format-test mep-lua-lsp-test mep-lua-format-test mep-js-parse-test mep-js-format-test mep-js-lsp-test mep-vterm-test mep-spell-test
         mep-indent-test mep-treesitter-test mep-python-format-test mep-python-doc-format-test mep-r-format-test mep-cpp-format-test
         mep-maxima-format-test mep-notebook-doc-test mep-sheet-view-test mep-office-rtf-test mep-workspace-test mep-git-test mep-fold-test
         mep-editor-fold-test mep-editor-reload-test mep-editor-text-object-test mep-editor-block-settings-test mep-model3d-doc-test mep-blend-import-test mep-image-procgen-test

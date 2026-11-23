@@ -37,6 +37,11 @@ stale copy from disk.
 | Ruby (=.rb=)         | *built in* -- mep's own (rubocop's default layout), nothing to install |
 | OCaml (=.ml=, =.mli=) | *built in* -- mep's own (ocamlformat's default style, margin 80), nothing to install |
 | Go (=.go=)           | *built in* -- gofmt's output, nothing to install |
+| Visual Basic (=.vb=) | *built in* -- mep's own (Visual Studio's layout), nothing to install |
+| PHP (=.php=)         | *built in* -- mep's own (PSR-12 indentation and spacing), nothing to install |
+| Perl (=.pl=, =.pm=, =.t=) | *built in* -- mep's own (indentation and trailing whitespace), nothing to install |
+| Swift (=.swift=)     | *built in* -- mep's own (indentation and operator spacing), nothing to install |
+| Rust (=.rs=)         | *built in* -- rustfmt's output, nothing to install |
 | JavaScript (=.js=, =.jsx=, =.mjs=, =.cjs=) | *built in* -- mep's own, nothing to install |
 | TypeScript (=.ts=, =.tsx=, =.mts=, =.cts=) | *built in* -- the JavaScript formatter, nothing to install |
 | APL (=.apl=, =.apls=, =.aplf=, =.aplo=, =.apln=, =.aplc=, =.apli=, =.dyalog=) | *built in* -- mep's own, nothing to install |
@@ -1797,6 +1802,170 @@ were removed).
 #+begin_src lua
 mep.format_languages.rb = {'rubocop', '--autocorrect', '--stderr', '--stdin', '{}'}
 #+end_src
+
+* The Visual Basic formatter
+
+Visual Basic (VB.NET) files get the layout Visual Studio's "pretty listing"
+gives them, from mep itself with no .NET installed. It works on the
+tokens, never moves a line break, and changes only:
+
+- indentation: four spaces (=indent= in =mep.format_languages.vb=) per
+  block -- =Namespace=, =Module=, =Class=, =Structure=, =Interface=,
+  =Enum=, =Sub=, =Function=, =Operator=, =Property= with =Get=/=Set=,
+  =Custom Event=, =If=/=ElseIf=/=Else=, =Select Case= (=Case= one level in,
+  its body one more), =For=/=For Each=/=Next= (=Next j, i= closes both),
+  =While=, =Do=/=Loop=, =Try=/=Catch=/=Finally=, =Using=, =With=,
+  =SyncLock= and multi-line lambdas; a continued line (an explicit =_=, or
+  an implicit continuation after =,= =(= ={= an operator or a LINQ clause)
+  one level in per earlier line still holding an open bracket;
+- keyword casing: =end sub= becomes =End Sub=; a member named like a
+  keyword (=r.next=) and contextual keywords used as names (=key=, =text=)
+  are left alone;
+- spacing: one space around binary operators and after commas, none inside
+  brackets, before a call's =(= or after a unary minus, =x:=1= for named
+  arguments, =<Attribute()>= without inner spaces.
+
+Comments (and their alignment), strings -- also multi-line and
+interpolated ones --, =#If=/=#Region= lines and line continuations are
+kept. The result is lexed again and must hold the same tokens as the input;
+otherwise =gf= refuses and says where, as it does for XML literals, which
+it does not format. Formatting its own output changes nothing.
+
+* The PHP formatter
+
+PHP files get PSR-12's indentation and spacing from mep itself, with no PHP
+installed. It works on the tokens, never moves a line break, and changes
+only:
+
+- indentation: four spaces (=indent= in =mep.format_languages.php=) per
+  line that opened an unclosed ={= =(= =[= or =#[=; a statement continued
+  on the next line (a method chain, a long expression, a multi-line
+  =implements= list) one level deeper; =case=/=default= one level inside a
+  =switch= and their statements one more; the alternative syntax
+  (=if (...):= ... =endif;=) like braces. A braced =namespace Foo {=
+  body is indented only when the file already indents it -- generated
+  bindings such as datamunge's keep their bodies at the left margin.
+  Arguments aligned under an opening bracket stay aligned;
+- spacing: one space around binary operators (===, ==>=, =.=, =??=,
+  =&&= ...), after commas, after =if=/=foreach=/=while=/=switch=/=catch=/
+  =match=, between the words of a declaration and after a cast; none
+  inside brackets, before a call's =(=, around =->=, =?->= and =::=, after
+  unary operators and =...=, before the =:= of a return type, a named
+  argument or a =case=, inside =declare(strict_types=1)=. Padding that
+  lines up a column of === or ==>= is kept;
+- trailing whitespace, and blank lines at the end of the file.
+
+Where PHP style is a matter of taste (=fn ()= or =fn()=, =&= and =|=, which
+are also by-reference and union-type markers) it is left as written.
+Strings, heredocs and nowdocs, comments (a block comment's lines move with
+its first line) and the text before the first =<?php= are kept. A template
+mixing PHP and HTML (=?>= ... =<?php=) is refused. The result is lexed
+again and must hold the same tokens as the input; otherwise =gf= refuses
+and says where. Formatting its own output changes nothing. On datamunge's
+47,000-line binding (36 ms) and its 31 examples it changes nothing; over
+2,400 PHP files of other projects it refused one template and every output
+was a fixed point. =mep-php-lsp= uses the same formatter for
+=textDocument/formatting=.
+
+* The Perl formatter
+
+Perl files get their indentation fixed by mep itself, with no Perl
+installed. Perl is too context-dependent to re-lex by hand, so the file is
+parsed with the tree-sitter-perl grammar that highlights it, and only the
+whitespace at the start and end of lines changes:
+
+- a statement's first line, and a line that closes a bracket, is indented
+  from the block structure: one level per enclosing block or bracket
+  opened at the end of a line, the closing =}=, =)= or =]= back at the
+  opening line's indentation;
+- a line that continues a statement (a long =print ... .= chain, =->m=
+  on its own line, arguments aligned under an open =(=) keeps its position
+  relative to the statement's first line, so hand alignment (perltidy's)
+  survives a re-indent;
+- trailing whitespace, blank lines at the end, and a missing final newline.
+
+The step is read off the file -- datamunge's examples use two columns, its
+generated binding four -- unless =indent= in =mep.format_languages.pl=
+(=pm=, =t=) sets one. POD, heredoc bodies and terminators, multi-line
+strings, regexes and =qw()= lists, formats and everything after
+=__END__=/=__DATA__= are kept byte for byte. A file that does not parse is
+refused with the line of the error, and so is a =.pl= that reads as Prolog.
+The result is parsed again and must hold the same tokens as the input;
+otherwise =gf= refuses. Formatting its own output changes nothing. On
+datamunge's 76,000-line binding (about 180 ms) and its 31 examples it
+changes nothing; over 600 modules of Perl's own library it refused ten
+(each one tree-sitter-perl does not parse) and every output was a fixed
+point. =mep-perl-lsp= uses the same formatter for
+=textDocument/formatting=.
+
+* The Swift formatter
+
+Swift files get their indentation and spacing fixed by mep itself, with no
+Swift toolchain installed. It works on the tokens, never moves a line
+break, and changes only:
+
+- indentation: four spaces (=indent= in =mep.format_languages.swift=) per
+  line that opened an unclosed ={= =(= or =[=; =case= and =default= at the
+  level of their =switch= and their statements one deeper (Xcode's and
+  swift-format's layout); a statement continued on the next line (a line
+  ending in a binary operator, =,= or =:=, or the next line starting with
+  one or with a =.member= chain) one level deeper, and the body of a ={=
+  that ends a multi-line =if=/=guard= condition back at the statement's
+  level; each branch of =#if= ... =#else= ... =#endif= from the brackets
+  open at its =#if=. Arguments aligned under an opening bracket stay
+  aligned;
+- spacing: one space around a binary operator written with no space on
+  either side (=a+b=, =x=1=, =(Int)->Int=), after a comma and a =:= written
+  against the next word (=x:Int=), before a ={= written against the
+  previous token, between =}= and =else=; none before a comma, after =(=
+  or =[= or before =)= =]=; other runs of blanks collapsed to one, except
+  before a trailing comment;
+- trailing whitespace, and blank lines at the end of the file.
+
+Swift reads an operator's role from the whitespace around it (=a - b= and
+=a-b= are binary, =a -b= a prefix minus), so an operator with space on only
+one side is never touched, and the result is checked: every operator must
+keep its role. Strings (multi-line, raw and interpolated ones too), regex
+literals, comments and =#if= lines are kept; a multi-line string's lines
+move with its first line, its closing delimiter with them, so its value
+does not change. An unterminated string or comment, or unbalanced brackets,
+is refused with the line, and the result is lexed again and must hold the
+same tokens as the input; otherwise =gf= refuses. Formatting its own
+output changes nothing. On datamunge's 62,000-line binding (about 50 ms)
+and its 31 examples it changes nothing; over the 1,558 Swift files of the
+Swift 5.10 sources it refused one (a deliberate syntax-error test) and
+every output was a fixed point. =mep-swift-lsp= uses the same formatter for
+=textDocument/formatting=.
+
+* The Rust formatter
+
+Rust files are laid out the way rustfmt (1.97's, default options) lays
+them out, by mep itself, with no Rust toolchain installed: a port of
+rustfmt over a port of rustc's parser. On datamunge's 36 =.rs= files,
+including an 84,000-line generated =lib.rs= (formatted in under half a
+second), its output is byte for byte rustfmt's, and formatting it again
+changes nothing.
+
+In a =.rs= buffer it follows the crate: the =edition= of the nearest
+=Cargo.toml= (=edition.workspace = true= followed to the workspace), and
+the nearest =rustfmt.toml= or =.rustfmt.toml= above the file, up to the
+checkout's root -- its =max_width=, =tab_spaces= and =edition=. Without
+one, the width is =mep.format_languages.rs.width= (100, rustfmt's
+default). A file that does not parse is left alone, and =gf= says where
+the error is. The output is lexed again and must hold the input's tokens.
+
+mep's Rust language server formats the same way (see
+[[file:rust-lsp.html][The Rust language server]]), as does =mep-rust-lsp
+--format FILE...=.
+
+** Using rustfmt instead
+
+#+begin_src lua
+mep.format_languages.rs = {'rustfmt', '--edition', '2021'}
+#+end_src
+
+rustfmt reads the buffer on stdin and writes the result to stdout; it
+looks for =rustfmt.toml= from mep's working directory, not from the file.
 
 * The OCaml formatter
 

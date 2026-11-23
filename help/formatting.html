@@ -43,6 +43,11 @@ stale copy from disk.</p>
 <tr><td>Ruby (<code>.rb</code>)</td><td><b>built in</b> -- mep's own (rubocop's default layout), nothing to install</td></tr>
 <tr><td>OCaml (<code>.ml</code>, <code>.mli</code>)</td><td><b>built in</b> -- mep's own (ocamlformat's default style, margin 80), nothing to install</td></tr>
 <tr><td>Go (<code>.go</code>)</td><td><b>built in</b> -- gofmt's output, nothing to install</td></tr>
+<tr><td>Visual Basic (<code>.vb</code>)</td><td><b>built in</b> -- mep's own (Visual Studio's layout), nothing to install</td></tr>
+<tr><td>PHP (<code>.php</code>)</td><td><b>built in</b> -- mep's own (PSR-12 indentation and spacing), nothing to install</td></tr>
+<tr><td>Perl (<code>.pl</code>, <code>.pm</code>, <code>.t</code>)</td><td><b>built in</b> -- mep's own (indentation and trailing whitespace), nothing to install</td></tr>
+<tr><td>Swift (<code>.swift</code>)</td><td><b>built in</b> -- mep's own (indentation and operator spacing), nothing to install</td></tr>
+<tr><td>Rust (<code>.rs</code>)</td><td><b>built in</b> -- rustfmt's output, nothing to install</td></tr>
 <tr><td>JavaScript (<code>.js</code>, <code>.jsx</code>, <code>.mjs</code>, <code>.cjs</code>)</td><td><b>built in</b> -- mep's own, nothing to install</td></tr>
 <tr><td>TypeScript (<code>.ts</code>, <code>.tsx</code>, <code>.mts</code>, <code>.cts</code>)</td><td><b>built in</b> -- the JavaScript formatter, nothing to install</td></tr>
 <tr><td>APL (<code>.apl</code>, <code>.apls</code>, <code>.aplf</code>, <code>.aplo</code>, <code>.apln</code>, <code>.aplc</code>, <code>.apli</code>, <code>.dyalog</code>)</td><td><b>built in</b> -- mep's own, nothing to install</td></tr>
@@ -1207,30 +1212,30 @@ the buffer alone.</p>
 <p>Ruby files get the community layout -- what rubocop's and standardrb's
 default <code>Layout</code> cops ask for -- from mep itself, with no Ruby installed.
 It works on the tree-sitter-ruby syntax tree and changes only whitespace:</p>
-<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">ruby</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="ruby">module Shapes
-    class Circle&lt;Shape
-        def initialize(r,scale=1, unit:"cm")
-            @r=r*scale
-            @unit = unit
-        end
-        def area
-            Math::PI*@r**2
-        end
-    end
-end</code></pre></div>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">ruby</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="ruby"><span class="tok-purple">module</span> <span class="tok-blue">Shapes</span>
+    <span class="tok-purple">class</span> <span class="tok-blue">Circle</span>&lt;<span class="tok-blue">Shape</span>
+        <span class="tok-purple">def</span> <span class="tok-blue">initialize</span>(<span class="tok-red">r</span>,<span class="tok-red">scale</span>=<span class="tok-cyan">1</span>, <span class="tok-red">unit</span>:<span class="tok-green">"cm"</span>)
+            @r=<span class="tok-blue">r</span>*<span class="tok-blue">scale</span>
+            @unit = <span class="tok-blue">unit</span>
+        <span class="tok-purple">end</span>
+        <span class="tok-purple">def</span> <span class="tok-blue">area</span>
+            <span class="tok-blue">Math</span>::<span class="tok-cyan">PI</span>*@r**<span class="tok-cyan">2</span>
+        <span class="tok-purple">end</span>
+    <span class="tok-purple">end</span>
+<span class="tok-purple">end</span></code></pre></div>
 <p>becomes</p>
-<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">ruby</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="ruby">module Shapes
-  class Circle &lt; Shape
-    def initialize(r, scale = 1, unit: "cm")
-      @r = r * scale
-      @unit = unit
-    end
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">ruby</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="ruby"><span class="tok-purple">module</span> <span class="tok-blue">Shapes</span>
+  <span class="tok-purple">class</span> <span class="tok-blue">Circle</span> &lt; <span class="tok-blue">Shape</span>
+    <span class="tok-purple">def</span> <span class="tok-blue">initialize</span>(<span class="tok-red">r</span>, <span class="tok-red">scale</span> = <span class="tok-cyan">1</span>, <span class="tok-red">unit</span>: <span class="tok-green">"cm"</span>)
+      @r = <span class="tok-blue">r</span> * <span class="tok-blue">scale</span>
+      @unit = <span class="tok-blue">unit</span>
+    <span class="tok-purple">end</span>
 
-    def area
-      Math::PI * @r**2
-    end
-  end
-end</code></pre></div>
+    <span class="tok-purple">def</span> <span class="tok-blue">area</span>
+      <span class="tok-blue">Math</span>::<span class="tok-cyan">PI</span> * @r**<span class="tok-cyan">2</span>
+    <span class="tok-purple">end</span>
+  <span class="tok-purple">end</span>
+<span class="tok-purple">end</span></code></pre></div>
 <ul>
 <li><b>Indentation</b>: two spaces per level -- modules, classes, methods, blocks, <code>if=/=unless=/=case=/=while=/=begin</code>, and brackets whose contents start on the next line. <code>else</code>, <code>elsif</code>, <code>when</code>, <code>in</code>, <code>rescue</code>, <code>ensure</code> and the closing <code>end</code> or bracket line up with the line that opened them. <code>x = if ...</code> keeps its <code>end</code> under <code>if</code> when it already was there (rubocop's default) or under <code>x</code> (standardrb's). A line that continues an expression -- a method chain, arguments aligned under the first one, a condition split after <code>&amp;&amp;</code> -- keeps its offset from the line the expression starts on.</li>
 <li><b>Spacing</b>: one space around binary and assignment operators and <code>&lt;</code> in <code>class A &lt; B</code>, after commas, after <code>key:</code>, before a block's <code>{</code> and inside its braces (<code>{ |x| x }</code>); none before a comma or inside parentheses and brackets. <code>**</code> and ranges are left tight. Extra spaces that align a column of <code>=</code> or trailing comments stay. <code>a -b</code> (a space before an operator but none after) is left exactly as written, because Ruby may read it as <code>a(-b)</code>.</li>
@@ -1250,32 +1255,133 @@ were removed).</p>
 <p><code>mep-ruby-lsp</code> uses the same formatter for <code>textDocument/formatting</code>.</p>
 <h2>Using rubocop instead</h2>
 <div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">lua</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="lua"><span class="tok-cyan">mep</span>.format_languages.rb = <span class="tok-blue">{</span><span class="tok-green">'rubocop'</span>, <span class="tok-green">'--autocorrect'</span>, <span class="tok-green">'--stderr'</span>, <span class="tok-green">'--stdin'</span>, <span class="tok-green">'{}'</span><span class="tok-blue">}</span></code></pre></div>
+<h1>The Visual Basic formatter</h1>
+<p>Visual Basic (VB.NET) files get the layout Visual Studio's "pretty listing"
+gives them, from mep itself with no .NET installed. It works on the
+tokens, never moves a line break, and changes only:</p>
+<ul>
+<li>indentation: four spaces (<code>indent</code> in <code>mep.format_languages.vb</code>) per block -- <code>Namespace</code>, <code>Module</code>, <code>Class</code>, <code>Structure</code>, <code>Interface</code>, <code>Enum</code>, <code>Sub</code>, <code>Function</code>, <code>Operator</code>, <code>Property</code> with <code>Get=/=Set</code>, <code>Custom Event</code>, <code>If=/=ElseIf=/=Else</code>, <code>Select Case</code> (<code>Case</code> one level in, its body one more), <code>For=/=For Each=/=Next</code> (<code>Next j, i</code> closes both), <code>While</code>, <code>Do=/=Loop</code>, <code>Try=/=Catch=/=Finally</code>, <code>Using</code>, <code>With</code>, <code>SyncLock</code> and multi-line lambdas; a continued line (an explicit <code>_</code>, or an implicit continuation after =,= <code>(</code> <code>{</code> an operator or a LINQ clause) one level in per earlier line still holding an open bracket;</li>
+<li>keyword casing: <code>end sub</code> becomes <code>End Sub</code>; a member named like a keyword (<code>r.next</code>) and contextual keywords used as names (<code>key</code>, <code>text</code>) are left alone;</li>
+<li>spacing: one space around binary operators and after commas, none inside brackets, before a call's <code>(</code> or after a unary minus, <code>x:=1</code> for named arguments, <code>&lt;Attribute()&gt;</code> without inner spaces.</li>
+</ul>
+<p>Comments (and their alignment), strings -- also multi-line and
+interpolated ones --, <code>#If=/=#Region</code> lines and line continuations are
+kept. The result is lexed again and must hold the same tokens as the input;
+otherwise <code>gf</code> refuses and says where, as it does for XML literals, which
+it does not format. Formatting its own output changes nothing.</p>
+<h1>The PHP formatter</h1>
+<p>PHP files get PSR-12's indentation and spacing from mep itself, with no PHP
+installed. It works on the tokens, never moves a line break, and changes
+only:</p>
+<ul>
+<li>indentation: four spaces (<code>indent</code> in <code>mep.format_languages.php</code>) per line that opened an unclosed <code>{</code> <code>(</code> <code>[</code> or <code>#[</code>; a statement continued on the next line (a method chain, a long expression, a multi-line <code>implements</code> list) one level deeper; <code>case=/=default</code> one level inside a <code>switch</code> and their statements one more; the alternative syntax (<code>if (...):</code> ... <code>endif;</code>) like braces. A braced <code>namespace Foo {</code> body is indented only when the file already indents it -- generated bindings such as datamunge's keep their bodies at the left margin. Arguments aligned under an opening bracket stay aligned;</li>
+<li>spacing: one space around binary operators (<code>=</code>, <code>=&gt;</code>, <code>.</code>, <code>??</code>, <code>&amp;&amp;</code> ...), after commas, after =if=/=foreach=/=while=/=switch=/=catch=/ <code>match</code>, between the words of a declaration and after a cast; none inside brackets, before a call's <code>(</code>, around <code>-&gt;</code>, <code>?-&gt;</code> and <code>::</code>, after unary operators and <code>...</code>, before the <code>:</code> of a return type, a named argument or a <code>case</code>, inside <code>declare(strict_types=1)</code>. Padding that lines up a column of <code>=</code> or <code>=&gt;</code> is kept;</li>
+<li>trailing whitespace, and blank lines at the end of the file.</li>
+</ul>
+<p>Where PHP style is a matter of taste (<code>fn ()</code> or <code>fn()</code>, <code>&amp;</code> and <code>|</code>, which
+are also by-reference and union-type markers) it is left as written.
+Strings, heredocs and nowdocs, comments (a block comment's lines move with
+its first line) and the text before the first <code>&lt;?php</code> are kept. A template
+mixing PHP and HTML (<code>?&gt;</code> ... <code>&lt;?php</code>) is refused. The result is lexed
+again and must hold the same tokens as the input; otherwise <code>gf</code> refuses
+and says where. Formatting its own output changes nothing. On datamunge's
+47,000-line binding (36 ms) and its 31 examples it changes nothing; over
+2,400 PHP files of other projects it refused one template and every output
+was a fixed point. <code>mep-php-lsp</code> uses the same formatter for
+<code>textDocument/formatting</code>.</p>
+<h1>The Perl formatter</h1>
+<p>Perl files get their indentation fixed by mep itself, with no Perl
+installed. Perl is too context-dependent to re-lex by hand, so the file is
+parsed with the tree-sitter-perl grammar that highlights it, and only the
+whitespace at the start and end of lines changes:</p>
+<ul>
+<li>a statement's first line, and a line that closes a bracket, is indented from the block structure: one level per enclosing block or bracket opened at the end of a line, the closing <code>}</code>, <code>)</code> or <code>]</code> back at the opening line's indentation;</li>
+<li>a line that continues a statement (a long <code>print ... .</code> chain, <code>-&gt;m</code> on its own line, arguments aligned under an open <code>(</code>) keeps its position relative to the statement's first line, so hand alignment (perltidy's) survives a re-indent;</li>
+<li>trailing whitespace, blank lines at the end, and a missing final newline.</li>
+</ul>
+<p>The step is read off the file -- datamunge's examples use two columns, its
+generated binding four -- unless <code>indent</code> in <code>mep.format_languages.pl</code>
+(<code>pm</code>, <code>t</code>) sets one. POD, heredoc bodies and terminators, multi-line
+strings, regexes and <code>qw()</code> lists, formats and everything after
+<code>__END__=/=__DATA__</code> are kept byte for byte. A file that does not parse is
+refused with the line of the error, and so is a <code>.pl</code> that reads as Prolog.
+The result is parsed again and must hold the same tokens as the input;
+otherwise <code>gf</code> refuses. Formatting its own output changes nothing. On
+datamunge's 76,000-line binding (about 180 ms) and its 31 examples it
+changes nothing; over 600 modules of Perl's own library it refused ten
+(each one tree-sitter-perl does not parse) and every output was a fixed
+point. <code>mep-perl-lsp</code> uses the same formatter for
+<code>textDocument/formatting</code>.</p>
+<h1>The Swift formatter</h1>
+<p>Swift files get their indentation and spacing fixed by mep itself, with no
+Swift toolchain installed. It works on the tokens, never moves a line
+break, and changes only:</p>
+<ul>
+<li>indentation: four spaces (<code>indent</code> in <code>mep.format_languages.swift</code>) per line that opened an unclosed <code>{</code> <code>(</code> or <code>[</code>; <code>case</code> and <code>default</code> at the level of their <code>switch</code> and their statements one deeper (Xcode's and swift-format's layout); a statement continued on the next line (a line ending in a binary operator, =,= or <code>:</code>, or the next line starting with one or with a <code>.member</code> chain) one level deeper, and the body of a <code>{</code> that ends a multi-line <code>if=/=guard</code> condition back at the statement's level; each branch of <code>#if</code> ... <code>#else</code> ... <code>#endif</code> from the brackets open at its <code>#if</code>. Arguments aligned under an opening bracket stay aligned;</li>
+<li>spacing: one space around a binary operator written with no space on either side (<code>a+b</code>, <code>x=1</code>, <code>(Int)-&gt;Int</code>), after a comma and a <code>:</code> written against the next word (<code>x:Int</code>), before a <code>{</code> written against the previous token, between <code>}</code> and <code>else</code>; none before a comma, after <code>(</code> or <code>[</code> or before <code>)</code> <code>]</code>; other runs of blanks collapsed to one, except before a trailing comment;</li>
+<li>trailing whitespace, and blank lines at the end of the file.</li>
+</ul>
+<p>Swift reads an operator's role from the whitespace around it (<code>a - b</code> and
+<code>a-b</code> are binary, <code>a -b</code> a prefix minus), so an operator with space on only
+one side is never touched, and the result is checked: every operator must
+keep its role. Strings (multi-line, raw and interpolated ones too), regex
+literals, comments and <code>#if</code> lines are kept; a multi-line string's lines
+move with its first line, its closing delimiter with them, so its value
+does not change. An unterminated string or comment, or unbalanced brackets,
+is refused with the line, and the result is lexed again and must hold the
+same tokens as the input; otherwise <code>gf</code> refuses. Formatting its own
+output changes nothing. On datamunge's 62,000-line binding (about 50 ms)
+and its 31 examples it changes nothing; over the 1,558 Swift files of the
+Swift 5.10 sources it refused one (a deliberate syntax-error test) and
+every output was a fixed point. <code>mep-swift-lsp</code> uses the same formatter for
+<code>textDocument/formatting</code>.</p>
+<h1>The Rust formatter</h1>
+<p>Rust files are laid out the way rustfmt (1.97's, default options) lays
+them out, by mep itself, with no Rust toolchain installed: a port of
+rustfmt over a port of rustc's parser. On datamunge's 36 <code>.rs</code> files,
+including an 84,000-line generated <code>lib.rs</code> (formatted in under half a
+second), its output is byte for byte rustfmt's, and formatting it again
+changes nothing.</p>
+<p>In a <code>.rs</code> buffer it follows the crate: the <code>edition</code> of the nearest
+<code>Cargo.toml</code> (<code>edition.workspace = true</code> followed to the workspace), and
+the nearest <code>rustfmt.toml</code> or <code>.rustfmt.toml</code> above the file, up to the
+checkout's root -- its <code>max_width</code>, <code>tab_spaces</code> and <code>edition</code>. Without
+one, the width is <code>mep.format_languages.rs.width</code> (100, rustfmt's
+default). A file that does not parse is left alone, and <code>gf</code> says where
+the error is. The output is lexed again and must hold the input's tokens.</p>
+<p>mep's Rust language server formats the same way (see
+<a href="rust-lsp.html">The Rust language server</a>), as does =mep-rust-lsp
+--format FILE...=.</p>
+<h2>Using rustfmt instead</h2>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">lua</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="lua"><span class="tok-cyan">mep</span>.format_languages.rs = <span class="tok-blue">{</span><span class="tok-green">'rustfmt'</span>, <span class="tok-green">'--edition'</span>, <span class="tok-green">'2021'</span><span class="tok-blue">}</span></code></pre></div>
+<p>rustfmt reads the buffer on stdin and writes the result to stdout; it
+looks for <code>rustfmt.toml</code> from mep's working directory, not from the file.</p>
 <h1>The OCaml formatter</h1>
 <p>OCaml files (<code>.ml</code> and <code>.mli</code>) are laid out the way ocamlformat's default
 profile lays them out, by mep itself, with no OCaml or opam installed:</p>
-<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">ocaml</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="ocaml">let rec fact n = if n&lt;=1 then 1 else n*fact (n-1)
-let describe = function
-| [] -&gt; "empty"
-| [x] -&gt; "one: "^string_of_int x
-| _ -&gt; "many"
-module Shape = struct
-type t = Circle of float | Square of float
-let area s = match s with
-| Circle r -&gt; 3.14*.r*.r
-| Square a -&gt; a*.a
-end</code></pre></div>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">ocaml</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="ocaml"><span class="tok-purple">let</span> <span class="tok-purple">rec</span> <span class="tok-blue">fact</span> <span class="tok-red">n</span> = <span class="tok-purple">if</span> n&lt;=<span class="tok-cyan">1</span> <span class="tok-purple">then</span> <span class="tok-cyan">1</span> <span class="tok-purple">else</span> n*<span class="tok-blue">fact</span> (n-<span class="tok-cyan">1</span>)
+<span class="tok-purple">let</span> <span class="tok-blue">describe</span> = <span class="tok-purple">function</span>
+| [] -&gt; <span class="tok-green">"empty"</span>
+| [<span class="tok-red">x</span>] -&gt; <span class="tok-green">"one: "</span>^<span class="tok-blue">string_of_int</span> x
+| _ -&gt; <span class="tok-green">"many"</span>
+<span class="tok-purple">module</span> <span class="tok-orange">Shape</span> = <span class="tok-purple">struct</span>
+<span class="tok-purple">type</span> <span class="tok-orange">t</span> = <span class="tok-blue">Circle</span> <span class="tok-purple">of</span> <span class="tok-orange">float</span> | <span class="tok-blue">Square</span> <span class="tok-purple">of</span> <span class="tok-orange">float</span>
+<span class="tok-purple">let</span> <span class="tok-blue">area</span> <span class="tok-red">s</span> = <span class="tok-purple">match</span> s <span class="tok-purple">with</span>
+| <span class="tok-blue">Circle</span> <span class="tok-red">r</span> -&gt; <span class="tok-cyan">3.14</span>*.r*.r
+| <span class="tok-blue">Square</span> <span class="tok-red">a</span> -&gt; a*.a
+<span class="tok-purple">end</span></code></pre></div>
 <p>becomes</p>
-<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">ocaml</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="ocaml">let rec fact n = if n &lt;= 1 then 1 else n * fact (n - 1)
-let describe = function
-  | [] -&gt; "empty"
-  | [ x ] -&gt; "one: " ^ string_of_int x
-  | _ -&gt; "many"
-module Shape = struct
-  type t = Circle of float | Square of float
-  let area s = match s with
-    | Circle r -&gt; 3.14 *. r *. r
-    | Square a -&gt; a *. a
-end</code></pre></div>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">ocaml</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="ocaml"><span class="tok-purple">let</span> <span class="tok-purple">rec</span> <span class="tok-blue">fact</span> <span class="tok-red">n</span> = <span class="tok-purple">if</span> n &lt;= <span class="tok-cyan">1</span> <span class="tok-purple">then</span> <span class="tok-cyan">1</span> <span class="tok-purple">else</span> n * <span class="tok-blue">fact</span> (n - <span class="tok-cyan">1</span>)
+<span class="tok-purple">let</span> <span class="tok-blue">describe</span> = <span class="tok-purple">function</span>
+  | [] -&gt; <span class="tok-green">"empty"</span>
+  | [ <span class="tok-red">x</span> ] -&gt; <span class="tok-green">"one: "</span> ^ <span class="tok-blue">string_of_int</span> x
+  | _ -&gt; <span class="tok-green">"many"</span>
+<span class="tok-purple">module</span> <span class="tok-orange">Shape</span> = <span class="tok-purple">struct</span>
+  <span class="tok-purple">type</span> <span class="tok-orange">t</span> = <span class="tok-blue">Circle</span> <span class="tok-purple">of</span> <span class="tok-orange">float</span> | <span class="tok-blue">Square</span> <span class="tok-purple">of</span> <span class="tok-orange">float</span>
+  <span class="tok-purple">let</span> <span class="tok-blue">area</span> <span class="tok-red">s</span> = <span class="tok-purple">match</span> s <span class="tok-purple">with</span>
+    | <span class="tok-blue">Circle</span> <span class="tok-red">r</span> -&gt; <span class="tok-cyan">3.14</span> *. r *. r
+    | <span class="tok-blue">Square</span> <span class="tok-red">a</span> -&gt; a *. a
+<span class="tok-purple">end</span></code></pre></div>
 <ul>
 <li><b>Indentation</b>: two columns per level. <code>struct</code>, <code>sig</code>, <code>begin</code>, <code>object</code> and bracket contents go two in and their <code>end</code> or closer back out; a <code>let ... in</code> body stays at the <code>let</code>'s column; match and <code>function</code> arms line up with their <code>match</code> (or two in from the <code>let</code> that holds them), and an arm's body on its own line goes four in from its <code>|</code>; <code>then</code> and <code>else</code> go under their <code>if</code>; a binding's body on the next line goes two in; a doc comment keeps its place with the item.</li>
 <li><b>Spacing</b>: one space around binary operators (<code>+</code>, <code>*.</code>, <code>^</code>, <code>|&gt;</code>, <code>::</code>, <code>=</code>, <code>-&gt;</code> ...) and after =,= and <code>;</code>, none before them; <code>x:int</code> labels and <code>~f:</code> arguments stay tight; one space inside <code>[ ]</code>, <code>[| |]</code>, <code>{ }</code> and <code>{&lt; &gt;}</code>. Runs of spaces collapse to one, except the gap before a trailing comment.</li>

@@ -1,0 +1,125 @@
+=========
+operators
+=========
+
+Module M
+    Sub S()
+        x = a + b * c ^ 2 & "s" Mod 3
+        y = Not a AndAlso b OrElse c Xor d
+        z = TypeOf o Is String
+    End Sub
+End Module
+
+---
+
+(source_file
+  (module_block name: (identifier) body: (type_body
+      (method_block name: (identifier) parameters: (parameter_list) body: (block
+          (assignment_statement left: (identifier) right: (binary_expression left: (binary_expression left: (identifier) right: (binary_expression left: (identifier) right: (binary_expression left: (identifier) right: (integer_literal)))) right: (binary_expression left: (string_literal) right: (integer_literal))))
+          (assignment_statement left: (identifier) right: (binary_expression left: (binary_expression left: (binary_expression left: (unary_expression operand: (identifier)) right: (identifier)) right: (identifier)) right: (identifier)))
+          (assignment_statement left: (identifier) right: (typeof_expression value: (identifier) type: (primitive_type))))))))
+
+=======================
+calls casts and lambdas
+=======================
+
+Module M
+    Sub S()
+        F(1, , name:=2)
+        x = CType(o, Integer) + CInt("1")
+        y = Rosetta.Cast(Of Double)(v)
+        f = Function(n) n * 2
+        g = Sub(m) Console.WriteLine(m)
+        t = If(a, b, c)
+    End Sub
+End Module
+
+---
+
+(source_file
+  (module_block name: (identifier) body: (type_body
+      (method_block name: (identifier) parameters: (parameter_list) body: (block
+          (expression_statement
+            (invocation function: (identifier) arguments: (argument_list
+                (argument
+                  (integer_literal))
+                (argument name: (identifier) value: (integer_literal)))))
+          (assignment_statement left: (identifier) right: (binary_expression left: (cast_expression value: (identifier) type: (primitive_type)) right: (cast_expression value: (string_literal))))
+          (assignment_statement left: (identifier) right: (invocation function: (generic_name name: (member_access object: (identifier) member: (identifier)) type_arguments: (type_argument_list
+                  (primitive_type))) arguments: (argument_list
+                (argument
+                  (identifier)))))
+          (assignment_statement left: (identifier) right: (lambda_expression parameters: (parameter_list
+                (parameter name: (identifier))) body: (binary_expression left: (identifier) right: (integer_literal))))
+          (assignment_statement left: (identifier) right: (lambda_expression parameters: (parameter_list
+                (parameter name: (identifier))) body: (expression_statement
+                (invocation function: (member_access object: (identifier) member: (identifier)) arguments: (argument_list
+                    (argument
+                      (identifier)))))))
+          (assignment_statement left: (identifier) right: (ternary_expression
+              (identifier)
+              (identifier)
+              (identifier))))))))
+
+========
+literals
+========
+
+Module M
+    Sub S()
+        x = {1, &HFF, 1.5D, "a"c, "q""q", #1/2/2003#, True, Nothing}
+        s = $"{x} and {y:F2}"
+        p = (1, "one")
+        o = New With {.Name = "n", Key .Id = 1}
+    End Sub
+End Module
+
+---
+
+(source_file
+  (module_block name: (identifier) body: (type_body
+      (method_block name: (identifier) parameters: (parameter_list) body: (block
+          (assignment_statement left: (identifier) right: (collection_initializer
+              (integer_literal)
+              (integer_literal)
+              (float_literal)
+              (character_literal)
+              (string_literal)
+              (date_literal)
+              (boolean_literal)
+              (nothing)))
+          (assignment_statement left: (identifier) right: (interpolated_string))
+          (assignment_statement left: (identifier) right: (tuple_expression
+              (integer_literal)
+              (string_literal)))
+          (assignment_statement left: (identifier) right: (new_expression
+              (object_initializer
+                (field_initializer name: (identifier) value: (string_literal))
+                (field_initializer name: (identifier) value: (integer_literal))))))))))
+
+=====
+query
+=====
+
+Module M
+    Sub S()
+        Dim q = From x In xs
+                Where x > 1
+                Select x
+        Dim n = 1
+    End Sub
+End Module
+
+---
+
+(source_file
+  (module_block name: (identifier) body: (type_body
+      (method_block name: (identifier) parameters: (parameter_list) body: (block
+          (local_declaration
+            (variable_declarator name: (identifier) value: (query_expression
+                (from_clause name: (identifier)
+                  (identifier))
+                (binary_expression left: (identifier) right: (integer_literal))
+                (identifier))))
+          (local_declaration
+            (variable_declarator name: (identifier) value: (integer_literal))))))))

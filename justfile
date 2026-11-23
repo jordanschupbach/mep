@@ -272,6 +272,16 @@ zig-grammar: (grammar-generate "zig")
 julia-grammar: (grammar-generate "julia")
 # Regenerate the Ruby grammar (tree-sitter-ruby 0.23.1, vendored).
 ruby-grammar: (grammar-generate "ruby")
+# Regenerate the Visual Basic grammar (VB.NET; mep's own).
+vb-grammar: (grammar-generate "vb")
+# Regenerate the PHP grammar (tree-sitter-php 0.24.2, vendored; its `php` dialect).
+php-grammar: (grammar-generate "php")
+# Regenerate the Perl grammar (tree-sitter-perl 2.1.2, vendored).
+perl-grammar: (grammar-generate "perl")
+# Regenerate the Swift grammar (tree-sitter-swift 0.7.4, vendored).
+swift-grammar: (grammar-generate "swift")
+# Regenerate the Pascal grammar (tree-sitter-pascal 0.10.3, vendored).
+pascal-grammar: (grammar-generate "pascal")
 # Regenerate the OCaml grammars (tree-sitter-ocaml 0.26.0, vendored): .ml and .mli.
 ocaml-grammar: (grammar-generate "ocaml") (grammar-generate "ocaml_interface")
 ocaml_interface-grammar: (grammar-generate "ocaml_interface")
@@ -833,7 +843,7 @@ test: build-native
     ./{{native_build_dir}}/mep-check-help {{native_build_dir}}/mep --strict
     echo "== deps-audit"
     scripts/deps-audit.sh {{native_build_dir}}/mep
-    targets=(mep-test-runner-test mep-job-test mep-project-search-test mep-cad-math-test mep-cad-predicates-test mep-cad-nurbs-test mep-cad-curve-test mep-cad-surface-test mep-cad-mass-test mep-cad-topology-test mep-cad-intersect-test mep-cad-boolean-test mep-cad-sketch-test mep-cad-feature-test mep-cad-modify-test mep-cad-pattern-test mep-cad-assembly-test mep-cad-doc-test mep-cad-step-test mep-cad-exchange-test mep-fem-mesh-test mep-fem-movie-test mep-num-sparse-test mep-fem-test mep-html-doc-test mep-svg-raster-test mep-web-ladder-test mep-math-tex-test mep-org-doc-test mep-mepml-doc-test mep-mepml-style-test mep-mepml-ts-test mep-org-ts-test mep-ts-corpus-test mep-mepml-convert-test mep-org-lsp-test mep-mepml-lsp-test mep-python-lsp-test mep-cpp-lsp-test mep-r-lsp-test mep-c-lsp-test mep-maxima-lsp-test mep-lisp-lsp-test mep-bash-lsp-test mep-clojure-lsp-test mep-crystal-lsp-test mep-csharp-lsp-test mep-sql-lsp-test mep-nix-lsp-test mep-ocaml-lsp-test mep-ocaml-format-test mep-apl-lsp-test mep-apl-format-test mep-ruby-lsp-test mep-ruby-format-test mep-cobol-lsp-test mep-cobol-format-test mep-nim-lsp-test mep-nim-format-test mep-java-lsp-test mep-java-format-test mep-kotlin-lsp-test mep-kotlin-format-test mep-zig-lsp-test mep-zig-format-test mep-rust-lsp-test mep-rust-vocab-test mep-rust-format-test mep-rust-parse-test mep-go-lsp-test mep-go-format-test mep-gap-lsp-test mep-gap-format-test mep-julia-parse-test mep-julia-lsp-test mep-julia-format-test mep-tcl-lsp-test mep-tcl-format-test mep-octave-lsp-test mep-octave-format-test mep-fish-lsp-test mep-fish-format-test mep-fortran-lsp-test mep-fortran-format-test mep-scheme-lsp-test mep-scheme-format-test mep-lua-lsp-test mep-lua-format-test mep-js-lsp-test mep-vterm-test mep-spell-test mep-indent-test mep-treesitter-test mep-python-format-test mep-r-format-test mep-cpp-format-test mep-maxima-format-test mep-bash-format-test mep-clojure-format-test mep-crystal-format-test mep-csharp-format-test mep-sql-format-test mep-nix-format-test mep-c-format-test mep-lisp-format-test mep-notebook-doc-test mep-sheet-view-test mep-office-rtf-test mep-workspace-test mep-git-test mep-fold-test mep-editor-fold-test mep-editor-reload-test mep-model3d-doc-test mep-blend-import-test mep-image-procgen-test mep-jpeg-codec-test mep-ccitt-codec-test mep-text-diff-test mep-pdf-object-test mep-pdf-xref-test mep-pdf-crypt-test mep-pdf-filters-test mep-pdf-document-test mep-pdf-outline-test mep-pdf-links-test mep-pdf-annots-test mep-pdf-writer-test mep-rasterizer-test mep-pdf-content-test mep-cff-test mep-type1-test mep-pdf-encodings-test mep-pdf-font-test mep-pdf-text-test mep-theme-recolor-test mep-text-quality-test mep-mov-container-test mep-youtube-player-test mep-collab-crdt-test mep-collab-session-test)
+    targets=(mep-test-runner-test mep-job-test mep-project-search-test mep-cad-math-test mep-cad-predicates-test mep-cad-nurbs-test mep-cad-curve-test mep-cad-surface-test mep-cad-mass-test mep-cad-topology-test mep-cad-intersect-test mep-cad-boolean-test mep-cad-sketch-test mep-cad-feature-test mep-cad-modify-test mep-cad-pattern-test mep-cad-assembly-test mep-cad-doc-test mep-cad-step-test mep-cad-exchange-test mep-fem-mesh-test mep-fem-movie-test mep-num-sparse-test mep-fem-test mep-html-doc-test mep-svg-raster-test mep-web-ladder-test mep-math-tex-test mep-org-doc-test mep-mepml-doc-test mep-mepml-style-test mep-mepml-ts-test mep-org-ts-test mep-ts-corpus-test mep-mepml-convert-test mep-org-lsp-test mep-mepml-lsp-test mep-python-lsp-test mep-cpp-lsp-test mep-r-lsp-test mep-c-lsp-test mep-maxima-lsp-test mep-lisp-lsp-test mep-bash-lsp-test mep-clojure-lsp-test mep-crystal-lsp-test mep-csharp-lsp-test mep-sql-lsp-test mep-nix-lsp-test mep-vb-lsp-test mep-vb-format-test mep-php-lsp-test mep-php-format-test mep-perl-lsp-test mep-perl-format-test mep-swift-lsp-test mep-swift-format-test mep-ocaml-lsp-test mep-ocaml-format-test mep-apl-lsp-test mep-apl-format-test mep-ruby-lsp-test mep-ruby-format-test mep-cobol-lsp-test mep-cobol-format-test mep-nim-lsp-test mep-nim-format-test mep-java-lsp-test mep-java-format-test mep-kotlin-lsp-test mep-kotlin-format-test mep-zig-lsp-test mep-zig-format-test mep-rust-lsp-test mep-rust-vocab-test mep-rust-format-test mep-rust-parse-test mep-go-lsp-test mep-go-format-test mep-gap-lsp-test mep-gap-format-test mep-julia-parse-test mep-julia-lsp-test mep-julia-format-test mep-tcl-lsp-test mep-tcl-format-test mep-octave-lsp-test mep-octave-format-test mep-fish-lsp-test mep-fish-format-test mep-fortran-lsp-test mep-fortran-format-test mep-scheme-lsp-test mep-scheme-format-test mep-lua-lsp-test mep-lua-format-test mep-js-lsp-test mep-vterm-test mep-spell-test mep-indent-test mep-treesitter-test mep-python-format-test mep-r-format-test mep-cpp-format-test mep-maxima-format-test mep-bash-format-test mep-clojure-format-test mep-crystal-format-test mep-csharp-format-test mep-sql-format-test mep-nix-format-test mep-c-format-test mep-lisp-format-test mep-notebook-doc-test mep-sheet-view-test mep-office-rtf-test mep-workspace-test mep-git-test mep-fold-test mep-editor-fold-test mep-editor-reload-test mep-model3d-doc-test mep-blend-import-test mep-image-procgen-test mep-jpeg-codec-test mep-ccitt-codec-test mep-text-diff-test mep-pdf-object-test mep-pdf-xref-test mep-pdf-crypt-test mep-pdf-filters-test mep-pdf-document-test mep-pdf-outline-test mep-pdf-links-test mep-pdf-annots-test mep-pdf-writer-test mep-rasterizer-test mep-pdf-content-test mep-cff-test mep-type1-test mep-pdf-encodings-test mep-pdf-font-test mep-pdf-text-test mep-theme-recolor-test mep-text-quality-test mep-mov-container-test mep-youtube-player-test mep-collab-crdt-test mep-collab-session-test)
     cmake --build {{native_build_dir}} -j --target "${targets[@]}"
     for t in "${targets[@]}"; do
         if [ -x "{{native_build_dir}}/$t" ]; then
@@ -978,6 +988,8 @@ test-gui: build-native
     # MCP client drives it, against a real mep behind it.
     echo "== mep-mcp-live-test"
     "./{{native_build_dir}}/mep-mcp-live-test" "./{{native_build_dir}}/mep"
+    echo "== move buffer to tab live check"
+    python3 tools/tab_buffer_move_live_check.py --build-dir {{native_build_dir}}
     echo "== reference manager live check"
     python3 tools/reference_manager_live_check.py --build-dir {{native_build_dir}}
     echo "== Unicode symbol picker live check"
@@ -1230,6 +1242,44 @@ test-java-ui:
 # and the console under a pty. The go parts skip without go.
 test-go-ui:
     python3 tools/go_ui_check.py
+
+# The Visual Basic UI mode without a window: its Lua against stubs, the
+# console with a built mep-vb-lsp (:doc, :members) on a copy of
+# test/fixtures/vb, :run of a CMD: line, a .vbproj and a lone file with
+# dotnet, and the console under a pty. The dotnet runs skip without dotnet.
+test-vb-ui:
+    python3 tools/vb_ui_check.py
+
+# The PHP UI mode without a window: its Lua against stubs, the console with
+# a built mep-php-lsp (:doc, :members) on a copy of test/fixtures/php, :run
+# of a CMD: line and of a lone file with php, and the console under a pty.
+# The php runs skip without php.
+test-php-ui:
+    python3 tools/php_ui_check.py
+
+# The Perl UI mode without a window: its Lua against stubs (.pl claimed only
+# when the buffer reads as Perl), the console with a built mep-perl-lsp
+# (:doc, :members) on a copy of test/fixtures/perl and perldoc for a builtin,
+# :run of a CMD: line and of a lone file with perl, and the console under a
+# pty. The perl runs skip without perl.
+test-perl-ui:
+    python3 tools/perl_ui_check.py
+
+# The Swift UI mode without a window: its Lua against stubs, the console with
+# a built mep-swift-lsp (:doc, :members) on a copy of test/fixtures/swift (a
+# datamunge-shaped binding with DocC comments), :run of a CMD: line and of a
+# lone file with `swift FILE`, and the console under a pty. The swift run
+# skips without swift.
+test-swift-ui:
+    python3 tools/swift_ui_check.py
+
+# The Rust UI mode without a window: its Lua against stubs, the console with
+# a built mep-rust-lsp (:doc, :members) on a copy of test/fixtures/rust (a
+# datamunge-shaped Cargo workspace), :run of a CMD: line, cargo run
+# --example / build / test and rustc on a lone file, and the console under a
+# pty. The cargo runs skip without cargo and rustc.
+test-rust-ui:
+    python3 tools/rust_ui_check.py
 
 # The APL UI mode without a window: its Lua against stubs, then GNU APL's
 # console driven headless with the run.apl / eval.apl files the mode )COPYs,

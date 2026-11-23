@@ -1,0 +1,69 @@
+==========================
+comments and continuations
+==========================
+
+' a comment
+REM another
+''' <summary>Doc</summary>
+Module M ' trailing
+    Sub S()
+        x = 1 +
+            2
+        y = 3 _
+            + 4
+    End Sub
+End Module
+
+---
+
+(source_file
+  (comment)
+  (comment)
+  (comment)
+  (module_block name: (identifier)
+    (comment) body: (type_body
+      (method_block name: (identifier) parameters: (parameter_list) body: (block
+          (assignment_statement left: (identifier) right: (binary_expression left: (integer_literal) right: (integer_literal)))
+          (assignment_statement left: (identifier) right: (binary_expression left: (integer_literal)
+              (line_continuation) right: (integer_literal))))))))
+
+==========
+directives
+==========
+
+#Region "R"
+Module M
+#If DEBUG Then
+    Sub S()
+    End Sub
+#End If
+End Module
+#End Region
+
+---
+
+(source_file
+  (preprocessor_directive)
+  (module_block name: (identifier)
+    (preprocessor_directive) body: (type_body
+      (method_block name: (identifier) parameters: (parameter_list))
+      (preprocessor_directive)))
+  (preprocessor_directive))
+
+=================
+keywords any case
+=================
+
+module m
+    SUB s()
+        if a then
+        end if
+    end sub
+END MODULE
+
+---
+
+(source_file
+  (module_block name: (identifier) body: (type_body
+      (method_block name: (identifier) parameters: (parameter_list) body: (block
+          (if_block condition: (identifier)))))))

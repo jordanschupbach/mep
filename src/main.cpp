@@ -37903,6 +37903,25 @@ const char *kBuiltinRunButton =
     // --noColor, --OFF leaves APL at the end of the file instead of
     // waiting for input. Flags go between `apl` and these.
     "  apl = {interpreter = 'apl --script --OFF -f {file}', flags = ''},\n"
+    // Free Pascal: -o takes its name with no space, -v0 keeps only errors;
+    // the unit's .o (and any .ppu it builds) go to objdir_flag's directory,
+    // not next to the source (read by mep_run_button_command below).
+    "  pas = {compiler = 'fpc -v0', flags = '', output_flag = '-o', objdir_flag = '-FU'},\n"
+    // GNAT: gnatmake builds the main unit and whatever it withs, writing
+    // .o/.ali into -D's directory instead of the project root.
+    "  adb = {compiler = 'gnatmake -q', flags = '', output_flag = '-o ', objdir_flag = '-D '},\n"
+    // .pl / .m files that read as Prolog / Objective-C run under these keys
+    // (mep_run_button_key below), so Setup configures them apart from Perl's
+    // and Octave's. swipl loads the file; `:- initialization(main, main).`
+    // then runs and halts, as datamunge's Prolog examples do.
+    "  prolog = {interpreter = 'swipl', flags = ''},\n"
+    // Foundation: the system framework on macOS, GNUstep's elsewhere.
+    "  objc = {compiler = 'cc', flags = mep.platform and mep.platform() == 'macos' and '-framework Foundation'\n"
+    "    or '`gnustep-config --objc-flags --base-libs 2>/dev/null`'},\n"
+    "  zsh = {interpreter = 'zsh', flags = ''},\n"
+    "  nims = {interpreter = 'nim e --hints:off', flags = ''},\n"
+    // A justfile runs its default recipe, in the justfile's own directory.
+    "  just = {interpreter = 'just --justfile', flags = ''},\n"
     "}\n"
     "mep.opt.run_button_defaults.R = mep.opt.run_button_defaults.r\n"
     "mep.opt.run_button_defaults.cc = mep.opt.run_button_defaults.cpp\n"
@@ -37948,7 +37967,8 @@ const char *kBuiltinRunButton =
     "  mep.opt.run_button_defaults.vb = mep.opt.run_button_defaults.vb or\n"
     "    {interpreter = 'dotnet run --project \"$(\\'' .. lsp .. '\\' --run-project {file})\"', flags = ''}\n"
     "end\n"
-    "for alias, ext in pairs({bash = 'sh', mjs = 'js', cjs = 'js', mts = 'ts', ex = 'exs', ss = 'scm', pm = 'pl', t = 'pl', gap = 'g', max = 'mac', lsp = 'lisp', cl = 'lisp'}) do\n"
+    // jsx/tsx go to bun (ts) too: node can't parse JSX.
+    "for alias, ext in pairs({bash = 'sh', mjs = 'js', cjs = 'js', mts = 'ts', cts = 'ts', jsx = 'ts', tsx = 'ts', ex = 'exs', ss = 'scm', pm = 'pl', t = 'pl', gap = 'g', max = 'mac', lsp = 'lisp', cl = 'lisp', bb = 'clj', cljc = 'clj', pp = 'pas', lpr = 'pas', dpr = 'pas'}) do\n"
     "  mep.opt.run_button_defaults[alias] = mep.opt.run_button_defaults[ext]\n"
     "end\n"
     // Lazily loaded (a read-only session that never opens Setup never
@@ -38034,7 +38054,13 @@ const char *kBuiltinRunButton =
     // (a real "undefined reference" caught trying this against a GTK
     // hello-world with flags = '`pkg-config --cflags --libs gtk+-3.0`').\n"
     "    local output_flag = default.output_flag or '-o '\n"
-    "    return cfg.compiler .. ' ' .. mep_run_button_shq(fname) .. flag_part .. ' ' .. output_flag .. mep_run_button_shq(out)\n"
+    // A compiler that leaves object files behind (gnatmake, fpc) gets its
+    // own fresh directory beside the temp binary for them.
+    "    local objdir_part = ''\n"
+    "    if default.objdir_flag and mep.fs_mkdirp and mep.fs_mkdirp(out .. '.obj') then\n"
+    "      objdir_part = ' ' .. default.objdir_flag .. mep_run_button_shq(out .. '.obj')\n"
+    "    end\n"
+    "    return cfg.compiler .. ' ' .. mep_run_button_shq(fname) .. flag_part .. objdir_part .. ' ' .. output_flag .. mep_run_button_shq(out)\n"
     "      .. after_build\n"
     "  end\n"
     // An interpreter naming {file} gets the file there instead of last --
@@ -38638,16 +38664,23 @@ const char *kBuiltinRunButton =
     // file's own syntax uses: any run of non-alphanumeric characters at
     // the start of the line (`//`, `#`, `--`, `%`, `;`, `/*`, `<!--`,
     // org's `#+`, mepml's `//?`), and a trailing `*/` or `-->` is dropped
-    // so block-comment syntaxes work too. The keyword is matched case-
+    // so block-comment syntaxes work too (`*)`, `-}` and `}` only after a
+    // matching `(*`, `{-` or `{` opener). The keyword is matched case-
     // insensitively, like `#+EXPORT:` above; the first match wins, and a
     // `CMD:` with nothing after it is ignored rather than sending an
     // empty line.\n"
     "local function mep_run_button_cmd_override()\n"
     "  for i = 1, mep.line_count() do\n"
-    "    local cmd = mep.get_line(i):match('^%s*[^%w%s]+%s*[Cc][Mm][Dd]:%s*(.-)%s*$')\n"
+    "    local leader, cmd = mep.get_line(i):match('^%s*([^%w%s]+)%s*[Cc][Mm][Dd]:%s*(.-)%s*$')\n"
     "    if cmd then\n"
     "      cmd = cmd:gsub('%s*%*/$', '')\n"
     "      cmd = cmd:gsub('%s*%-%->$', '')\n"
+    // Closers that are also ordinary shell text go only when the line
+    // opened with their opener: OCaml/Pascal `(* *)`, Haskell `{- -}`,
+    // Pascal `{ }`.\n"
+    "      if leader:sub(1, 2) == '(*' then cmd = cmd:gsub('%s*%*%)$', '')\n"
+    "      elseif leader:sub(1, 2) == '{-' then cmd = cmd:gsub('%s*%-}$', '')\n"
+    "      elseif leader:sub(1, 1) == '{' then cmd = cmd:gsub('%s*}$', '') end\n"
     "      if cmd ~= '' then return cmd end\n"
     "    end\n"
     "  end\n"
@@ -38680,6 +38713,24 @@ const char *kBuiltinRunButton =
     // generic spawn-a-popup-terminal flow below -- e.g. a plain .R file
     // sources into the R UI mode's own already-running console rather than
     // popping open a second, disconnected R process.\n"
+    // The run_button_defaults key for the focused buffer: its extension,
+    // except that .pl and .m each name two languages -- a .pl that reads as
+    // Prolog (mep.buffer_pl_dialect) runs as 'prolog', and a .m that reads
+    // as Objective-C (an #import/#include or an @interface/@implementation/
+    // @autoreleasepool line -- none of which Octave writes) as 'objc'.\n"
+    "local function mep_run_button_key(fname, ext)\n"
+    "  if ext == 'pl' and mep.buffer_pl_dialect and mep.buffer_pl_dialect(fname) == 'prolog' then return 'prolog' end\n"
+    "  if ext == 'm' then\n"
+    "    for _, line in ipairs(mep.get_lines(1, 200)) do\n"
+    "      if line:match('^%s*#%s*import%s*[<\"]') or line:match('^%s*#%s*include%s*[<\"]')\n"
+    "        or line:match('^%s*@interface%f[^%w]') or line:match('^%s*@implementation%f[^%w]')\n"
+    "        or line:match('^%s*@autoreleasepool%f[^%w]') then\n"
+    "        return 'objc'\n"
+    "      end\n"
+    "    end\n"
+    "  end\n"
+    "  return ext\n"
+    "end\n"
     "function mep.run_button_run()\n"
     "  local fname = mep.filename()\n"
     "  if not fname or fname == '' then mep.notify('Run: save this buffer to a file first', 'warn') return end\n"
@@ -38718,10 +38769,11 @@ const char *kBuiltinRunButton =
     "    local cargo = not (proj and proj.rs) and mep.rust_cargo_command(fname, 'run')\n"
     "    if cargo then mep.cmd('write') mep_run_button_send('(' .. cargo .. ')') return end\n"
     "  end\n"
-    "  local cfg = ext and mep_run_config_for(ext)\n"
+    "  local key = ext and mep_run_button_key(fname, ext)\n"
+    "  local cfg = key and mep_run_config_for(key)\n"
     "  if not cfg then mep.notify('Run: no run command configured for this filetype', 'warn') return end\n"
     "  mep.cmd('write')\n"
-    "  mep_run_button_send(mep_run_button_command(ext, cfg, fname))\n"
+    "  mep_run_button_send(mep_run_button_command(key, cfg, fname))\n"
     "end\n"
     "mep.command('MepRunButtonRun', mep.run_button_run)\n"
     "mep.leader_map('rr', 'Run button: run/compile current file', mep.run_button_run)\n"
@@ -38765,6 +38817,7 @@ const char *kBuiltinRunButton =
     "function mep.run_button_setup()\n"
     "  local fname = mep.filename()\n"
     "  local ext = fname ~= '' and mep_lsp_filetype(fname)\n"
+    "  ext = ext and mep_run_button_key(fname, ext)\n"
     "  if not ext or not mep.opt.run_button_defaults[ext] then\n"
     "    mep.notify('Run setup: this pane has no runnable filetype', 'warn')\n"
     "    return\n"
@@ -53428,11 +53481,13 @@ void DrawAgentStatusBadge(gfx::Vector2 center, float radius, const std::string &
 // Filetypes DrawPane's Run button (RUNBUTTON_PLAN) shows up for --
 // LspFiletype's own bare extension, so case-sensitive ("R" and "r" are
 // both listed since, unlike most extensions, R's is conventionally
-// capitalized). Deliberately the small starting set the feature request
-// asked for; a language's actual run/compile command lives in Lua
+// capitalized). A language's actual run/compile command lives in Lua
 // (mep.opt.run_button_defaults, kBuiltinRunButton) where it's just a
-// table entry to extend, so growing this list only needs a matching
-// entry there, not any further C++ change.
+// table entry to extend; every key there that names a runnable file
+// (not a document pipeline) must also be listed here, or the language
+// runs from <leader>rr/gr but never gets a button. .pl and .m are each
+// shared by two languages (Perl/Prolog, Octave/Objective-C): Run picks
+// one from the buffer (mep_run_button_key), so one entry covers both.
 /**
  * @brief Reports whether the pane-header Run button supports a given bare file extension.
  * @param ext Bare extension (LspFiletype's return value), e.g. "py", "cpp".
@@ -53444,7 +53499,9 @@ bool RunButtonSupportsExtension(const std::string &ext) {
         "cs",  "f",   "for", "f90", "f95", "f03", "f08", "F",   "F90", "d",   "kt",  "kts", "hs",  "jl",
         "rb",  "lua", "nim", "nix", "m",   "sh",  "bash", "js", "mjs", "cjs", "ts",  "mts", "clj", "cr",
         "exs", "ex",  "erl", "go",  "java", "ml", "pl",  "pm",  "php", "rs",  "scala", "zig", "scm", "ss",
-        "tcl", "dart", "fish", "groovy", "sql", "g", "gap", "mac", "max", "lisp", "lsp", "cl", "vb", "t", "swift"};
+        "tcl", "dart", "fish", "groovy", "sql", "g", "gap", "mac", "max", "lisp", "lsp", "cl", "vb", "t", "swift",
+        "apl", "apls", "dyalog", "cob", "cbl", "cobol", "COB", "CBL", "COBOL", "pas", "pp", "lpr", "dpr", "adb",
+        "zsh", "bb", "cljc", "jsx", "tsx", "cts", "nims", "just"};
     return kExts.count(ext) != 0;
 }
 

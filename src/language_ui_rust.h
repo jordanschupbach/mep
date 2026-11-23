@@ -56,11 +56,21 @@ local function shell_quote(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'
 -- --example NAME` -- or nil when no Cargo.toml is above it (mep-rust-lsp --cargo-command).
 function mep.rust_cargo_command(file, verb)
   if not file or file == '' then return nil end
-  local p = io.popen(shell_quote(rust_lsp_tool()) .. ' --cargo-command --verb ' .. shell_quote(verb or 'run') .. ' '
-    .. shell_quote(mep_lsp_abspath(file)) .. ' 2>/dev/null')
-  if not p then return nil end
-  local out = p:read('*a') or ''
-  p:close()
+  local cmd = shell_quote(rust_lsp_tool()) .. ' --cargo-command --verb ' .. shell_quote(verb or 'run') .. ' '
+    .. shell_quote(mep_lsp_abspath(file)) .. ' 2>/dev/null'
+  -- mep's Lua is built without io.popen ("'popen' not supported"), so the
+  -- capture goes through mep.org_shell_expand's synchronous `$(...)` then;
+  -- an error here used to abort the whole Run of a .rs file.
+  local out
+  local ok, p = pcall(io.popen, cmd)
+  if ok and p then
+    out = p:read('*a') or ''
+    p:close()
+  elseif mep.org_shell_expand then
+    out = mep.org_shell_expand('$(' .. cmd .. ')') or ''
+  else
+    return nil
+  end
   out = out:gsub('%s+$', '')
   if out == '' then return nil end
   return out

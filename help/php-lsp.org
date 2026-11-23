@@ -1,0 +1,124 @@
+#+TITLE: The PHP language server
+#+HTML_HEAD: <meta name="help-section" content="Code">
+#+HTML_HEAD: <meta name="help-order" content="14">
+#+HTML_HEAD: <link rel="stylesheet" href="help.css">
+
+* What it is
+
+PHP files get a language server of their own, =mep-php-lsp=, built and
+shipped with mep. Open a =.php= file and it attaches by itself -- nothing
+to install, and no PHP is needed for anything but running scripts (and the
+optional =php -l= check below).
+
+It parses with the tree-sitter-php grammar that highlights =.php= files and
+reads documentation the way PHP libraries write it: the =/** ... */=
+PHPDoc block above a declaration -- its description (Markdown, code fences
+and all), =@param=, =@return=, =@throws=, =@var=, =@see=, =@deprecated=
+-- rendered as Markdown. That fits libraries whose PHP side is generated
+with the C++ documentation carried along, such as datamunge's
+Rosetta-generated FFI binding (a 47,000-line =datamunge.php= is indexed in
+about a tenth of a second).
+
+=intelephense= is still registered, but claims no files; to use it instead,
+give it the file types back and clear =php_ls='s:
+
+#+begin_src lua
+mep.lsp_servers.intelephense.filetypes = {'php'}
+mep.lsp_servers.php_ls.filetypes = {}
+#+end_src
+
+* Where it looks for code
+
+Beyond the file itself, the server indexes the declarations of
+
+- every =.php= file under the workspace folder(s) the editor opens it with
+  (=build/=, =target/=, =bin/=, =obj/=, CMake build trees,
+  =node_modules/=, =venv/=, symlinked and dot directories are skipped, and
+  the walk stops after two seconds), and
+- every entry of =MEP_PHP_PATH= -- a colon-separated list of directories
+  (scanned the same way) or single files. datamunge's dev shell sets it to
+  the binding's directory.
+
+A saved file is read again. One file reached under two names (a symlinked
+checkout) is indexed once. Members inherited through =extends=,
+=implements= and =use= of a trait are found.
+
+* What it reports
+
+| Code           | Severity | What it means                                                  |
+|----------------+----------+----------------------------------------------------------------|
+| =syntax-error= | error    | the file does not parse there (=syntax error near `...`=)      |
+| =missing=      | error    | a token the grammar needs is missing (a =}=, a =;= ...)          |
+| =php-lint=     | error    | =php -l='s parse error, on open and save, when tree-sitter saw none |
+
+=php-lint= needs =php= on =PATH=; =MEP_PHP_LINT=0= turns it off. Names,
+types and arguments are PHP's (or PHPStan's) business.
+
+* What else it does
+
+- *Completion* after =->= and =?->= offers the members of the receiver's
+  class, its parents, interfaces and traits (private and protected ones
+  only from inside the class); after =Class::=, its static methods,
+  constants, enum cases, static properties and =class=. The receiver's
+  class comes from declarations: =$x = new T(...)=, =$x = T::make()=,
+  =$x = f()= and =$x = $y->m()= through the declared or =@return= type
+  (=self=, =static=, =?T=, =T|null=), typed and =@param= parameters,
+  =/** @var T $x */=, =$this=, properties, =foreach ($xs as $x)= over
+  =T[]= or =list<T>=, =catch (T $e)=, and chains of these. Names resolve
+  through the file's =namespace= and =use= imports (also grouped ones and
+  =use function=). After =$=, the variables in scope; elsewhere, classes,
+  functions and constants of every indexed file, common PHP functions and
+  keywords. It works while the line being typed does not parse.
+- *Hover* shows the declaration as written, the class it belongs to and its
+  PHPDoc. Over a variable, its class (=$top: Datamunge\DataFrame=), worked
+  out the same way.
+- *Signature help* inside a call's parentheses -- also =new T(= -- shows
+  the parameters with the current one's =@param= text.
+- *Go to definition* jumps to a class, method, property, constant, enum
+  case or function in any indexed file (from a call, a =use= line, a type
+  hint or =new T=), or to a variable's first assignment or parameter.
+- *Find references* and *highlight*: a variable's uses in its function;
+  other names, by name in the file. *Rename* renames those; a reserved word
+  is refused.
+- *Outline*: namespaces, classes, interfaces, traits, enums, their members
+  and functions, nested as in the source. *Folding* of every bracketed
+  block, doc comments and runs of =use= lines.
+- *Formatting* and *range formatting* are mep's PHP formatter (see
+  [[file:formatting.html][Formatting]]), the same one =gf= runs.
+
+* From the command line
+
+#+begin_src sh
+mep-php-lsp --lint FILE...
+#+end_src
+
+prints every diagnostic as =path:line:col: severity: message [code]= --
+1-based line and column, then the severity, the message and the code. It
+exits 1 if anything printed is an error or a warning, 2 if a file could not
+be read, and 0 otherwise. With no arguments, =mep-php-lsp= is the language
+server on stdio.
+
+#+begin_src sh
+mep-php-lsp --doc DataFrame::select examples/php/dataframe_ex.php
+#+end_src
+
+prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. The name is matched against the end of each
+declaration's full name, ignoring case: =Datamunge\DataFrame=,
+=DataFrame::select=, =DataFrame->select=, =select= and =read_csv= all
+work, and =Class::member= also finds inherited members. The =.php= files
+under =--dir= (default: the current directory) and =MEP_PHP_PATH= are
+searched, after the files given (=FILE= or =--file FILE=). A class's page
+lists its members. The PHP UI mode's Help tab (see
+[[file:php-mode.html][PHP mode]]) is built on it.
+
+| Also                            | Prints                                                               |
+|---------------------------------+----------------------------------------------------------------------|
+| =--outline FILE=                | the file's declarations: depth, kind, name, line, signature, summary |
+| =--format [--indent N] FILE...= | the files formatted                                                  |
+
+* See also
+
+- [[file:lsp.html][Language servers]] -- the keys, the diagnostics popup, and the other servers.
+- [[file:php-mode.html][PHP mode]] -- run output, docs and the file's members in panels.
+- [[file:formatting.html][Formatting]] -- the PHP formatter.

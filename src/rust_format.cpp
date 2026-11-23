@@ -6,6 +6,7 @@
 #include "rust_format.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <regex>
@@ -337,6 +338,48 @@ int DetectEdition(std::string_view path, std::string_view head) {
     if (std::regex_search(h, m, kHeader)) return std::stoi(m[3].str());
     int e = CargoEdition(std::string(path));
     return e ? e : 2021;
+}
+
+Options OptionsFor(std::string_view path_in, std::string_view head, Options o) {
+    if (path_in.empty()) return o;
+    o.edition = DetectEdition(path_in, head);
+    std::string path(path_in);
+    if (path[0] != '/') {
+        std::error_code ec;
+        const std::filesystem::path cwd = std::filesystem::current_path(ec);
+        if (!ec) path = cwd.generic_string() + "/" + path;
+    }
+    auto trim = [](std::string t) {
+        const size_t a = t.find_first_not_of(" \t\r");
+        if (a == std::string::npos) return std::string();
+        return t.substr(a, t.find_last_not_of(" \t\r") - a + 1);
+    };
+    std::string d = Dirname(path);
+    for (int guard = 0; guard < 64; guard++) {
+        for (const char* name : {"/rustfmt.toml", "/.rustfmt.toml"}) {
+            std::ifstream in(d + name);
+            if (!in) continue;
+            std::string line;
+            while (std::getline(in, line)) {
+                const size_t hash = line.find('#');
+                if (hash != std::string::npos) line.resize(hash);
+                const size_t eq = line.find('=');
+                if (eq == std::string::npos) continue;
+                const std::string key = trim(line.substr(0, eq));
+                std::string value = trim(line.substr(eq + 1));
+                if (!value.empty() && value.front() == '"') value = value.substr(1, value.find('"', 1) - 1);
+                const int n = std::atoi(value.c_str());
+                if (key == "max_width" && n >= 20 && n <= 1000) o.width = n;
+                if (key == "tab_spaces" && n > 0 && n <= 16) o.indent = n;
+                if (key == "edition" && (n == 2015 || n == 2018 || n == 2021 || n == 2024)) o.edition = n;
+            }
+            return o;
+        }
+        std::error_code ec;
+        if (std::filesystem::exists(d + "/.git", ec) || d == "/" || d == "." || d.empty()) break;
+        d = Dirname(d);
+    }
+    return o;
 }
 
 }  // namespace rustfmt

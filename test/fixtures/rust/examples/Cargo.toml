@@ -1,0 +1,12 @@
+[package]
+name = "datamunge-examples"
+version = "0.1.0"
+edition = "2021"
+autoexamples = false
+
+[dependencies]
+datamunge = { path = "../datamunge" }
+
+[[example]]
+name = "iris_ex"
+path = "iris_ex.rs"

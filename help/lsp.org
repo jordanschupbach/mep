@@ -187,11 +187,11 @@ Python, C++, C, Maxima, Common Lisp, Bash, Clojure, Crystal, C#, SQL, Nix, Lua, 
 | C               | =mep-c-lsp= (ships with mep), or =clangd=   |
 | Python          | =mep-python-lsp= (ships with mep), or =pyright-langserver= |
 | Go              | =mep-go-lsp= (ships with mep), or =gopls= |
-| Rust            | =rust-analyzer=                    |
+| Rust            | =mep-rust-lsp= (ships with mep), or =rust-analyzer= |
 | JavaScript      | =mep-js-lsp= (ships with mep), or =typescript-language-server= |
 | TypeScript      | =mep-js-lsp= (ships with mep), or =typescript-language-server= |
 | Java            | =jdtls=                            |
-| PHP             | =intelephense=                     |
+| PHP             | =mep-php-lsp= (ships with mep), or =intelephense= |
 | C#              | =mep-csharp-lsp= (ships with mep), or =OmniSharp= |
 | Haskell         | =haskell-language-server-wrapper=  |
 | OCaml           | =ocamllsp=                         |
@@ -200,6 +200,7 @@ Python, C++, C, Maxima, Common Lisp, Bash, Clojure, Crystal, C#, SQL, Nix, Lua, 
 | Bash            | =mep-bash-lsp= (ships with mep), or =bash-language-server= |
 | SQL (SQLite)    | =mep-sql-lsp= (ships with mep), or =sqls=, =sql-language-server= |
 | Nix             | =mep-nix-lsp= (ships with mep), or =nil=, =nixd= |
+| Visual Basic    | =mep-vb-lsp= (ships with mep) |
 | OCaml           | =mep-ocaml-lsp= (ships with mep) |
 | APL             | =mep-apl-lsp= (ships with mep) |
 | Ruby            | =mep-ruby-lsp= (ships with mep), or =solargraph= |
@@ -208,7 +209,6 @@ Python, C++, C, Maxima, Common Lisp, Bash, Clojure, Crystal, C#, SQL, Nix, Lua, 
 | Java            | =mep-java-lsp= (ships with mep) |
 | Kotlin          | =mep-kotlin-lsp= (ships with mep) |
 | Zig             | =mep-zig-lsp= (ships with mep) |
-| Rust            | =mep-rust-lsp= (ships with mep) |
 | GAP             | =mep-gap-lsp= (ships with mep) |
 | Tcl             | =mep-tcl-lsp= (ships with mep) |
 | Octave, MATLAB  | =mep-octave-lsp= (ships with mep) |
@@ -216,7 +216,8 @@ Python, C++, C, Maxima, Common Lisp, Bash, Clojure, Crystal, C#, SQL, Nix, Lua, 
 | Scheme          | =mep-scheme-lsp= (ships with mep) |
 | Lua             | =mep-lua-lsp= (ships with mep), or =lua-language-server= |
 | R               | =mep-r-lsp= (ships with mep)       |
-| Perl            | Perl's =PLS=                       |
+| Perl            | =mep-perl-lsp= (ships with mep), or =Perl::LanguageServer= |
+| Swift           | =mep-swift-lsp= (ships with mep), or =sourcekit-lsp= |
 | Fortran         | =mep-fortran-lsp= (ships with mep), or =fortls= |
 | Scala           | =metals=                           |
 | Nim             | =nimlsp=                           |

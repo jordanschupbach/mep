@@ -1,0 +1,125 @@
+#+TITLE: The Swift language server
+#+HTML_HEAD: <meta name="help-section" content="Code">
+#+HTML_HEAD: <meta name="help-order" content="14">
+#+HTML_HEAD: <link rel="stylesheet" href="help.css">
+
+* What it is
+
+Swift files get a language server of their own, =mep-swift-lsp=, built and
+shipped with mep. Open a =.swift= file and it attaches by itself -- nothing
+to install, and no Swift toolchain is needed for anything but running
+programs (and the optional =swiftc -parse= check below).
+
+It parses with the tree-sitter-swift grammar that highlights =.swift= files
+and reads documentation the way Swift libraries write it: the =///= lines
+or =/** ... */= block above a declaration (DocC's Markdown, with its
+=- Parameters:=, =- Returns:= and =- Throws:= lists), shown as Markdown with
+=``Symbol``= links as code. That fits libraries whose Swift side is
+generated with the C++ documentation carried along, such as datamunge's
+Rosetta-generated binding (a 62,000-line =Datamunge.swift= is indexed in
+about a tenth of a second).
+
+=sourcekit-lsp= is not registered; to use it instead of mep's server:
+
+#+begin_src lua
+mep.lsp_servers.sourcekit = {cmd = {'sourcekit-lsp'}, filetypes = {'swift'}}
+mep.lsp_servers.swift_ls.filetypes = {}
+#+end_src
+
+* Where it looks for code
+
+Beyond the file itself, the server indexes the declarations of
+
+- every =.swift= file under the workspace folder(s) the editor opens it
+  with (=build/=, =target/=, =.build/=, =DerivedData/=, =Pods/=, CMake build
+  trees, =node_modules/=, symlinked and dot directories are skipped, and the
+  walk stops after two seconds), and
+- every entry of =MEP_SWIFT_PATH= -- a colon-separated list of directories
+  (scanned the same way) or single files. datamunge's dev shell sets it to
+  the binding's =Sources/Datamunge= directory.
+
+A saved file is read again. One file reached under two names (a symlinked
+checkout) is indexed once. Members of a type's extensions, and those
+inherited from its superclass and protocols, are found.
+
+* What it reports
+
+| Code           | Severity | What it means                                                |
+|----------------+----------+--------------------------------------------------------------|
+| =syntax-error= | error    | the file does not parse there (=syntax error near `...`=)    |
+| =missing=      | error    | a token the grammar needs is missing (a =}=, a =)= ...)        |
+| =swiftc=       | error    | =swiftc -parse='s error, on open and save                    |
+
+When =swiftc= is on =PATH= (or named by =MEP_SWIFTC=), its verdict on open
+and save replaces tree-sitter's, which flags a few valid constructs;
+=MEP_SWIFT_LINT=0= turns it off. Names, types and arguments are the
+compiler's business.
+
+* What else it does
+
+- *Completion* after =.= offers the members of the receiver's type: its
+  own, its extensions', its superclass's and protocols' (instance members
+  on a value, =static= and =class= ones, cases and initializers on a type
+  name). The receiver's type comes from declarations: =let x: T=, =let x =
+  T(...)=, =let x = try T.make()= and =let x = y.m()= through the declared
+  result type (=T?=, =T!= and =try?= unwrapped by =!=, =?=, =if let= and
+  =guard let=), parameters, =for x in xs= over =[T]=, closure parameters
+  with types, =self=, properties, =as T=, and chains of these; =String=,
+  =Array=, =Dictionary=, =Int= and =Double= have their common members.
+  Elsewhere, the locals in scope, the declarations of every indexed file
+  and keywords. It works while the line being typed does not parse, and
+  inside a string's =\(...)=.
+- *Hover* shows the declaration as written, the type it belongs to and its
+  doc comment. Over a variable or parameter, its type (=let sales:
+  DataFrame=), worked out the same way.
+- *Signature help* inside a call's parentheses -- also =T(= for an
+  initializer -- shows the parameters, the current one, and the doc; among
+  overloads, the one whose arity fits the call.
+- *Go to definition* jumps to a type, member, case or function in any
+  indexed file, or to a variable's binding or parameter.
+- *Find references* and *highlight*: a variable's uses in its scope; other
+  names, by name in the file. *Rename* renames those; a keyword is written
+  =`escaped`=, a name that is not an identifier is refused.
+- *Outline*: classes, actors, structs, enums, protocols, extensions,
+  their members and functions, nested as in the source. *Folding* of every
+  bracketed block, doc comments and runs of =import= lines.
+- *Formatting* and *range formatting* are mep's Swift formatter (see
+  [[file:formatting.html][Formatting]]), the same one =gf= runs.
+
+* From the command line
+
+#+begin_src sh
+mep-swift-lsp --lint FILE...
+#+end_src
+
+prints every diagnostic as =path:line:col: severity: message [code]= --
+1-based line and column, then the severity, the message and the code (with
+=swiftc= on =PATH=, its errors replace tree-sitter's). It exits 1 if
+anything printed is an error or a warning, 2 if a file could not be read,
+and 0 otherwise. With no arguments, =mep-swift-lsp= is the language server
+on stdio.
+
+#+begin_src sh
+mep-swift-lsp --doc DataFrame.select examples/swift/dataframe_ex.swift
+#+end_src
+
+prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. The name is matched against the end of each
+declaration's full name: =Datamunge.DataFrame=, =DataFrame.select=,
+=select(_:)=, =select= and =readCsv= all work; =df.select= looks
+=select= up in the type =df= is declared with in =FILE=. The =.swift=
+files under =--dir= (default: the current directory) and =MEP_SWIFT_PATH=
+are searched, after the files given (=FILE= or =--file FILE=). A type's
+page lists its members. The Swift UI mode's Help tab (see
+[[file:swift-mode.html][Swift mode]]) is built on it.
+
+| Also                            | Prints                                                               |
+|---------------------------------+----------------------------------------------------------------------|
+| =--outline FILE=                | the file's declarations: depth, kind, name, line, signature, summary |
+| =--format [--indent N] FILE...= | the files formatted                                                  |
+
+* See also
+
+- [[file:lsp.html][Language servers]] -- the keys, the diagnostics popup, and the other servers.
+- [[file:swift-mode.html][Swift mode]] -- run output, docs and the file's members in panels.
+- [[file:formatting.html][Formatting]] -- the Swift formatter.

@@ -14,6 +14,10 @@
 //   ---
 //   (expected (s-expression))
 //
+// A header may carry attribute lines between the name and its closing
+// rule: `:error` (the input must parse with an error; no tree is given)
+// and `:skip`; others are ignored.
+//
 // The tree is compared as `tree-sitter test` compares it: whitespace
 // collapsed, and field names dropped from the actual tree when the
 // expected one has none.
@@ -31,7 +35,7 @@
 namespace fs = std::filesystem;
 
 #define MEP_TS_GRAMMARS(X) \
-    X(apl) X(bash) X(c) X(c_sharp) X(clojure) X(cobol) X(commonlisp) X(cpp) X(crystal) X(d) X(fish) X(fortran) X(gap) X(go) X(java) X(javascript) X(julia) X(just) X(lua) X(markdown) X(markdown_inline) X(matlab) X(maxima) X(mepml) X(nim) X(nix) X(ocaml) X(ocaml_interface) X(org) X(python) X(r) X(ruby) X(rust) X(scheme) X(sql) X(tcl) X(tsx) X(typescript) X(zig)
+    X(apl) X(bash) X(c) X(c_sharp) X(clojure) X(cobol) X(commonlisp) X(cpp) X(crystal) X(d) X(fish) X(fortran) X(gap) X(go) X(java) X(javascript) X(julia) X(just) X(lua) X(markdown) X(markdown_inline) X(matlab) X(maxima) X(mepml) X(nim) X(nix) X(ocaml) X(ocaml_interface) X(org) X(pascal) X(perl) X(php) X(python) X(r) X(ruby) X(rust) X(scheme) X(sql) X(swift) X(tcl) X(tsx) X(typescript) X(vb) X(zig)
 
 #define DECLARE(name) extern "C" const TSLanguage *tree_sitter_##name(void);
 MEP_TS_GRAMMARS(DECLARE)
@@ -53,6 +57,8 @@ const Grammar kGrammars[] = {
 struct Case {
     std::string name, input, expected;
     int line = 0;
+    bool error = false;  // `:error`: the input must parse with an error (no expected tree)
+    bool skip = false;   // `:skip`
 };
 
 bool IsRule(const std::string &line, char c) {
@@ -70,6 +76,15 @@ std::vector<std::string> SplitLines(const std::string &text) {
     return lines;
 }
 
+// The number of lines of the header starting at `i` (rule, name, attribute
+// lines such as `:error` or `:skip`, rule), 0 when none starts there.
+size_t HeaderLength(const std::vector<std::string> &lines, size_t i) {
+    if (!IsRule(lines[i], '=') || i + 2 >= lines.size()) return 0;
+    size_t k = i + 2;
+    while (k < lines.size() && !lines[k].empty() && lines[k][0] == ':') ++k;
+    return k < lines.size() && IsRule(lines[k], '=') ? k - i + 1 : 0;
+}
+
 // A case's input runs from its header to its divider; its expected tree
 // is everything after that, up to the next header.
 std::vector<Case> ParseCorpus(const std::string &text) {
@@ -77,12 +92,17 @@ std::vector<Case> ParseCorpus(const std::string &text) {
     std::vector<Case> cases;
     size_t i = 0;
     while (i < lines.size()) {
-        if (!(IsRule(lines[i], '=') && i + 2 < lines.size() && IsRule(lines[i + 2], '='))) { ++i; continue; }
+        const size_t header = HeaderLength(lines, i);
+        if (header == 0) { ++i; continue; }
         Case c;
         c.name = lines[i + 1];
         c.line = static_cast<int>(i + 2);
-        size_t body = i + 3, end = body;
-        while (end < lines.size() && !(IsRule(lines[end], '=') && end + 2 < lines.size() && IsRule(lines[end + 2], '='))) ++end;
+        for (size_t k = i + 2; k + 1 < i + header; ++k) {
+            if (lines[k].rfind(":error", 0) == 0) c.error = true;
+            if (lines[k].rfind(":skip", 0) == 0) c.skip = true;
+        }
+        size_t body = i + header, end = body;
+        while (end < lines.size() && HeaderLength(lines, end) == 0) ++end;
         // The longest line of dashes divides (the later one of equals), so an
         // input may hold shorter ones (a Markdown or Org rule).
         size_t divider = end;
@@ -159,7 +179,17 @@ int RunGrammar(const Grammar &grammar, const fs::path &root, int &passed) {
     int failed = 0;
     for (const fs::path &file : files) {
         for (const Case &c : ParseCorpus(ReadFile(file))) {
+            if (c.skip) continue;
             TSTree *tree = ts_parser_parse_string(parser, nullptr, c.input.data(), static_cast<uint32_t>(c.input.size()));
+            if (c.error) {  // as `tree-sitter test`: only that the tree has an error
+                const bool has_error = ts_node_has_error(ts_tree_root_node(tree));
+                ts_tree_delete(tree);
+                if (has_error) { ++passed; continue; }
+                ++failed;
+                std::printf("FAIL %s: %s:%d %s\n  expected an error, the input parsed without one\n", grammar.name,
+                            file.string().c_str(), c.line, c.name.c_str());
+                continue;
+            }
             char *raw = ts_node_string(ts_tree_root_node(tree));
             std::string actual = Normalize(raw);
             std::free(raw);

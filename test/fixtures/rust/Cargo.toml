@@ -1,0 +1,5 @@
+# A Cargo workspace shaped like datamunge's: a library crate and an examples
+# package that depends on it by path (tools/rust_ui_check.py).
+[workspace]
+members = ["datamunge", "examples"]
+resolver = "2"

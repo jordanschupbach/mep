@@ -1,0 +1,75 @@
+#pragma once
+
+// mep's own Visual Basic (VB.NET) formatter: the builtin behind `gf` in a
+// .vb buffer (mep.format_vb) and textDocument/formatting in mep-vb-lsp.
+//
+// It changes only whitespace and keyword casing, never line breaks:
+//   - block structure re-indented (Namespace/Module/Class/Structure/
+//     Interface/Enum, Sub/Function/Operator/Property/Get/Set/Custom Event,
+//     If/ElseIf/Else, Select Case/Case, For/For Each/Next, While, Do/Loop,
+//     Try/Catch/Finally, Using, With, SyncLock, multi-line lambdas);
+//     continuation lines (explicit ` _` or implicit) one level per line that
+//     opened an unclosed bracket, at least one;
+//   - reserved keywords in VB's canonical casing (`end sub` -> `End Sub`),
+//     contextual ones only where they are keywords (`Option Strict On`);
+//   - one space around binary operators and after commas, none inside
+//     brackets, before `(` of a call or after a unary minus.
+// Comments, strings (also multi-line and interpolated ones), directives and
+// line continuations are kept. The output is lexed again and must hold the
+// same tokens as the input (keywords compared ignoring case); otherwise
+// Format refuses with an error. Formatting its own output changes nothing.
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace vbfmt {
+
+struct Options {
+    int width = 100;  // unused: lines are never broken
+    int indent = 4;
+};
+
+struct Result {
+    bool ok = false;
+    std::string text;
+    std::string error;
+    int error_line = 0;  // 1-based; 0 when not tied to a line
+};
+
+/** @brief Formats VB source; on failure `ok` is false and `text` is the input unchanged. */
+Result Format(std::string_view src, const Options &opts = {});
+
+// --- The lexer (shared with mep-vb-lsp) ---------------------------------------------
+
+enum class TokKind {
+    Identifier,  // also escaped [names], names with a type character (Mid$) and keywords after `.`
+    Keyword,     // a reserved keyword (canonical spelling in `canon`)
+    Number,
+    String,      // "...", "x"c, $"..." (interpolated), #date#
+    Operator,    // operators and punctuation
+    Comment,     // ' ... or REM ...
+    Continuation,  // ` _` at the end of a line (with any comment after it)
+    Directive,   // a #If / #Region / ... line
+    Newline,
+};
+
+struct Token {
+    TokKind kind = TokKind::Operator;
+    std::string_view text;
+    int line = 0;      // 0-based line of the first character
+    int col = 0;       // byte column
+    int end_line = 0;  // line of the last character (strings may span lines)
+    const char *canon = nullptr;  // keywords: the canonical spelling
+};
+
+/** @brief Tokens of `src` (views into it), newlines included; never fails. */
+std::vector<Token> Lex(std::string_view src);
+/** @brief The canonical spelling of a reserved VB keyword, or nullptr (case-insensitive). */
+const char *ReservedKeyword(std::string_view word);
+/** @brief The canonical spelling of any VB keyword, reserved or contextual, or nullptr. */
+const char *AnyKeyword(std::string_view word);
+/** @brief Case-insensitive ASCII comparison. */
+bool IEquals(std::string_view a, std::string_view b);
+
+}  // namespace vbfmt

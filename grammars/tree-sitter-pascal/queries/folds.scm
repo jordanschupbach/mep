@@ -1,0 +1,38 @@
+; Blocks worth collapsing: routines, compound statements, type and
+; declaration sections, class and record bodies, the unit's sections and
+; any bracketed list spanning lines. mep folds only the captures that span
+; more than one row.
+[
+  (interface)
+  (implementation)
+  (initialization)
+  (finalization)
+  (defProc)
+  (block)
+  (asm)
+  (declClass)
+  (declIntf)
+  (declHelper)
+  (declSection)
+  (declTypes)
+  (declVars)
+  (declConsts)
+  (declUses)
+  (declType)
+  (declEnum)
+  (case)
+  (caseCase)
+  (try)
+  (if)
+  (ifElse)
+  (for)
+  (foreach)
+  (while)
+  (repeat)
+  (with)
+  (exprArgs)
+  (arrInitializer)
+  (recInitializer)
+  (lambda)
+  (comment)
+] @fold

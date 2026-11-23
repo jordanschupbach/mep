@@ -19,3 +19,7 @@ Blender reads the same way):
 zstd/ -- MakeZstdTestData() (src/blend_import_test.cpp) output compressed
 by the reference zstd 1.5.7 CLI with the options in each file name
 (l = level, check = --check, smallblocks = -B4096 --no-content-size).
+
+pascal/ -- written for mep-pascal-lsp-test: a datamunge-shaped binding
+(binding/datamunge.pas: classes over TNativeObject with `///` XML doc
+comments) and a program using it (example.pas).

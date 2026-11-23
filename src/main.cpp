@@ -147,6 +147,11 @@
 #include "language_ui_ocaml.h"
 #include "language_ui_sql.h"
 #include "language_ui_tcl.h"
+#include "language_ui_vb.h"
+#include "language_ui_php.h"
+#include "language_ui_perl.h"
+#include "language_ui_rust.h"
+#include "language_ui_swift.h"
 #include "reference_manager.h"
 #include "symbol_picker.h"
 
@@ -7792,7 +7797,11 @@ const char *kBuiltinLsp =
     // below). To use it instead, give it {'go'} and clear go_ls's
     // filetypes in init.lua (help/go-lsp.org).
     "  gopls = {cmd = {'gopls'}, filetypes = {}},\n"
-    "  rust_analyzer = {cmd = {'rust-analyzer'}, filetypes = {'rs'}},\n"
+    // rust-analyzer is registered but claims nothing: Rust is mep's own
+    // (rust_ls below) -- two servers claiming 'rs' made mep.lsp_attach's
+    // pairs() scan pick either one. To use it instead, give it {'rs'} and
+    // clear rust_ls's filetypes in init.lua (help/rust-lsp.org).
+    "  rust_analyzer = {cmd = {'rust-analyzer'}, filetypes = {}},\n"
     // typescript-language-server is registered but claims nothing:
     // JavaScript and TypeScript are mep's own (js_ls below). To use it
     // instead, give it the filetypes and clear js_ls's in init.lua
@@ -7807,7 +7816,11 @@ const char *kBuiltinLsp =
     // (ruby_ls below). To use it instead, give it {'rb'} and clear ruby_ls's
     // filetypes in init.lua (help/ruby-lsp.org).
     "  solargraph = {cmd = {'solargraph', 'stdio'}, filetypes = {}},\n"
-    "  intelephense = {cmd = {'intelephense', '--stdio'}, filetypes = {'php'}},\n"
+    // intelephense is registered but claims nothing: PHP is mep's own
+    // (php_ls below) -- two servers claiming 'php' made mep.lsp_attach's
+    // pairs() scan pick either one. To use it instead, give it {'php'} and
+    // clear php_ls's filetypes in init.lua (help/php-lsp.org).
+    "  intelephense = {cmd = {'intelephense', '--stdio'}, filetypes = {}},\n"
     // 'OmniSharp' (capitalized), not 'omnisharp' -- the binary nixpkgs'
     // own omnisharp-roslyn package (flake.nix) actually installs under
     // that exact name; the lowercase form was never on PATH under any
@@ -7872,9 +7885,11 @@ const char *kBuiltinLsp =
     // its own) -- always invoked by loading it into a real `perl`, same
     // shape as R's own `-e 'languageserver::run()'` above. flake.nix
     // provides this via `perl.withPackages`, not plain `pkgs.perl`, for
-    // the same reason rWrapper replaced plain pkgs.R.
+    // the same reason rWrapper replaced plain pkgs.R. Registered but claims
+    // nothing: Perl is mep's own (perl_ls below). To use it instead, give it
+    // {'pl', 'pm'} and clear perl_ls's filetypes in init.lua (help/perl-lsp.org).
     "  perl_languageserver = {cmd = {'perl', '-MPerl::LanguageServer', '-e', 'Perl::LanguageServer::run()'},\n"
-    "    filetypes = {'pl', 'pm'}},\n"
+    "    filetypes = {}},\n"
     // fortls is the alternative to mep's own fortran_ls below: set
     // mep.lsp_servers.fortls.filetypes = {'f90', 'f', 'for'} (and fortran_ls's
     // to {}) to use it.
@@ -8129,6 +8144,21 @@ const char *kBuiltinLsp =
     // mep's own OCaml server (src/ocaml_lsp_server.cpp), bundled the same way
     // (help/ocaml-lsp.org). Also `mep-ocaml-lsp --lint FILE...`.
     "  ocaml_ls = {cmd = {mep.bundled_tool('mep-ocaml-lsp')}, filetypes = {'ml', 'mli'}},\n"
+    // mep's own Visual Basic server (src/vb_lsp_server.cpp), bundled the same way
+    // (help/vb-lsp.org). Also `mep-vb-lsp --lint FILE...`.
+    "  vb_ls = {cmd = {mep.bundled_tool('mep-vb-lsp')}, filetypes = {'vb'}},\n"
+    // mep's own PHP server (src/php_lsp_server.cpp), bundled the same way
+    // (help/php-lsp.org). Also `mep-php-lsp --lint FILE...`.
+    "  php_ls = {cmd = {mep.bundled_tool('mep-php-lsp')}, filetypes = {'php', 'phtml', 'php8', 'phpt'}},\n"
+    // mep's own Perl server (src/perl_lsp_server.cpp), bundled the same way
+    // (help/perl-lsp.org). Also `mep-perl-lsp --lint FILE...`. `accept`: a
+    // .pl that reads as Prolog is not Perl's (mep.buffer_pl_dialect).
+    "  perl_ls = {cmd = {mep.bundled_tool('mep-perl-lsp')}, filetypes = {'pl', 'pm', 't'},\n"
+    "    accept = function(fname) return mep.buffer_pl_dialect(fname) == 'perl' end},\n"
+    // mep's own Swift server (src/swift_lsp_server.cpp), bundled the same way
+    // (help/swift-lsp.org). Also `mep-swift-lsp --lint FILE...`, `--doc NAME`
+    // and `--outline FILE` (the Swift UI mode's Help and Members tabs).
+    "  swift_ls = {cmd = {mep.bundled_tool('mep-swift-lsp')}, filetypes = {'swift'}},\n"
     "  nil_ls = {cmd = {'nil'}, filetypes = {}},\n"
     "  nixd = {cmd = {'nixd'}, filetypes = {}},\n"
     // mep's own Clojure server (src/clojure_lsp_server.cpp), bundled the
@@ -8242,6 +8272,21 @@ const char *kBuiltinLsp =
     "  end\n"
     "  return opts\n"
     "end\n"
+    // .pl is Perl's and Prolog's: the buffer's dialect, from the first
+    // mep.pl_dialect_detectors entry that answers (a function of the text
+    // and the file name returning a name or nil), else mep.pl_dialect's
+    // heuristic (src/pl_dialect.h: Perl unless it clearly reads as Prolog).
+    "mep.pl_dialect_detectors = mep.pl_dialect_detectors or {}\n"
+    "function mep.buffer_pl_dialect(fname)\n"
+    "  fname = fname or mep.filename()\n"
+    "  if fname:match('%.pm$') then return 'perl' end\n"
+    "  local text = table.concat(mep.get_lines(1, 200), '\\n')\n"
+    "  for _, detect in ipairs(mep.pl_dialect_detectors) do\n"
+    "    local d = detect(text, fname)\n"
+    "    if d then return d end\n"
+    "  end\n"
+    "  return mep.pl_dialect(text)\n"
+    "end\n"
     "function mep.lsp_attach()\n"
     "  local fname = mep.filename()\n"
     "  if fname == '' then return end\n"
@@ -8260,7 +8305,9 @@ const char *kBuiltinLsp =
     "  if not server then\n"
     "    for _, s in pairs(mep.lsp_servers) do\n"
     "      for _, ft2 in ipairs(s.filetypes or {}) do\n"
-    "        if ft2 == ft then server = s break end\n"
+    // `accept(fname)`: a server sharing an extension with another
+    // language (perl_ls on .pl) can decline a buffer.
+    "        if ft2 == ft and (not s.accept or s.accept(fname)) then server = s break end\n"
     "      end\n"
     "      if server then break end\n"
     "    end\n"
@@ -9394,7 +9441,11 @@ const char *kBuiltinLanguageUi =
     "function mep.language_for_buffer(buf)\n"
     "  local name = mep.buffer_filename(buf or mep.current_buffer())\n"
     "  local ext = name:match('%.([%w]+)$')\n"
-    "  return ext and mep.language_ui_extensions[ext:lower()]\n"
+    // An entry may be a function(buf, name) -> language or nil, for an
+    // extension two languages share (.pl: Perl or Prolog, language_ui_perl.h).
+    "  local lang = ext and mep.language_ui_extensions[ext:lower()]\n"
+    "  if type(lang) == 'function' then lang = lang(buf or mep.current_buffer(), name) end\n"
+    "  return lang\n"
     "end\n"
     // `REPL:` comment override, the console-side twin of the Run button's
     // `CMD:` (mep_run_button_cmd_override): a line `<leader> REPL: <shell
@@ -18914,6 +18965,31 @@ const char *kBuiltinFormat =
     // are nixfmt's options; mep.format_languages.nix = {'nixfmt', '-'} puts
     // nixfmt itself back.
     "  nix = {builtin = 'format_nix', name = \"mep's Nix formatter\", width = 100},\n"
+    "  vb = {builtin = 'format_vb', name = \"mep's Visual Basic formatter\", width = 100},\n"
+    // PHP: mep's own (src/php_format.cpp), PSR-12 indentation and spacing;
+    // only whitespace changes, and it refuses a template (`?>` ... `<?php`)
+    // or anything whose token stream would change (help/formatting.org).
+    "  php = {builtin = 'format_php', name = \"mep's PHP formatter\", width = 120},\n"
+    // Perl: mep's own (src/perl_format.cpp): indentation from the block
+    // structure (the step read off the file), trailing whitespace; POD,
+    // heredocs and strings untouched; refuses a file that does not parse or
+    // a .pl that reads as Prolog (help/formatting.org).
+    "  pl = {builtin = 'format_perl', name = \"mep's Perl formatter\", width = 100},\n"
+    "  pm = {builtin = 'format_perl', name = \"mep's Perl formatter\", width = 100},\n"
+    "  t = {builtin = 'format_perl', name = \"mep's Perl formatter\", width = 100},\n"
+    // Swift: mep's own (src/swift_format.cpp): indentation from the bracket
+    // structure, spacing around operators written without any; only
+    // whitespace changes, and an operator never changes role (help/formatting.org).
+    "  swift = {builtin = 'format_swift', name = \"mep's Swift formatter\", width = 100},\n"
+    // Pascal: mep's own (src/pascal_format.cpp): indentation from the block
+    // structure (two spaces a level), spacing around `:=` and after commas;
+    // only whitespace changes, and it refuses when the tokens would change
+    // (help/formatting.org).
+    "  pas = {builtin = 'format_pascal', name = \"mep's Pascal formatter\", width = 100, indent = 2},\n"
+    "  pp = {builtin = 'format_pascal', name = \"mep's Pascal formatter\", width = 100, indent = 2},\n"
+    "  lpr = {builtin = 'format_pascal', name = \"mep's Pascal formatter\", width = 100, indent = 2},\n"
+    "  dpr = {builtin = 'format_pascal', name = \"mep's Pascal formatter\", width = 100, indent = 2},\n"
+    "  inc = {builtin = 'format_pascal', name = \"mep's Pascal formatter\", width = 100, indent = 2},\n"
     // OCaml: mep's own (src/ocaml_format.cpp), ocamlformat's default
     // profile (margin 80) for indentation and spacing; it only ever changes
     // whitespace, and refuses when the token stream would change
@@ -31071,6 +31147,11 @@ M.cppsrc = block('cpp')
 M.jlsrc = block('julia')
 M.luasrc = block('lua')
 M.jssrc = block('javascript')
+-- A C++ block on datamunge: mep compiles a block with only its flags=, so
+-- the standard and pkg-config's flags go there (the C++ an* snippets'
+-- first-line compile command is a comment, which mep does not read).
+-- The flake's shell needs pkg-config, as dmcppflake's has.
+M.dmcppsrc = {'```{cpp, nix-shell=".#", flags="-std=c++23 $(pkg-config --cflags --libs datamunge)"}', '$0', '```'}
 -- A figure drawn by a block, and a block whose code comes from a file.
 M.figsrc = {'```{${1|python,r|}, nix-shell=".#", file="${2:figures/plot.png}"}', '$0', '```',
             '\\caption(${3:Caption})', '\\alttext(${4:What the figure shows})'}
@@ -37797,6 +37878,8 @@ const char *kBuiltinRunButton =
     "  pl = {interpreter = 'perl', flags = ''},\n"
     "  php = {interpreter = 'php', flags = ''},\n"
     "  rs = {compiler = 'rustc', flags = '', debug_flags = '-g -C opt-level=0'},\n"
+    // `swift FILE` interprets a script (the toolchain's immediate mode).
+    "  swift = {interpreter = 'swift', flags = ''},\n"
     "  scala = {interpreter = 'scala', flags = ''},\n"
     "  zig = {interpreter = 'zig run', flags = ''},\n"
     "  scm = {interpreter = 'guile --no-auto-compile', flags = ''},\n"
@@ -37857,7 +37940,15 @@ const char *kBuiltinRunButton =
     "  end\n"
     "  setmetatable(d, mt)\n"
     "end\n"
-    "for alias, ext in pairs({bash = 'sh', mjs = 'js', cjs = 'js', mts = 'ts', ex = 'exs', ss = 'scm', pm = 'pl', gap = 'g', max = 'mac', lsp = 'lisp', cl = 'lisp'}) do\n"
+    // Visual Basic has no file-based apps: `dotnet run` the nearest .vbproj
+    // above the file, else one mep-vb-lsp generates for just that file
+    // (`mep-vb-lsp --run-project FILE`, help/vb-mode.org).
+    "do\n"
+    "  local lsp = (mep.bundled_tool and mep.bundled_tool('mep-vb-lsp')) or 'mep-vb-lsp'\n"
+    "  mep.opt.run_button_defaults.vb = mep.opt.run_button_defaults.vb or\n"
+    "    {interpreter = 'dotnet run --project \"$(\\'' .. lsp .. '\\' --run-project {file})\"', flags = ''}\n"
+    "end\n"
+    "for alias, ext in pairs({bash = 'sh', mjs = 'js', cjs = 'js', mts = 'ts', ex = 'exs', ss = 'scm', pm = 'pl', t = 'pl', gap = 'g', max = 'mac', lsp = 'lisp', cl = 'lisp'}) do\n"
     "  mep.opt.run_button_defaults[alias] = mep.opt.run_button_defaults[ext]\n"
     "end\n"
     // Lazily loaded (a read-only session that never opens Setup never
@@ -38617,6 +38708,15 @@ const char *kBuiltinRunButton =
     "  if ui_active and ui_active.run_source and mep.language_for_buffer() == ui_active.lang then\n"
     "    ui_active.run_source(fname)\n"
     "    return\n"
+    "  end\n"
+    // A .rs file of a Cargo package runs with cargo (`cargo run --example
+    // NAME` for an example; language_ui_rust.h's mep.rust_cargo_command)
+    // unless Setup gave .rs a command for this project; a lone file keeps
+    // the rustc default.
+    "  if ext == 'rs' and mep.rust_cargo_command then\n"
+    "    local proj = mep_run_config()[mep.getcwd()]\n"
+    "    local cargo = not (proj and proj.rs) and mep.rust_cargo_command(fname, 'run')\n"
+    "    if cargo then mep.cmd('write') mep_run_button_send('(' .. cargo .. ')') return end\n"
     "  end\n"
     "  local cfg = ext and mep_run_config_for(ext)\n"
     "  if not cfg then mep.notify('Run: no run command configured for this filetype', 'warn') return end\n"
@@ -53344,7 +53444,7 @@ bool RunButtonSupportsExtension(const std::string &ext) {
         "cs",  "f",   "for", "f90", "f95", "f03", "f08", "F",   "F90", "d",   "kt",  "kts", "hs",  "jl",
         "rb",  "lua", "nim", "nix", "m",   "sh",  "bash", "js", "mjs", "cjs", "ts",  "mts", "clj", "cr",
         "exs", "ex",  "erl", "go",  "java", "ml", "pl",  "pm",  "php", "rs",  "scala", "zig", "scm", "ss",
-        "tcl", "dart", "fish", "groovy", "sql", "g", "gap", "mac", "max", "lisp", "lsp", "cl"};
+        "tcl", "dart", "fish", "groovy", "sql", "g", "gap", "mac", "max", "lisp", "lsp", "cl", "vb", "t", "swift"};
     return kExts.count(ext) != 0;
 }
 
@@ -73291,6 +73391,11 @@ int main(int argc, char **argv) {
     lua->DoString(BuiltinLanguageUiFortran());
     lua->DoString(BuiltinLanguageUiJava());
     lua->DoString(BuiltinLanguageUiGo());
+    lua->DoString(BuiltinLanguageUiVb());
+    lua->DoString(BuiltinLanguageUiPhp());
+    lua->DoString(BuiltinLanguageUiPerl());
+    lua->DoString(BuiltinLanguageUiRust());
+    lua->DoString(BuiltinLanguageUiSwift());
     lua->DoString(BuiltinLanguageUiOctave());
     lua->DoString(BuiltinLanguageUiTcl());
     lua->DoString(BuiltinLanguageUiGuile());

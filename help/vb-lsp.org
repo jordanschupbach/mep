@@ -1,0 +1,119 @@
+#+TITLE: The Visual Basic language server
+#+HTML_HEAD: <meta name="help-section" content="Code">
+#+HTML_HEAD: <meta name="help-order" content="14">
+#+HTML_HEAD: <link rel="stylesheet" href="help.css">
+
+* What it is
+
+Visual Basic (VB.NET) files get a language server of their own,
+=mep-vb-lsp=, built and shipped with mep. Open a =.vb= file and it attaches
+by itself -- nothing to install, and no .NET SDK is needed for anything
+but running programs.
+
+It parses with mep's own tree-sitter-vb grammar (the one that highlights
+=.vb= files) and reads documentation the way the VB compiler writes it:
+=''' <summary>=, =<param>=, =<returns>=, =<value>=, =<exception>=,
+=<remarks>=, =<example>= with =<code>=, =<typeparam>=, =<c>=, =<para>=,
+=<list>=, =<see cref>= and =<paramref>= in the =''' = lines above a
+declaration, rendered as Markdown. That fits libraries whose VB side is
+generated with the C++ documentation carried along as XML doc comments --
+a Rosetta-generated binding such as datamunge's.
+
+* Where it looks for code
+
+Beyond the file itself, the server indexes the declarations of
+
+- every =.vb= file under the workspace folder(s) the editor opens it with
+  (=bin/=, =obj/=, =build/=, CMake build trees, =node_modules/=, =venv/=,
+  symlinked and dot directories are skipped, and the walk stops after two
+  seconds), and
+- every entry of =MEP_VB_PATH= -- a colon-separated list of directories
+  (scanned the same way) or single files.
+
+A saved file is read again. Partial classes are put together across files,
+and members inherited through =Inherits= and =Implements= are found.
+
+* What it reports
+
+| Code           | Severity | What it means                                                 |
+|----------------+----------+---------------------------------------------------------------|
+| =syntax-error= | error    | the file does not parse there (=syntax error near `...`=)     |
+| =missing=      | error    | a token the grammar needs is missing (=End If=, a =)= ...)      |
+
+That is the whole list: names, types and overloads are the compiler's
+business (=dotnet build=, or the Run button).
+
+* What else it does
+
+- *Completion* after =.= offers the members of the receiver's type, its
+  partial parts and its base types; after a type, its =Shared= members and
+  enum members; after a module, its members; after a namespace, its types
+  and namespaces. The receiver's type comes from declarations: =Dim x As
+  T=, =Dim x As New T(...)=, =Dim x = New T(...)=, =Dim x = Data.Iris()= or
+  =x = df.SortBy(...)= through the called function's =As= type, =CType=,
+  =DirectCast= and =TryCast=, parameters, fields, properties, =Me=,
+  =MyBase=, =For Each x As T=, and chains of these. Elsewhere: locals and
+  parameters in scope, the members of the enclosing type, every type and
+  module member, namespaces and keywords. It works while the line being
+  typed does not parse.
+- *Hover* shows the declaration as written, where it is declared and its
+  doc comment: parameters, return value, exceptions, remarks and examples.
+  Over a local, its type (=Dim df As DataFrame=), worked out the same way.
+- *Signature help* inside a call's parentheses -- also =New T(= -- shows
+  the parameters with the current one's =<param>= text; with overloads,
+  the first that has enough parameters for the arguments typed.
+- *Go to definition* jumps to a type, member or enum member in any indexed
+  file, or to a local's =Dim= or a parameter.
+- *Find references* and *highlight*: a local's uses in its member; other
+  names, by name in the file (as VB does, ignoring case). *Rename* renames
+  those; a reserved word is refused unless written =[Name]=.
+- *Outline*: namespaces, types, members and enum members, nested as in the
+  source. *Folding* of every block, comment runs and =#Region=.
+- *Formatting* and *range formatting* are mep's Visual Basic formatter
+  (see [[file:formatting.html][Formatting]]), the same one =gf= runs.
+
+A file of 100,000 lines is parsed in well under half a second, and the
+queries above only look at the lines around the cursor.
+
+* From the command line
+
+#+begin_src sh
+mep-vb-lsp --lint FILE...
+#+end_src
+
+prints every diagnostic as =path:line:col: severity: message [code]= --
+1-based line and column, then the severity, the message and the code. It
+exits 1 if anything printed is an error or a warning, 2 if a file could not
+be read, and 0 otherwise. With no arguments, =mep-vb-lsp= is the language
+server on stdio.
+
+#+begin_src sh
+mep-vb-lsp --doc DataFrame.SortBy --dir ~/projects/datamunge
+#+end_src
+
+prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. The name is matched against the end of each
+declaration's full name, a part at a time and ignoring case:
+=Datamunge.DataFrame=, =DataFrame.SortBy= and =SortBy= all work. The
+=.vb= files under =--dir= (default: the current directory) and
+=MEP_VB_PATH= are searched, after any =--file FILE=. A type's page lists
+its members. The Visual Basic UI mode's Help tab (see
+[[file:vb-mode.html][Visual Basic mode]]) is built on it.
+
+| Also                                   | Prints                                                                 |
+|----------------------------------------+------------------------------------------------------------------------|
+| =--outline FILE=                       | the file's declarations: depth, kind, name, line, signature, summary   |
+| =--run-project FILE [--cache DIR]=     | the =.vbproj= to =dotnet run --project= for the file (see below)       |
+| =--format [--indent N] FILE...=        | the files formatted                                                    |
+
+=--run-project= answers the nearest =.vbproj= in the file's directory or
+above it; when there is none it writes one (an =Exe= compiling only that
+file, for the installed SDK's =netN.0=) under =--cache= (default
+=$XDG_CACHE_HOME/mep/vb-run=) and answers that. It is how the Run button
+runs a lone =.vb= file.
+
+* See also
+
+- [[file:lsp.html][Language servers]] -- the keys, the diagnostics popup, and the other servers.
+- [[file:vb-mode.html][Visual Basic mode]] -- run output, docs and the file's members in panels.
+- [[file:formatting.html][Formatting]] -- the Visual Basic formatter.

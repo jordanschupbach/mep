@@ -16,8 +16,16 @@ selected reference. Press =Enter= to open it or =Esc= to return to the list.
 In the list, =Ctrl+D= and =Ctrl+U= scroll down and up by half a page.
 Press =:= to open the command bar.
 
+The right-hand *Reference Details* pane follows the selected row. Press
+=e= in the list or click the row's pencil to focus it. Edit the fields
+in Normal and Insert modes, then use =:w= to save. Keep the citation key
+on the first line. Add fields as =field = value=, clear a value to
+remove it, and indent continuation lines with two spaces. Unsaved edits
+stay in the pane when you select another reference. Single-click a row
+to select it. Double-click or press =Enter= to open its attachment.
+
 *Add file* (=:MepRefAddFile=) saves a reference to the global library.
-Use a row's pencil or *Edit or promote reference* (=:MepRefEdit=) to
+Use the details pane or *Edit or promote reference* (=:MepRefEdit=) to
 edit fields or save metadata for an automatically listed file. Use
 *Refresh* (=:MepRefRefresh=) after editing library files or changing a
 folder outside the manager.

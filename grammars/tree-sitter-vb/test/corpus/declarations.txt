@@ -1,0 +1,200 @@
+==================
+option and imports
+==================
+
+Option Strict On
+Imports System
+Imports Sys = System.Text
+
+---
+
+(source_file
+  (option_statement)
+  (imports_statement namespace: (type_name
+      (identifier)))
+  (imports_statement alias: (identifier) namespace: (type_name
+      (identifier)
+      (identifier))))
+
+====================
+namespace with class
+====================
+
+Namespace Global.App
+    Public Class Foo(Of T)
+        Inherits Bar
+        Private x As Integer = 1
+    End Class
+End Namespace
+
+---
+
+(source_file
+  (namespace_block name: (namespace_name
+      (identifier)) body: (namespace_body
+      (class_block
+        (modifier) name: (identifier) type_parameters: (type_parameter_list
+          (type_parameter name: (identifier))) body: (type_body
+          (inherits_statement
+            (type_name
+              (identifier)))
+          (field_declaration
+            (modifier)
+            (variable_declarator name: (identifier)
+              (as_clause type: (primitive_type)) value: (integer_literal))))))))
+
+============================
+module with sub and function
+============================
+
+Module M
+    Sub Main()
+    End Sub
+    Function Twice(n As Integer) As Integer
+        Return n * 2
+    End Function
+End Module
+
+---
+
+(source_file
+  (module_block name: (identifier) body: (type_body
+      (method_block name: (identifier) parameters: (parameter_list))
+      (method_block name: (identifier) parameters: (parameter_list
+          (parameter name: (identifier) type: (primitive_type)))
+        (as_clause type: (primitive_type)) body: (block
+          (return_statement
+            (binary_expression left: (identifier) right: (integer_literal))))))))
+
+==============================
+interface and abstract members
+==============================
+
+Interface IShape
+    Function Area() As Double
+    ReadOnly Property Name As String
+End Interface
+MustInherit Class Shape
+    Public MustOverride Function Area() As Double
+End Class
+
+---
+
+(source_file
+  (interface_block name: (identifier) body: (interface_body
+      (method_declaration name: (identifier) parameters: (parameter_list)
+        (as_clause type: (primitive_type)))
+      (property_declaration
+        (modifier) name: (identifier)
+        (as_clause type: (primitive_type)))))
+  (class_block
+    (modifier) name: (identifier) body: (type_body
+      (method_declaration
+        (modifier)
+        (modifier) name: (identifier) parameters: (parameter_list)
+        (as_clause type: (primitive_type))))))
+
+====
+enum
+====
+
+<Flags>
+Public Enum Colors As Integer
+    Red = 1
+    Green
+End Enum
+
+---
+
+(source_file
+  (enum_block
+    (attribute_block
+      (attribute name: (type_name
+          (identifier))))
+    (modifier) name: (identifier) type: (primitive_type) body: (enum_body
+      (enum_member name: (identifier) value: (integer_literal))
+      (enum_member name: (identifier)))))
+
+==========
+properties
+==========
+
+Class C
+    Public Property Auto As String = "x"
+    Public Property Full As Integer
+        Get
+            Return 1
+        End Get
+        Set(value As Integer)
+        End Set
+    End Property
+End Class
+
+---
+
+(source_file
+  (class_block name: (identifier) body: (type_body
+      (property_declaration
+        (modifier) name: (identifier)
+        (as_clause type: (primitive_type)) value: (string_literal))
+      (property_block
+        (modifier) name: (identifier)
+        (as_clause type: (primitive_type))
+        (accessor_block body: (block
+            (return_statement
+              (integer_literal))))
+        (accessor_block parameters: (parameter_list
+            (parameter name: (identifier) type: (primitive_type))))))))
+
+========================
+operator and constructor
+========================
+
+Structure V
+    Public Sub New(x As Double)
+        MyBase.New()
+    End Sub
+    Public Shared Operator +(a As V, b As V) As V
+        Return a
+    End Operator
+End Structure
+
+---
+
+(source_file
+  (structure_block name: (identifier) body: (type_body
+      (method_block
+        (modifier) parameters: (parameter_list
+          (parameter name: (identifier) type: (primitive_type))) body: (block
+          (expression_statement
+            (invocation function: (member_access object: (my_base) member: (identifier)) arguments: (argument_list)))))
+      (operator_block
+        (modifier)
+        (modifier) parameters: (parameter_list
+          (parameter name: (identifier) type: (type_name
+              (identifier)))
+          (parameter name: (identifier) type: (type_name
+              (identifier))))
+        (as_clause type: (type_name
+            (identifier))) body: (block
+          (return_statement
+            (identifier)))))))
+
+====================
+delegate and declare
+====================
+
+Module M
+    Delegate Function F(x As Integer) As Integer
+    Declare Function GetTickCount Lib "kernel32" () As Integer
+End Module
+
+---
+
+(source_file
+  (module_block name: (identifier) body: (type_body
+      (delegate_declaration name: (identifier) parameters: (parameter_list
+          (parameter name: (identifier) type: (primitive_type)))
+        (as_clause type: (primitive_type)))
+      (declare_statement name: (identifier) library: (string_literal) parameters: (parameter_list)
+        (as_clause type: (primitive_type))))))

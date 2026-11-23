@@ -21379,19 +21379,63 @@ void Editor::TabNew(const std::string &file_arg) {
 
 void Editor::TabNewWithBuffer(int buffer_id) {
     if (buffer_id < 0 || buffer_id >= static_cast<int>(buffers_.size())) return;
+    Pane pane;
+    pane.id = next_pane_id_++;
+    pane.buffer_id = buffer_id;
+    TabNewWithPane(std::move(pane));
+}
 
+void Editor::TabNewWithPane(Pane pane) {
     Tab tab;
     tab.root = std::make_unique<SplitNode>();
     tab.root->dir = SplitDir::Leaf;
-    tab.root->pane.id = next_pane_id_++;
-    tab.root->pane.buffer_id = buffer_id;
-    tab.active_pane_id = tab.root->pane.id;
+    tab.active_pane_id = pane.id;
+    tab.root->pane = std::move(pane);
     tab.id = next_tab_id_++;
 
     Workspace &ws = MutableActiveWorkspace();
     ws.tabs.insert(ws.tabs.begin() + ws.active_tab + 1, std::move(tab));
     ws.active_tab++;
     SyncModeToActivePaneBuffer();
+}
+
+void Editor::MoveActiveBufferToNewTab() {
+    if (float_node_) {
+        status_message_ = "Close the floating pane before moving a buffer to a new tab";
+        return;
+    }
+    if (mode_ == Mode::Sidebar) RestoreFromOverlay();
+
+    Tab &source_tab = ActiveTab();
+    Pane &source = CurPane();
+    EnsureBufferTabSeeded(source);
+    Pane moved = std::move(source);
+    if (moved.buffer_tabs.size() > 1) {
+        source = Pane{};
+        source.id = next_pane_id_++;
+        source.org_plain = moved.org_plain;
+        source.buffer_tabs = std::move(moved.buffer_tabs);
+        source.buffer_tabs.erase(source.buffer_tabs.begin() + moved.buffer_tab_index);
+        source.buffer_tab_index = std::min(moved.buffer_tab_index, static_cast<int>(source.buffer_tabs.size()) - 1);
+        source.buffer_id = source.buffer_tabs[static_cast<size_t>(source.buffer_tab_index)];
+        source_tab.active_pane_id = source.id;
+    } else if (source_tab.root->dir == SplitDir::Leaf) {
+        // Keep the source tab usable even when its only buffer moves.
+        source = Pane{};
+        source.id = next_pane_id_++;
+        source.buffer_id = CreateEmptyBuffer();
+        source_tab.active_pane_id = source.id;
+    } else {
+        // Keep the moved pane's ID and its PDF/view state alive across the move.
+        RemovePaneNode(source_tab.root, moved.id);
+        std::vector<int> remaining;
+        CollectLeaves(source_tab.root.get(), remaining);
+        source_tab.active_pane_id = remaining.front();
+    }
+
+    moved.buffer_tabs = {moved.buffer_id};
+    moved.buffer_tab_index = 0;
+    TabNewWithPane(std::move(moved));
 }
 
 void Editor::TabDelete() {
@@ -23991,11 +24035,11 @@ bool Editor::IsNavigatorPaneBuffer(int buffer_id) const {
     return SidebarIdForPaneBuffer(buffer_id) != 0 || BufferHasDragResolver(buffer_id);
 }
 
-void Editor::OpenFileToRight(const std::string &path) {
+void Editor::OpenFileToRight(const std::string &path, int keep_buffer) {
     const int active = ActivePaneId();
     const int right = FindNeighborPaneId(active, "right");
     const SplitNode *node = right < 0 ? nullptr : FindNode(ActiveTab().root.get(), right);
-    if (node && !IsNavigatorPaneBuffer(node->pane.buffer_id)) {
+    if (node && node->pane.buffer_id != keep_buffer && !IsNavigatorPaneBuffer(node->pane.buffer_id)) {
         OpenFileInPane(right, path, false, SplitDir::Vertical, false);
     } else {
         OpenFileInPane(active, path, true, SplitDir::Vertical, false);
@@ -24411,7 +24455,7 @@ void Editor::ScrollPickerPreview(int delta) {
     picker_preview_scroll_ = std::max(0, std::min(picker_preview_scroll_ + delta, max_scroll));
 }
 
-// Ctrl-T (new tab), Ctrl-Tab / Ctrl-Shift-Tab (next / previous tab) and
+// Ctrl-T (new tab), Ctrl-Alt-T (move buffer), Ctrl-Tab / Ctrl-Shift-Tab (next / previous tab) and
 // Alt-1..Alt-9 (switch to workspace by number) -- fixed global bindings,
 // not user-remappable mod1 mappings (mod1 itself defaults to Alt, so
 // routing these through that system would make mod1=alt users' Alt-1..9
@@ -24442,7 +24486,12 @@ bool Editor::HandleTabShortcuts() {
         return true;
     }
     if (ctrl && gfx::IsKeyPressed(gfx::Key::T)) {
-        TabNew("");
+        if (alt) {
+            MoveActiveBufferToNewTab();
+            while (gfx::GetCharPressed() > 0) {}
+        } else {
+            TabNew("");
+        }
         return true;
     }
     // Ctrl-Tab / Ctrl-Shift-Tab while a *tabbed* sidebar pane has focus
@@ -34440,6 +34489,8 @@ const CommentSyntax kCommentSyntaxes[] = {
     {"--", "", "lua hs sql elm adb ads vhd vhdl"},
     {";", "", "el lisp cl clj cljs scm rkt ss ini asm s"},
     {"\"", "", "vim"},
+    {"'", "", "vb"},
+    {"//", "", "pas pp lpr dpr inc"},  // Pascal
     {"%", "", "tex sty cls bib erl hrl"},
     {"!", "", "f for f90 f95 f03"},
     // COBOL's floating comment: valid anywhere in free format and, written at
@@ -34570,6 +34621,9 @@ const std::vector<std::string> &FormatCommentLeaders(const std::string &filename
     static const std::vector<std::string> kIni = {"#", ";"};
     static const std::vector<std::string> kPercent = {"%%", "%"};
     static const std::vector<std::string> kQuote = {"\""};
+    static const std::vector<std::string> kApostrophe = {"'''", "'"};  // VB, doc comments first
+    static const std::vector<std::string> kPhp = {"//", "#", "*"};  // `*` continues a /** ... */ block
+    static const std::vector<std::string> kPascal = {"///", "//"};  // Pascal, XML doc comments first
     static const std::vector<std::string> kUnknown = {"//", "#"};
     static const std::unordered_map<std::string, const std::vector<std::string> *> kByExt = {
         {"c", &kSlash},     {"h", &kSlash},      {"cc", &kSlash},     {"cpp", &kSlash},    {"cxx", &kSlash},
@@ -34590,7 +34644,9 @@ const std::vector<std::string> &FormatCommentLeaders(const std::string &filename
         {"tex", &kPercent}, {"sty", &kPercent},  {"cls", &kPercent},  {"bib", &kPercent},  {"m", &kPercent},
         {"erl", &kPercent}, {"hrl", &kPercent},  {"vim", &kQuote},    {"md", &kNone},      {"markdown", &kNone},
         {"txt", &kNone},    {"html", &kNone},    {"htm", &kNone},     {"xml", &kNone},     {"rst", &kNone},
-        {"just", &kHash},
+        {"just", &kHash},   {"vb", &kApostrophe}, {"php", &kPhp},
+        {"t", &kHash},  // Perl tests (.pl and .pm above)
+        {"pas", &kPascal}, {"pp", &kPascal}, {"lpr", &kPascal}, {"dpr", &kPascal}, {"inc", &kPascal},
     };
     std::string ext = LspFiletype(filename);
     for (char &c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -40595,7 +40651,7 @@ void Editor::ReplaceLinesForLua(int start_row, int end_row, const std::vector<st
     ClampCursor();
 }
 
-void Editor::SetBufferLinesForLua(int buffer_id, const std::vector<std::string> &lines) {
+void Editor::SetBufferLinesForLua(int buffer_id, const std::vector<std::string> &lines, bool reset_undo) {
     if (buffer_id < 0 || buffer_id >= static_cast<int>(buffers_.size())) return;
     Buffer &buf = buffers_[static_cast<size_t>(buffer_id)];
     // No PushUndo/undo-stack entry -- this is for streaming external
@@ -40618,6 +40674,7 @@ void Editor::SetBufferLinesForLua(int buffer_id, const std::vector<std::string> 
     const bool recover = !buf.folds.empty() || !buf.marks.empty() || buf.has_last_jump;
     std::vector<std::string> before;
     if (recover) before = std::move(buf.lines);
+    if (reset_undo) buf.ResetUndo();
     buf.lines = lines.empty() ? std::vector<std::string>{""} : lines;
     buf.modified = false;
     if (recover) {
@@ -41252,8 +41309,8 @@ bool Editor::WriteBufferToPath(Buffer &buf, const std::string &path) {
     // guard below since it doesn't need a filename at all (kBuiltinFileTree's
     // editable tree view, the first caller, never calls buffer_set_filename).
     if (int write_ref = lua_ ? BufferHookRef(write_hook_refs_, buffer_id) : 0) {
-        lua_->CallRef(write_ref);
-        buf.modified = false;
+        if (!lua_->CallWriteHook(write_ref)) return false;
+        buffers_[static_cast<size_t>(buffer_id)].modified = false;
         save_epoch_++;
         return true;
     }

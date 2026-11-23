@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Swift language server</title>
+<style>body{max-width:48em;margin:2em auto;padding:0 1em;background:#fff;font-family:sans-serif;line-height:1.5;color:#222}pre{background:#f2f2f2;padding:0.6em;overflow:auto;border-radius:3px}code{background:#f2f2f2;padding:0.1em 0.3em;border-radius:3px}img{max-width:100%}h1,h2,h3{line-height:1.25}table{border-collapse:collapse;margin:1.2em 0;width:100%}th{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top;background:#f6f8fa;font-weight:600}td{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top}.org-code-block{margin:1.2em 0;border-top:1px solid #d0d7de;border-right:1px solid #d0d7de;border-bottom:1px solid #d0d7de;border-left:4px solid #6b8afd;border-radius:4px;overflow:hidden;background:#fff;color:#24292e;font-size:0.95em}.org-code-header{display:flex;justify-content:space-between;align-items:center;gap:0.6em;padding:0.35em 0.8em;background:#f6f8fa;border-bottom:1px solid #d0d7de;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.8em;color:#57606a}.org-code-lang{text-transform:lowercase;letter-spacing:0.02em}.org-code-copy{background:#eaeef2;color:#24292e;border:none;border-radius:3px;padding:0.2em 0.7em;font-size:0.85em;cursor:pointer;font-family:inherit}.org-code-copy:hover{background:#d0d7de}.org-code-pre{margin:0;padding:0.8em 1em;background:#fff;border-radius:0;overflow:auto}.org-code-body{background:#fff;padding:0;border-radius:0;color:#24292e;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.9em;line-height:1.5}.tok-comment{color:#6b7280;font-style:italic}.tok-green{color:#1a7f37}.tok-cyan{color:#0b7285}.tok-purple{color:#8250df}.tok-blue{color:#0550ae}.tok-orange{color:#953800}.tok-red{color:#cf222e}.tok-yellow{color:#9a6700}.hl-red{color:#cf222e;font-weight:bold}.hl-orange{color:#953800;font-weight:bold}.hl-yellow{color:#9a6700;font-weight:bold}.hl-green{color:#1a7f37;font-weight:bold}.hl-cyan{color:#0b7285;font-weight:bold}.hl-blue{color:#0550ae;font-weight:bold}.hl-purple{color:#8250df;font-weight:bold}</style>
+<script>function mepCopyCode(btn){var block=btn.closest(".org-code-block");var code=block&&block.querySelector("code");if(!code)return;var text=code.innerText;var restore=function(){setTimeout(function(){btn.textContent="Copy";},1200);};btn.textContent="Copied!";if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(restore,restore);}else{var ta=document.createElement("textarea");ta.value=text;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy");}catch(e){}document.body.removeChild(ta);restore();}}</script>
+<meta name="help-section" content="Code">
+<meta name="help-order" content="14">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<h1>The Swift language server</h1>
+<h1>What it is</h1>
+<p>Swift files get a language server of their own, <code>mep-swift-lsp</code>, built and
+shipped with mep. Open a <code>.swift</code> file and it attaches by itself -- nothing
+to install, and no Swift toolchain is needed for anything but running
+programs (and the optional <code>swiftc -parse</code> check below).</p>
+<p>It parses with the tree-sitter-swift grammar that highlights <code>.swift</code> files
+and reads documentation the way Swift libraries write it: the <code>///</code> lines
+or <code>/** ... */</code> block above a declaration (DocC's Markdown, with its
+<code>- Parameters:</code>, <code>- Returns:</code> and <code>- Throws:</code> lists), shown as Markdown with
+<code>``Symbol``</code> links as code. That fits libraries whose Swift side is
+generated with the C++ documentation carried along, such as datamunge's
+Rosetta-generated binding (a 62,000-line <code>Datamunge.swift</code> is indexed in
+about a tenth of a second).</p>
+<p><code>sourcekit-lsp</code> is not registered; to use it instead of mep's server:</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">lua</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="lua"><span class="tok-cyan">mep</span>.lsp_servers.sourcekit = <span class="tok-blue">{</span>cmd = <span class="tok-blue">{</span><span class="tok-green">'sourcekit-lsp'</span><span class="tok-blue">}</span>, filetypes = <span class="tok-blue">{</span><span class="tok-green">'swift'</span><span class="tok-blue">}</span><span class="tok-blue">}</span>
+<span class="tok-cyan">mep</span>.lsp_servers.swift_ls.filetypes = <span class="tok-blue">{</span><span class="tok-blue">}</span></code></pre></div>
+<h1>Where it looks for code</h1>
+<p>Beyond the file itself, the server indexes the declarations of</p>
+<ul>
+<li>every <code>.swift</code> file under the workspace folder(s) the editor opens it with (<code>build/</code>, <code>target/</code>, <code>.build/</code>, <code>DerivedData/</code>, <code>Pods/</code>, CMake build trees, <code>node_modules/</code>, symlinked and dot directories are skipped, and the walk stops after two seconds), and</li>
+<li>every entry of <code>MEP_SWIFT_PATH</code> -- a colon-separated list of directories (scanned the same way) or single files. datamunge's dev shell sets it to the binding's <code>Sources/Datamunge</code> directory.</li>
+</ul>
+<p>A saved file is read again. One file reached under two names (a symlinked
+checkout) is indexed once. Members of a type's extensions, and those
+inherited from its superclass and protocols, are found.</p>
+<h1>What it reports</h1>
+<table>
+<tr><th>Code</th><th>Severity</th><th>What it means</th></tr>
+<tr><td><code>syntax-error</code></td><td>error</td><td>the file does not parse there (<code>syntax error near `...`</code>)</td></tr>
+<tr><td><code>missing</code></td><td>error</td><td>a token the grammar needs is missing (a <code>}</code>, a <code>)</code> ...)</td></tr>
+<tr><td><code>swiftc</code></td><td>error</td><td><code>swiftc -parse</code>'s error, on open and save</td></tr>
+</table>
+<p>When <code>swiftc</code> is on <code>PATH</code> (or named by <code>MEP_SWIFTC</code>), its verdict on open
+and save replaces tree-sitter's, which flags a few valid constructs;
+<code>MEP_SWIFT_LINT=0</code> turns it off. Names, types and arguments are the
+compiler's business.</p>
+<h1>What else it does</h1>
+<ul>
+<li><b>Completion</b> after <code>.</code> offers the members of the receiver's type: its own, its extensions', its superclass's and protocols' (instance members on a value, <code>static</code> and <code>class</code> ones, cases and initializers on a type name). The receiver's type comes from declarations: <code>let x: T</code>, =let x = T(...)=, <code>let x = try T.make()</code> and <code>let x = y.m()</code> through the declared result type (<code>T?</code>, <code>T!</code> and <code>try?</code> unwrapped by <code>!</code>, <code>?</code>, <code>if let</code> and <code>guard let</code>), parameters, <code>for x in xs</code> over <code>[T]</code>, closure parameters with types, <code>self</code>, properties, <code>as T</code>, and chains of these; <code>String</code>, <code>Array</code>, <code>Dictionary</code>, <code>Int</code> and <code>Double</code> have their common members. Elsewhere, the locals in scope, the declarations of every indexed file and keywords. It works while the line being typed does not parse, and inside a string's <code>\(...)</code>.</li>
+<li><b>Hover</b> shows the declaration as written, the type it belongs to and its doc comment. Over a variable or parameter, its type (=let sales: DataFrame=), worked out the same way.</li>
+<li><b>Signature help</b> inside a call's parentheses -- also <code>T(</code> for an initializer -- shows the parameters, the current one, and the doc; among overloads, the one whose arity fits the call.</li>
+<li><b>Go to definition</b> jumps to a type, member, case or function in any indexed file, or to a variable's binding or parameter.</li>
+<li><b>Find references</b> and <b>highlight</b>: a variable's uses in its scope; other names, by name in the file. <b>Rename</b> renames those; a keyword is written <code>`escaped`</code>, a name that is not an identifier is refused.</li>
+<li><b>Outline</b>: classes, actors, structs, enums, protocols, extensions, their members and functions, nested as in the source. <b>Folding</b> of every bracketed block, doc comments and runs of <code>import</code> lines.</li>
+<li><b>Formatting</b> and <b>range formatting</b> are mep's Swift formatter (see <a href="formatting.html">Formatting</a>), the same one <code>gf</code> runs.</li>
+</ul>
+<h1>From the command line</h1>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-swift-lsp</span> <span class="tok-red">--lint</span> FILE...</code></pre></div>
+<p>prints every diagnostic as <code>path:line:col: severity: message [code]</code> --
+1-based line and column, then the severity, the message and the code (with
+<code>swiftc</code> on <code>PATH</code>, its errors replace tree-sitter's). It exits 1 if
+anything printed is an error or a warning, 2 if a file could not be read,
+and 0 otherwise. With no arguments, <code>mep-swift-lsp</code> is the language server
+on stdio.</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-swift-lsp</span> <span class="tok-red">--doc</span> DataFrame.select examples/swift/dataframe_ex.swift</code></pre></div>
+<p>prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. The name is matched against the end of each
+declaration's full name: <code>Datamunge.DataFrame</code>, <code>DataFrame.select</code>,
+<code>select(_:)</code>, <code>select</code> and <code>readCsv</code> all work; <code>df.select</code> looks
+<code>select</code> up in the type <code>df</code> is declared with in <code>FILE</code>. The <code>.swift</code>
+files under <code>--dir</code> (default: the current directory) and <code>MEP_SWIFT_PATH</code>
+are searched, after the files given (<code>FILE</code> or <code>--file FILE</code>). A type's
+page lists its members. The Swift UI mode's Help tab (see
+<a href="swift-mode.html">Swift mode</a>) is built on it.</p>
+<table>
+<tr><th>Also</th><th>Prints</th></tr>
+<tr><td><code>--outline FILE</code></td><td>the file's declarations: depth, kind, name, line, signature, summary</td></tr>
+<tr><td><code>--format [--indent N] FILE...</code></td><td>the files formatted</td></tr>
+</table>
+<h1>See also</h1>
+<ul>
+<li><a href="lsp.html">Language servers</a> -- the keys, the diagnostics popup, and the other servers.</li>
+<li><a href="swift-mode.html">Swift mode</a> -- run output, docs and the file's members in panels.</li>
+<li><a href="formatting.html">Formatting</a> -- the Swift formatter.</li>
+</ul>
+</body>
+</html>

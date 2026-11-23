@@ -121,10 +121,14 @@ that it does nothing.
 | =mep.format_python= | formats Python with mep's own in-house formatter, or returns nil plus a reason |
 | =mep.format_r= | the text formatted as R, or nil plus an error message |
 | =mep.format_ruby= | mep's Ruby formatter (rubocop's default layout), or nil plus an error message |
-| =mep.format_rust= | -- |
+| =mep.format_rust= | the text formatted as Rust, or nil plus an error message |
 | =mep.format_scheme= | -- |
 | =mep.format_sql= | the text formatted as SQL, or nil plus an error message |
 | =mep.format_tcl= | -- |
+| =mep.format_php= | the text formatted as PHP, or nil plus an error message |
+| =mep.format_perl= | the text formatted as Perl, or nil plus an error message |
+| =mep.format_swift= | the text formatted as Swift, or nil plus an error message |
+| =mep.format_vb= | the text formatted as Visual Basic, or nil plus an error message |
 | =mep.frame_stats= | {work, hooks, draw, swap, frames} for the last |
 | =mep.get_line= | returns the text of a 1-indexed line |
 | =mep.get_lines= | array of the current buffer's lines |
@@ -185,6 +189,7 @@ that it does nothing.
 | =mep.panebar_set_visible= | shows or hides the header strip above every pane outright |
 | =mep.panebar_toggle= | shows/hides the header strip above every pane |
 | =mep.panebar_visible= | returns whether the per-pane header strips are shown |
+| =mep.pl_dialect= | "perl" or "prolog": the language of a .pl file's text |
 | =mep.pres_add_shape= | selected |
 | =mep.pres_add_slide= | -- |
 | =mep.pres_align= | -- |

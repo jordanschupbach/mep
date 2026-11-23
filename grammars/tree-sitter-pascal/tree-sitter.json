@@ -1,0 +1,20 @@
+{
+  "grammars": [
+    {
+      "name": "pascal",
+      "camelcase": "Pascal",
+      "scope": "source.pascal",
+      "path": ".",
+      "file-types": ["pas", "pp", "lpr", "dpr", "inc"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.10.3",
+    "license": "MIT",
+    "description": "Pascal (Free Pascal, Delphi), mep's own copy of tree-sitter-pascal 0.10.3 (MIT)",
+    "links": {
+      "repository": "https://github.com/jordanschupbach/mep"
+    }
+  }
+}

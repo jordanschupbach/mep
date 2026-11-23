@@ -221,9 +221,15 @@ local function load_library(root, dir)
   for _, entry in ipairs(entries) do
     if entry.file and not by_file[entry.file] then by_file[entry.file] = entry end
   end
+  local _, global_by_key = unique(global)
   for _, folder in ipairs(folder_names) do
     local listed = {}
-    for _, entry in ipairs(folders[folder]) do
+    for i, entry in ipairs(folders[folder]) do
+      local preferred = global_by_key[entry.key]
+      if preferred and (not entry.file or preferred.file == entry.file) then
+        entry = preferred
+        folders[folder][i] = entry
+      end
       if entry.file then listed[entry.file] = true end
     end
     for _, item in ipairs(mep.list_dir(folder)) do
@@ -296,19 +302,31 @@ local function citation_text(entry)
   return text
 end
 
+local function citation_range(text, key)
+  for _, item in ipairs(mep.mepml_citations(text)) do
+    if item.key == key then
+      local first = 1
+      for _ = 2, item.first do first = assert(text:find('\n', first, true)) + 1 end
+      local after = first
+      for _ = item.first, item.last do after = (text:find('\n', after, true) or #text) + 1 end
+      return first, after
+    end
+  end
+end
+
 local function save_entry(path, entry, operation)
   if not path then warn('No writable reference library is available') return false end
   local before, read_err = read(path)
   if not before then warn(read_err) return false end
+  local first, after_entry = citation_range(before, entry.key)
   if operation == 'edit' and before ~= entry.snapshot then
-    warn('Library changed on disk. Refresh and retry the edit.')
-    return false
+    local old_first, old_after = citation_range(entry.snapshot, entry.key)
+    if not first or not old_first or before:sub(first, after_entry - 1) ~= entry.snapshot:sub(old_first, old_after - 1) then
+      warn('This citation changed on disk. Refresh and retry the edit.')
+      return false
+    end
   end
-  local existing
-  for _, item in ipairs(mep.mepml_citations(before)) do
-    if item.key == entry.key then existing = item break end
-  end
-  if existing and operation ~= 'edit' then
+  if first and operation ~= 'edit' then
     if operation == 'insert' then return true end
     warn('That citation key already exists in the destination library')
     return false
@@ -319,14 +337,8 @@ local function save_entry(path, entry, operation)
   local eol = before:find('\r\n', 1, true) and '\r\n' or '\n'
   text = text:gsub('\r?\n', eol)
   local after
-  if existing then
-    local start = 1
-    for _ = 2, existing.first do start = assert(before:find('\n', start, true)) + 1 end
-    local finish = start
-    for _ = existing.first, existing.last do
-      finish = (before:find('\n', finish, true) or #before) + 1
-    end
-    after = before:sub(1, start - 1) .. text .. eol .. before:sub(finish)
+  if first then
+    after = before:sub(1, first - 1) .. text .. eol .. before:sub(after_entry)
   else
     local separator = before ~= '' and before:sub(-1) ~= '\n' and eol or ''
     after = before .. separator .. text .. eol
@@ -406,7 +418,7 @@ end
 
 local manager_buffers = {}
 local group, name = 'all', nil
-local displayed_entries = {}
+local displayed_entries, displayed_by_key = {}, {}
 
 local function manage_config(change)
   local dir = library_dir()
@@ -775,14 +787,138 @@ function ref.edit()
   pick_entry('Edit or promote reference', visible and shown(library) or library.all, edit)
 end
 
+local details_by_tab = {}
+local main_fields = {'title', 'author', 'year', 'type', 'file'}
+
+local function details_lines(entry)
+  if not entry then return {'Select a reference in the list.'} end
+  local lines = {'key = ' .. entry.key}
+  local fields = {}
+  for field, value in pairs(entry.fields) do fields[field] = value end
+  fields.type = fields.type or entry.type
+  fields.file = entry.file or fields.file
+  local function add(field, value)
+    lines[#lines + 1] = field .. ' = ' .. (value or ''):match('^[^\n]*')
+    for continuation in (value or ''):gmatch('\n([^\n]*)') do
+      lines[#lines + 1] = '  ' .. continuation
+    end
+  end
+  for _, field in ipairs(main_fields) do
+    add(field, fields[field])
+    fields[field] = nil
+  end
+  for _, field in ipairs(sorted_keys(fields)) do add(field, fields[field]) end
+  return lines
+end
+
+local function parse_details(lines, original)
+  if lines[1] ~= 'key = ' .. original.key then return nil, 'Keep the citation key on the first line' end
+  local fields, field = {}, nil
+  for i = 2, #lines do
+    local line = lines[i]
+    if field and line:sub(1, 2) == '  ' then
+      fields[field] = fields[field] .. '\n' .. line:sub(3)
+    elseif line ~= '' then
+      local key, value = line:match('^([%w_%-]+)%s*=%s?(.*)$')
+      if not key then return nil, 'Expected field = value on line ' .. i end
+      field = key:lower()
+      if field == 'key' or fields[field] ~= nil then return nil, 'Duplicate field: ' .. field end
+      fields[field] = value
+    else
+      field = nil
+    end
+  end
+
+  for key, value in pairs(fields) do
+    if value == '' then fields[key] = nil end
+  end
+  local file
+  if fields.file then
+    local kind
+    file, kind = resolve(fields.file, dirname(original.source))
+    if kind ~= 'file' and fields.file ~= (original.file or original.fields.file) then
+      return nil, 'File not found: ' .. fields.file
+    end
+  end
+  return {key = original.key, fields = fields, file = file, snapshot = original.snapshot}
+end
+
+local function save_details(state)
+  local original = state.entry
+  if not original then warn('Select a reference before saving details') return false end
+  local entry, err = parse_details(mep.buffer_get_lines(state.buffer), original)
+  if not entry then warn(err) return false end
+  if not save_entry(original.target, entry, original.snapshot and 'edit' or 'add') then return false end
+  for _, saved in ipairs(read_mepml(original.target)) do
+    if saved.key == entry.key then
+      state.entry = saved
+      state.rendered = table.concat(details_lines(saved), '\n')
+      break
+    end
+  end
+  refresh()
+  return true
+end
+
+local function show_details(state, entry)
+  if not state or not mep.buffer_valid(state.buffer) then return false end
+  if mep.buffer_modified(state.buffer) then
+    return state.entry and entry and state.entry.key == entry.key and state.entry.source == entry.source
+  end
+  if state.initialized and state.entry == entry then return true end
+  local lines = details_lines(entry)
+  local text = table.concat(lines, '\n')
+  if not state.initialized or state.rendered ~= text then
+    mep.buffer_set_lines(state.buffer, lines, true)
+    state.rendered = text
+  end
+  state.initialized, state.entry = true, entry
+  return true
+end
+
+local function selected_entry()
+  return displayed_by_key[mep.sidebar_cursor_widget_id(manager, true)]
+end
+
+local function ensure_details(entry, focus)
+  local tab = mep.current_tab_id()
+  local state = details_by_tab[tab]
+  if not state or not mep.buffer_valid(state.buffer) then
+    local id = mep.buffer_new()
+    state = {buffer = id}
+    details_by_tab[tab] = state
+    mep.buffer_set_filename(id, 'reference-manager/Reference Details')
+    mep.buffer_set_unlisted(id, true)
+    mep.buffer_set_hide_line_numbers(id, true)
+    mep.buffer_set_footer(id, ':w save reference   |   Two-space indent continues a field')
+    mep.buffer_set_on_write(id, function() return save_details(state) end)
+  end
+  if not show_details(state, entry) and focus then
+    warn(state.entry and ('The details pane has unsaved edits for ' .. state.entry.key) or 'The details pane has unsaved edits')
+  end
+  local pane = mep.current_pane_id()
+  local on_screen = false
+  for _, id in ipairs(mep.pane_buffers()) do
+    if id == state.buffer then on_screen = true break end
+  end
+  if not on_screen then
+    mep.pane_split_right(state.buffer, 0.30)
+    if not focus then mep.pane_focus(pane) end
+  elseif focus then
+    mep.pane_focus_buffer(state.buffer)
+  end
+end
+
 local function open_entry(entry)
   if not entry.file then
-    pick_entry('Reference details', {entry}, edit)
+    ensure_details(entry, true)
     return
   end
+  local state = details_by_tab[mep.current_tab_id()]
+  show_details(state, entry)
   local path, kind = mep.ref_path(entry.file)
   if kind ~= 'file' then warn('File not found: ' .. entry.file) return end
-  mep.ref_open_file(path)
+  mep.ref_open_file(path, state and state.buffer or nil)
 end
 
 local function render(library)
@@ -809,11 +945,13 @@ local function render(library)
   mep.sidebar_set_sections(sidebar, groups)
 
   displayed_entries = shown(library)
+  displayed_by_key = {}
   local widgets = {}
   for _, entry in ipairs(displayed_entries) do
+    displayed_by_key[entry.key] = entry
     widgets[#widgets + 1] = {
       id = entry.key, text = label(entry), tooltip = preview(entry),
-      trailing_icon = ' ✎ ', trailing_on_click = function() edit(entry) end,
+      trailing_icon = ' ✎ ', trailing_on_click = function() ensure_details(entry, true) end,
       on_click = function() open_entry(entry) end,
     }
   end
@@ -864,9 +1002,16 @@ function ref.open()
   if not manager then
     manager = mep.sidebar_create('Reference Manager', 'left')
     mep.sidebar_set_on_key(manager, function(key)
-      if key == '/' then pick_entry('Search references', displayed_entries, open_entry) end
+      if key == '/' then
+        pick_entry('Search references', displayed_entries, open_entry)
+      elseif key == 'e' then
+        local state = details_by_tab[mep.current_tab_id()]
+        local entry = selected_entry() or (state and state.entry) or displayed_entries[1]
+        if entry then ensure_details(entry, true) end
+      end
     end)
-    mep.sidebar_set_help(manager, {{'/', 'Search the current collection'}})
+    mep.sidebar_set_double_click(manager, true)
+    mep.sidebar_set_help(manager, {{'/', 'Search the current collection'}, {'e', 'Edit reference details'}})
     sidebar = mep.sidebar_create('Reference Collections', 'left', mep.sidebar_default_cols(0.2))
   end
   refresh()
@@ -874,6 +1019,7 @@ function ref.open()
   manager_buffers[mep.current_buffer()] = true
   mep.sidebar_open(sidebar, false)
   visible = true
+  ensure_details(selected_entry() or displayed_entries[1], false)
   scan_subscriptions()
 end
 
@@ -882,6 +1028,11 @@ mep.on_frame(function()
   local shown_now = false
   for _, id in ipairs(mep.pane_buffers()) do
     if manager_buffers[id] then shown_now = true break end
+  end
+  if shown_now and manager_buffers[mep.current_buffer()] then
+    local state = details_by_tab[mep.current_tab_id()]
+    local entry = selected_entry()
+    if entry then show_details(state, entry) end
   end
   if shown_now == visible then return end
   visible = shown_now

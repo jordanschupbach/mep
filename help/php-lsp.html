@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The PHP language server</title>
+<style>body{max-width:48em;margin:2em auto;padding:0 1em;background:#fff;font-family:sans-serif;line-height:1.5;color:#222}pre{background:#f2f2f2;padding:0.6em;overflow:auto;border-radius:3px}code{background:#f2f2f2;padding:0.1em 0.3em;border-radius:3px}img{max-width:100%}h1,h2,h3{line-height:1.25}table{border-collapse:collapse;margin:1.2em 0;width:100%}th{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top;background:#f6f8fa;font-weight:600}td{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top}.org-code-block{margin:1.2em 0;border-top:1px solid #d0d7de;border-right:1px solid #d0d7de;border-bottom:1px solid #d0d7de;border-left:4px solid #6b8afd;border-radius:4px;overflow:hidden;background:#fff;color:#24292e;font-size:0.95em}.org-code-header{display:flex;justify-content:space-between;align-items:center;gap:0.6em;padding:0.35em 0.8em;background:#f6f8fa;border-bottom:1px solid #d0d7de;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.8em;color:#57606a}.org-code-lang{text-transform:lowercase;letter-spacing:0.02em}.org-code-copy{background:#eaeef2;color:#24292e;border:none;border-radius:3px;padding:0.2em 0.7em;font-size:0.85em;cursor:pointer;font-family:inherit}.org-code-copy:hover{background:#d0d7de}.org-code-pre{margin:0;padding:0.8em 1em;background:#fff;border-radius:0;overflow:auto}.org-code-body{background:#fff;padding:0;border-radius:0;color:#24292e;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.9em;line-height:1.5}.tok-comment{color:#6b7280;font-style:italic}.tok-green{color:#1a7f37}.tok-cyan{color:#0b7285}.tok-purple{color:#8250df}.tok-blue{color:#0550ae}.tok-orange{color:#953800}.tok-red{color:#cf222e}.tok-yellow{color:#9a6700}.hl-red{color:#cf222e;font-weight:bold}.hl-orange{color:#953800;font-weight:bold}.hl-yellow{color:#9a6700;font-weight:bold}.hl-green{color:#1a7f37;font-weight:bold}.hl-cyan{color:#0b7285;font-weight:bold}.hl-blue{color:#0550ae;font-weight:bold}.hl-purple{color:#8250df;font-weight:bold}</style>
+<script>function mepCopyCode(btn){var block=btn.closest(".org-code-block");var code=block&&block.querySelector("code");if(!code)return;var text=code.innerText;var restore=function(){setTimeout(function(){btn.textContent="Copy";},1200);};btn.textContent="Copied!";if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(restore,restore);}else{var ta=document.createElement("textarea");ta.value=text;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy");}catch(e){}document.body.removeChild(ta);restore();}}</script>
+<meta name="help-section" content="Code">
+<meta name="help-order" content="14">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<h1>The PHP language server</h1>
+<h1>What it is</h1>
+<p>PHP files get a language server of their own, <code>mep-php-lsp</code>, built and
+shipped with mep. Open a <code>.php</code> file and it attaches by itself -- nothing
+to install, and no PHP is needed for anything but running scripts (and the
+optional <code>php -l</code> check below).</p>
+<p>It parses with the tree-sitter-php grammar that highlights <code>.php</code> files and
+reads documentation the way PHP libraries write it: the <code>/** ... */</code>
+PHPDoc block above a declaration -- its description (Markdown, code fences
+and all), <code>@param</code>, <code>@return</code>, <code>@throws</code>, <code>@var</code>, <code>@see</code>, <code>@deprecated</code>
+-- rendered as Markdown. That fits libraries whose PHP side is generated
+with the C++ documentation carried along, such as datamunge's
+Rosetta-generated FFI binding (a 47,000-line <code>datamunge.php</code> is indexed in
+about a tenth of a second).</p>
+<p><code>intelephense</code> is still registered, but claims no files; to use it instead,
+give it the file types back and clear <code>php_ls</code>'s:</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">lua</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="lua"><span class="tok-cyan">mep</span>.lsp_servers.intelephense.filetypes = <span class="tok-blue">{</span><span class="tok-green">'php'</span><span class="tok-blue">}</span>
+<span class="tok-cyan">mep</span>.lsp_servers.php_ls.filetypes = <span class="tok-blue">{</span><span class="tok-blue">}</span></code></pre></div>
+<h1>Where it looks for code</h1>
+<p>Beyond the file itself, the server indexes the declarations of</p>
+<ul>
+<li>every <code>.php</code> file under the workspace folder(s) the editor opens it with (<code>build/</code>, <code>target/</code>, <code>bin/</code>, <code>obj/</code>, CMake build trees, <code>node_modules/</code>, <code>venv/</code>, symlinked and dot directories are skipped, and the walk stops after two seconds), and</li>
+<li>every entry of <code>MEP_PHP_PATH</code> -- a colon-separated list of directories (scanned the same way) or single files. datamunge's dev shell sets it to the binding's directory.</li>
+</ul>
+<p>A saved file is read again. One file reached under two names (a symlinked
+checkout) is indexed once. Members inherited through <code>extends</code>,
+<code>implements</code> and <code>use</code> of a trait are found.</p>
+<h1>What it reports</h1>
+<table>
+<tr><th>Code</th><th>Severity</th><th>What it means</th></tr>
+<tr><td><code>syntax-error</code></td><td>error</td><td>the file does not parse there (<code>syntax error near `...`</code>)</td></tr>
+<tr><td><code>missing</code></td><td>error</td><td>a token the grammar needs is missing (a <code>}</code>, a <code>;</code> ...)</td></tr>
+<tr><td><code>php-lint</code></td><td>error</td><td><code>php -l</code>'s parse error, on open and save, when tree-sitter saw none</td></tr>
+</table>
+<p><code>php-lint</code> needs <code>php</code> on <code>PATH</code>; <code>MEP_PHP_LINT=0</code> turns it off. Names,
+types and arguments are PHP's (or PHPStan's) business.</p>
+<h1>What else it does</h1>
+<ul>
+<li><b>Completion</b> after <code>-&gt;</code> and <code>?-&gt;</code> offers the members of the receiver's class, its parents, interfaces and traits (private and protected ones only from inside the class); after <code>Class::</code>, its static methods, constants, enum cases, static properties and <code>class</code>. The receiver's class comes from declarations: <code>$x = new T(...)</code>, <code>$x = T::make()</code>, <code>$x = f()</code> and <code>$x = $y-&gt;m()</code> through the declared or <code>@return</code> type (<code>self</code>, <code>static</code>, <code>?T</code>, <code>T|null</code>), typed and <code>@param</code> parameters, <code>/** @var T $x */</code>, <code>$this</code>, properties, <code>foreach ($xs as $x)</code> over <code>T[]</code> or <code>list&lt;T&gt;</code>, <code>catch (T $e)</code>, and chains of these. Names resolve through the file's <code>namespace</code> and <code>use</code> imports (also grouped ones and <code>use function</code>). After <code>$</code>, the variables in scope; elsewhere, classes, functions and constants of every indexed file, common PHP functions and keywords. It works while the line being typed does not parse.</li>
+<li><b>Hover</b> shows the declaration as written, the class it belongs to and its PHPDoc. Over a variable, its class (<code>$top: Datamunge\DataFrame</code>), worked out the same way.</li>
+<li><b>Signature help</b> inside a call's parentheses -- also <code>new T(</code> -- shows the parameters with the current one's <code>@param</code> text.</li>
+<li><b>Go to definition</b> jumps to a class, method, property, constant, enum case or function in any indexed file (from a call, a <code>use</code> line, a type hint or <code>new T</code>), or to a variable's first assignment or parameter.</li>
+<li><b>Find references</b> and <b>highlight</b>: a variable's uses in its function; other names, by name in the file. <b>Rename</b> renames those; a reserved word is refused.</li>
+<li><b>Outline</b>: namespaces, classes, interfaces, traits, enums, their members and functions, nested as in the source. <b>Folding</b> of every bracketed block, doc comments and runs of <code>use</code> lines.</li>
+<li><b>Formatting</b> and <b>range formatting</b> are mep's PHP formatter (see <a href="formatting.html">Formatting</a>), the same one <code>gf</code> runs.</li>
+</ul>
+<h1>From the command line</h1>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-php-lsp</span> <span class="tok-red">--lint</span> FILE...</code></pre></div>
+<p>prints every diagnostic as <code>path:line:col: severity: message [code]</code> --
+1-based line and column, then the severity, the message and the code. It
+exits 1 if anything printed is an error or a warning, 2 if a file could not
+be read, and 0 otherwise. With no arguments, <code>mep-php-lsp</code> is the language
+server on stdio.</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-php-lsp</span> <span class="tok-red">--doc</span> DataFrame::select examples/php/dataframe_ex.php</code></pre></div>
+<p>prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. The name is matched against the end of each
+declaration's full name, ignoring case: <code>Datamunge\DataFrame</code>,
+<code>DataFrame::select</code>, <code>DataFrame-&gt;select</code>, <code>select</code> and <code>read_csv</code> all
+work, and <code>Class::member</code> also finds inherited members. The <code>.php</code> files
+under <code>--dir</code> (default: the current directory) and <code>MEP_PHP_PATH</code> are
+searched, after the files given (<code>FILE</code> or <code>--file FILE</code>). A class's page
+lists its members. The PHP UI mode's Help tab (see
+<a href="php-mode.html">PHP mode</a>) is built on it.</p>
+<table>
+<tr><th>Also</th><th>Prints</th></tr>
+<tr><td><code>--outline FILE</code></td><td>the file's declarations: depth, kind, name, line, signature, summary</td></tr>
+<tr><td><code>--format [--indent N] FILE...</code></td><td>the files formatted</td></tr>
+</table>
+<h1>See also</h1>
+<ul>
+<li><a href="lsp.html">Language servers</a> -- the keys, the diagnostics popup, and the other servers.</li>
+<li><a href="php-mode.html">PHP mode</a> -- run output, docs and the file's members in panels.</li>
+<li><a href="formatting.html">Formatting</a> -- the PHP formatter.</li>
+</ul>
+</body>
+</html>

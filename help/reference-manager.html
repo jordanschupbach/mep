@@ -22,8 +22,15 @@ by citation key, title, author, or year. The right column previews the
 selected reference. Press <code>Enter</code> to open it or <code>Esc</code> to return to the list.
 In the list, <code>Ctrl+D</code> and <code>Ctrl+U</code> scroll down and up by half a page.
 Press <code>:</code> to open the command bar.</p>
+<p>The right-hand <b>Reference Details</b> pane follows the selected row. Press
+<code>e</code> in the list or click the row's pencil to focus it. Edit the fields
+in Normal and Insert modes, then use <code>:w</code> to save. Keep the citation key
+on the first line. Add fields as <code>field = value</code>, clear a value to
+remove it, and indent continuation lines with two spaces. Unsaved edits
+stay in the pane when you select another reference. Single-click a row
+to select it. Double-click or press <code>Enter</code> to open its attachment.</p>
 <p><b>Add file</b> (<code>:MepRefAddFile</code>) saves a reference to the global library.
-Use a row's pencil or <b>Edit or promote reference</b> (<code>:MepRefEdit</code>) to
+Use the details pane or <b>Edit or promote reference</b> (<code>:MepRefEdit</code>) to
 edit fields or save metadata for an automatically listed file. Use
 <b>Refresh</b> (<code>:MepRefRefresh</code>) after editing library files or changing a
 folder outside the manager.</p>

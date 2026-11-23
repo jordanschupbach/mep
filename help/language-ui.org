@@ -57,6 +57,11 @@ console, preview or panels, the toggle closes the layout.
 | Fortran     | [[file:fortran-mode.html][Fortran mode]]    |
 | Java (jshell) | [[file:java-mode.html][Java mode]]        |
 | Go          | [[file:go-mode.html][Go mode]]              |
+| Visual Basic (VB.NET) | [[file:vb-mode.html][Visual Basic mode]] |
+| PHP         | [[file:php-mode.html][PHP mode]]            |
+| Perl        | [[file:perl-mode.html][Perl mode]]          |
+| Swift       | [[file:swift-mode.html][Swift mode]]        |
+| Rust (cargo) | [[file:rust-mode.html][Rust mode]] |
 | APL (GNU APL, Dyalog) | [[file:apl-mode.html][APL mode]] |
 | Octave      | [[file:octave-mode.html][Octave mode]]      |
 | Tcl         | [[file:tcl-mode.html][Tcl mode]]            |

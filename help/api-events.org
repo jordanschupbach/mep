@@ -11,7 +11,7 @@ This page is generated from mep's own binding table, so it lists what
 the running editor actually exposes. Call any of these from
 =init.lua=, from =:lua=, or from a =mep-lua= org block.
 
-* The bindings (37)
+* The bindings (38)
 
 A dash means that binding has no doc comment in the source yet, not
 that it does nothing.
@@ -54,6 +54,7 @@ that it does nothing.
 | =mep.terminal_here_argv= | attaches a terminal running `argv` directly (no shell) to the active pane |
 | =mep.terminal_info= | live title and exit state of a `:terminal` buffer |
 | =mep.terminal_paste= | pastes text into a live `:terminal` buffer, bracketed when the child enabled it |
+| =mep.terminal_run_timer= | starts (or, with false, clears) a terminal's run timer |
 | =mep.terminal_write= | writes text verbatim into a live `:terminal` buffer's PTY |
 
 * See also

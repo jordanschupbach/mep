@@ -104,6 +104,7 @@ this off for the session.
 | Option                   | Default                          | Does           |
 |--------------------------+----------------------------------+----------------|
 | =run_button_defaults=    | py, r, c, cpp                    | per-filetype run command |
+| =run_timer=              | true                             | time each run in the terminal's header |
 | =runner_order=           | just, make, ninja, cmake         | build-system precedence |
 | =runner_tree_depth=      | 8                                | dependency tree depth |
 | =runner_tree_children=   | 40                               | children shown per node |

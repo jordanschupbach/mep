@@ -37,6 +37,22 @@ Configured GCC and Clang compilers continue to use <code>-o</code>.</p>
 <p>A compiled language gets a real two-step build-then-run. The binary lands
 outside the project tree, in a temporary file, so repeated runs never race a
 half-written executable and nothing needs cleaning up.</p>
+<h1>How long it took</h1>
+<p>While the program runs, the terminal's header shows a clock and the time
+elapsed so far, counting live. When the program ends it becomes a tick and
+the total -- <code>3.24s</code>, <code>1m 05.3s</code> -- and the status line says
+<code>Run finished in 3.24s</code>.</p>
+<p>The total stays in the header until the next run, so a long job you walked
+away from still has its time waiting for you; click it to dismiss it.</p>
+<p>The time is that of the whole command line. For a compiled language that
+is the build <b>and</b> the run, since both are one line to the shell.</p>
+<p>Targets started from <a href="runners.html">the command runner</a> are timed
+the same way; a command you type into the terminal yourself is not.</p>
+<p>mep times a run by watching which program holds the terminal, so it needs
+no cooperation from your shell or your program. Two consequences: a
+command that is over in less than a frame (a few milliseconds) reports only
+that it finished, and there is no timer on Windows or in the web build.</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">lua</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="lua"><span class="tok-cyan">mep</span>.opt.run_timer = <span class="tok-cyan">false</span>   <span class="tok-comment">-- no timer</span></code></pre></div>
 <h1>Overriding the command with a <code>CMD:</code> comment</h1>
 <p>A comment line anywhere in the file of the form</p>
 <pre>// CMD: make test</pre>

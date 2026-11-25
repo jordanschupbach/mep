@@ -38120,6 +38120,13 @@ const char *kBuiltinRunButton =
     // one persistent mep.on_frame drains it once its deadline passes,
     // same "registered once, polls a queue" idiom as the rest of this
     // file's debounced watchers.
+    // Starts the terminal's run timer (mep.terminal_run_timer: elapsed time
+    // in the pane's corner while the command runs, the total once the shell
+    // is back at its prompt) for a command just submitted to `buf`.
+    // mep.opt.run_timer = false turns it off.
+    "local function mep_run_button_time(buf, cmd)\n"
+    "  if mep.opt.run_timer ~= false then mep.terminal_run_timer(buf, cmd) end\n"
+    "end\n"
     "local mep_run_button_pending = {}\n"
     "mep.on_frame(function()\n"
     "  if #mep_run_button_pending == 0 then return end\n"
@@ -38127,6 +38134,7 @@ const char *kBuiltinRunButton =
     "  for _, item in ipairs(mep_run_button_pending) do\n"
     "    if now >= item.at then\n"
     "      mep.terminal_write(item.buf, item.raw and item.cmd or (item.cmd .. '\\r'))\n"
+    "      if not item.raw then mep_run_button_time(item.buf, item.cmd) end\n"
     "    else\n"
     "      remaining[#remaining + 1] = item\n"
     "    end\n"
@@ -38148,6 +38156,7 @@ const char *kBuiltinRunButton =
     "    mep_run_button_pending[#mep_run_button_pending + 1] = {buf = buf, cmd = cmd, at = mep.now() + 0.3, raw = opts.submit == false}\n"
     "  else\n"
     "    mep.terminal_write(buf, text)\n"
+    "    if opts.submit ~= false then mep_run_button_time(buf, cmd) end\n"
     "  end\n"
     "  if opts.focus then mep.pane_focus_buffer(buf) elseif from then mep.pane_focus(from) end\n"
     "end\n"
@@ -38649,6 +38658,7 @@ const char *kBuiltinRunButton =
     "    mep_run_button_pending[#mep_run_button_pending + 1] = {buf = buf, cmd = cmd, at = mep.now() + 0.3}\n"
     "  else\n"
     "    mep.terminal_write(buf, cmd .. '\\r')\n"
+    "    mep_run_button_time(buf, cmd)\n"
     "  end\n"
     "end\n"
     // `CMD:` override: a comment line anywhere in the file of the form
@@ -46714,6 +46724,37 @@ const gfx::Font &TerminalCellFont(const std::string &ch) {
     if (IsSymbolCodepoint(cp)) return g_symbol_font;  // see g_symbol_font's own comment
     if (IsEmojiCodepoint(cp)) return g_emoji_font;    // see g_emoji_font's own comment
     return g_terminal_font;
+}
+
+/**
+ * @brief Draws a terminal pane's run timer (Editor::TerminalRunTimerText) as a pill.
+ *
+ * Live elapsed time while the command mep ran there is still going, the
+ * total once it has finished. The finished total stays until the next run;
+ * clicking the pill dismisses it. DrawPane puts it in the pane's header,
+ * beside the controls, so it covers no terminal output -- or in the grid's
+ * top-right corner when the pane bar is hidden.
+ * @param buffer_id The terminal buffer shown in the pane.
+ * @param right The x-coordinate the pill's right edge sits against.
+ * @param top The top of the band the pill is centred in.
+ * @param band_h That band's height.
+ * @param min_x The pill is not drawn at all if it would start left of this.
+ */
+void DrawTerminalRunTimer(int buffer_id, float right, float top, float band_h, float min_x) {
+    bool running = false;
+    const std::string time_text = g_editor.TerminalRunTimerText(buffer_id, &running);
+    if (time_text.empty()) return;
+    const float font_size = std::max(kMinFontSize, g_font_size - 2.0f);
+    // nf-fa-clock_o while running, nf-fa-check once done.
+    const std::string text = Utf8FromCodepoint(running ? 0xf017 : 0xf00c) + "  " + time_text;
+    const float pill_w = MeasureUiText(text, font_size) + 14.0f;
+    const float pill_h = std::min(band_h - 2.0f, font_size + 6.0f);
+    const gfx::Rectangle pill{right - pill_w, top + (band_h - pill_h) / 2.0f, pill_w, pill_h};
+    if (pill.x < min_x) return;  // a pane too narrow to hold it
+    gfx::DrawRectangleRounded(pill, 0.3f, 4, ResolveHlGroup(running ? "PomodoroWork" : "PomodoroIdle"));
+    DrawUiText(text, gfx::Vector2{pill.x + 7.0f, pill.y + (pill_h - font_size) / 2.0f}, font_size,
+               ResolveHlGroup("StatusLineFg"));
+    RegisterClickRegionOnTop(pill, [buffer_id] { g_editor.TerminalRunTimerClear(buffer_id); });
 }
 
 /**
@@ -60198,6 +60239,9 @@ void DrawPane(const Pane &pane, float x, float y, float w, float h, bool is_acti
             std::string label = "Terminal: " + live_title;
             if (term_sess->exited) label += " [exited: " + std::to_string(term_sess->exit_code) + "]";
             gfx::DrawTextEx(g_font, label.c_str(), gfx::Vector2{x + 6, label_y}, font_size, 0, ResolveHlGroup("Normal"));
+            // Drawn after the title, so a long one loses its tail to the
+            // timer rather than running underneath it.
+            DrawTerminalRunTimer(pane.buffer_id, single_controls_x - 8.0f, y, static_cast<float>(header_h), x + 6.0f);
         } else if (imgedit_active) {
             std::string label = "Image Editor: " + buf.filename + " (" + std::to_string(imgedit_sess->width) + "x" +
                                   std::to_string(imgedit_sess->height) + ") " +
@@ -60628,6 +60672,12 @@ void DrawPane(const Pane &pane, float x, float y, float w, float h, bool is_acti
             gfx::BeginScissorMode(static_cast<int>(terminal_x), static_cast<int>(content_y), static_cast<int>(terminal_w),
                               static_cast<int>(content_h));
             DrawTerminalGrid(*term_sess, terminal_x, content_y, terminal_w, content_h);
+            // The run timer lives in the header; with the pane bar hidden
+            // it falls back to this corner.
+            if (header_h <= 0) {
+                DrawTerminalRunTimer(pane.buffer_id, terminal_x + terminal_w - 6.0f, content_y + 2.0f,
+                                     static_cast<float>(line_height) + 4.0f, terminal_x);
+            }
             gfx::EndScissorMode();
             DrawPaneBorder(x, y, w, h, is_active);
             return;
@@ -73713,7 +73763,9 @@ int main(int argc, char **argv) {
         // Idle for a while longer: slower still (clocks and a caret blink
         // need no more than a couple of frames a second).
         const double quiet = std::min(now - last_input, now - last_activity);
-        const int fps = quiet > 10.0 ? std::min(idle_fps, 2) : idle_fps;
+        // (A run timer counting in a terminal's corner shows tenths, so it
+        // stays at the ordinary idle rate.)
+        const int fps = quiet > 10.0 && !g_editor.TerminalRunTimerActive() ? std::min(idle_fps, 2) : idle_fps;
         return 1.0 / static_cast<double>(fps);
     };
     static const bool kPdfProf = std::getenv("MEP_PDF_PROF") != nullptr;

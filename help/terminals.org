@@ -98,7 +98,15 @@ mep.terminal_here()                  -- turn this pane into a terminal
 mep.terminal_here('make test')       -- ...running a shell command
 mep.terminal_here_argv({'python3'})  -- ...running argv directly, no shell
 mep.terminal_info(buffer_id)         -- {title=, exited=, exit_code=}
+mep.terminal_run_timer(buffer_id, 'make')  -- time the command just written there
 #+end_src
+
+=terminal_run_timer= is what Run uses for its
+[[file:run-button.html][elapsed-time readout]]: call it right after
+=mep.terminal_write= sends a command, and the pane's header counts until
+the shell is back at its prompt. While there is a readout,
+=terminal_info= also carries =run_state= (='running'= or ='done'=) and
+=run_seconds=. Passing =false= instead of a label removes it.
 
 =terminal_here_argv= avoids shell quoting entirely, which matters for
 arguments like a multi-line prompt.

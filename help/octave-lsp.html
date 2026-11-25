@@ -18,6 +18,12 @@
 attaches by itself -- nothing to install, and nothing in the file is ever
 run. It knows Octave 11: its 1,763 built-in and library functions, each with
 the usage lines from Octave's own help.</p>
+<p><code>.m</code> is Objective-C's extension too. A <code>.m</code> file that reads as
+Objective-C -- an <code>#import</code> or <code>#include</code> line, an <code>@interface</code>,
+<code>@implementation</code> or <code>@autoreleasepool</code>, a method line such as
+<code>- (void)run</code> -- is highlighted and served as Objective-C instead (see
+<a href="objc-lsp.html">The Objective-C language server</a>); every other <code>.m</code> file is Octave's.
+This server skips such files in its workspace lookups.</p>
 <p>The same binary is a command-line linter; see <i>Linting from the command line</i> below.</p>
 <h1>The same errors as Octave</h1>
 <p>Its reader follows Octave's own lexer and parser (<code>lex.ll</code> and

@@ -1,0 +1,186 @@
+#+TITLE: The Prolog language server
+#+HTML_HEAD: <meta name="help-section" content="Code">
+#+HTML_HEAD: <meta name="help-order" content="14">
+#+HTML_HEAD: <link rel="stylesheet" href="help.css">
+
+* What it is
+
+Prolog files get a language server of their own, =mep-prolog-lsp=, built
+and shipped with mep. Open a =.pro= or =.prolog= file, or a =.pl= file
+that reads as Prolog, and it attaches by itself. It is written for
+SWI-Prolog: completion, hover, navigation and the outline need nothing
+installed, and with =swipl= on =PATH= SWI-Prolog's own reader checks the
+syntax.
+
+It reads documentation the way PlDoc does: the =%!= mode lines (=%!
+lm_new(+Data:data_frame, +Formula:string, -Result:lm) is det.=) and the
+=%= lines after them, or a =/** ... */= block, right above a predicate,
+shown as Markdown -- =@arg= / =@param= become an argument list, =@throws=
+and =@see= lists of their own, ==== ... ==== a code block. A module's
+=/** <module> Title= comment documents the module. That fits libraries
+whose Prolog side is generated with the C++ documentation carried along,
+such as datamunge's Rosetta-generated binding (its 45,000-line
+=datamunge.pl=, 4,400 predicates, is indexed in under a tenth of a
+second).
+
+* Which files are Prolog
+
+=.pl= is Perl's extension as well. mep decides by the text, the same way
+for highlighting, folding, the outline, the language server, the
+formatter, comment toggling, the run button and code blocks: a =.pl=
+file is Prolog when its =#!= line names =swipl= or =prolog=, or when
+=:-= directives, clauses (=name(...) :-=) and =%= comments come before
+any Perl (=use=, =my=, =sub=, =$x=, a line ending in =;= ...). Every
+other =.pl= file stays Perl's (see [[file:perl-lsp.html][The Perl language server]]); a
+Prolog file made of facts alone, with no directive or rule near the top,
+reads as Perl. The first 8 KB are read. =.pro= and =.prolog= files are
+always Prolog, =.pm= files always Perl.
+
+The test is =mep.pl_dialect(text)=; a function added to
+=mep.pl_dialect_detectors= (given the text and the file name, returning
+='perl'=, ='prolog'= or =nil=) decides first, for the language server,
+the grammar, the formatter and the run button.
+
+* Where it looks for code
+
+Beyond the file itself, the server reads
+
+- the files the file loads: =use_module=, =ensure_loaded=, =consult=,
+  =include=, =reexport=, =autoload= and =load_files= (with or without an
+  import list), as =library(name)= or a path relative to the file
+  (=lib/util=, with or without =.pl=). A =library(name)= is the indexed
+  file whose path ends in =name.pl=, else SWI-Prolog's own library file
+  of that name (found through =swipl --dump-runtime-variables=);
+- SWI-Prolog's built-in predicates and the library predicates it
+  autoloads or programs commonly load (=lists=, =apply=, =aggregate=,
+  =strings=, =clpfd=, =dcg/basics= ...): about 1,100 predicates with
+  their mode lines and one-line summaries, generated from SWI-Prolog
+  10.0.2 and its manual into =src/prolog_lsp_builtins.cpp=
+  (=just prolog-lsp-vocab= regenerates it);
+- every Prolog file (=.pro=, =.prolog=, =.plt=, and a =.pl= that reads as
+  Prolog) under the workspace folder(s) the editor opens it with
+  (=build/=, =node_modules/=, CMake build trees, symlinked and dot
+  directories are skipped, and the walk stops after two seconds), and
+- every entry of =MEP_PROLOG_PATH= -- a colon-separated list of
+  directories (scanned the same way) or single files. Point it at a
+  binding's directory (datamunge's is =src/datamungeprolog/prolog=, or
+  the installed =build/prolog/prefix/prolog=).
+
+A saved file is read again.
+
+* What it reports
+
+| Code            | Severity | What it means                                                            |
+|-----------------+----------+--------------------------------------------------------------------------|
+| =syntax-error=  | error    | the file does not parse there (=syntax error near `...`=)                |
+| =missing=       | error    | a token the grammar needs is missing                                     |
+| =swipl=         | error    | SWI-Prolog's reader's verdict (=syntax error: operator expected=)        |
+| =singleton=     | warning  | a variable that appears once in its clause (use =_X= or =_=)             |
+| =multiton=      | warning  | a =_X= variable that appears more than once in its clause                |
+| =discontiguous= | warning  | a predicate's clauses are not together (and no =:- discontiguous= says so) |
+
+Syntax errors come from the tree-sitter-prolog grammar that highlights
+the file, which knows SWI-Prolog's standard operators (and clpfd's) but
+not the ones a program declares with =op/3=.
+
+When =swipl= is found (=MEP_PROLOG_SWIPL=, else =swipl= on =PATH=),
+SWI-Prolog's own reader checks the buffer's text on open and save, and
+its errors replace tree-sitter's. It runs nothing of the file: a separate
+=swipl= reads every term with =read_term/3=, applying only what changes
+how later terms read -- =op/3= directives, the operators a module exports,
+=encoding/1=, and the =use_module= of a library inside SWI-Prolog's own
+home (so =library(clpfd)='s =#== reads). Directives, =initialization/1=
+goals and other loaded files are not executed or read. It takes a tenth
+of a second or so. =MEP_PROLOG_LINT=0= turns it off.
+
+The warnings are the ones =swipl= prints when it loads the file; they
+come from the tree, with or without =swipl=.
+
+* What else it does
+
+- *Completion*: after =module:=, that module's exported predicates
+  (=datamunge:= lists the binding's); after =library(=, SWI-Prolog's
+  library modules; inside a clause, its variables; elsewhere the file's
+  predicates, the exports of the modules it loads and of the indexed
+  files, and the built-ins, each as =name/arity= (=name//arity= for a
+  grammar rule) with its mode line and documentation, inserting the name
+  (quoted when it must be).
+- *Hover* over a predicate shows its PlDoc mode lines and comment, the
+  module and =name/arity=; over a predicate defined at several arities,
+  each one. Over a module name in =library(...)= or =module:=, the
+  module's documentation. Over a variable, how often it occurs in its
+  clause.
+- *Signature help* inside a call's parentheses shows the predicate's
+  mode line with the current argument highlighted and its =@arg= text --
+  one signature per arity, the active one the smallest arity with room
+  for the argument.
+- *Go to definition* jumps to a predicate's first clause, in the file,
+  a file it loads, the index or SWI-Prolog's own library, and from a
+  =use_module(library(x))= or =use_module(path)= to that file.
+- *Find references* and *highlight*, in the file: a predicate's clauses,
+  calls (with the arity they call -- grammar rules count two more, and a
+  closure handed to =maplist=, =foldl=, =call=, =include=, =findall= ...
+  the arguments those add), and =name/arity= indicators in directives and
+  export lists; a variable's occurrences in its clause. *Rename* renames
+  those, for a predicate this file defines or a variable, and quotes the
+  new name when it must be quoted.
+- *Outline*: the module, its imports and directives, and each predicate
+  as =name/arity= with its clauses under it when it has more than one.
+  *Folding* of clauses and directives spanning lines, comment blocks and
+  runs of =use_module= lines.
+- No formatting: =gf= says there is no formatter for a Prolog file, and
+  Perl's formatter never touches a =.pl= that reads as Prolog.
+
+* From the command line
+
+#+begin_src sh
+mep-prolog-lsp --lint FILE...
+#+end_src
+
+prints every diagnostic as =path:line:col: severity: message [code]= --
+1-based line and column, then the severity, the message and the code
+(swipl's syntax errors replace tree-sitter's when it is found). It exits
+1 if anything printed is an error or a warning, 2 if a file could not be
+read, and 0 otherwise. =-= reads standard input. With no arguments,
+=mep-prolog-lsp= is the language server on stdio.
+
+#+begin_src sh
+MEP_PROLOG_PATH=src/datamungeprolog/prolog mep-prolog-lsp --doc lm_new
+#+end_src
+
+prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none: a predicate as =name=, =name/arity=,
+=name//arity= or =module:name= (=lm_new=, =datamunge:lm_new/3=,
+=append/3=, =digits//1=), or a module (=datamunge=, =lists=). The files
+given (=FILE= or =--file FILE=) are searched first, then the Prolog files
+under =--dir= (default: the current directory), =MEP_PROLOG_PATH= and the
+built-ins.
+
+#+begin_src sh
+mep-prolog-lsp --outline FILE
+#+end_src
+
+prints the file's declarations, one per line: depth, kind (=module=,
+=import=, =directive=, =predicate=, =dcg=), name, line, signature and
+summary, separated by tabs.
+
+* Running and code blocks
+
+The run button runs a Prolog file with =swipl FILE=; a program that
+starts with =:- initialization(main, main).= runs =main= and exits, as
+datamunge's examples do. A binding is reached through the Setup flags,
+e.g. =-p library=PREFIX/prolog= for datamunge's =build/prolog/prefix=.
+A =.pl= that reads as Perl runs with Perl.
+
+A =prolog= (or =swipl=) code block in an org or mepml document is
+consulted as a file by =swipl -q -t halt= -- never at the interactive
+toplevel -- and its directives run as it loads; a block that defines
+=main/0= gets =:- initialization(main, main).= added. Errors go to
+stderr and fail the block. With =:main yes= the block is a clause body
+instead, run as =main=. See [[file:org-babel.html][Code blocks]].
+
+* See also
+
+- [[file:lsp.html][Language servers]] -- the keys, the diagnostics popup, and the other servers.
+- [[file:org-babel.html][Code blocks]] -- running =prolog= blocks.
+- [[file:perl-lsp.html][The Perl language server]] -- the other =.pl= language.

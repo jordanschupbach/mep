@@ -7829,7 +7829,10 @@ const char *kBuiltinLsp =
     // server (csharp_ls below) is the default; one line in init.lua swaps
     // it back.
     "  omnisharp = {cmd = {'OmniSharp', '-lsp'}, filetypes = {}},\n"
-    "  hls = {cmd = {'haskell-language-server-wrapper', '--lsp'}, filetypes = {'hs'}},\n"
+    // hls is registered but claims nothing: Haskell is mep's own (haskell_ls
+    // below). To use it instead, give it {'hs'} and clear haskell_ls's
+    // filetypes in init.lua (help/haskell-lsp.org).
+    "  hls = {cmd = {'haskell-language-server-wrapper', '--lsp'}, filetypes = {}},\n"
     // ocamllsp is registered but claims nothing: OCaml is mep's own
     // (ocaml_ls below). To use it instead, give it {'ml', 'mli'} and clear
     // ocaml_ls's filetypes in init.lua (help/ocaml-lsp.org).
@@ -8006,7 +8009,9 @@ const char *kBuiltinLsp =
     // settings through `init_options`: `maxLineLength`, `defines` and
     // `includeDirs`.
     "  cpp_ls = {cmd = {mep.bundled_tool('mep-cpp-lsp')},\n"
-    "    filetypes = {'cpp', 'cc', 'cxx', 'c++', 'hpp', 'hh', 'hxx', 'h++', 'h', 'ipp', 'tpp', 'inl'}},\n"
+    "    filetypes = {'cpp', 'cc', 'cxx', 'c++', 'hpp', 'hh', 'hxx', 'h++', 'h', 'ipp', 'tpp', 'inl'},\n"
+    // An .h that reads as an Objective-C header is objc_ls's (mep.buffer_objc).
+    "    accept = function(fname) return not (fname:lower():match('%.h$') and mep.buffer_objc(fname)) end},\n"
     // mep's own C server (src/c_lsp_server.cpp, the `mep-c-lsp` target
     // beside `mep` itself) -- the fifth entry here that is not an
     // external project's binary, resolved through mep.bundled_tool the
@@ -8094,7 +8099,9 @@ const char *kBuiltinLsp =
     // mep's own Octave server (src/octave_lsp_server.cpp), bundled the same
     // way: its reader's syntax errors are Octave's `__parse_file__`'s, message
     // and position (help/octave-lsp.org). Also `mep-octave-lsp --lint FILE...`.
-    "  octave_ls = {cmd = {mep.bundled_tool('mep-octave-lsp')}, filetypes = {'m'}},\n"
+    // `accept`: a .m that reads as Objective-C is objc_ls's (mep.buffer_m_dialect).
+    "  octave_ls = {cmd = {mep.bundled_tool('mep-octave-lsp')}, filetypes = {'m'},\n"
+    "    accept = function(fname) return mep.buffer_m_dialect(fname) ~= 'objc' end},\n"
     // mep's own Fish server (src/fish_lsp_server.cpp), bundled the same way:
     // its reader's syntax errors are `fish --no-execute`'s, word for word and
     // at the same line; formatting is fish_indent's layout (help/fish-lsp.org).
@@ -8155,10 +8162,50 @@ const char *kBuiltinLsp =
     // .pl that reads as Prolog is not Perl's (mep.buffer_pl_dialect).
     "  perl_ls = {cmd = {mep.bundled_tool('mep-perl-lsp')}, filetypes = {'pl', 'pm', 't'},\n"
     "    accept = function(fname) return mep.buffer_pl_dialect(fname) == 'perl' end},\n"
+    // mep's own Prolog server, SWI-Prolog (src/prolog_lsp_server.cpp), bundled
+    // the same way (help/prolog-lsp.org). Also `mep-prolog-lsp --lint FILE...`,
+    // `--doc NAME` and `--outline FILE`. `accept`: a .pl is Prolog's only when
+    // it reads as Prolog (mep.buffer_pl_dialect); .pro and .prolog always are.
+    "  prolog_ls = {cmd = {mep.bundled_tool('mep-prolog-lsp')}, filetypes = {'pl', 'pro', 'prolog'},\n"
+    "    accept = function(fname)\n"
+    "      if not fname:match('%.[pP][lL]$') then return true end\n"
+    "      return mep.buffer_pl_dialect(fname) == 'prolog'\n"
+    "    end},\n"
     // mep's own Swift server (src/swift_lsp_server.cpp), bundled the same way
     // (help/swift-lsp.org). Also `mep-swift-lsp --lint FILE...`, `--doc NAME`
     // and `--outline FILE` (the Swift UI mode's Help and Members tabs).
     "  swift_ls = {cmd = {mep.bundled_tool('mep-swift-lsp')}, filetypes = {'swift'}},\n"
+    // mep's own Pascal server, Free Pascal and Delphi (src/pascal_lsp_server.cpp),
+    // bundled the same way (help/pascal-lsp.org). Also `mep-pascal-lsp --lint
+    // FILE...`, `--doc NAME`, `--outline FILE` and `--run FILE`. .inc is left
+    // out: other languages' include files share the extension.
+    "  pascal_ls = {cmd = {mep.bundled_tool('mep-pascal-lsp')}, filetypes = {'pas', 'pp', 'lpr', 'dpr'}},\n"
+    // mep's own Haskell server (src/haskell_lsp_server.cpp), bundled the same
+    // way (help/haskell-lsp.org): Haddock on hover and completion, `M.`/alias
+    // completion through the imports. Also `mep-haskell-lsp --lint FILE...`,
+    // `--doc NAME` and `--outline FILE`.
+    "  haskell_ls = {cmd = {mep.bundled_tool('mep-haskell-lsp')}, filetypes = {'hs'}},\n"
+    // mep's own Dart server (src/dart_lsp_server.cpp), bundled the same way
+    // (help/dart-lsp.org): dartdoc on hover and completion, package: imports
+    // through package_config.json, `dart analyze` on open/save and
+    // `dart format` when dart is on PATH. Also `mep-dart-lsp --lint FILE...`,
+    // `--doc NAME`, `--outline FILE` and `--format FILE`.
+    "  dart_ls = {cmd = {mep.bundled_tool('mep-dart-lsp')}, filetypes = {'dart'}},\n"
+    // mep's own Ada server (src/ada_lsp_server.cpp), bundled the same way
+    // (help/ada-lsp.org): GNATdoc on hover and completion, case-insensitive
+    // names, `Obj.Op` primitive operations of tagged types, spec <-> body
+    // navigation, `gcc -c -gnats` on open/save when GNAT is on PATH. Also
+    // `mep-ada-lsp --lint FILE...`, `--doc NAME` and `--outline FILE`.
+    "  ada_ls = {cmd = {mep.bundled_tool('mep-ada-lsp')}, filetypes = {'adb', 'ads', 'ada'}},\n"
+    // mep's own Objective-C server (src/objc_lsp_server.cpp), bundled the same
+    // way (help/objc-lsp.org): `///` docs on hover and completion, `[receiver `
+    // message completion and keyword-selector signature help, #import'ed
+    // headers indexed, `clang -fsyntax-only` on open/save when MEP_OBJC_LINT=1,
+    // clang-format formatting when it is on PATH. `accept`: a .m that reads as
+    // Octave and a C/C++ .h are not its (mep.buffer_objc, src/m_dialect.h).
+    // Also `mep-objc-lsp --lint FILE...`, `--doc NAME` and `--outline FILE`.
+    "  objc_ls = {cmd = {mep.bundled_tool('mep-objc-lsp')}, filetypes = {'m', 'mm', 'h'},\n"
+    "    accept = function(fname) return mep.buffer_objc(fname) end},\n"
     "  nil_ls = {cmd = {'nil'}, filetypes = {}},\n"
     "  nixd = {cmd = {'nixd'}, filetypes = {}},\n"
     // mep's own Clojure server (src/clojure_lsp_server.cpp), bundled the
@@ -8197,7 +8244,15 @@ const char *kBuiltinLsp =
     // one tree get reported against the other. Non-git projects share one
     // root across workspaces and so share one client.
     "local mep_lsp_clients = {}\n"
-    "local function mep_lsp_key(ft) return ft .. '@' .. mep.workspace_root() end\n"
+    // One client per filetype and workspace -- except that an Objective-C
+    // .m, .mm or .h (mep.buffer_objc) shares objc_ls's 'objc' client rather
+    // than Octave's or C++'s.
+    "local function mep_lsp_key(ft, fname)\n"
+    "  if fname and (ft == 'm' or ft == 'mm' or ft == 'h') and mep.buffer_objc and mep.buffer_objc(fname) then ft = 'objc' end\n"
+    // A Prolog .pl (mep.buffer_pl_dialect) shares prolog_ls's 'prolog' client, not Perl's.
+    "  if fname and ft == 'pl' and mep.buffer_pl_dialect and mep.buffer_pl_dialect(fname) == 'prolog' then ft = 'prolog' end\n"
+    "  return ft .. '@' .. mep.workspace_root()\n"
+    "end\n"
     // filename -> array of LSP Diagnostic. A bare global, not a local,
     // for the same reason mep_lsp_server_capabilities just above it is
     // one: kBuiltinOrgPolyglot is a separate DoString chunk and writes
@@ -8258,7 +8313,7 @@ const char *kBuiltinLsp =
     "end\n"
     "function mep.lsp_client_for(fname)\n"
     "  local ft = mep_lsp_filetype(fname or mep.filename())\n"
-    "  return ft and mep_lsp_clients[mep_lsp_key(ft)]\n"
+    "  return ft and mep_lsp_clients[mep_lsp_key(ft, fname or mep.filename())]\n"
     "end\n"
     // A registry entry's init_options: a table, or a function of the file
     // being attached that returns one (cobol_ls: the -I flags of the Run
@@ -8287,6 +8342,61 @@ const char *kBuiltinLsp =
     "  end\n"
     "  return mep.pl_dialect(text)\n"
     "end\n"
+    // .m is Octave's and Objective-C's, .h C's, C++'s and Objective-C's
+    // (src/m_dialect.h). The text the checks read: buffer BUF's lines when
+    // given, the current buffer's when FNAME is its file, else the file on
+    // disk.
+    "local function mep_dialect_text(fname, buf)\n"
+    "  if buf and mep.buffer_get_lines then\n"
+    "    local lines = mep.buffer_get_lines(buf) or {}\n"
+    "    return table.concat(lines, '\\n', 1, math.min(#lines, 600))\n"
+    "  end\n"
+    "  if fname == mep.filename() then return table.concat(mep.get_lines(1, 600), '\\n') end\n"
+    "  local f = io.open(fname, 'rb')\n"
+    "  if not f then return '' end\n"
+    "  local text = f:read(32768) or ''\n"
+    "  f:close()\n"
+    "  return text\n"
+    "end\n"
+    // 'octave' or 'objc': a .m buffer's language (mep.m_dialect: Octave
+    // unless it clearly reads as Objective-C).
+    "function mep.buffer_m_dialect(fname, buf)\n"
+    "  fname = fname or mep.filename()\n"
+    "  return mep.m_dialect(mep_dialect_text(fname, buf))\n"
+    "end\n"
+    // Whether a buffer is Objective-C: a .mm, a .m that reads as it, or an
+    // .h that reads as an Objective-C header (mep.objc_header -- a C or C++
+    // header never does).
+    "function mep.buffer_objc(fname, buf)\n"
+    "  fname = fname or mep.filename()\n"
+    "  local ext = (fname:match('%.([%w_]+)$') or ''):lower()\n"
+    "  if ext == 'mm' then return true end\n"
+    "  if ext == 'm' then return mep.buffer_m_dialect(fname, buf) == 'objc' end\n"
+    "  if ext == 'h' then return mep.objc_header(mep_dialect_text(fname, buf)) end\n"
+    "  return false\n"
+    "end\n"
+    // A .pl buffer's dialect when it may not be the current buffer: BUF's
+    // text (or the file's), through the same detectors as mep.buffer_pl_dialect.
+    "local function mep_pl_dialect_of(fname, buf)\n"
+    "  fname = fname or mep.filename()\n"
+    "  if not buf and fname == mep.filename() then return mep.buffer_pl_dialect(fname) end\n"
+    "  if fname:match('%.pm$') then return 'perl' end\n"
+    "  local text = mep_dialect_text(fname, buf)\n"
+    "  for _, detect in ipairs(mep.pl_dialect_detectors) do\n"
+    "    local d = detect(text, fname)\n"
+    "    if d then return d end\n"
+    "  end\n"
+    "  return mep.pl_dialect(text)\n"
+    "end\n"
+    // The filetype the grammar (highlights, folds, outline) is chosen by:
+    // 'objc' for an Objective-C .m or .h, 'prolog' for a Prolog .pl, else
+    // the extension itself.
+    "function mep.syntax_filetype(ft, fname, buf)\n"
+    "  local l = ft and ft:lower()\n"
+    "  if (l == 'm' or l == 'h') and mep.buffer_objc(fname, buf) then return 'objc' end\n"
+    "  if l == 'pl' and fname and mep_pl_dialect_of(fname, buf) == 'prolog' then return 'prolog' end\n"
+    "  return ft\n"
+    "end\n"
     "function mep.lsp_attach()\n"
     "  local fname = mep.filename()\n"
     "  if fname == '' then return end\n"
@@ -8313,7 +8423,7 @@ const char *kBuiltinLsp =
     "    end\n"
     "  end\n"
     "  if not server then return end\n"
-    "  local key = mep_lsp_key(ft)\n"
+    "  local key = mep_lsp_key(ft, fname)\n"
     "  if mep_lsp_clients[key] and mep.lsp_is_running(mep_lsp_clients[key]) then\n"
     "    mep.lsp_did_open()\n"
     "    return\n"
@@ -16616,6 +16726,7 @@ const char *kBuiltinStructure =
     "  end\n"
     "  local ft = mep_lsp_filetype(mep.buffer_filename(buffer_id) or '')\n"
     "  if not ft then return nil, 'No filetype for this buffer' end\n"
+    "  if mep.syntax_filetype then ft = mep.syntax_filetype(ft, mep.buffer_filename(buffer_id), buffer_id) end\n"
     "  local lines = mep.buffer_get_lines(buffer_id) or {}\n"
     "  local items\n"
     "  if ft == 'tex' then\n"
@@ -18064,9 +18175,13 @@ const char *kBuiltinSyntax =
     "  ruby = 'rb', elixir = 'ex', julia = 'jl', clojure = 'clj', perl = 'pl',\n"
     "  r = 'r', R = 'R', php = 'php', rust = 'rs', go = 'go', fortran = 'f90',\n"
     "  scala = 'scala', zig = 'zig', nim = 'nim', crystal = 'cr', java = 'java',\n"
-    "  kotlin = 'kt', haskell = 'hs', ocaml = 'ml', d = 'd',\n"
+    "  kotlin = 'kt', haskell = 'hs', hs = 'hs', ocaml = 'ml', d = 'd',\n"
     "  lisp = 'lisp', ['common-lisp'] = 'lisp', commonlisp = 'lisp',\n"
-    "  sql = 'sql', sqlite = 'sql',\n"
+    "  sql = 'sql', sqlite = 'sql', pascal = 'pas', delphi = 'pas', apl = 'apl',\n"
+    "  cobol = 'cob', cob = 'cob', swift = 'swift', vb = 'vb', vbnet = 'vb',\n"
+    "  dart = 'dart', ada = 'adb',\n"
+    "  objc = 'objc', ['objective-c'] = 'objc', objectivec = 'objc',\n"
+    "  prolog = 'prolog', swipl = 'prolog',\n"
     "}\n"
     // Org emphasis markup (*bold*/\/italic\//_underline_/+strike+/=verbatim=/
     // ~code~), a hand-rolled scanner since the org grammar has no emphasis
@@ -18186,6 +18301,9 @@ const char *kBuiltinSyntax =
     "  if not mep_syntax_ns then mep_syntax_ns = mep.ns_create('syntax') end\n"
     "  local ft = mep_lsp_filetype(mep.filename())\n"
     "  if not ft then mep.ns_clear(mep_syntax_ns) return end\n"
+    // A .m or .h that reads as Objective-C is highlighted with its grammar
+    // (mep.syntax_filetype, defined with mep.buffer_objc in kBuiltinLsp).
+    "  if mep.syntax_filetype then ft = mep.syntax_filetype(ft, mep.filename()) end\n"
     // A .csv shown as text (:MepSheetText): one colour per column.
     "  if ft == 'csv' then\n"
     "    mep.ns_clear(mep_syntax_ns)\n"
@@ -18299,6 +18417,7 @@ const char *kBuiltinSyntax =
     "function mep.syntax_fold()\n"
     "  local ft = mep_lsp_filetype(mep.filename())\n"
     "  if not ft then return end\n"
+    "  if mep.syntax_filetype then ft = mep.syntax_filetype(ft, mep.filename()) end\n"
     "  local ranges = mep.ts_fold_ranges(ft, mep.buffer_text())\n"
     "  if not ranges then return end\n"
     "  mep.fold_clear_provider('treesitter')\n"
@@ -19072,6 +19191,12 @@ const char *kBuiltinFormat =
     // true` ends every statement with ';' as mh_style does (off: it changes
     // what Octave prints).
     "  m = {builtin = 'format_octave', name = \"mep's Octave formatter\"},\n"
+    // Objective-C: clang-format (it reads Objective-C; its LLVM style unless
+    // the project has a .clang-format), when it is on PATH. A .m or .h that
+    // reads as Objective-C (mep.buffer_objc) is formatted as 'objc', not as
+    // Octave or C; mep-objc-lsp's formatting runs the same clang-format.
+    "  objc = {'clang-format', '--assume-filename={}'},\n"
+    "  mm = {'clang-format', '--assume-filename={}'},\n"
     // Scheme: mep's own (src/scheme_format.cpp), Emacs scheme-mode's
     // indentation with no Emacs -- byte-identical to tools/scheme_indent_oracle.el
     // on the corpus. It never re-breaks lines, so no width; `indent` is a
@@ -19328,6 +19453,9 @@ const char *kBuiltinFormat =
     // know. Same translation, same reason, as mep_polyglot_server_for.
     "local function mep_format_block_ft(lang)\n"
     "  local def = mep.org_babel_langs and mep.org_babel_langs[lang]\n"
+    // A descriptor's `format_ft` names its formatter key outright, for a
+    // language whose extension is another's (Objective-C's .m is Octave's).
+    "  if def and def.format_ft then return def.format_ft end\n"
     "  local ext = def and def.extension and (def.extension:gsub('^%.', ''))\n"
     "  if ext and mep.format_languages[ext] then return ext end\n"
     "  return lang\n"
@@ -19723,6 +19851,11 @@ const char *kBuiltinFormat =
     "    else mep.mepml_format_document() end\n"
     "    return\n"
     "  end\n"
+    "  if (ft == 'm' or ft == 'h') and mep.buffer_objc and mep.buffer_objc(fname) then ft = 'objc' end\n"
+    // A .pl that reads as Prolog (mep.buffer_pl_dialect) is never handed to
+    // Perl's formatter: 'prolog' has no formatter entry (mep-prolog-lsp does
+    // not format either), so gf says so.
+    "  if ft == 'pl' and mep.buffer_pl_dialect and mep.buffer_pl_dialect(fname) == 'prolog' then ft = 'prolog' end\n"
     "  local spec = mep.format_languages[ft]\n"
     "  if not spec and ft == 'org' then\n"
     "    local blk = mep_format_org_block_at_cursor()\n"
@@ -22180,6 +22313,551 @@ const char *kBuiltinOrgBabel =
     "    return lines\n"
     "  end,\n"
     "}\n"
+    // Free Pascal, compiled. fpc writes its .o (and any .ppu) next to the
+    // source unless told otherwise, so -FU sends them to a fresh directory
+    // removed afterwards; -v0 keeps only errors, which fpc writes to stdout
+    // -- sent to stderr, the stream a failed compile reports. `:flags` land in "$@",
+    // ahead of the source, where fpc reads options.
+    "L.pascal = {\n"
+    "  executable = 'fpc', extension = '.pas', compiled = true,\n"
+    "  compile_cmd = function(exe, source_path, binary_path)\n"
+    "    return { 'sh', '-c', 'exe=$1; src=$2; out=$3; shift 3; d=$(mktemp -d) || exit 1; '\n"
+    "      .. '\"$exe\" -v0 -FU\"$d\" \"$@\" -o\"$out\" \"$src\" 1>&2; s=$?; rm -rf \"$d\"; exit $s',\n"
+    "      'sh', exe, source_path, binary_path }\n"
+    "  end,\n"
+    "  -- A typed constant: `const n = l;` is legal between declarations, ahead\n"
+    "  -- of a program's begin (wrap_main hoists it there).\n"
+    "  var_stmt = function(n, l) return string.format('const %s = %s;', n, l) end,\n"
+    "  print_stmt = function(e) return string.format('writeln(%s);', e) end,\n"
+    "  -- :main yes: bare statements become a program's body. Declarations\n"
+    "  -- at the top of the block (uses/const/var/type, the :var prelude)\n"
+    "  -- stay ahead of `begin`, where Pascal requires them.\n"
+    "  wrap_main = function(includes, body)\n"
+    "    local lines = {}\n"
+    "    if #includes > 0 then lines[1] = 'uses ' .. table.concat(includes, ', ') .. ';' end\n"
+    // A section keyword starts a declaration run; an indented `name: T`
+    // or `name = v` line (not `name := v`) continues it.
+    "    local i, in_decl = 1, false\n"
+    "    while body[i] do\n"
+    "      local l = body[i]:lower()\n"
+    "      if l:match('^%s*uses%f[%W]') or l:match('^%s*const%f[%W]') or l:match('^%s*var%f[%W]')\n"
+    "        or l:match('^%s*type%f[%W]') then in_decl = true\n"
+    "      elseif not (l:match('^%s*$') or (in_decl and l:match('^%s+[%w_][%w_,%s]*[:=]') and not l:match(':='))) then break end\n"
+    "      lines[#lines + 1] = body[i]\n"
+    "      i = i + 1\n"
+    "    end\n"
+    "    lines[#lines + 1] = 'begin'\n"
+    "    for j = i, #body do lines[#lines + 1] = '  ' .. body[j] end\n"
+    "    lines[#lines + 1] = 'end.'\n"
+    "    return lines\n"
+    "  end,\n"
+    "}\n"
+    // GNU APL, as the Run button runs it: --script is --silent --noCIN
+    // --noCONT --noColor, and --OFF ends the session at the end of the
+    // file instead of waiting for input. A bare expression already prints
+    // its value; ⎕← does so explicitly.
+    "L.apl = {\n"
+    "  executable = 'apl', extension = '.apl',\n"
+    "  run_cmd = function(exe, source_path) return { exe, '--script', '--OFF', '-f', source_path } end,\n"
+    "  var_stmt = function(n, l) return string.format('%s←%s', n, l) end,\n"
+    "  print_stmt = function(e) return string.format('⎕←%s', e) end,\n"
+    "}\n"
+    // GnuCOBOL, compiled with -x (an executable whose entry point is the
+    // program). cobc assumes fixed format; a block whose sequence area
+    // (columns 1-6) holds anything but digits and spaces -- a division
+    // header or `*>` comment at the margin -- is free format and gets
+    // -free. `:flags -fixed` (or -free) settles it either way. No var_stmt:
+    // a COBOL item needs a PICTURE, which a bare value doesn't give.
+    "L.cobol = {\n"
+    "  executable = 'cobc', extension = '.cob', compiled = true,\n"
+    "  compile_cmd = function(exe, source_path, binary_path)\n"
+    "    local argv = { exe, '-x' }\n"
+    "    local f = io.open(source_path, 'r')\n"
+    "    if f then\n"
+    "      for line in f:lines() do\n"
+    "        if line:sub(1, 6):match('[^%d%s]') then argv[#argv + 1] = '-free' break end\n"
+    "      end\n"
+    "      f:close()\n"
+    "    end\n"
+    "    argv[#argv + 1] = '-o'\n"
+    "    argv[#argv + 1] = binary_path\n"
+    "    argv[#argv + 1] = source_path\n"
+    "    return argv\n"
+    "  end,\n"
+    "  print_stmt = function(e) return string.format('DISPLAY %s', e) end,\n"
+    "  -- :main yes: bare PROCEDURE DIVISION statements become a program, in\n"
+    "  -- fixed format. Level-numbered items (01, 77, ...) at the top of the\n"
+    "  -- block go to WORKING-STORAGE; :includes are COPY books.\n"
+    "  wrap_main = function(includes, body)\n"
+    "    local lines = { '       IDENTIFICATION DIVISION.', '       PROGRAM-ID. MEP-BLOCK.',\n"
+    "      '       DATA DIVISION.', '       WORKING-STORAGE SECTION.' }\n"
+    "    for _, inc in ipairs(includes) do lines[#lines + 1] = '       COPY ' .. inc .. '.' end\n"
+    "    local i = 1\n"
+    "    while body[i] and (body[i]:match('^%s*$') or body[i]:match('^%s*%d%d?%s')) do\n"
+    "      lines[#lines + 1] = '       ' .. body[i]:gsub('^%s*', '')\n"
+    "      i = i + 1\n"
+    "    end\n"
+    "    lines[#lines + 1] = '       PROCEDURE DIVISION.'\n"
+    "    for j = i, #body do lines[#lines + 1] = '           ' .. body[j]:gsub('^%s*', '') end\n"
+    "    lines[#lines + 1] = '           STOP RUN.'\n"
+    "    return lines\n"
+    "  end,\n"
+    "}\n"
+    "L.cob = L.cobol\n"
+    // Swift runs a file of top-level statements directly (`swift FILE`),
+    // as the Run button does: no main to wrap.
+    "L.swift = {\n"
+    "  executable = 'swift', extension = '.swift',\n"
+    "  var_stmt = function(n, l) return string.format('let %s = %s', n, l) end,\n"
+    "  print_stmt = function(e) return string.format('print(%s)', e) end,\n"
+    "}\n"
+    // Dart runs a lone file on the VM (`dart FILE`, no compile step; its
+    // compile errors go to stderr). `package:` imports resolve through the
+    // nearest .dart_tool/package_config.json above the block's directory
+    // (the org file's, or :dir), since the script itself sits in /tmp.
+    "L.dart = {\n"
+    "  executable = 'dart', extension = '.dart',\n"
+    "  run_cmd = function(exe, source_path)\n"
+    "    return { 'sh', '-c', 'exe=$1; src=$2; shift 2; d=$PWD; while :; do '\n"
+    "      .. 'if [ -f \"$d/.dart_tool/package_config.json\" ]; then exec \"$exe\" --packages=\"$d/.dart_tool/package_config.json\" \"$src\" \"$@\"; fi; '\n"
+    "      .. '[ \"$d\" = / ] && break; d=$(dirname \"$d\"); done; exec \"$exe\" \"$src\" \"$@\"',\n"
+    "      'sh', exe, source_path }\n"
+    "  end,\n"
+    "  var_stmt = function(n, l) return string.format('final %s = %s;', n, l) end,\n"
+    "  print_stmt = function(e) return string.format('print(%s);', e) end,\n"
+    "  -- On by default (OrgBabelShouldWrapMain): bare statements go in\n"
+    "  -- `void main() { ... }`; a block that declares its own top-level main\n"
+    "  -- is a whole program and only has its imports moved ahead of the :var\n"
+    "  -- prelude (Dart wants directives first either way).\n"
+    "  wrap_main = function(includes, body)\n"
+    "    local has_main = false\n"
+    "    for _, line in ipairs(body) do\n"
+    "      if line:match('^main%s*%(') or line:match('^[%w_<>?]+%s+main%s*%(') then has_main = true end\n"
+    "    end\n"
+    "    local lines, rest = {}, {}\n"
+    "    for _, inc in ipairs(includes) do lines[#lines + 1] = string.format(\"import '%s';\", inc) end\n"
+    "    for _, line in ipairs(body) do\n"
+    "      if line:match('^%s*import%s') then lines[#lines + 1] = line else rest[#rest + 1] = line end\n"
+    "    end\n"
+    "    if has_main then\n"
+    "      for _, line in ipairs(rest) do lines[#lines + 1] = line end\n"
+    "      return lines\n"
+    "    end\n"
+    "    lines[#lines + 1] = 'void main() {'\n"
+    "    for _, line in ipairs(rest) do lines[#lines + 1] = '  ' .. line end\n"
+    "    lines[#lines + 1] = '}'\n"
+    "    return lines\n"
+    "  end,\n"
+    "}\n"
+    // Visual Basic has no file-based apps: the block is copied to one
+    // stable file under the cache (so its generated project, and that
+    // project's bin/obj, are reused rather than piling up per run), and
+    // `dotnet run` builds the project mep-vb-lsp --run-project writes for
+    // it -- the Run button's own route. -v q and --nologo keep the build
+    // quiet unless it fails.
+    "L.vb = {\n"
+    "  executable = 'dotnet', extension = '.vb',\n"
+    "  run_cmd = function(exe, source_path)\n"
+    "    local lsp = (mep.bundled_tool and mep.bundled_tool('mep-vb-lsp')) or 'mep-vb-lsp'\n"
+    "    return { 'sh', '-c', 'exe=$1; lsp=$2; src=$3; shift 3; '\n"
+    "      .. 'dir=${XDG_CACHE_HOME:-$HOME/.cache}/mep/vb-babel; mkdir -p \"$dir\" && cp \"$src\" \"$dir/Block.vb\" && '\n"
+    "      .. 'proj=$(\"$lsp\" --run-project \"$dir/Block.vb\") && exec \"$exe\" run --nologo -v q --project \"$proj\" -- \"$@\"',\n"
+    "      'sh', exe, lsp, source_path }\n"
+    "  end,\n"
+    "  var_stmt = function(n, l) return string.format('Dim %s = %s', n, l) end,\n"
+    "  print_stmt = function(e) return string.format('Console.WriteLine(%s)', e) end,\n"
+    "  -- On by default (OrgBabelShouldWrapMain): bare statements go in Sub\n"
+    "  -- Main; a block that declares its own Module or Class is a whole file.\n"
+    "  wrap_main = function(includes, body)\n"
+    "    for _, line in ipairs(body) do\n"
+    "      local l = line:lower()\n"
+    "      if l:match('^%s*public%s+module%f[%W]') or l:match('^%s*module%f[%W]') or l:match('^%s*public%s+class%f[%W]')\n"
+    "        or l:match('^%s*class%f[%W]') or l:match('^%s*friend%s+module%f[%W]') then return body end\n"
+    "    end\n"
+    "    local lines = {}\n"
+    "    for _, inc in ipairs(includes) do lines[#lines + 1] = 'Imports ' .. inc end\n"
+    "    local i = 1\n"
+    "    while body[i] and (body[i]:match('^%s*$') or body[i]:lower():match('^%s*imports%s')) do\n"
+    "      lines[#lines + 1] = body[i]\n"
+    "      i = i + 1\n"
+    "    end\n"
+    "    lines[#lines + 1] = 'Module Program'\n"
+    "    lines[#lines + 1] = '  Sub Main()'\n"
+    "    for j = i, #body do lines[#lines + 1] = '    ' .. body[j] end\n"
+    "    lines[#lines + 1] = '  End Sub'\n"
+    "    lines[#lines + 1] = 'End Module'\n"
+    "    return lines\n"
+    "  end,\n"
+    "}\n"
+    "L.vbnet = L.vb\n"
+    // Ada (GNAT), compiled. GNAT wants each unit in a file named after it
+    // (`procedure Hello` in hello.adb), so gnatchop splits the block into
+    // properly named files in a fresh directory and the last body it writes
+    // is the main; gnatmake builds it from the block's own cwd (so relative
+    // :flags paths work), -D keeping .o/.ali/b~ files in that directory,
+    // which is removed afterwards. Both report errors on
+    // stderr (gnatmake's progress lines too, sent there). -gnat2022 for
+    // `[...]` aggregates (datamunge's examples use them); `:flags` land last,
+    // so `-aI DIR -aO DIR -largs -lfoo` works (a binding's specs and objects).
+    "L.ada = {\n"
+    "  executable = 'gnatmake', extension = '.adb', compiled = true,\n"
+    "  compile_cmd = function(exe, source_path, binary_path)\n"
+    "    return { 'sh', '-c', 'exe=$1; src=$2; out=$3; shift 3; chop=gnatchop; case $exe in */*) chop=${exe%/*}/gnatchop;; esac; '\n"
+    "      .. 'd=$(mktemp -d) || exit 1; '\n"
+    "      .. 'main=$(\"$chop\" -w \"$src\" \"$d\" 2>\"$d/.chop\" | grep \\'\\\\.adb$\\' | tail -n 1 | sed \\'s/^ *//\\'); '\n"
+    "      .. 'if [ -z \"$main\" ]; then cat \"$d/.chop\" 1>&2; rm -rf \"$d\"; exit 1; fi; '\n"
+    "      .. '\"$exe\" -q -gnat2022 \"$main\" -D \"$d\" -o \"$out\" \"$@\" 1>&2; s=$?; rm -rf \"$d\"; exit $s',\n"
+    "      'sh', exe, source_path, binary_path }\n"
+    "  end,\n"
+    "  var_stmt = function(n, l)\n"
+    "    if l:match('^\"') then return string.format('%s : constant String := %s;', n, l) end\n"
+    "    return string.format('%s : constant := %s;', n, l)\n"
+    "  end,\n"
+    "  print_stmt = function(e) return string.format('Ada.Text_IO.Put_Line (%s);', e) end,\n"
+    "  -- On by default (OrgBabelShouldWrapMain): Ada has no top-level\n"
+    "  -- statements. with/use clauses go first (after `with Ada.Text_IO; use\n"
+    "  -- Ada.Text_IO;`), the leading declarations (objects, types, subprograms\n"
+    "  -- and packages with their bodies, pragmas: the :var prelude among them)\n"
+    "  -- become `procedure Main`'s declarative part, an optional lone `begin`\n"
+    "  -- line ends them, and the rest is its body. A block that is only\n"
+    "  -- compilation units (procedure/function/package/generic/separate, no\n"
+    "  -- statements after them) is kept as written, the :includes added as\n"
+    "  -- with clauses and leading declarations moved into the last unit.\n"
+    "  wrap_main = function(includes, body)\n"
+    "    local ctx, code = { 'with Ada.Text_IO; use Ada.Text_IO;' }, {}\n"
+    "    for _, inc in ipairs(includes) do ctx[#ctx + 1] = string.format('with %s; use %s;', inc, inc) end\n"
+    "    for _, line in ipairs(body) do\n"
+    "      local l = line:lower()\n"
+    "      if l:match('^%s*with%s+%a') or l:match('^%s*use%s+%a') or l:match('^%s*limited%s+with%s')\n"
+    "        or l:match('^%s*private%s+with%s') then ctx[#ctx + 1] = line else code[#code + 1] = line end\n"
+    "    end\n"
+    "    local function low(k) return ((code[k] or ''):lower():gsub('%-%-.*$', '')) end\n"
+    "    local function blank(k) return low(k):match('^%s*$') ~= nil end\n"
+    "    local function unit_kw(l)\n"
+    "      l = l:gsub('^%s*not%s+overriding%s+', ''):gsub('^%s*overriding%s+', '')\n"
+    "      return l:match('^%s*(procedure)%s') or l:match('^%s*(function)%s') or l:match('^%s*(package)%s')\n"
+    "        or l:match('^%s*(task)%s') or l:match('^%s*(protected)%s'), l\n"
+    "    end\n"
+    "    local function is_decl(l)\n"
+    "      return l:match('^%s*%a[%w_]*%s*:[^=]') or l:match('^%s*%a[%w_]*%s*,[%w_,%s]*:[^=]')\n"
+    "        or l:match('^%s*type%s') or l:match('^%s*subtype%s') or l:match('^%s*pragma%s') or l:match('^%s*generic%f[%W]')\n"
+    "        or l:match('^%s*separate%s*%(') or l:match('^%s*for%s+[%w_.\\']+%s+use%f[%W]') or unit_kw(l)\n"
+    "    end\n"
+    "    -- The last line of the declaration starting at line i.\n"
+    "    local function decl_end(i)\n"
+    "      local l = low(i)\n"
+    "      if l:match('^%s*generic%f[%W]') then\n"
+    "        for k = i + 1, #code do if unit_kw(low(k)) then return (select(1, decl_end(k))) end end\n"
+    "        return #code\n"
+    "      end\n"
+    "      if l:match('^%s*separate%s*%(') then\n"
+    "        for k = i + 1, #code do if unit_kw(low(k)) then return decl_end(k) end end\n"
+    "        return #code\n"
+    "      end\n"
+    "      local kw, rest = unit_kw(l)\n"
+    "      if kw then\n"
+    "        local after = rest:gsub('^%s*%a+%s*', ''):gsub('^body%s+', ''):gsub('^type%s+', '')\n"
+    "        local name = (after:match('^([%a][%w_.]*)') or ''):match('([%w_]+)$') or ''\n"
+    "        local text = ''\n"
+    "        for k = i, #code do\n"
+    "          text = text .. ' ' .. low(k)\n"
+    "          local semi, is_at = text:find(';', 1, true), text:find('%f[%w]is%f[%W]')\n"
+    "          if is_at and (not semi or is_at < semi) then\n"
+    "            local tail = text:sub(is_at + 2)\n"
+    "            if tail:match('^%s*$') then tail = low(k + 1) end\n"
+    "            if tail:match('^%s*new%f[%W]') or tail:match('^%s*null%f[%W]') or tail:match('^%s*abstract%f[%W]')\n"
+    "              or tail:match('^%s*separate%f[%W]') or tail:match('^%s*%(') then\n"
+    "              for m = k, #code do if low(m):find(';', 1, true) then return m end end\n"
+    "              return #code\n"
+    "            end\n"
+    "            for m = k, #code do\n"
+    "              local e = low(m)\n"
+    "              if name ~= '' and e:match('^%s*end%s+' .. name:gsub('%p', '%%%0') .. '%s*;') then return m end\n"
+    "            end\n"
+    "            return #code\n"
+    "          end\n"
+    "          if semi then return k end\n"
+    "        end\n"
+    "        return #code\n"
+    "      end\n"
+    "      local text = ''\n"
+    "      for k = i, #code do\n"
+    "        text = text .. ' ' .. low(k)\n"
+    "        if l:match('^%s*type%s') and text:match('%f[%w]is%s+[%w%s]-record%f[%W]') and not text:match('null%s+record')\n"
+    "          and not text:match('end%s+record') then\n"
+    "          for m = k, #code do if low(m):match('end%s+record%s*;') then return m end end\n"
+    "          return #code\n"
+    "        end\n"
+    "        if text:find(';', 1, true) then return k end\n"
+    "      end\n"
+    "      return #code\n"
+    "    end\n"
+    "    local decls, i = {}, 1\n"
+    "    while code[i] do\n"
+    "      if blank(i) then\n"
+    "        decls[#decls + 1] = code[i]\n"
+    "        i = i + 1\n"
+    "      elseif is_decl(low(i)) then\n"
+    "        local e = decl_end(i)\n"
+    "        for k = i, e do decls[#decls + 1] = code[k] end\n"
+    "        i = e + 1\n"
+    "      else\n"
+    "        break\n"
+    "      end\n"
+    "    end\n"
+    "    local stmts = {}\n"
+    "    if code[i] and low(i):match('^%s*begin%s*$') then i = i + 1 end\n"
+    "    for k = i, #code do stmts[#stmts + 1] = code[k] end\n"
+    "    local lines = {}\n"
+    "    -- A block that is its own compilation unit(s), with no statements after: kept as written, any\n"
+    "    -- leading declarations (the :var prelude) moved into the last unit's declarative part.\n"
+    "    local has_stmt, first_unit, last_unit = false, nil, nil\n"
+    "    for k = i, #code do if not blank(k) then has_stmt = true end end\n"
+    "    if not has_stmt then\n"
+    "      for k, line in ipairs(decls) do\n"
+    "        local l = (line:lower():gsub('%-%-.*$', ''))\n"
+    "        if l:match('^procedure%s') or l:match('^function%s') or l:match('^package%s') or l:match('^generic%f[%W]')\n"
+    "          or l:match('^separate%s*%(') then\n"
+    "          first_unit = first_unit or k\n"
+    "          last_unit = k\n"
+    "        end\n"
+    "      end\n"
+    "    end\n"
+    "    if first_unit then\n"
+    "      -- Kept in order (with clauses stay with their unit): only the :includes are added.\n"
+    "      for k = 2, #includes + 1 do lines[#lines + 1] = ctx[k] end\n"
+    "      local prelude, idx, placed = {}, 0, false\n"
+    "      for k = 1, first_unit - 1 do prelude[#prelude + 1] = code[k] end\n"
+    "      placed = #prelude == 0\n"
+    "      for _, line in ipairs(body) do\n"
+    "        local is_ctx = true\n"
+    "        if code[idx + 1] == line then is_ctx = false end\n"
+    "        if is_ctx then\n"
+    "          lines[#lines + 1] = line\n"
+    "        else\n"
+    "          idx = idx + 1\n"
+    "          if idx >= first_unit then\n"
+    "            lines[#lines + 1] = line\n"
+    "            if not placed and idx >= last_unit and (line:lower():gsub('%-%-.*$', '')):match('%f[%w]is%s*$') then\n"
+    "              for _, p in ipairs(prelude) do lines[#lines + 1] = '   ' .. p end\n"
+    "              placed = true\n"
+    "            end\n"
+    "          end\n"
+    "        end\n"
+    "      end\n"
+    "      return lines\n"
+    "    end\n"
+    "    for _, c in ipairs(ctx) do lines[#lines + 1] = c end\n"
+    "    lines[#lines + 1] = 'procedure Main is'\n"
+    "    for _, d in ipairs(decls) do lines[#lines + 1] = '   ' .. d end\n"
+    "    lines[#lines + 1] = 'begin'\n"
+    "    local any = false\n"
+    "    for _, s in ipairs(stmts) do\n"
+    "      lines[#lines + 1] = '   ' .. s\n"
+    "      if not s:match('^%s*$') and not s:match('^%s*%-%-') then any = true end\n"
+    "    end\n"
+    "    if not any then lines[#lines + 1] = '   null;' end\n"
+    "    lines[#lines + 1] = 'end Main;'\n"
+    "    return lines\n"
+    "  end,\n"
+    "}\n"
+    // Objective-C, compiled with clang (cc: macOS's is clang) against
+    // Foundation: the framework on macOS, GNUstep elsewhere, with the flags
+    // the Run button uses (mep_run_button_objc_flags: gnustep-config's, else
+    // the runtime flags a Nix shell needs). `-x objective-c` and `:flags`
+    // last (`-I DIR -L DIR -lfoo` for a binding); clang reports on stderr and
+    // leaves no files but the binary. `format_ft`: gf formats a block with
+    // clang-format (mep.format_languages.objc), not as Octave's .m.
+    "L.objc = {\n"
+    "  executable = 'clang', fallback_executable = 'cc', extension = '.m', compiled = true, format_ft = 'objc',\n"
+    "  compile_cmd = function(exe, source_path, binary_path)\n"
+    "    local argv = { exe, '-x', 'objective-c', source_path }\n"
+    "    local flags = (mep.platform and mep.platform() == 'macos') and '-framework Foundation'\n"
+    "      or (mep_run_button_objc_flags and mep_run_button_objc_flags(''))\n"
+    "      or '-fobjc-runtime=gnustep-2.0 -fblocks -fobjc-exceptions -lobjc -lgnustep-base'\n"
+    "    for w in flags:gmatch('%S+') do argv[#argv + 1] = w end\n"
+    "    argv[#argv + 1] = '-o'\n"
+    "    argv[#argv + 1] = binary_path\n"
+    "    return argv\n"
+    "  end,\n"
+    "  -- A string is an NSString; anything else keeps its C type.\n"
+    "  var_stmt = function(n, l)\n"
+    "    if l:match('^\"') then return string.format('NSString *%s = @%s;', n, l) end\n"
+    "    return string.format('__auto_type %s = %s;', n, l)\n"
+    "  end,\n"
+    "  -- To stdout (NSLog writes to stderr), by the value's @encode type: an\n"
+    "  -- object's -description, a number, a C string (mep_babel_print, which\n"
+    "  -- wrap_main defines).\n"
+    "  print_stmt = function(e) return string.format('mep_babel_print(@encode(__typeof__(%s)), (%s));', e, e) end,\n"
+    "  -- On by default (OrgBabelShouldWrapMain): Foundation imported, the\n"
+    "  -- block's #import/#include/#define lines hoisted, @interface /\n"
+    "  -- @implementation / @protocol ... @end and @class declarations kept\n"
+    "  -- ahead of main, and the rest run inside `int main(void) {\n"
+    "  -- @autoreleasepool { ... } return 0; }`. A block that defines its own\n"
+    "  -- main() is a whole program and is left as written (Foundation and\n"
+    "  -- mep_babel_print added when it uses them).\n"
+    "  wrap_main = function(includes, body)\n"
+    "    local head, decls, code = { '#import <Foundation/Foundation.h>', '#include <stdio.h>' }, {}, {}\n"
+    "    for _, inc in ipairs(includes) do head[#head + 1] = '#import ' .. inc end\n"
+    "    local has_main, uses_print = false, false\n"
+    "    for _, line in ipairs(body) do\n"
+    "      if line:match('^%s*int%s+main%s*%(') or line:match('^%s*main%s*%(') then has_main = true end\n"
+    "      if line:find('mep_babel_print', 1, true) then uses_print = true end\n"
+    "    end\n"
+    "    local helper = {}\n"
+    "    if uses_print then\n"
+    "      for l in ([==[#include <stdarg.h>\n"
+    "static void mep_babel_print(const char *t, ...) {\n"
+    "  va_list ap;\n"
+    "  va_start(ap, t);\n"
+    "  while (*t && strchr(\"rnNoORV\", *t)) t++;\n"
+    "  switch (*t) {\n"
+    "  case '@': case '#': { id v = va_arg(ap, id); printf(\"%s\\n\", v ? [[v description] UTF8String] : \"nil\"); break; }\n"
+    "  case 'c': case 's': case 'i': case 'B': printf(\"%d\\n\", va_arg(ap, int)); break;\n"
+    "  case 'C': case 'S': case 'I': printf(\"%u\\n\", va_arg(ap, unsigned)); break;\n"
+    "  case 'l': printf(\"%ld\\n\", va_arg(ap, long)); break;\n"
+    "  case 'L': printf(\"%lu\\n\", va_arg(ap, unsigned long)); break;\n"
+    "  case 'q': printf(\"%lld\\n\", va_arg(ap, long long)); break;\n"
+    "  case 'Q': printf(\"%llu\\n\", va_arg(ap, unsigned long long)); break;\n"
+    "  case 'f': case 'd': printf(\"%g\\n\", va_arg(ap, double)); break;\n"
+    "  case '*': { const char *v = va_arg(ap, const char *); printf(\"%s\\n\", v ? v : \"(null)\"); break; }\n"
+    "  default: printf(\"<%s>\\n\", t); break;\n"
+    "  }\n"
+    "  va_end(ap);\n"
+    "}]==]):gmatch('[^\\n]+') do helper[#helper + 1] = l end\n"
+    "      table.insert(helper, 1, '#include <string.h>')\n"
+    "    end\n"
+    "    if has_main then\n"
+    "      local lines = {}\n"
+    "      local imports = false\n"
+    "      for _, line in ipairs(body) do\n"
+    "        if line:match('^%s*#%s*import%s*<Foundation/') then imports = true end\n"
+    "      end\n"
+    "      if not imports then lines[#lines + 1] = head[1] end\n"
+    "      for k = 2, #head do lines[#lines + 1] = head[k] end\n"
+    "      for _, l in ipairs(helper) do lines[#lines + 1] = l end\n"
+    "      for _, line in ipairs(body) do lines[#lines + 1] = line end\n"
+    "      return lines\n"
+    "    end\n"
+    "    local in_decl = false\n"
+    "    for _, line in ipairs(body) do\n"
+    "      if in_decl then\n"
+    "        decls[#decls + 1] = line\n"
+    "        if line:match('^%s*@end%f[%W]') then in_decl = false end\n"
+    "      elseif line:match('^%s*#%s*import') or line:match('^%s*#%s*include') or line:match('^%s*#%s*define') then\n"
+    "        head[#head + 1] = line\n"
+    "      elseif line:match('^%s*@class%s') or line:match('^%s*@protocol%s+[%w_,%s]+;') then\n"
+    "        decls[#decls + 1] = line\n"
+    "      elseif line:match('^%s*@interface%f[%W]') or line:match('^%s*@implementation%f[%W]') or line:match('^%s*@protocol%f[%W]') then\n"
+    "        decls[#decls + 1] = line\n"
+    "        in_decl = not line:match('@end%f[%W]')\n"
+    "      else\n"
+    "        code[#code + 1] = line\n"
+    "      end\n"
+    "    end\n"
+    "    local lines = {}\n"
+    "    for _, l in ipairs(head) do lines[#lines + 1] = l end\n"
+    "    for _, l in ipairs(helper) do lines[#lines + 1] = l end\n"
+    "    for _, l in ipairs(decls) do lines[#lines + 1] = l end\n"
+    "    lines[#lines + 1] = 'int main(void) {'\n"
+    "    lines[#lines + 1] = '  @autoreleasepool {'\n"
+    "    for _, l in ipairs(code) do lines[#lines + 1] = '    ' .. l end\n"
+    "    lines[#lines + 1] = '  }'\n"
+    "    lines[#lines + 1] = '  return 0;'\n"
+    "    lines[#lines + 1] = '}'\n"
+    "    return lines\n"
+    "  end,\n"
+    "}\n"
+    "L['objective-c'] = L.objc\n"
+    "L.objectivec = L.objc\n"
+    // SWI-Prolog (swipl), run in batch mode: the block consulted as a file.
+    "L.prolog = {\n"
+    "  executable = 'swipl', extension = '.pl',\n"
+    "  -- The block is consulted as a file, never at the interactive toplevel:\n"
+    "  -- -q drops the banner, -f none the user's init file, -t halt replaces the\n"
+    "  -- toplevel once the file is loaded, and --on-error=status makes a load\n"
+    "  -- error (syntax error, failed directive) exit non-zero. Errors and\n"
+    "  -- warnings go to stderr, as swipl writes them.\n"
+    "  run_cmd = function(exe, source_path)\n"
+    "    return { exe, '-q', '-f', 'none', '--on-error=status', '-t', 'halt', source_path }\n"
+    "  end,\n"
+    "  -- Prolog has no top-level assignment: a :var becomes a global variable\n"
+    "  -- set while the file loads, read with nb_getval/2 (`nb_getval(n, N)`).\n"
+    "  var_stmt = function(n, l) return string.format(':- nb_setval(%s, %s).', n, l) end,\n"
+    "  -- A directive, so it also works outside `main` (the :main yes wrapper\n"
+    "  -- turns a trailing directive into a goal of main/0).\n"
+    "  print_stmt = function(e) return string.format(':- format(\"~w~n\", [(%s)]).', e) end,\n"
+    "  -- A block that defines main/0 (and does not start it itself) runs it once\n"
+    "  -- loaded: `:- initialization(main, main).` -- main's failure or exception\n"
+    "  -- is reported on stderr and exits non-zero.\n"
+    "  body_filter = function(body, args_str)\n"
+    "    local defines, starts = false, false\n"
+    "    for _, line in ipairs(body) do\n"
+    "      if line:match('^main%s*:%-') or line:match('^main%s*%.') or line:match('^main%s*=>') then defines = true end\n"
+    "      if line:match('initialization%s*%(%s*main') then starts = true end\n"
+    "    end\n"
+    "    if defines and not starts and not mep_org_babel_should_wrap_main('prolog', args_str or '') then\n"
+    "      local out = {}\n"
+    "      mep_org_babel_extend(out, body)\n"
+    "      out[#out + 1] = ':- initialization(main, main).'\n"
+    "      return out\n"
+    "    end\n"
+    "    return body\n"
+    "  end,\n"
+    "  -- :main yes (off by default): the block is goals, written as a clause body\n"
+    "  -- (`X is 6*7,` then `format(\"~w~n\", [X])`), and becomes\n"
+    "  --   :- initialization(main, main).\n"
+    "  --   main :- <the goals>.\n"
+    "  -- The leading `:-` directives (the :var prelude, :includes as\n"
+    "  -- use_module(library(...)), the block's own use_module) stay directives\n"
+    "  -- ahead of main; a `:- G.` line after the first goal (print_stmt's, for\n"
+    "  -- :return) is the goal G.\n"
+    "  wrap_main = function(includes, body)\n"
+    "    local lines = {}\n"
+    "    for _, inc in ipairs(includes) do lines[#lines + 1] = ':- use_module(library(' .. inc .. ')).' end\n"
+    "    local goals, leading, in_directive = {}, true, false\n"
+    "    local function last_goal()\n"
+    "      for i = #goals, 1, -1 do\n"
+    "        if not goals[i]:match('^%s*$') and not goals[i]:match('^%s*%%') then return i end\n"
+    "      end\n"
+    "    end\n"
+    "    for _, line in ipairs(body) do\n"
+    "      local directive = line:match('^%s*:%-%s*(.-)%s*%.%s*$')\n"
+    "      if leading and (in_directive or line:match('^%s*$') or line:match('^%s*%%') or line:match('^%s*:%-')) then\n"
+    "        -- (a directive may span lines, up to the one ending in a full stop)\n"
+    "        lines[#lines + 1] = line\n"
+    "        if line:match('^%s*:%-') then in_directive = true end\n"
+    "        if in_directive and line:match('%.%s*$') then in_directive = false end\n"
+    "      elseif directive then\n"
+    "        local i = last_goal()\n"
+    "        if i then\n"
+    "          goals[i] = goals[i]:gsub('%s*%.%s*$', '')\n"
+    "          if not goals[i]:match(',%s*$') then goals[i] = goals[i] .. ',' end\n"
+    "        end\n"
+    "        goals[#goals + 1] = directive\n"
+    "      else\n"
+    "        leading = false\n"
+    "        goals[#goals + 1] = line\n"
+    "      end\n"
+    "    end\n"
+    "    -- The goals stay as written (so the block's line numbers carry over, and\n"
+    "    -- the polyglot bridge finds them); the full stop goes on a line of its\n"
+    "    -- own unless the last goal has one.\n"
+    "    local i = last_goal()\n"
+    "    if not i then\n"
+    "      goals[#goals + 1] = 'true.'\n"
+    "    elseif goals[i]:match(',%s*$') then\n"
+    "      goals[i] = goals[i]:gsub(',%s*$', '.')\n"
+    "    elseif not goals[i]:match('%.%s*$') then\n"
+    "      goals[#goals + 1] = '.'\n"
+    "    end\n"
+    "    lines[#lines + 1] = ':- initialization(main, main).'\n"
+    "    lines[#lines + 1] = 'main :-'\n"
+    "    mep_org_babel_extend(lines, goals)\n"
+    "    return lines\n"
+    "  end,\n"
+    "}\n"
+    "L.swipl = L.prolog\n"
     "L.tcl = {\n"
     "  executable = 'tclsh', extension = '.tcl',\n"
     "  var_stmt = function(n, l) return string.format('set %s %s', n, l) end,\n"
@@ -22219,6 +22897,7 @@ const char *kBuiltinOrgBabel =
     "L['c++'] = L.cpp\n"
     "L.ts = L.typescript\n"
     "L.cs = L.csharp\n"
+    "L.hs = L.haskell\n"
     "L['c#'] = L.csharp\n"
     // mep_org_babel_should_wrap_main (including the lang key -> :main-
     // absence-default table it closed over, private to this chunk and
@@ -23010,10 +23689,13 @@ const char *kBuiltinOrgBabelRun =
     "mep_org_babel_comment_prefix = {\n"
     "  c = '// ', cpp = '// ', ['c++'] = '// ', d = '// ', java = '// ', javascript = '// ', js = '// ',\n"
     "  typescript = '// ', ts = '// ', csharp = '// ', cs = '// ', ['c#'] = '// ', go = '// ', rust = '// ',\n"
-    "  scala = '// ', kotlin = '// ', zig = '// ', php = '// ', swift = '// ',\n"
-    "  lua = '-- ', haskell = '-- ', sql = '-- ',\n"
+    "  scala = '// ', kotlin = '// ', zig = '// ', php = '// ', swift = '// ', dart = '// ',\n"
+    "  lua = '-- ', haskell = '-- ', hs = '-- ', sql = '-- ', ada = '-- ',\n"
     "  clojure = '; ', lisp = '; ', scheme = '; ',\n"
-    "  ocaml = '(* ', fortran = '! ', latex = '% ',\n"
+    "  ocaml = '(* ', fortran = '! ', latex = '% ', pascal = '// ',\n"
+    "  apl = '⍝ ', cobol = '*> ', cob = '*> ', vb = \"' \", vbnet = \"' \",\n"
+    "  objc = '// ', ['objective-c'] = '// ', objectivec = '// ',\n"
+    "  prolog = '% ', swipl = '% ',\n"
     "}\n"
     "-- Tangling now honors the whole `:tangle` family the settings popup\n"
     "-- offers, none of which used to reach the file: `:shebang` (written\n"
@@ -37835,6 +38517,33 @@ const char *kBuiltinRunButton =
     // override these same defaults directly; Setup only ever writes the
     // per-project table below, never this one.
     "local mep_run_button_windows = package.config:sub(1, 1) == string.char(92)\n"
+    // The GNUstep flags an Objective-C run needs, unless the configured
+    // flags already pick a runtime (or this is macOS): gnustep-config's
+    // --objc-flags and --base-libs without the -MMD/-MP that would leave a
+    // .d file beside the binary, plus -lgnustep-base, which a gnustep-config
+    // built apart from gnustep-base (nixpkgs') leaves out. Without
+    // gnustep-config: the runtime flags and libraries alone, the include and
+    // library directories left to the compiler (a Nix shell's wrapper).
+    "local mep_run_button_gnustep_flags = nil\n"
+    "function mep_run_button_objc_flags(flags)\n"
+    "  if (mep.platform and mep.platform() == 'macos') or (flags or ''):find('-fobjc-runtime', 1, true) then return '' end\n"
+    "  if not mep_run_button_gnustep_flags then\n"
+    "    local out = ''\n"
+    "    local p = io.popen('gnustep-config --objc-flags --base-libs 2>/dev/null')\n"
+    "    if p then out = p:read('*a') or '' p:close() end\n"
+    "    local kept = {}\n"
+    "    for w in out:gmatch('%S+') do\n"
+    "      if w ~= '-MMD' and w ~= '-MP' and w ~= '-I.' then kept[#kept + 1] = w end\n"
+    "    end\n"
+    "    if #kept == 0 then\n"
+    "      kept = {'-fobjc-runtime=gnustep-2.0', '-fblocks', '-fobjc-exceptions', '-lobjc'}\n"
+    "    end\n"
+    "    local joined = table.concat(kept, ' ')\n"
+    "    if not joined:find('-lgnustep-base', 1, true) then joined = joined .. ' -lgnustep-base' end\n"
+    "    mep_run_button_gnustep_flags = joined\n"
+    "  end\n"
+    "  return mep_run_button_gnustep_flags\n"
+    "end\n"
     "mep.opt.run_button_defaults = mep.opt.run_button_defaults or {\n"
     "  py = {interpreter = 'python3', flags = ''},\n"
     "  r = {interpreter = 'Rscript', flags = ''},\n"
@@ -37852,7 +38561,12 @@ const char *kBuiltinRunButton =
     // can't drop it.
     "  kt = {compiler = 'kotlinc', flags = '', output_flag = '-include-runtime -d ', output_ext = '.jar', run_prefix = 'java -jar '},\n"
     "  kts = {interpreter = 'kotlin', flags = ''},\n"
-    "  hs = {interpreter = 'runghc', flags = ''},\n"
+    // Compiled, not runghc: GHC's interpreter loads only packages built with
+    // dynamic libraries, and a package such as datamunge's (static, with a
+    // C++ shared library) needs the compiler. -outputdir keeps the .hi/.o out
+    // of the source directory. Setup's flags take -package-db/-package and
+    // -optl-Wl,-rpath,DIR (help/haskell-lsp.org).
+    "  hs = {compiler = 'ghc -v0', flags = '', output_flag = '-o ', objdir_flag = '-outputdir '},\n"
     "  jl = {interpreter = 'julia', flags = ''},\n"
     "  rb = {interpreter = 'ruby', flags = ''},\n"
     "  lua = {interpreter = 'lua', flags = ''},\n"
@@ -37897,8 +38611,20 @@ const char *kBuiltinRunButton =
     // a backtrace rather than waiting at a debugger prompt.
     "  lisp = {interpreter = 'sbcl --script', flags = ''},\n"
     // GnuCOBOL: -x builds an executable whose entry point is the program;
-    // Setup's flags take -I/-L/-l for copybooks and bound libraries.
-    "  cob = {compiler = 'cobc -x', flags = ''},\n"
+    // Setup's flags take -I/-L/-l for copybooks and bound libraries. cobc
+    // assumes fixed format: a file with anything but digits and spaces in
+    // its sequence area (columns 1-6) is free format and gets -free,
+    // unless the flags already pick a format.
+    "  cob = {compiler = 'cobc -x', flags = '', auto_flags = function(fname, flags)\n"
+    "    if flags:find('-free', 1, true) or flags:find('-fixed', 1, true) or flags:find('-fformat', 1, true) then return '' end\n"
+    "    local f = io.open(fname, 'r')\n"
+    "    if not f then return '' end\n"
+    "    for line in f:lines() do\n"
+    "      if line:sub(1, 6):match('[^%d%s]') then f:close() return '-free' end\n"
+    "    end\n"
+    "    f:close()\n"
+    "    return ''\n"
+    "  end},\n"
     // GNU APL (nixpkgs gnuapl): --script is --silent --noCIN --noCONT
     // --noColor, --OFF leaves APL at the end of the file instead of
     // waiting for input. Flags go between `apl` and these.
@@ -37908,16 +38634,25 @@ const char *kBuiltinRunButton =
     // not next to the source (read by mep_run_button_command below).
     "  pas = {compiler = 'fpc -v0', flags = '', output_flag = '-o', objdir_flag = '-FU'},\n"
     // GNAT: gnatmake builds the main unit and whatever it withs, writing
-    // .o/.ali into -D's directory instead of the project root.
-    "  adb = {compiler = 'gnatmake -q', flags = '', output_flag = '-o ', objdir_flag = '-D '},\n"
+    // .o/.ali into -D's directory instead of the project root. -gnat2022
+    // for `[...]` aggregates (datamunge's examples use them). The flags come
+    // before -D/-o and may end in a -cargs/-bargs/-largs section (a
+    // binding's `-aI DIR -aO DIR -largs -L DIR -lfoo`), so -margs switches
+    // back to gnatmake's own options first.
+    "  adb = {compiler = 'gnatmake -q -gnat2022', flags = '', output_flag = '-margs -o ', objdir_flag = '-margs -D '},\n"
     // .pl / .m files that read as Prolog / Objective-C run under these keys
     // (mep_run_button_key below), so Setup configures them apart from Perl's
     // and Octave's. swipl loads the file; `:- initialization(main, main).`
     // then runs and halts, as datamunge's Prolog examples do.
     "  prolog = {interpreter = 'swipl', flags = ''},\n"
-    // Foundation: the system framework on macOS, GNUstep's elsewhere.
-    "  objc = {compiler = 'cc', flags = mep.platform and mep.platform() == 'macos' and '-framework Foundation'\n"
-    "    or '`gnustep-config --objc-flags --base-libs 2>/dev/null`'},\n"
+    // Foundation: the system framework on macOS, GNUstep's elsewhere, whose
+    // libobjc2 runtime (-fobjc-runtime=gnustep-2.x, blocks) wants clang.
+    // auto_flags (mep_run_button_objc_flags below) asks gnustep-config when
+    // it is on PATH, else gives what a shell with gnustep-base and
+    // gnustep-libobjc in its compiler's search paths (a Nix dev shell) needs.
+    "  objc = {compiler = mep.platform and mep.platform() == 'macos' and 'cc' or 'clang',\n"
+    "    flags = mep.platform and mep.platform() == 'macos' and '-framework Foundation' or '',\n"
+    "    auto_flags = function(fname, flags) return mep_run_button_objc_flags(flags) end},\n"
     "  zsh = {interpreter = 'zsh', flags = ''},\n"
     "  nims = {interpreter = 'nim e --hints:off', flags = ''},\n"
     // A justfile runs its default recipe, in the justfile's own directory.
@@ -38028,6 +38763,11 @@ const char *kBuiltinRunButton =
     // read by a previous run, nor need their own cleanup.\n"
     "local function mep_run_button_command(ext, cfg, fname)\n"
     "  local flags = cfg.flags or ''\n"
+    // A default's auto_flags(fname, flags) adds what the file itself calls
+    // for (COBOL's -free), ahead of the configured flags.
+    "  local auto = mep.opt.run_button_defaults[ext] and mep.opt.run_button_defaults[ext].auto_flags\n"
+    "  auto = auto and auto(fname, flags) or ''\n"
+    "  if auto ~= '' then flags = flags ~= '' and (auto .. ' ' .. flags) or auto end\n"
     "  local flag_part = flags ~= '' and (' ' .. flags) or ''\n"
     "  if mep_run_button_is_compiled(ext) then\n"
     "    local default = mep.opt.run_button_defaults[ext]\n"
@@ -38726,19 +39466,14 @@ const char *kBuiltinRunButton =
     // The run_button_defaults key for the focused buffer: its extension,
     // except that .pl and .m each name two languages -- a .pl that reads as
     // Prolog (mep.buffer_pl_dialect) runs as 'prolog', and a .m that reads
-    // as Objective-C (an #import/#include or an @interface/@implementation/
-    // @autoreleasepool line -- none of which Octave writes) as 'objc'.\n"
+    // as Objective-C (mep.buffer_m_dialect, src/m_dialect.h: an #import/
+    // #include, an @interface/@implementation/@autoreleasepool line or a
+    // method -- none of which Octave writes), or any .mm, as 'objc'.\n"
     "local function mep_run_button_key(fname, ext)\n"
     "  if ext == 'pl' and mep.buffer_pl_dialect and mep.buffer_pl_dialect(fname) == 'prolog' then return 'prolog' end\n"
-    "  if ext == 'm' then\n"
-    "    for _, line in ipairs(mep.get_lines(1, 200)) do\n"
-    "      if line:match('^%s*#%s*import%s*[<\"]') or line:match('^%s*#%s*include%s*[<\"]')\n"
-    "        or line:match('^%s*@interface%f[^%w]') or line:match('^%s*@implementation%f[^%w]')\n"
-    "        or line:match('^%s*@autoreleasepool%f[^%w]') then\n"
-    "        return 'objc'\n"
-    "      end\n"
-    "    end\n"
-    "  end\n"
+    "  if ext == 'pro' then return 'prolog' end\n"
+    "  if ext == 'm' and mep.buffer_m_dialect and mep.buffer_m_dialect(fname) == 'objc' then return 'objc' end\n"
+    "  if ext == 'mm' then return 'objc' end\n"
     "  return ext\n"
     "end\n"
     "function mep.run_button_run()\n"
@@ -53542,7 +54277,7 @@ bool RunButtonSupportsExtension(const std::string &ext) {
         "exs", "ex",  "erl", "go",  "java", "ml", "pl",  "pm",  "php", "rs",  "scala", "zig", "scm", "ss",
         "tcl", "dart", "fish", "groovy", "sql", "g", "gap", "mac", "max", "lisp", "lsp", "cl", "vb", "t", "swift",
         "apl", "apls", "dyalog", "cob", "cbl", "cobol", "COB", "CBL", "COBOL", "pas", "pp", "lpr", "dpr", "adb",
-        "zsh", "bb", "cljc", "jsx", "tsx", "cts", "nims", "just"};
+        "zsh", "bb", "cljc", "jsx", "tsx", "cts", "nims", "just", "mm", "pro", "prolog"};
     return kExts.count(ext) != 0;
 }
 

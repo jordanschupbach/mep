@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Objective-C language server</title>
+<style>body{max-width:48em;margin:2em auto;padding:0 1em;background:#fff;font-family:sans-serif;line-height:1.5;color:#222}pre{background:#f2f2f2;padding:0.6em;overflow:auto;border-radius:3px}code{background:#f2f2f2;padding:0.1em 0.3em;border-radius:3px}img{max-width:100%}h1,h2,h3{line-height:1.25}table{border-collapse:collapse;margin:1.2em 0;width:100%}th{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top;background:#f6f8fa;font-weight:600}td{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top}.org-code-block{margin:1.2em 0;border-top:1px solid #d0d7de;border-right:1px solid #d0d7de;border-bottom:1px solid #d0d7de;border-left:4px solid #6b8afd;border-radius:4px;overflow:hidden;background:#fff;color:#24292e;font-size:0.95em}.org-code-header{display:flex;justify-content:space-between;align-items:center;gap:0.6em;padding:0.35em 0.8em;background:#f6f8fa;border-bottom:1px solid #d0d7de;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.8em;color:#57606a}.org-code-lang{text-transform:lowercase;letter-spacing:0.02em}.org-code-copy{background:#eaeef2;color:#24292e;border:none;border-radius:3px;padding:0.2em 0.7em;font-size:0.85em;cursor:pointer;font-family:inherit}.org-code-copy:hover{background:#d0d7de}.org-code-pre{margin:0;padding:0.8em 1em;background:#fff;border-radius:0;overflow:auto}.org-code-body{background:#fff;padding:0;border-radius:0;color:#24292e;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.9em;line-height:1.5}.tok-comment{color:#6b7280;font-style:italic}.tok-green{color:#1a7f37}.tok-cyan{color:#0b7285}.tok-purple{color:#8250df}.tok-blue{color:#0550ae}.tok-orange{color:#953800}.tok-red{color:#cf222e}.tok-yellow{color:#9a6700}.hl-red{color:#cf222e;font-weight:bold}.hl-orange{color:#953800;font-weight:bold}.hl-yellow{color:#9a6700;font-weight:bold}.hl-green{color:#1a7f37;font-weight:bold}.hl-cyan{color:#0b7285;font-weight:bold}.hl-blue{color:#0550ae;font-weight:bold}.hl-purple{color:#8250df;font-weight:bold}</style>
+<script>function mepCopyCode(btn){var block=btn.closest(".org-code-block");var code=block&&block.querySelector("code");if(!code)return;var text=code.innerText;var restore=function(){setTimeout(function(){btn.textContent="Copy";},1200);};btn.textContent="Copied!";if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(restore,restore);}else{var ta=document.createElement("textarea");ta.value=text;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy");}catch(e){}document.body.removeChild(ta);restore();}}</script>
+<meta name="help-section" content="Code">
+<meta name="help-order" content="14">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<h1>The Objective-C language server</h1>
+<h1>What it is</h1>
+<p>Objective-C files get a language server of their own, <code>mep-objc-lsp</code>,
+built and shipped with mep. Open a <code>.m</code> or <code>.mm</code> file, or an Objective-C
+<code>.h</code> header, and it attaches by itself. Completion, hover, navigation and
+the outline need nothing installed; with <code>clang-format</code> on <code>PATH</code> it also
+formats, and with <code>MEP_OBJC_LINT=1</code> it runs clang's syntax check.</p>
+<p>It reads documentation the way Doxygen and HeaderDoc do: the <code>///</code> lines
+or the <code>/** */</code> block right above a declaration (or a trailing <code>///&lt;</code>
+after an enum constant, property or instance variable), shown as
+Markdown -- <code>@param</code> and <code>@throws</code> become lists, <code>@return</code> a line,
+<code>@see</code> links, <code>@code</code> ... <code>@endcode</code> a code block. That fits libraries
+whose Objective-C side is generated with the C++ documentation carried
+along, such as datamunge's Rosetta-generated binding (its 37,000-line
+<code>DM.h</code> and 36,000-line <code>DM.m</code> are indexed in about 40 milliseconds).</p>
+<p>To use <code>clangd</code> instead of mep's server:</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">lua</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="lua"><span class="tok-cyan">mep</span>.lsp_servers.clangd.filetypes = <span class="tok-blue">{</span><span class="tok-green">'m'</span>, <span class="tok-green">'mm'</span><span class="tok-blue">}</span>
+<span class="tok-cyan">mep</span>.lsp_servers.objc_ls.filetypes = <span class="tok-blue">{</span><span class="tok-blue">}</span></code></pre></div>
+<h1>Which files are Objective-C</h1>
+<p><code>.m</code> is Octave's (MATLAB's) extension as well, and <code>.h</code> is C's and C++'s.
+mep decides by the text, the same way for highlighting, folding, the
+outline, the language server, the formatter, comment toggling and the run
+button:</p>
+<ul>
+<li>a <code>.mm</code> file is always Objective-C (Objective-C++);</li>
+<li>a <code>.m</code> file is Objective-C when a line outside a comment is an <code>#import</code> or <code>#include</code> of a <code>&lt;...&gt;</code> or ="..."= header, an <code>@interface</code>, <code>@implementation</code>, <code>@protocol</code>, <code>@class</code>, <code>@end</code>, <code>@property</code>, <code>@autoreleasepool</code> or <code>@import</code>, an <code>NS_ASSUME_NONNULL_BEGIN</code>, or a method line such as <code>- (void)run</code>. None of those is Octave, so every other <code>.m</code> file stays Octave's (see <a href="octave-lsp.html">The Octave language server</a>);</li>
+<li>an <code>.h</code> file is an Objective-C header only on clear evidence: an <code>@interface</code>, <code>@protocol</code>, <code>@class</code>, <code>@end</code>, <code>@property</code> or <code>@import</code> line, <code>NS_ASSUME_NONNULL_BEGIN</code>, or an <code>#import</code> of <code>Foundation/</code>, <code>Cocoa/</code>, <code>AppKit/</code>, <code>UIKit/</code>, <code>objc/</code> or <code>CoreFoundation/</code> headers or of a quoted <code>.h</code> header. A C or C++ header (MSVC's =#import "lib.tlb"= included) is left to the C++ server and C highlighting.</li>
+</ul>
+<p>The first 16 KB of a <code>.m</code> file and 32 KB of an <code>.h</code> file are read.</p>
+<h1>Where it looks for code</h1>
+<p>Beyond the file itself, the server reads the declarations of</p>
+<ul>
+<li>the headers the file =#import=s or =#include=s -- found beside the file, in the directories of <code>MEP_OBJC_PATH</code>, or as an indexed file of that name -- and theirs in turn, four levels deep; a <code>Foo.m</code> also reads the <code>Foo.h</code> beside it;</li>
+<li>a Foundation and C library vocabulary it knows by heart: <code>NSObject</code> and its protocol, <code>NSString</code>, <code>NSMutableString</code>, <code>NSArray</code>, <code>NSMutableArray</code>, <code>NSDictionary</code>, <code>NSMutableDictionary</code>, <code>NSSet</code>, <code>NSNumber</code>, <code>NSData</code>, <code>NSError</code>, <code>NSException</code>, <code>NSDate</code>, <code>NSNull</code>, <code>NSProcessInfo</code>, <code>NSFileManager</code>, <code>NSCharacterSet</code>, <code>BOOL</code>, <code>NSInteger</code>, <code>NSRange</code>, <code>NSLog</code> and a few C functions (<code>printf</code>, <code>malloc</code>, <code>strlen</code> ...). The system's own Foundation headers are not read;</li>
+<li>every Objective-C file (<code>.m</code>, <code>.mm</code> and <code>.h</code> as above) under the workspace folder(s) the editor opens it with (<code>build/</code>, <code>obj/</code>, <code>DerivedData/</code>, <code>Pods/</code>, CMake build trees, symlinked and dot directories are skipped, and the walk stops after two seconds), and</li>
+<li>every entry of <code>MEP_OBJC_PATH</code> -- a colon-separated list of directories (scanned the same way) or single files (any <code>.h</code> named there is read), read first. Point it at a binding's directory (datamunge's is <code>src/datamungeobjc/objc</code>, or the installed <code>build/objc/prefix/include/DM</code>).</li>
+</ul>
+<p>A saved file is read again. One file reached under two names (a symlinked
+checkout) is indexed once.</p>
+<h1>What it reports</h1>
+<table>
+<tr><th>Code</th><th>Severity</th><th>What it means</th></tr>
+<tr><td><code>syntax-error</code></td><td>error</td><td>the file does not parse there (<code>syntax error near `...`</code>)</td></tr>
+<tr><td><code>missing</code></td><td>error</td><td>a token the grammar needs is missing (a <code>;</code>, a <code>]</code> ...)</td></tr>
+<tr><td><code>clang</code></td><td>error, warning</td><td>clang's own verdict (=use of undeclared identifier 'x'= ...)</td></tr>
+</table>
+<p>Syntax errors come from the tree-sitter-objc grammar that highlights the
+file. It reads unpreprocessed code, so a header leaning on attribute
+macros it cannot know (GNUstep's own <code>GS_EXPORT_CLASS</code>, for one) may show
+errors that are not there; datamunge's binding and examples parse clean.</p>
+<p>With <code>MEP_OBJC_LINT=1</code> and clang found (<code>MEP_OBJC_CLANG</code>, else <code>clang</code> on
+<code>PATH</code>), <code>clang -fsyntax-only</code> checks the buffer's text on open and save,
+with the runtime flags (<code>gnustep-config --objc-flags</code> when it is on
+<code>PATH</code>, else the GNUstep 2.0 runtime's; on macOS <code>-fobjc-arc</code>), <code>-I</code> for
+the file's directory and each <code>MEP_OBJC_PATH</code> directory, then
+<code>MEP_OBJC_LINT_FLAGS</code> (<code>-fobjc-arc</code>, more <code>-I</code> ...). Its diagnostics in
+the file itself then replace tree-sitter's. It is off by default: it
+needs the Foundation headers on clang's include path (a Nix shell's
+clang wrapper has them; a bare clang does not) and the project's flags,
+and without them its verdicts are mostly about missing headers. It takes
+a few dozen milliseconds on a small file.</p>
+<h1>What else it does</h1>
+<ul>
+<li><b>Completion</b> in a message: after =[receiver = it offers the receiver's methods -- the class methods when the receiver is a class (=[DMDataFrame =), the instance methods otherwise -- and its properties, each labelled with its whole selector (<code>addNumericColumn:values:validMask:</code>) and inserting its first part (<code>addNumericColumn:</code>). After an argument, the next keyword of the selectors that continue what is written (=[df addNumericColumn:@"x" = offers <code>values:</code>). After <code>.</code>, the properties, the getters and a struct's fields; after <code>-&gt;</code>, the instance variables. The receiver's class comes from declarations: locals and parameters (an <code>id</code> or <code>__auto_type</code> local by its initializer), instance variables and properties, <code>self</code> and <code>super</code> (class methods inside a <code>+</code> method), casts, literals (<code>@"..."= is an =NSString</code>, <code>@[]</code> an <code>NSArray</code>, <code>@{}</code> an <code>NSDictionary</code>, <code>@(...)</code> and <code>@42</code> an <code>NSNumber</code>), message results (<code>instancetype</code>, and <code>alloc</code>, <code>new</code> and <code>init...</code> keep the receiver's class) and the element type of a generic collection (<code>NSArray&lt;DMDataFrame *&gt;</code> gives <code>DMDataFrame</code> for <code>a[0]</code>, <code>a.firstObject</code> or <code>[a objectAtIndex:0]</code>). Members include the superclass chain, categories, class extensions and adopted protocols; an unknown class still answers <code>NSObject</code>'s. With an <code>id</code> receiver, every method with the typed prefix. After <code>@</code>, the <code>@</code> keywords; after <code>#</code>, the preprocessor directives. Elsewhere, the locals in scope, the enclosing class's instance variables, the declarations of the file, its headers, the index and the vocabulary, and keywords.</li>
+<li><b>Hover</b> shows the declaration as written, the class (and category) it belongs to, its documentation and where it is declared. On a method in an <code>@implementation</code>, the documented declaration of the <code>@interface</code>. Over a local or parameter, its declared type.</li>
+<li><b>Signature help</b> inside a message shows the method whose selector continues what is written, each keyword part a parameter and the current one highlighted; inside a C function call's parentheses, the function's parameters.</li>
+<li><b>Go to definition</b> jumps to a class's <code>@interface</code> (then its <code>@implementation</code> and categories), a method's declaration and implementation (from either one to both), a property, instance variable, C function, enum constant, struct, typedef, macro or global, in the file or any indexed or imported file, or to a local's declaration.</li>
+<li><b>Find references</b> and <b>highlight</b>, in the file: a local's uses in its scope; a selector part in the messages that resolve to the same method and in its declarations; other names, by name where they mean the same declaration. <b>Rename</b> renames those, refuses a name that is not an identifier or is reserved, and leaves keywords and the Foundation vocabulary alone.</li>
+<li><b>Outline</b>: classes, categories and protocols with their properties, instance variables and methods (<code>-initWithName:sides:</code>, <code>+unitSquare</code>), C functions, structs, enums with their constants, typedefs and globals. <b>Folding</b> of <code>@interface</code> / <code>@implementation</code> / <code>@protocol</code> sections, bodies and blocks, brackets spanning lines, comment runs and the <code>#import</code> lines at the top.</li>
+<li><b>Formatting</b> through <code>clang-format</code> (<code>MEP_CLANG_FORMAT</code>, else <code>clang-format</code> on <code>PATH</code>), with <code>--assume-filename</code> set to the file, so the project's <code>.clang-format</code> applies and a header is read as Objective-C. Without clang-format there is no formatting. <code>gf</code> uses it too.</li>
+</ul>
+<h1>From the command line</h1>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-objc-lsp</span> <span class="tok-red">--lint</span> FILE...</code></pre></div>
+<p>prints every diagnostic as <code>path:line:col: severity: message [code]</code> --
+1-based line and column, then the severity, the message and the code
+(with <code>MEP_OBJC_LINT=1</code>, clang's verdict replaces tree-sitter's). It exits
+1 if anything printed is an error or a warning, 2 if a file could not be
+read, and 0 otherwise. With no arguments, <code>mep-objc-lsp</code> is the language
+server on stdio.</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh">MEP_OBJC_PATH=src/datamungeobjc/objc <span class="tok-blue">mep-objc-lsp</span> <span class="tok-red">--doc</span> <span class="tok-green">'DMDataFrame initWithValues:names:'</span></code></pre></div>
+<p>prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. A class or protocol (<code>DMDataFrame</code>, whose page
+lists its members), a function, enum constant, typedef or macro
+(<code>NSLog</code>), a member as <code>Class.member</code> (<code>DMDataFrame.nrows</code>),
+<code>Class selector</code> or <code>-[Class selector]</code> / <code>+[Class selector]</code>, or a bare
+selector (<code>sortBy:ascending:</code>). The files given (<code>FILE</code> or =--file
+FILE=, with the headers they import) are searched first, then the
+Objective-C files under <code>--dir</code> (default: the current directory) and
+<code>MEP_OBJC_PATH</code>.</p>
+<table>
+<tr><th>Also</th><th>Does</th></tr>
+<tr><td><code>--outline FILE</code></td><td>prints the file's declarations: depth, kind, name, line, signature, summary</td></tr>
+<tr><td><code>--format FILE...</code></td><td>prints the files through clang-format</td></tr>
+<tr><td><code>--run FILE [ARGS...]</code></td><td>compiles FILE with clang (below) and runs it</td></tr>
+<tr><td><code>--run-command FILE</code></td><td>prints the command <code>--run</code> uses</td></tr>
+</table>
+<p><code>--run</code> compiles with <code>MEP_OBJC_CLANG</code> or <code>clang</code>, the runtime flags and
+libraries (<code>gnustep-config --objc-flags --base-libs</code> when it is on
+<code>PATH</code>, else =-fobjc-runtime=gnustep-2.0 -fblocks -fobjc-exceptions
+-lgnustep-base -lobjc=; <code>-fobjc-arc -framework Foundation</code> on macOS),
+<code>-I</code> for the file's directory and <code>MEP_OBJC_PATH</code>, then <code>MEP_OBJC_FLAGS</code>
+(a binding's <code>-L DIR -lDM -Wl,-rpath,DIR</code>), into a directory of its own
+under <code>$XDG_CACHE_HOME/mep/objc</code>.</p>
+<h1>Running and code blocks</h1>
+<p>The run button builds an Objective-C <code>.m</code> or <code>.mm</code> file with <code>clang</code>
+(<code>cc</code> on macOS, with <code>-framework Foundation</code>). On Linux it adds GNUstep's
+flags unless the Setup flags already choose a runtime
+(<code>-fobjc-runtime</code>...=): <code>gnustep-config</code>'s <code>--objc-flags</code> and
+<code>--base-libs</code> when it is on <code>PATH</code> (without its <code>-MMD -MP</code>, plus
+<code>-lgnustep-base</code>, which nixpkgs' gnustep-config leaves out), else
+=-fobjc-runtime=gnustep-2.0 -fblocks -fobjc-exceptions -lobjc
+-lgnustep-base=. The include and library directories are left to the
+compiler: in a Nix shell with <code>gnustep-base</code> (datamunge's =nix develop
+.#objc=), clang's wrapper supplies them. A binding is reached through
+the Setup flags, e.g. =-fobjc-arc -I PREFIX/include/DM -L PREFIX/lib -lDM
+-Wl,-rpath,PREFIX/lib= for datamunge's <code>build/objc/prefix</code>. A <code>.m</code> file
+that reads as Octave runs with Octave.</p>
+<p>An <code>objc</code> (or <code>objective-c</code>, <code>objectivec</code>) code block in an org or mepml
+document is compiled with clang the same way and run; bare statements
+are wrapped in <code>main</code> with an <code>@autoreleasepool</code>, its <code>@interface</code> /
+<code>@implementation</code> sections kept ahead, unless the block defines <code>main</code>
+itself. See <a href="org-babel.html">Code blocks</a>.</p>
+<h1>See also</h1>
+<ul>
+<li><a href="lsp.html">Language servers</a> -- the keys, the diagnostics popup, and the other servers.</li>
+<li><a href="org-babel.html">Code blocks</a> -- running <code>objc</code> blocks.</li>
+<li><a href="octave-lsp.html">The Octave language server</a> -- the other <code>.m</code> language.</li>
+</ul>
+</body>
+</html>

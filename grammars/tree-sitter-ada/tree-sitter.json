@@ -1,0 +1,21 @@
+{
+  "grammars": [
+    {
+      "name": "ada",
+      "camelcase": "Ada",
+      "scope": "source.ada",
+      "path": ".",
+      "file-types": ["adb", "ads", "ada"],
+      "highlights": "queries/highlights.scm",
+      "injection-regex": "^ada$"
+    }
+  ],
+  "metadata": {
+    "version": "0.9.0",
+    "license": "MIT",
+    "description": "Ada, mep's own copy of tree-sitter-ada 0.9.0 (briot/tree-sitter-ada, MIT)",
+    "links": {
+      "repository": "https://github.com/jordanschupbach/mep"
+    }
+  }
+}

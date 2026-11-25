@@ -1202,6 +1202,324 @@ void TestSwift() {
 }
 
 // ---------------------------------------------------------------------------
+// Dart: tree-sitter-dart (UserNobody14, commit 0fc19c3; grammars/tree-sitter-dart), vendored, compiled in
+// ---------------------------------------------------------------------------
+
+void TestDart() {
+    CHECK(TreesitterHasGrammar("dart"));
+    CHECK(TreesitterHasFoldQuery("dart"));
+    CHECK(TreesitterHasStructureQuery("dart"));
+    const std::string src =
+        "library;\n"
+        "\n"
+        "import 'dart:math' as math;\n"
+        "\n"
+        "/// A table.\n"
+        "class DataFrame extends NativeObject {\n"
+        "  DataFrame._wrap(super._handle) : super._wrap();\n"
+        "  final int rows = 0;\n"
+        "\n"
+        "  @override\n"
+        "  Future<DataFrame?> select(List<String> names, {int limit = 5}) async {\n"
+        "    final out = DataFrame.make(names.length);\n"
+        "    print('n=${names.length}\\n');\n"
+        "    return out.head(3.5) ?? await fetch(true, null);\n"
+        "  }\n"
+        "\n"
+        "  int get size => rows;\n"
+        "}\n"
+        "\n"
+        "mixin Summary on NativeObject {}\n"
+        "enum Order { lex, grlex }\n"
+        "extension Extras on DataFrame {}\n"
+        "extension type const Id(int value) {}\n"
+        "typedef Table = DataFrame;\n"
+        "double helper(List<double> xs) { for (final x in xs) { if (x > 0) return x; } return 0; } // done\n";
+    ExpectCaptures("dart", src, "library", "keyword.import");
+    ExpectCaptures("dart", src, "import", "keyword.import");
+    ExpectCaptures("dart", src, "'dart:math'", "string");
+    ExpectCaptures("dart", src, "/// A", "comment.documentation");
+    ExpectCaptures("dart", src, "class", "keyword.type");
+    ExpectCaptures("dart", src, "DataFrame extends", "variable type type.definition");
+    ExpectCaptures("dart", src, "extends", "keyword");
+    ExpectCaptures("dart", src, "NativeObject", "type");
+    ExpectCaptures("dart", src, "_wrap(super", "variable constructor");
+    ExpectCaptures("dart", src, "super._handle", "variable.builtin");
+    ExpectCaptures("dart", src, "int rows", "type type.builtin");
+    ExpectCaptures("dart", src, "@override", "attribute");
+    ExpectCaptures("dart", src, "select", "variable function function.method");
+    ExpectCaptures("dart", src, "names,", "variable variable.parameter");
+    ExpectCaptures("dart", src, "async", "keyword.coroutine");
+    ExpectCaptures("dart", src, "make", "variable variable.member function.method.call");
+    ExpectCaptures("dart", src, "print", "variable function.call");
+    ExpectCaptures("dart", src, "${", "string punctuation.special");
+    ExpectCaptures("dart", src, "\\n", "string string.escape");
+    ExpectCaptures("dart", src, "return out", "keyword.return");
+    ExpectCaptures("dart", src, "3.5", "number.float");
+    ExpectCaptures("dart", src, "??", "operator");
+    ExpectCaptures("dart", src, "true", "boolean");
+    ExpectCaptures("dart", src, "null", "constant.builtin");
+    ExpectCaptures("dart", src, "get", "keyword");
+    ExpectCaptures("dart", src, "for", "keyword.repeat");
+    ExpectCaptures("dart", src, "if", "keyword.conditional");
+    ExpectCaptures("dart", src, "// done", "comment");
+
+    // Folds: the class body and the method body.
+    bool class_fold = false, method_fold = false;
+    for (const TSFoldRange &r : TreesitterFoldRanges("dart", src)) {
+        class_fold = class_fold || (r.start_row == 5 && r.end_row >= 16);
+        method_fold = method_fold || (r.start_row == 10 && r.end_row >= 13);
+    }
+    CHECK(class_fold);
+    CHECK(method_fold);
+
+    ExpectOutline("dart", src,
+                  "0:class:DataFrame@5\n1:constructor:DataFrame@6\n1:field:rows@7\n1:method:select@10\n1:method:size@16\n"
+                  "0:class:Summary@19\n0:enum:Order@20\n1:enummember:lex@20\n1:enummember:grlex@20\n0:class:Extras@21\n"
+                  "0:struct:Id@22\n0:type:Table@23\n0:function:helper@24\n");
+}
+
+// ---------------------------------------------------------------------------
+// Ada: tree-sitter-ada 0.9.0 (grammars/tree-sitter-ada), vendored, compiled in
+// ---------------------------------------------------------------------------
+
+void TestAda() {
+    for (const char *ext : {"adb", "ads", "ada"}) {
+        CHECK(TreesitterHasGrammar(ext));
+        CHECK(TreesitterHasFoldQuery(ext));
+        CHECK(TreesitterHasStructureQuery(ext));
+    }
+    const std::string src =
+        "with Ada.Text_IO; use Ada.Text_IO;\n"
+        "\n"
+        "package Datamunge is\n"
+        "   type Data_Frame_Record is tagged record\n"
+        "      Rows : Natural := 0;\n"
+        "   end record;\n"
+        "   --  A table.\n"
+        "\n"
+        "   type Color is (Red, Green);\n"
+        "   Missing : exception;\n"
+        "   Max_Rows : constant := 16#FF#;\n"
+        "\n"
+        "   function Nrows (Self : Data_Frame_Record) return Long_Long_Integer;\n"
+        "   --  The number of rows.\n"
+        "end Datamunge;\n"
+        "\n"
+        "procedure Main is\n"
+        "   X : Float := 3.5;\n"
+        "begin\n"
+        "   if X > 1.0 and then True then\n"
+        "      Put_Line (\"x = \" & X'Image);  -- done\n"
+        "   end if;\n"
+        "   for I in 1 .. 3 loop\n"
+        "      null;\n"
+        "   end loop;\n"
+        "end Main;\n";
+    ExpectCaptures("adb", src, "with", "keyword keyword.import");
+    ExpectCaptures("adb", src, "package", "keyword.function");
+    ExpectCaptures("adb", src, "Data_Frame_Record is", "variable type.definition");
+    ExpectCaptures("adb", src, "tagged", "keyword");
+    ExpectCaptures("adb", src, "Rows :", "variable variable.member");
+    ExpectCaptures("adb", src, "Natural", "variable type type.builtin");
+    ExpectCaptures("adb", src, "--  A table.", "comment comment.documentation");
+    ExpectCaptures("adb", src, "Red", "variable constant");
+    ExpectCaptures("adb", src, "exception", "keyword.exception");
+    ExpectCaptures("adb", src, "16#FF#", "number");
+    ExpectCaptures("adb", src, "function", "keyword.function");
+    ExpectCaptures("adb", src, "Nrows", "variable function");
+    ExpectCaptures("adb", src, "Self", "variable variable.parameter");
+    ExpectCaptures("adb", src, "return", "keyword.return");
+    ExpectCaptures("adb", src, "3.5", "number");
+    ExpectCaptures("adb", src, "if", "keyword.conditional");
+    ExpectCaptures("adb", src, "True", "variable boolean");
+    ExpectCaptures("adb", src, "Put_Line", "variable function.call function.builtin");
+    ExpectCaptures("adb", src, "\"x = \"", "string");
+    ExpectCaptures("adb", src, "Image", "variable attribute");
+    ExpectCaptures("adb", src, "-- done", "comment");
+    ExpectCaptures("adb", src, "for", "keyword.repeat");
+
+    // Folds: the package, the record, the procedure body, the if and the loop.
+    bool pkg = false, rec = false, body = false, loop = false;
+    for (const TSFoldRange &r : TreesitterFoldRanges("adb", src)) {
+        pkg = pkg || (r.start_row == 2 && r.end_row >= 14);
+        rec = rec || (r.start_row == 3 && r.end_row >= 5);
+        body = body || (r.start_row == 16 && r.end_row >= 25);
+        loop = loop || (r.start_row == 22 && r.end_row >= 24);
+    }
+    CHECK(pkg);
+    CHECK(rec);
+    CHECK(body);
+    CHECK(loop);
+
+    ExpectOutline("adb", src,
+                  "0:module:Datamunge@2\n1:struct:Data_Frame_Record@3\n2:field:Rows@4\n1:enum:Color@8\n"
+                  "2:enummember:Red@8\n2:enummember:Green@8\n1:constant:Missing@9\n1:constant:Max_Rows@10\n"
+                  "1:function:Nrows@12\n0:function:Main@16\n");
+}
+
+// ---------------------------------------------------------------------------
+// Objective-C: tree-sitter-objc 3.0.2 (grammars/tree-sitter-objc, on tree-sitter-c 0.23.4), vendored,
+// compiled in. Keys "objc" and "mm": an Objective-C .m or .h reaches them through main.cpp's
+// mep.syntax_filetype (m_dialect.h); "m" stays Octave's and "h" C's.
+// ---------------------------------------------------------------------------
+
+void TestObjc() {
+    for (const char *ext : {"objc", "mm"}) {
+        CHECK(TreesitterHasGrammar(ext));
+        CHECK(TreesitterHasFoldQuery(ext));
+        CHECK(TreesitterHasStructureQuery(ext));
+    }
+    const std::string src =
+        "#import <Foundation/Foundation.h>\n"
+        "\n"
+        "NS_ASSUME_NONNULL_BEGIN\n"
+        "typedef NS_ENUM(NSInteger, Kind) { KindA, KindB };\n"
+        "\n"
+        "/// A shape.\n"
+        "@interface Shape : NSObject <NSCopying>\n"
+        "@property (nonatomic, copy) NSString *name;\n"
+        "- (instancetype)initWithName:(NSString *)name sides:(NSInteger)sides;\n"
+        "+ (Shape *)unit;\n"
+        "@end\n"
+        "NS_ASSUME_NONNULL_END\n"
+        "\n"
+        "@implementation Shape\n"
+        "- (instancetype)initWithName:(NSString *)name sides:(NSInteger)sides {\n"
+        "    self = [super init];\n"
+        "    if (self) {\n"
+        "        _name = [name copy];\n"
+        "    }\n"
+        "    return self;\n"
+        "}\n"
+        "+ (Shape *)unit {\n"
+        "    return [[Shape alloc] initWithName:@\"u\" sides:YES ? 4 : 0];\n"
+        "}\n"
+        "@end\n"
+        "\n"
+        "int main(void) {\n"
+        "    @autoreleasepool {\n"
+        "        NSArray *a = @[@1, @2.5];\n"
+        "        NSLog(@\"%@\", a);  // log\n"
+        "    }\n"
+        "    return 0;\n"
+        "}\n";
+    ExpectCaptures("objc", src, "#import", "include");
+    ExpectCaptures("objc", src, "<Foundation/Foundation.h>", "string");
+    ExpectCaptures("objc", src, "NS_ASSUME_NONNULL_BEGIN", "keyword");
+    ExpectCaptures("objc", src, "KindA", "variable constant");
+    ExpectCaptures("objc", src, "/// A shape.", "comment comment.documentation");
+    ExpectCaptures("objc", src, "@interface", "keyword");
+    ExpectCaptures("objc", src, "Shape :", "variable type");
+    ExpectCaptures("objc", src, "NSCopying", "type type");
+    ExpectCaptures("objc", src, "@property", "keyword");
+    ExpectCaptures("objc", src, "nonatomic", "variable attribute");
+    ExpectCaptures("objc", src, "instancetype", "type type.builtin");
+    ExpectCaptures("objc", src, "initWithName:(", "variable method");
+    ExpectCaptures("objc", src, "name sides", "variable variable.parameter");
+    ExpectCaptures("objc", src, "@end", "keyword");
+    ExpectCaptures("objc", src, "self =", "variable variable.builtin");
+    ExpectCaptures("objc", src, "super", "variable variable.builtin");
+    ExpectCaptures("objc", src, "copy]", "variable method.call");
+    ExpectCaptures("objc", src, "alloc", "variable method.call constructor");
+    ExpectCaptures("objc", src, "@\"u\"", "string string punctuation.special");
+    ExpectCaptures("objc", src, "YES", "variable constant constant.builtin");
+    ExpectCaptures("objc", src, "@autoreleasepool", "keyword");
+    ExpectCaptures("objc", src, "2.5", "number");
+    ExpectCaptures("objc", src, "NSLog", "variable function.call");
+    ExpectCaptures("objc", src, "// log", "comment");
+    ExpectCaptures("objc", src, "return 0", "keyword.return");
+    // .mm is the same grammar.
+    ExpectCaptures("mm", src, "@implementation", "keyword");
+
+    // Folds: the @interface, the @implementation, a method body, main's body and the pool block.
+    bool iface = false, impl = false, method = false, pool = false;
+    for (const TSFoldRange &r : TreesitterFoldRanges("objc", src)) {
+        iface = iface || (r.start_row == 6 && r.end_row == 10);
+        impl = impl || (r.start_row == 13 && r.end_row == 24);
+        method = method || (r.start_row == 14 && r.end_row == 20);
+        pool = pool || (r.start_row == 27 && r.end_row == 30);
+    }
+    CHECK(iface);
+    CHECK(impl);
+    CHECK(method);
+    CHECK(pool);
+
+    ExpectOutline("objc", src,
+                  "0:enum:Kind@3\n0:class:Shape@6\n1:field:name@7\n1:method:initWithName@8\n1:method:unit@9\n"
+                  "0:impl:Shape@13\n1:method:initWithName@14\n1:method:unit@21\n0:function:main@26\n");
+
+    // "m" stays Octave's grammar and "h" C's: the choice is main.cpp's (m_dialect.h), by content.
+    CHECK(TreesitterHasGrammar("m"));
+    CHECK(TreesitterHasGrammar("h"));
+    CHECK(CapturesAt("h", "@interface A\n@end\nint x;\n", "int") == CapturesAt("c", "@interface A\n@end\nint x;\n", "int"));
+}
+
+// ---------------------------------------------------------------------------
+// Prolog: tree-sitter-prolog 3.0.2 (grammars/tree-sitter-prolog) with SWI-Prolog's operators, vendored
+// ---------------------------------------------------------------------------
+
+void TestProlog() {
+    for (const char *ext : {"prolog", "pro"}) {
+        CHECK(TreesitterHasGrammar(ext));
+        CHECK(TreesitterHasFoldQuery(ext));
+        CHECK(TreesitterHasStructureQuery(ext));
+    }
+    const std::string src =
+        ":- module(shapes, [area/2,\n"
+        "                   digits//1]).\n"
+        ":- use_module(library(lists)).\n"
+        ":- dynamic seen/1.\n"
+        "\n"
+        "%! area(+Shape, -Area:float) is det.\n"
+        "%  The area of Shape.\n"
+        "area(square(S), A) :- A is S * S.\n"
+        "area(circle(R), A) :-\n"
+        "    A is pi * R ** 2,\n"
+        "    lists:sum_list([A], _),\n"
+        "    format(\"~w~n\", [A]).\n"
+        "digits([D|T]) --> [D], { code_type(D, digit) }, !, digits(T).\n"
+        "digits([]) --> [].\n"
+        "point(P) :- X = P.x, P = _{x: 0'a, y: 1.5}, \\+ X == true.\n";
+    ExpectCaptures("prolog", src, ":-", "keyword.directive");
+    ExpectCaptures("prolog", src, "module(", "constant function.call keyword.directive");
+    ExpectCaptures("prolog", src, "dynamic", "operator keyword keyword.directive");
+    ExpectCaptures("prolog", src, "%! area", "comment comment.documentation");
+    ExpectCaptures("prolog", src, "%  The", "comment");
+    ExpectCaptures("prolog", src, "area(square", "constant function.call function");
+    ExpectCaptures("prolog", src, "square(", "constant function.call");
+    ExpectCaptures("prolog", src, "S), A", "variable");
+    ExpectCaptures("prolog", src, "is S", "operator keyword.operator");
+    ExpectCaptures("prolog", src, "lists:", "constant module");
+    ExpectCaptures("prolog", src, "\"~w~n\"", "string");
+    ExpectCaptures("prolog", src, "2,", "number");
+    ExpectCaptures("prolog", src, "1.5", "number.float");
+    ExpectCaptures("prolog", src, "0'a", "number character");
+    ExpectCaptures("prolog", src, "-->", "operator");
+    ExpectCaptures("prolog", src, "!,", "constant keyword");
+    ExpectCaptures("prolog", src, ".x", "property");
+    ExpectCaptures("prolog", src, "_{", "variable variable.builtin type");
+    ExpectCaptures("prolog", src, "true.", "constant boolean");
+
+    // Folds: the module directive (two lines) and the three-line clause.
+    bool module = false, clause = false;
+    for (const TSFoldRange &r : TreesitterFoldRanges("prolog", src)) {
+        module = module || (r.start_row == 0 && r.end_row == 1);
+        clause = clause || (r.start_row == 8 && r.end_row == 11);
+    }
+    CHECK(module);
+    CHECK(clause);
+
+    // Every clause by its head's name; the module, its imports and declarations.
+    ExpectOutline("prolog", src,
+                  "0:module:shapes@0\n0:namespace:library(lists)@2\n0:variable:dynamic@3\n0:function:area@7\n"
+                  "0:function:area@8\n0:function:digits@12\n0:function:digits@13\n0:function:point@14\n");
+
+    // "pl" stays Perl's grammar: the choice is main.cpp's (pl_dialect.h), by content.
+    CHECK(CapturesAt("pl", "my $x = 1;\n", "my") != CapturesAt("prolog", "my $x = 1;\n", "my"));
+}
+
+// ---------------------------------------------------------------------------
 // Pascal: tree-sitter-pascal 0.10.3 (grammars/tree-sitter-pascal), vendored, compiled in
 // ---------------------------------------------------------------------------
 
@@ -1300,6 +1618,74 @@ void TestPascal() {
                   "1:class:TDataFrame@8\n2:field:FRows@10\n2:method:Create@12\n2:method:Select@13\n2:field:Rows@14\n"
                   "1:type:TCallback@16\n1:function:Helper@17\n1:function:TDataFrame.Create@19\n"
                   "1:function:TDataFrame.Select@24\n1:function:Helper@33\n");
+}
+
+// ---------------------------------------------------------------------------
+// Haskell: tree-sitter-haskell 0.23.1 (grammars/tree-sitter-haskell), vendored, compiled in
+// ---------------------------------------------------------------------------
+
+void TestHaskell() {
+    for (const char *ext : {"hs", "hs-boot"}) {
+        CHECK(TreesitterHasGrammar(ext));
+        CHECK(TreesitterHasFoldQuery(ext));
+        CHECK(TreesitterHasStructureQuery(ext));
+    }
+    const std::string src =
+        "-- | The module.\n"
+        "module Datamunge.Example (main) where\n"
+        "\n"
+        "import qualified Data.Map.Strict as M\n"
+        "\n"
+        "-- | Monomial orders.\n"
+        "data Order\n"
+        "  = Lex  -- ^ lexicographic\n"
+        "  | Grlex\n"
+        "  deriving (Eq, Show)\n"
+        "\n"
+        "data Point = Point { px :: Double, py :: Double }\n"
+        "\n"
+        "class Shape a where\n"
+        "  area :: a -> Double\n"
+        "\n"
+        "twice :: Int -> Int\n"
+        "twice n = n * 2\n"
+        "\n"
+        "main :: IO ()\n"
+        "main = do\n"
+        "  let m = M.fromList [(1 :: Int, \"one\")]\n"
+        "  if True then print (twice 3) else pure ()\n";
+    ExpectCaptures("hs", src, "-- | The module.", "comment.documentation");
+    ExpectCaptures("hs", src, "module Datamunge", "keyword.import");
+    ExpectCaptures("hs", src, "Datamunge.Example", "module");
+    ExpectCaptures("hs", src, "qualified", "keyword.import");
+    ExpectCaptures("hs", src, "Data.Map.Strict", "module");
+    ExpectCaptures("hs", src, "data Order", "keyword");
+    ExpectCaptures("hs", src, "Order", "type");
+    ExpectCaptures("hs", src, "Lex", "constructor");
+    ExpectCaptures("hs", src, "-- ^", "comment.documentation");
+    ExpectCaptures("hs", src, "deriving", "keyword");
+    ExpectCaptures("hs", src, "px", "variable variable.member");
+    ExpectCaptures("hs", src, "twice ::", "variable function");
+    ExpectCaptures("hs", src, "n * 2", "variable function.call variable");
+    ExpectCaptures("hs", src, "2\n", "number");
+    ExpectCaptures("hs", src, "M.fromList", "module");
+    ExpectCaptures("hs", src, "\"one\"", "string");
+    ExpectCaptures("hs", src, "True", "constructor boolean");
+    ExpectCaptures("hs", src, "if", "keyword.import");
+
+    // Folds: the data type and main's do block.
+    bool data_fold = false, do_fold = false;
+    for (const TSFoldRange &r : TreesitterFoldRanges("hs", src)) {
+        data_fold = data_fold || (r.start_row == 6 && r.end_row >= 9);
+        do_fold = do_fold || (r.start_row == 20 && r.end_row >= 22);
+    }
+    CHECK(data_fold);
+    CHECK(do_fold);
+
+    ExpectOutline("hs", src,
+                  "0:module:Datamunge.Example@1\n0:struct:Order@6\n1:enummember:Lex@7\n1:enummember:Grlex@8\n"
+                  "0:struct:Point@11\n1:enummember:Point@11\n2:field:px@11\n2:field:py@11\n0:interface:Shape@13\n"
+                  "1:method:area@14\n0:function:twice@16\n0:function:main@19\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -3575,6 +3961,11 @@ int main() {
     TestPerl();
     TestSwift();
     TestPascal();
+    TestHaskell();
+    TestDart();
+    TestAda();
+    TestObjc();
+    TestProlog();
     TestD();
     TestNim();
     TestCobol();

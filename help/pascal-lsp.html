@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Pascal language server</title>
+<style>body{max-width:48em;margin:2em auto;padding:0 1em;background:#fff;font-family:sans-serif;line-height:1.5;color:#222}pre{background:#f2f2f2;padding:0.6em;overflow:auto;border-radius:3px}code{background:#f2f2f2;padding:0.1em 0.3em;border-radius:3px}img{max-width:100%}h1,h2,h3{line-height:1.25}table{border-collapse:collapse;margin:1.2em 0;width:100%}th{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top;background:#f6f8fa;font-weight:600}td{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top}.org-code-block{margin:1.2em 0;border-top:1px solid #d0d7de;border-right:1px solid #d0d7de;border-bottom:1px solid #d0d7de;border-left:4px solid #6b8afd;border-radius:4px;overflow:hidden;background:#fff;color:#24292e;font-size:0.95em}.org-code-header{display:flex;justify-content:space-between;align-items:center;gap:0.6em;padding:0.35em 0.8em;background:#f6f8fa;border-bottom:1px solid #d0d7de;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.8em;color:#57606a}.org-code-lang{text-transform:lowercase;letter-spacing:0.02em}.org-code-copy{background:#eaeef2;color:#24292e;border:none;border-radius:3px;padding:0.2em 0.7em;font-size:0.85em;cursor:pointer;font-family:inherit}.org-code-copy:hover{background:#d0d7de}.org-code-pre{margin:0;padding:0.8em 1em;background:#fff;border-radius:0;overflow:auto}.org-code-body{background:#fff;padding:0;border-radius:0;color:#24292e;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.9em;line-height:1.5}.tok-comment{color:#6b7280;font-style:italic}.tok-green{color:#1a7f37}.tok-cyan{color:#0b7285}.tok-purple{color:#8250df}.tok-blue{color:#0550ae}.tok-orange{color:#953800}.tok-red{color:#cf222e}.tok-yellow{color:#9a6700}.hl-red{color:#cf222e;font-weight:bold}.hl-orange{color:#953800;font-weight:bold}.hl-yellow{color:#9a6700;font-weight:bold}.hl-green{color:#1a7f37;font-weight:bold}.hl-cyan{color:#0b7285;font-weight:bold}.hl-blue{color:#0550ae;font-weight:bold}.hl-purple{color:#8250df;font-weight:bold}</style>
+<script>function mepCopyCode(btn){var block=btn.closest(".org-code-block");var code=block&&block.querySelector("code");if(!code)return;var text=code.innerText;var restore=function(){setTimeout(function(){btn.textContent="Copy";},1200);};btn.textContent="Copied!";if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(restore,restore);}else{var ta=document.createElement("textarea");ta.value=text;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy");}catch(e){}document.body.removeChild(ta);restore();}}</script>
+<meta name="help-section" content="Code">
+<meta name="help-order" content="14">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<h1>The Pascal language server</h1>
+<h1>What it is</h1>
+<p>Pascal files -- Free Pascal and Delphi -- get a language server of their
+own, <code>mep-pascal-lsp</code>, built and shipped with mep. Open a <code>.pas</code>, <code>.pp</code>,
+<code>.lpr</code> or <code>.dpr</code> file and it attaches by itself -- nothing to install, and
+no Pascal compiler is needed for anything but running programs.</p>
+<p>It parses with the tree-sitter-pascal grammar that highlights those files
+and reads documentation the way Pascal libraries write it: the <code>///</code> XML
+documentation above a declaration (<code>&lt;summary&gt;</code>, <code>&lt;remarks&gt;</code>, <code>&lt;param&gt;</code>,
+<code>&lt;returns&gt;</code>, <code>&lt;c&gt;</code>, <code>&lt;code&gt;</code>, <code>&lt;see cref&gt;</code>), with a <code>{** }</code> or plain comment
+just above as a fallback, shown as Markdown. That fits libraries whose
+Pascal side is generated with the C++ documentation carried along, such as
+datamunge's Rosetta-generated unit.</p>
+<p>Pascal is case-insensitive, and so is every lookup the server makes:
+<code>tdataframe.select</code> finds <code>TDataFrame.Select</code>.</p>
+<h1>Where it looks for code</h1>
+<p>Beyond the file itself, the server indexes the declarations of</p>
+<ul>
+<li>every <code>.pas</code>, <code>.pp</code>, <code>.lpr</code>, <code>.dpr</code> and <code>.inc</code> file under the workspace folder(s) the editor opens it with (<code>build/</code>, <code>target/</code>, <code>lib/</code>, <code>backup/</code>, <code>node_modules/</code>, symlinked and dot directories are skipped), and</li>
+<li>every entry of <code>MEP_PASCAL_PATH</code> -- a colon-separated list of directories (scanned the same way) or single files.</li>
+</ul>
+<p>A saved file is read again.</p>
+<h1>What it reports</h1>
+<table>
+<tr><th>Code</th><th>Severity</th><th>What it means</th></tr>
+<tr><td><code>syntax-error</code></td><td>error</td><td>the file does not parse there (<code>syntax error near `...`</code>)</td></tr>
+<tr><td><code>missing</code></td><td>error</td><td>a token the grammar needs is missing (an <code>end</code>, a <code>;</code> ...)</td></tr>
+</table>
+<p>Names, types and arguments are the compiler's business.</p>
+<h1>What else it does</h1>
+<ul>
+<li><b>Completion</b> after <code>.</code> offers the members of the receiver's type, its ancestors' (<code>TObject</code>'s last) and its helpers'. The receiver's type comes from declarations: variables, fields, parameters, <code>Self</code>, <code>Result</code>, routine results, property types, <code>TFoo.Create(...)</code>, casts <code>TFoo(x)</code> and <code>x as TFoo</code>, array elements <code>a[i]</code>, and chains of these. Elsewhere, the locals in scope, the members of the enclosing class, the declarations of every indexed file, keywords and <code>System</code> routines.</li>
+<li><b>Hover</b> shows the declaration as written, the type it belongs to and its doc comment.</li>
+<li><b>Signature help</b> inside a call's parentheses shows the parameters, the current one, and the doc.</li>
+<li><b>Go to definition</b> jumps to a type, routine, property or field in any indexed file; from a method's body to its declaration in the class and back.</li>
+<li><b>Find references</b>, <b>highlight</b> and <b>rename</b>: document-wide; a local within its routine.</li>
+<li><b>Outline</b>: units and programs, classes, records, objects, interfaces, helpers, enumerations, routines, properties, fields, variables and constants, nested as in the source. <b>Folding</b> of every block.</li>
+<li><b>Formatting</b> and <b>range formatting</b> are mep's Pascal formatter (see <a href="formatting.html">Formatting</a>), the same one <code>gf</code> runs.</li>
+</ul>
+<h1>Running programs</h1>
+<p>The Run button (<code>&lt;leader&gt;rr</code>) compiles the file with <code>fpc</code> and runs it; so
+does</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-pascal-lsp</span> <span class="tok-red">--run</span> FILE [ARGS...]</code></pre></div>
+<p>which builds into <code>$XDG_CACHE_HOME/mep/pascal</code> (<code>MEP_FPC</code> names a
+compiler other than the <code>fpc</code> on <code>PATH</code>). <code>--run-command FILE</code> prints the
+command instead of running it.</p>
+<p>A <code>#+begin_src pascal</code> block in an org or mepml file runs the same way: the
+block is a whole program, or, with <code>:main yes</code>, bare statements that become
+one (<code>uses</code>, <code>const</code>, <code>var</code> and <code>type</code> sections at the top of the block
+stay ahead of its <code>begin</code>). <code>:var</code> values become constants.</p>
+<h1>From the command line</h1>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-pascal-lsp</span> <span class="tok-red">--lint</span> FILE...</code></pre></div>
+<p>prints every diagnostic as <code>path:line:col: severity: message [code]</code> --
+1-based line and column, then the severity, the message and the code. It
+exits 1 if anything printed is an error or a warning, 2 if a file could
+not be read, and 0 otherwise. With no arguments, <code>mep-pascal-lsp</code> is the
+language server on stdio.</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-pascal-lsp</span> <span class="tok-red">--doc</span> TDataFrame.Select examples/pascal/dataframe_ex.pas</code></pre></div>
+<p>prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. The name is matched, in any case, against the
+end of each declaration's full name: <code>datamunge.TDataFrame</code>,
+<code>TDataFrame.Select</code> and <code>Select</code> all work. The Pascal files under <code>--dir</code>
+(default: the current directory) and <code>MEP_PASCAL_PATH</code> are searched, after
+the files given (<code>FILE</code> or <code>--file FILE</code>). A class's page lists its
+members.</p>
+<table>
+<tr><th>Also</th><th>Prints</th></tr>
+<tr><td><code>--outline FILE</code></td><td>the file's declarations: depth, kind, name, line, signature, summary</td></tr>
+<tr><td><code>--format [--indent N] FILE...</code></td><td>the files formatted</td></tr>
+</table>
+<h1>See also</h1>
+<ul>
+<li><a href="lsp.html">Language servers</a> -- the keys, the diagnostics popup, and the other servers.</li>
+<li><a href="formatting.html">Formatting</a> -- the Pascal formatter.</li>
+<li><a href="exec.html">Running code</a> -- the Run button and code blocks.</li>
+</ul>
+</body>
+</html>

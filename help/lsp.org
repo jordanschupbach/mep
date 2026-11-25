@@ -193,7 +193,7 @@ Python, C++, C, Maxima, Common Lisp, Bash, Clojure, Crystal, C#, SQL, Nix, Lua, 
 | Java            | =jdtls=                            |
 | PHP             | =mep-php-lsp= (ships with mep), or =intelephense= |
 | C#              | =mep-csharp-lsp= (ships with mep), or =OmniSharp= |
-| Haskell         | =haskell-language-server-wrapper=  |
+| Haskell         | =mep-haskell-lsp= (ships with mep), or =haskell-language-server-wrapper= |
 | OCaml           | =ocamllsp=                         |
 | Zig             | =zls=                              |
 | Elixir          | =elixir-ls=                        |
@@ -218,6 +218,11 @@ Python, C++, C, Maxima, Common Lisp, Bash, Clojure, Crystal, C#, SQL, Nix, Lua, 
 | R               | =mep-r-lsp= (ships with mep)       |
 | Perl            | =mep-perl-lsp= (ships with mep), or =Perl::LanguageServer= |
 | Swift           | =mep-swift-lsp= (ships with mep), or =sourcekit-lsp= |
+| Pascal          | =mep-pascal-lsp= (ships with mep)  |
+| Dart            | =mep-dart-lsp= (ships with mep), or =dart language-server= |
+| Ada             | =mep-ada-lsp= (ships with mep), or =ada_language_server= |
+| Objective-C     | =mep-objc-lsp= (ships with mep), or =clangd= |
+| Prolog          | =mep-prolog-lsp= (ships with mep): SWI-Prolog, PlDoc on hover |
 | Fortran         | =mep-fortran-lsp= (ships with mep), or =fortls= |
 | Scala           | =metals=                           |
 | Nim             | =nimlsp=                           |

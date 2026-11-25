@@ -43,12 +43,15 @@ print(40 + 2)
 (<a href="org-visuals.html">block cards</a>): same execution, same block, no
 need to put the cursor there first.</p>
 <h1>Languages</h1>
-<p>Thirty-one, each used when its toolchain is on <code>$PATH</code>:</p>
+<p>Forty-four, each used when its toolchain is on <code>$PATH</code>:</p>
 <p><code>lua</code>, <code>python</code>, <code>sh</code> / <code>bash</code>, <code>javascript</code> / <code>js</code>, <code>typescript</code> / <code>ts</code>,
 <code>c</code>, <code>cpp</code> / <code>c++</code>, <code>csharp</code> / <code>cs</code> / <code>c#</code>, <code>ruby</code>, <code>elixir</code>, <code>julia</code>,
 <code>clojure</code>, <code>perl</code>, <code>r</code>, <code>php</code>, <code>rust</code>, <code>go</code>, <code>fortran</code>, <code>scala</code>, <code>zig</code>,
-<code>nim</code>, <code>crystal</code>, <code>java</code>, <code>kotlin</code>, <code>haskell</code>, <code>ocaml</code>, <code>d</code>, <code>maxima</code>,
-<code>gap</code>, <code>sql</code> / <code>sqlite</code>, <code>latex</code> / <code>tex</code>.</p>
+<code>nim</code>, <code>crystal</code>, <code>java</code>, <code>kotlin</code>, <code>haskell</code> / <code>hs</code>, <code>ocaml</code>, <code>d</code>, <code>tcl</code>,
+<code>scheme</code> / <code>guile</code>, <code>lisp</code> / <code>common-lisp</code>, <code>octave</code> / <code>matlab</code>, <code>pascal</code>,
+<code>apl</code> (GNU APL), <code>cobol</code> / <code>cob</code>, <code>swift</code>, <code>dart</code>, <code>vb</code> / <code>vbnet</code>, <code>ada</code>,
+<code>objc</code> / <code>objective-c</code> / <code>objectivec</code>, <code>prolog</code> / <code>swipl</code>, <code>maxima</code>, <code>gap</code>,
+<code>sql</code> / <code>sqlite</code>, <code>latex</code> / <code>tex</code>.</p>
 <p>Compiled languages go through a real compile-then-run step rather than
 being interpreted. <code>:flags</code> are handed to the compiler, <code>:libs</code> follow the
 source file (so a linker flag resolves against it), and for the C family
@@ -56,6 +59,47 @@ source file (so a linker flag resolves against it), and for the C family
 <code>#define</code> / <code>using namespace</code> lines for you. A block that supplies its
 own <code>main</code> says <code>:main no</code>; one that does not gets the language's own
 entry point wrapped around its body.</p>
+<p>A few languages read their blocks their own way. A <code>cobol</code> block is free
+format when anything but sequence numbers sits in columns 1-6, fixed
+otherwise (<code>:flags -fixed</code> or <code>-free</code> decides); with <code>:main yes</code>, its
+level-numbered items go to <code>WORKING-STORAGE</code> and the rest becomes the
+<code>PROCEDURE DIVISION</code>. A <code>pascal</code> block is a whole program, or with
+<code>:main yes</code> the body of one, its leading <code>uses</code>, <code>const</code>, <code>var</code> and <code>type</code>
+sections kept ahead of <code>begin</code>. A <code>vb</code> block is wrapped in a <code>Module</code> with
+a <code>Sub Main</code> unless it declares a <code>Module</code> or <code>Class</code> itself (<code>:main no</code>
+turns that off), and is built by <code>dotnet</code> as a project of one file. A
+<code>dart</code> block is wrapped in <code>void main()</code> unless it declares a top-level
+<code>main</code> itself (<code>:main no</code> turns that off), its <code>import</code> lines kept ahead;
+it runs on the Dart VM, with <code>package:</code> imports resolved through the
+nearest <code>.dart_tool/package_config.json</code> above the document. An <code>ada</code>
+block is built by <code>gnatmake</code> after <code>gnatchop</code> has split it into files
+named after their units; its <code>with</code> / <code>use</code> clauses go first, its leading
+declarations become <code>procedure Main</code>'s declarative part (a lone <code>begin</code>
+line may end them) and the rest its body -- unless the block is made of
+compilation units only, which is kept as written (<code>:main no</code> turns the
+wrapping off). <code>:flags</code> come last on <code>gnatmake</code>'s command line, so
+<code>-aI DIR -aO DIR -largs -L DIR -lfoo</code> reaches a binding.
+An <code>objc</code> block is compiled by <code>clang</code> (else <code>cc</code>) with the GNUstep
+runtime's flags (<code>gnustep-config</code>'s when it is on <code>PATH</code>; the Foundation
+framework on macOS). It is wrapped in =int main(void) { @autoreleasepool
+{ ... } return 0; }= with <code>Foundation</code> imported, its <code>#import</code> /
+<code>#include</code> / <code>#define</code> lines hoisted and its <code>@interface</code> /
+<code>@implementation</code> / <code>@protocol</code> sections kept ahead of <code>main</code>, unless it
+defines <code>main</code> itself (<code>:main no</code> turns the wrapping off). A value result
+(<code>:return EXPR</code>) is printed to stdout by its type: an object's
+<code>description</code>, a number, a C string.
+A <code>prolog</code> (or <code>swipl</code>) block is consulted as a file by SWI-Prolog
+(<code>swipl -q -t halt</code>, never the interactive toplevel): its directives run
+as it loads, and a block that defines <code>main/0</code> gets =:- initialization(main,
+main).= added, so <code>main</code> runs once it is loaded. Errors and warnings go to
+stderr and fail the block. With <code>:main yes</code> the block is a clause body --
+goals separated by commas, as after <code>:-</code> -- run as <code>main</code>; its leading
+<code>:-</code> directives (a <code>use_module</code>, the <code>:var</code> prelude) stay ahead of it,
+and <code>:includes lists apply</code> adds <code>:- use_module(library(lists)).</code> lines.
+A <code>:var n=5</code> becomes <code>:- nb_setval(n, 5).</code>, read with <code>nb_getval(n, N)</code>;
+<code>:return X</code> (with <code>:main yes</code>) prints <code>X</code> after the goals, and a value
+result prints its term with <code>format("~w~n", ...)</code> -- written, not
+evaluated (<code>6*7</code> prints <code>6*7</code>).</p>
 <p><code>:flags</code>, <code>:libs</code> and <code>:cmdline</code> are shell-expanded before the command is
 built, which is the practical way to compile against a real library:</p>
 <div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">org</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="org">#+header: :main no :flags -std=c++20 $(pkg-config --cflags datamunge)

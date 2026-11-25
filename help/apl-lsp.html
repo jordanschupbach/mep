@@ -31,17 +31,17 @@ numbers (<code>¯2.5E¯3J1</code>), strings, comments, <code>⎕names</code>, ke
 folds tradfns, dfns, namespaces and control structures, and fills the
 structure sidebar.</p>
 <h1>Documentation comments</h1>
-<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">apl</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="apl">:Namespace datamunge
-    ∇ R←A Add B
-    ⍝ Adds two arrays elementwise.
-    ⍝
-    ⍝ - `A`: left array
-      R←A+B
-    ∇
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">apl</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="apl"><span class="tok-purple">:Namespace</span> <span class="tok-orange">datamunge</span>
+    <span class="tok-purple">∇</span> R←<span class="tok-red">A</span> <span class="tok-blue">Add</span> <span class="tok-red">B</span>
+    <span class="tok-comment">⍝ Adds two arrays elementwise.</span>
+    <span class="tok-comment">⍝</span>
+    <span class="tok-comment">⍝ - `A`: left array</span>
+      R←A<span class="tok-blue">+</span>B
+    <span class="tok-purple">∇</span>
 
-    ⍝ The mean of a vector.
-    Mean←{(+/⍵)÷≢⍵}
-:EndNamespace</code></pre></div>
+    <span class="tok-comment">⍝ The mean of a vector.</span>
+    <span class="tok-blue">Mean</span>←{(<span class="tok-blue">+</span>/⍵)<span class="tok-blue">÷</span><span class="tok-blue">≢</span>⍵}
+<span class="tok-purple">:EndNamespace</span></code></pre></div>
 <ul>
 <li>A tradfn's doc is the run of <code>⍝</code> lines right after its header (and after the <code>∇</code> line of an <code>.aplf</code> file).</li>
 <li>A dfn's doc is the <code>⍝</code> lines at the top of its body, else the comment block right above <code>name←{</code>, else a trailing comment on the same line.</li>

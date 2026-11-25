@@ -1,0 +1,41 @@
+; Blocks worth collapsing: packages and their bodies, subprograms, type
+; declarations with a body (records, protected and task types), compound
+; statements, exception handlers, aggregates and parameter lists spanning
+; lines, and multi-line comment runs. mep folds only the captures that
+; span more than one row.
+[
+  (package_declaration)
+  (generic_package_declaration)
+  (package_body)
+  (subprogram_body)
+  (subprogram_declaration)
+  (expression_function_declaration)
+  (generic_subprogram_declaration)
+  (full_type_declaration)
+  (private_extension_declaration)
+  (task_type_declaration)
+  (single_task_declaration)
+  (task_body)
+  (protected_type_declaration)
+  (single_protected_declaration)
+  (protected_body)
+  (entry_body)
+  (block_statement)
+  (if_statement)
+  (case_statement)
+  (case_statement_alternative)
+  (loop_statement)
+  (extended_return_statement)
+  (selective_accept)
+  (accept_statement)
+  (handled_sequence_of_statements)
+  (exception_handler)
+  (non_empty_declarative_part)
+  (actual_parameter_part)
+  (formal_part)
+  (positional_array_aggregate)
+  (named_array_aggregate)
+  (record_aggregate)
+  (gnatprep_declarative_if_statement)
+  (gnatprep_if_statement)
+] @fold

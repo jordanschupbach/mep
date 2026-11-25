@@ -1,0 +1,121 @@
+#+TITLE: The Pascal language server
+#+HTML_HEAD: <meta name="help-section" content="Code">
+#+HTML_HEAD: <meta name="help-order" content="14">
+#+HTML_HEAD: <link rel="stylesheet" href="help.css">
+
+* What it is
+
+Pascal files -- Free Pascal and Delphi -- get a language server of their
+own, =mep-pascal-lsp=, built and shipped with mep. Open a =.pas=, =.pp=,
+=.lpr= or =.dpr= file and it attaches by itself -- nothing to install, and
+no Pascal compiler is needed for anything but running programs.
+
+It parses with the tree-sitter-pascal grammar that highlights those files
+and reads documentation the way Pascal libraries write it: the =///= XML
+documentation above a declaration (=<summary>=, =<remarks>=, =<param>=,
+=<returns>=, =<c>=, =<code>=, =<see cref>=), with a ={** }= or plain comment
+just above as a fallback, shown as Markdown. That fits libraries whose
+Pascal side is generated with the C++ documentation carried along, such as
+datamunge's Rosetta-generated unit.
+
+Pascal is case-insensitive, and so is every lookup the server makes:
+=tdataframe.select= finds =TDataFrame.Select=.
+
+* Where it looks for code
+
+Beyond the file itself, the server indexes the declarations of
+
+- every =.pas=, =.pp=, =.lpr=, =.dpr= and =.inc= file under the workspace
+  folder(s) the editor opens it with (=build/=, =target/=, =lib/=,
+  =backup/=, =node_modules/=, symlinked and dot directories are skipped),
+  and
+- every entry of =MEP_PASCAL_PATH= -- a colon-separated list of
+  directories (scanned the same way) or single files.
+
+A saved file is read again.
+
+* What it reports
+
+| Code           | Severity | What it means                                             |
+|----------------+----------+-----------------------------------------------------------|
+| =syntax-error= | error    | the file does not parse there (=syntax error near `...`=) |
+| =missing=      | error    | a token the grammar needs is missing (an =end=, a =;= ...)  |
+
+Names, types and arguments are the compiler's business.
+
+* What else it does
+
+- *Completion* after =.= offers the members of the receiver's type, its
+  ancestors' (=TObject='s last) and its helpers'. The receiver's type comes
+  from declarations: variables, fields, parameters, =Self=, =Result=,
+  routine results, property types, =TFoo.Create(...)=, casts =TFoo(x)= and
+  =x as TFoo=, array elements =a[i]=, and chains of these. Elsewhere, the
+  locals in scope, the members of the enclosing class, the declarations of
+  every indexed file, keywords and =System= routines.
+- *Hover* shows the declaration as written, the type it belongs to and its
+  doc comment.
+- *Signature help* inside a call's parentheses shows the parameters, the
+  current one, and the doc.
+- *Go to definition* jumps to a type, routine, property or field in any
+  indexed file; from a method's body to its declaration in the class and
+  back.
+- *Find references*, *highlight* and *rename*: document-wide; a local
+  within its routine.
+- *Outline*: units and programs, classes, records, objects, interfaces,
+  helpers, enumerations, routines, properties, fields, variables and
+  constants, nested as in the source. *Folding* of every block.
+- *Formatting* and *range formatting* are mep's Pascal formatter (see
+  [[file:formatting.html][Formatting]]), the same one =gf= runs.
+
+* Running programs
+
+The Run button (=<leader>rr=) compiles the file with =fpc= and runs it; so
+does
+
+#+begin_src sh
+mep-pascal-lsp --run FILE [ARGS...]
+#+end_src
+
+which builds into =$XDG_CACHE_HOME/mep/pascal= (=MEP_FPC= names a
+compiler other than the =fpc= on =PATH=). =--run-command FILE= prints the
+command instead of running it.
+
+A =#+begin_src pascal= block in an org or mepml file runs the same way: the
+block is a whole program, or, with =:main yes=, bare statements that become
+one (=uses=, =const=, =var= and =type= sections at the top of the block
+stay ahead of its =begin=). =:var= values become constants.
+
+* From the command line
+
+#+begin_src sh
+mep-pascal-lsp --lint FILE...
+#+end_src
+
+prints every diagnostic as =path:line:col: severity: message [code]= --
+1-based line and column, then the severity, the message and the code. It
+exits 1 if anything printed is an error or a warning, 2 if a file could
+not be read, and 0 otherwise. With no arguments, =mep-pascal-lsp= is the
+language server on stdio.
+
+#+begin_src sh
+mep-pascal-lsp --doc TDataFrame.Select examples/pascal/dataframe_ex.pas
+#+end_src
+
+prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. The name is matched, in any case, against the
+end of each declaration's full name: =datamunge.TDataFrame=,
+=TDataFrame.Select= and =Select= all work. The Pascal files under =--dir=
+(default: the current directory) and =MEP_PASCAL_PATH= are searched, after
+the files given (=FILE= or =--file FILE=). A class's page lists its
+members.
+
+| Also                            | Prints                                                               |
+|---------------------------------+----------------------------------------------------------------------|
+| =--outline FILE=                | the file's declarations: depth, kind, name, line, signature, summary |
+| =--format [--indent N] FILE...= | the files formatted                                                  |
+
+* See also
+
+- [[file:lsp.html][Language servers]] -- the keys, the diagnostics popup, and the other servers.
+- [[file:formatting.html][Formatting]] -- the Pascal formatter.
+- [[file:exec.html][Running code]] -- the Run button and code blocks.

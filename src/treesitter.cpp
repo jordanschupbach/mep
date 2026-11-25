@@ -71,6 +71,11 @@
 #include "perl_queries.h"
 #include "swift_queries.h"
 #include "pascal_queries.h"
+#include "dart_queries.h"
+#include "ada_queries.h"
+#include "objc_queries.h"
+#include "prolog_queries.h"
+#include "haskell_queries.h"
 #include "rust_queries.h"
 #include "zig_queries.h"
 #include "d_queries.h"
@@ -124,6 +129,11 @@ const TSLanguage *tree_sitter_php(void);              // mep's own: grammars/tre
 const TSLanguage *tree_sitter_perl(void);             // mep's own: grammars/tree-sitter-perl
 const TSLanguage *tree_sitter_swift(void);            // mep's own: grammars/tree-sitter-swift
 const TSLanguage *tree_sitter_pascal(void);           // mep's own: grammars/tree-sitter-pascal
+const TSLanguage *tree_sitter_dart(void);             // mep's own: grammars/tree-sitter-dart
+const TSLanguage *tree_sitter_ada(void);              // mep's own: grammars/tree-sitter-ada
+const TSLanguage *tree_sitter_objc(void);             // mep's own: grammars/tree-sitter-objc
+const TSLanguage *tree_sitter_prolog(void);           // mep's own: grammars/tree-sitter-prolog
+const TSLanguage *tree_sitter_haskell(void);          // mep's own: grammars/tree-sitter-haskell
 const TSLanguage *tree_sitter_rust(void);             // mep's own: grammars/tree-sitter-rust
 const TSLanguage *tree_sitter_zig(void);              // mep's own: grammars/tree-sitter-zig
 const TSLanguage *tree_sitter_d(void);                // mep's own: grammars/tree-sitter-d
@@ -357,10 +367,26 @@ const std::unordered_map<std::string, LangEntry> &LanguageTable() {
         {"t", {tree_sitter_perl, kHighlightsPerl}},
         {"swift", {tree_sitter_swift, kHighlightsSwift}},
         {"pas", {tree_sitter_pascal, kHighlightsPascal}},
+        {"dart", {tree_sitter_dart, kHighlightsDart}},
+        {"adb", {tree_sitter_ada, kHighlightsAda}},
+        {"ads", {tree_sitter_ada, kHighlightsAda}},
+        {"ada", {tree_sitter_ada, kHighlightsAda}},
+        // Objective-C: .mm, and the "objc" pseudo-filetype main.cpp's
+        // mep.syntax_filetype gives a .m or .h that reads as Objective-C
+        // (m_dialect.h); a plain .m stays Octave's, a plain .h C's.
+        {"objc", {tree_sitter_objc, kHighlightsObjc}},
+        {"mm", {tree_sitter_objc, kHighlightsObjc}},
+        // Prolog: .pro, .prolog, and the "prolog" pseudo-filetype main.cpp's
+        // mep.syntax_filetype gives a .pl that reads as Prolog (pl_dialect.h);
+        // a plain .pl stays Perl's.
+        {"prolog", {tree_sitter_prolog, kHighlightsProlog}},
+        {"pro", {tree_sitter_prolog, kHighlightsProlog}},
         {"pp", {tree_sitter_pascal, kHighlightsPascal}},
         {"lpr", {tree_sitter_pascal, kHighlightsPascal}},
         {"dpr", {tree_sitter_pascal, kHighlightsPascal}},
         {"inc", {tree_sitter_pascal, kHighlightsPascal}},
+        {"hs", {tree_sitter_haskell, kHighlightsHaskell}},
+        {"hs-boot", {tree_sitter_haskell, kHighlightsHaskell}},
         {"rb", {tree_sitter_ruby, kHighlightsRuby}},
         {"rake", {tree_sitter_ruby, kHighlightsRuby}},
         {"gemspec", {tree_sitter_ruby, kHighlightsRuby}},
@@ -489,10 +515,26 @@ const std::unordered_map<std::string, LangEntry> &FoldQueryTable() {
         {"t", {tree_sitter_perl, kFoldsPerl}},
         {"swift", {tree_sitter_swift, kFoldsSwift}},
         {"pas", {tree_sitter_pascal, kFoldsPascal}},
+        {"dart", {tree_sitter_dart, kFoldsDart}},
+        {"adb", {tree_sitter_ada, kFoldsAda}},
+        {"ads", {tree_sitter_ada, kFoldsAda}},
+        {"ada", {tree_sitter_ada, kFoldsAda}},
+        // Objective-C: .mm, and the "objc" pseudo-filetype main.cpp's
+        // mep.syntax_filetype gives a .m or .h that reads as Objective-C
+        // (m_dialect.h); a plain .m stays Octave's, a plain .h C's.
+        {"objc", {tree_sitter_objc, kFoldsObjc}},
+        {"mm", {tree_sitter_objc, kFoldsObjc}},
+        // Prolog: .pro, .prolog, and the "prolog" pseudo-filetype main.cpp's
+        // mep.syntax_filetype gives a .pl that reads as Prolog (pl_dialect.h);
+        // a plain .pl stays Perl's.
+        {"prolog", {tree_sitter_prolog, kFoldsProlog}},
+        {"pro", {tree_sitter_prolog, kFoldsProlog}},
         {"pp", {tree_sitter_pascal, kFoldsPascal}},
         {"lpr", {tree_sitter_pascal, kFoldsPascal}},
         {"dpr", {tree_sitter_pascal, kFoldsPascal}},
         {"inc", {tree_sitter_pascal, kFoldsPascal}},
+        {"hs", {tree_sitter_haskell, kFoldsHaskell}},
+        {"hs-boot", {tree_sitter_haskell, kFoldsHaskell}},
         {"rb", {tree_sitter_ruby, kFoldsRuby}},
         {"rake", {tree_sitter_ruby, kFoldsRuby}},
         {"gemspec", {tree_sitter_ruby, kFoldsRuby}},
@@ -620,10 +662,26 @@ const std::unordered_map<std::string, LangEntry> &StructureQueryTable() {
         {"t", {tree_sitter_perl, kStructurePerl}},
         {"swift", {tree_sitter_swift, kStructureSwift}},
         {"pas", {tree_sitter_pascal, kStructurePascal}},
+        {"dart", {tree_sitter_dart, kStructureDart}},
+        {"adb", {tree_sitter_ada, kStructureAda}},
+        {"ads", {tree_sitter_ada, kStructureAda}},
+        {"ada", {tree_sitter_ada, kStructureAda}},
+        // Objective-C: .mm, and the "objc" pseudo-filetype main.cpp's
+        // mep.syntax_filetype gives a .m or .h that reads as Objective-C
+        // (m_dialect.h); a plain .m stays Octave's, a plain .h C's.
+        {"objc", {tree_sitter_objc, kStructureObjc}},
+        {"mm", {tree_sitter_objc, kStructureObjc}},
+        // Prolog: .pro, .prolog, and the "prolog" pseudo-filetype main.cpp's
+        // mep.syntax_filetype gives a .pl that reads as Prolog (pl_dialect.h);
+        // a plain .pl stays Perl's.
+        {"prolog", {tree_sitter_prolog, kStructureProlog}},
+        {"pro", {tree_sitter_prolog, kStructureProlog}},
         {"pp", {tree_sitter_pascal, kStructurePascal}},
         {"lpr", {tree_sitter_pascal, kStructurePascal}},
         {"dpr", {tree_sitter_pascal, kStructurePascal}},
         {"inc", {tree_sitter_pascal, kStructurePascal}},
+        {"hs", {tree_sitter_haskell, kStructureHaskell}},
+        {"hs-boot", {tree_sitter_haskell, kStructureHaskell}},
         {"rb", {tree_sitter_ruby, kStructureRuby}},
         {"rake", {tree_sitter_ruby, kStructureRuby}},
         {"gemspec", {tree_sitter_ruby, kStructureRuby}},
@@ -668,7 +726,6 @@ const std::unordered_map<std::string, DynLangEntry> &DynamicLanguageTable() {
         {"css", {"css", kHighlightsCss}},
         // mepml style sheets are CSS in syntax (docs/mepml-spec/style.md).
         {"mepss", {"css", kHighlightsCss}},
-        {"hs", {"haskell", kHighlightsHaskell}},
         {"html", {"html", kHighlightsHtml}},
         {"htm", {"html", kHighlightsHtml}},
         {"json", {"json", kHighlightsJson}},
@@ -696,7 +753,6 @@ const std::unordered_map<std::string, DynLangEntry> &DynamicLanguageTable() {
         {"vim", {"vim", kHighlightsVim}},
         {"xml", {"xml", kHighlightsXml}},
         {"cmake", {"cmake", kHighlightsCmake}},
-        {"dart", {"dart", kHighlightsDart}},
         {"dockerfile", {"dockerfile", kHighlightsDockerfile}},
         {"graphql", {"graphql", kHighlightsGraphql}},
         {"gql", {"graphql", kHighlightsGraphql}},

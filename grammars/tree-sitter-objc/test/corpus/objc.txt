@@ -1,0 +1,96 @@
+================================================================================
+Nullability markers and NS_ENUM / NS_OPTIONS (mep)
+================================================================================
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// What failed.
+typedef NS_ENUM(NSInteger, DMErrorKind) {
+    DMErrorKindBinding,
+    DMErrorKindNative,
+};
+
+typedef NS_OPTIONS(NSUInteger, DMFlags) {
+    DMFlagA = 1 << 0,
+};
+
+NS_ASSUME_NONNULL_END
+
+--------------------------------------------------------------------------------
+
+(translation_unit (assume_nonnull_marker) (comment) (type_definition type: (enum_specifier macro: (identifier) underlying_type: (type_identifier) name: (type_identifier) body: (enumerator_list (enumerator name: (identifier)) (enumerator name: (identifier))))) (type_definition type: (enum_specifier macro: (identifier) underlying_type: (type_identifier) name: (type_identifier) body: (enumerator_list (enumerator name: (identifier) value: (binary_expression left: (number_literal) right: (number_literal)))))) (assume_nonnull_marker))
+
+================================================================================
+Forward declarations and a class interface
+================================================================================
+
+@class DMFrame;
+@protocol Shape;
+
+@interface DMComplex : NSObject <NSCopying>
+@property (nonatomic, readonly) double real;
++ (instancetype)complexWithReal:(double)real imaginary:(double)imaginary;
+- (instancetype)init __attribute__((unavailable));
+@end
+
+--------------------------------------------------------------------------------
+
+(translation_unit (class_declaration (identifier)) (protocol_forward_declaration (identifier)) (class_interface (identifier) superclass: (identifier) (parameterized_arguments (type_name (type_identifier))) (property_declaration (property_attributes_declaration (property_attribute (identifier)) (property_attribute (identifier))) (struct_declaration (primitive_type) (struct_declarator (identifier)))) (method_declaration (method_type (type_name (type_identifier))) (identifier) (method_parameter (method_type (type_name (primitive_type))) (identifier)) (identifier) (method_parameter (method_type (type_name (primitive_type))) (identifier))) (method_declaration (method_type (type_name (type_identifier))) (identifier) (attribute_specifier (argument_list (identifier))))))
+
+================================================================================
+A category and a protocol
+================================================================================
+
+@interface Person (Extras)
+- (NSString *)shout;
+@end
+
+@protocol Greeter <NSObject>
+@optional
+- (void)greet:(NSString *)name;
+@end
+
+--------------------------------------------------------------------------------
+
+(translation_unit (class_interface (identifier) category: (identifier) (method_declaration (method_type (type_name (type_identifier) (abstract_pointer_declarator))) (identifier))) (protocol_declaration (identifier) (protocol_reference_list (identifier)) (qualified_protocol_interface_declaration (method_declaration (method_type (type_name (primitive_type))) (identifier) (method_parameter (method_type (type_name (type_identifier) (abstract_pointer_declarator))) (identifier))))))
+
+================================================================================
+An implementation with literals and message sends
+================================================================================
+
+@implementation Person
+- (NSString *)greet:(NSString *)name {
+    NSArray *a = @[@1, @"s"];
+    NSDictionary *d = @{@"k": @(2)};
+    for (id x in a) {
+        [self show:x with:d];
+    }
+    return [NSString stringWithFormat:@"%@", name];
+}
+@end
+
+--------------------------------------------------------------------------------
+
+(translation_unit (class_implementation (identifier) (implementation_definition (method_definition (method_type (type_name (type_identifier) (abstract_pointer_declarator))) (identifier) (method_parameter (method_type (type_name (type_identifier) (abstract_pointer_declarator))) (identifier)) (compound_statement (declaration type: (type_identifier) declarator: (init_declarator declarator: (pointer_declarator declarator: (identifier)) value: (array_literal (at_expression (number_literal)) (string_literal (string_content))))) (declaration type: (type_identifier) declarator: (init_declarator declarator: (pointer_declarator declarator: (identifier)) value: (dictionary_literal (dictionary_pair (string_literal (string_content)) (at_expression (parenthesized_expression (number_literal))))))) (for_statement type: (typedefed_specifier) (identifier) (identifier) (compound_statement (expression_statement (message_expression receiver: (identifier) method: (identifier) (identifier) method: (identifier) (identifier))))) (return_statement (message_expression receiver: (identifier) method: (identifier) (string_literal (string_content)) (identifier))))))))
+
+================================================================================
+Blocks, @autoreleasepool and exceptions
+================================================================================
+
+int main(void) {
+    @autoreleasepool {
+        void (^blk)(int) = ^(int n) { printf("%d\n", n); };
+        blk(1);
+        @try {
+            @throw [NSException exceptionWithName:@"E" reason:@"r" userInfo:nil];
+        } @catch (NSException *e) {
+            NSLog(@"%@", e.reason);
+        }
+    }
+    return 0;
+}
+
+--------------------------------------------------------------------------------
+
+(translation_unit (function_definition type: (primitive_type) declarator: (function_declarator declarator: (identifier) parameters: (parameter_list (parameter_declaration type: (primitive_type)))) body: (compound_statement (compound_statement (declaration type: (primitive_type) declarator: (init_declarator declarator: (function_declarator declarator: (parenthesized_declarator (block_pointer_declarator declarator: (identifier))) parameters: (parameter_list (parameter_declaration type: (primitive_type)))) value: (block_literal (parameter_list (parameter_declaration type: (primitive_type) declarator: (identifier))) (compound_statement (expression_statement (call_expression function: (identifier) arguments: (argument_list (string_literal (string_content) (escape_sequence)) (identifier)))))))) (expression_statement (call_expression function: (identifier) arguments: (argument_list (number_literal)))) (try_statement (compound_statement (throw_statement (message_expression receiver: (identifier) method: (identifier) (string_literal (string_content)) method: (identifier) (string_literal (string_content)) method: (identifier) (identifier)))) (catch_clause (type_name (type_identifier) (pointer_declarator declarator: (identifier))) (compound_statement (expression_statement (call_expression function: (identifier) arguments: (argument_list (string_literal (string_content)) (field_expression argument: (identifier) field: (field_identifier))))))))) (return_statement (number_literal)))))
+

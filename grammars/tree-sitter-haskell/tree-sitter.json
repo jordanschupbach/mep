@@ -1,0 +1,20 @@
+{
+  "grammars": [
+    {
+      "name": "haskell",
+      "camelcase": "Haskell",
+      "scope": "source.haskell",
+      "path": ".",
+      "file-types": ["hs", "hs-boot"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.23.1",
+    "license": "MIT",
+    "description": "Haskell, mep's own copy of tree-sitter-haskell 0.23.1 (MIT)",
+    "links": {
+      "repository": "https://github.com/jordanschupbach/mep"
+    }
+  }
+}

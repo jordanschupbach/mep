@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Prolog language server</title>
+<style>body{max-width:48em;margin:2em auto;padding:0 1em;background:#fff;font-family:sans-serif;line-height:1.5;color:#222}pre{background:#f2f2f2;padding:0.6em;overflow:auto;border-radius:3px}code{background:#f2f2f2;padding:0.1em 0.3em;border-radius:3px}img{max-width:100%}h1,h2,h3{line-height:1.25}table{border-collapse:collapse;margin:1.2em 0;width:100%}th{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top;background:#f6f8fa;font-weight:600}td{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top}.org-code-block{margin:1.2em 0;border-top:1px solid #d0d7de;border-right:1px solid #d0d7de;border-bottom:1px solid #d0d7de;border-left:4px solid #6b8afd;border-radius:4px;overflow:hidden;background:#fff;color:#24292e;font-size:0.95em}.org-code-header{display:flex;justify-content:space-between;align-items:center;gap:0.6em;padding:0.35em 0.8em;background:#f6f8fa;border-bottom:1px solid #d0d7de;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.8em;color:#57606a}.org-code-lang{text-transform:lowercase;letter-spacing:0.02em}.org-code-copy{background:#eaeef2;color:#24292e;border:none;border-radius:3px;padding:0.2em 0.7em;font-size:0.85em;cursor:pointer;font-family:inherit}.org-code-copy:hover{background:#d0d7de}.org-code-pre{margin:0;padding:0.8em 1em;background:#fff;border-radius:0;overflow:auto}.org-code-body{background:#fff;padding:0;border-radius:0;color:#24292e;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.9em;line-height:1.5}.tok-comment{color:#6b7280;font-style:italic}.tok-green{color:#1a7f37}.tok-cyan{color:#0b7285}.tok-purple{color:#8250df}.tok-blue{color:#0550ae}.tok-orange{color:#953800}.tok-red{color:#cf222e}.tok-yellow{color:#9a6700}.hl-red{color:#cf222e;font-weight:bold}.hl-orange{color:#953800;font-weight:bold}.hl-yellow{color:#9a6700;font-weight:bold}.hl-green{color:#1a7f37;font-weight:bold}.hl-cyan{color:#0b7285;font-weight:bold}.hl-blue{color:#0550ae;font-weight:bold}.hl-purple{color:#8250df;font-weight:bold}</style>
+<script>function mepCopyCode(btn){var block=btn.closest(".org-code-block");var code=block&&block.querySelector("code");if(!code)return;var text=code.innerText;var restore=function(){setTimeout(function(){btn.textContent="Copy";},1200);};btn.textContent="Copied!";if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(restore,restore);}else{var ta=document.createElement("textarea");ta.value=text;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy");}catch(e){}document.body.removeChild(ta);restore();}}</script>
+<meta name="help-section" content="Code">
+<meta name="help-order" content="14">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<h1>The Prolog language server</h1>
+<h1>What it is</h1>
+<p>Prolog files get a language server of their own, <code>mep-prolog-lsp</code>, built
+and shipped with mep. Open a <code>.pro</code> or <code>.prolog</code> file, or a <code>.pl</code> file
+that reads as Prolog, and it attaches by itself. It is written for
+SWI-Prolog: completion, hover, navigation and the outline need nothing
+installed, and with <code>swipl</code> on <code>PATH</code> SWI-Prolog's own reader checks the
+syntax.</p>
+<p>It reads documentation the way PlDoc does: the <code>%!</code> mode lines (=%!
+lm_new(+Data:data_frame, +Formula:string, -Result:lm) is det.=) and the
+<code>%</code> lines after them, or a <code>/** ... */</code> block, right above a predicate,
+shown as Markdown -- <code>@arg</code> / <code>@param</code> become an argument list, <code>@throws</code>
+and <code>@see</code> lists of their own, <code>==</code> ... <code>==</code> a code block. A module's
+<code>/** &lt;module&gt; Title</code> comment documents the module. That fits libraries
+whose Prolog side is generated with the C++ documentation carried along,
+such as datamunge's Rosetta-generated binding (its 45,000-line
+<code>datamunge.pl</code>, 4,400 predicates, is indexed in under a tenth of a
+second).</p>
+<h1>Which files are Prolog</h1>
+<p><code>.pl</code> is Perl's extension as well. mep decides by the text, the same way
+for highlighting, folding, the outline, the language server, the
+formatter, comment toggling, the run button and code blocks: a <code>.pl</code>
+file is Prolog when its <code>#!</code> line names <code>swipl</code> or <code>prolog</code>, or when
+<code>:-</code> directives, clauses (<code>name(...) :-</code>) and <code>%</code> comments come before
+any Perl (<code>use</code>, <code>my</code>, <code>sub</code>, <code>$x</code>, a line ending in <code>;</code> ...). Every
+other <code>.pl</code> file stays Perl's (see <a href="perl-lsp.html">The Perl language server</a>); a
+Prolog file made of facts alone, with no directive or rule near the top,
+reads as Perl. The first 8 KB are read. <code>.pro</code> and <code>.prolog</code> files are
+always Prolog, <code>.pm</code> files always Perl.</p>
+<p>The test is <code>mep.pl_dialect(text)</code>; a function added to
+<code>mep.pl_dialect_detectors</code> (given the text and the file name, returning
+='perl'=, ='prolog'= or <code>nil</code>) decides first, for the language server,
+the grammar, the formatter and the run button.</p>
+<h1>Where it looks for code</h1>
+<p>Beyond the file itself, the server reads</p>
+<ul>
+<li>the files the file loads: <code>use_module</code>, <code>ensure_loaded</code>, <code>consult</code>, <code>include</code>, <code>reexport</code>, <code>autoload</code> and <code>load_files</code> (with or without an import list), as <code>library(name)</code> or a path relative to the file (<code>lib/util</code>, with or without <code>.pl</code>). A <code>library(name)</code> is the indexed file whose path ends in <code>name.pl</code>, else SWI-Prolog's own library file of that name (found through <code>swipl --dump-runtime-variables</code>);</li>
+<li>SWI-Prolog's built-in predicates and the library predicates it autoloads or programs commonly load (<code>lists</code>, <code>apply</code>, <code>aggregate</code>, <code>strings</code>, <code>clpfd</code>, <code>dcg/basics</code> ...): about 1,100 predicates with their mode lines and one-line summaries, generated from SWI-Prolog 10.0.2 and its manual into <code>src/prolog_lsp_builtins.cpp</code> (<code>just prolog-lsp-vocab</code> regenerates it);</li>
+<li>every Prolog file (<code>.pro</code>, <code>.prolog</code>, <code>.plt</code>, and a <code>.pl</code> that reads as Prolog) under the workspace folder(s) the editor opens it with (<code>build/</code>, <code>node_modules/</code>, CMake build trees, symlinked and dot directories are skipped, and the walk stops after two seconds), and</li>
+<li>every entry of <code>MEP_PROLOG_PATH</code> -- a colon-separated list of directories (scanned the same way) or single files. Point it at a binding's directory (datamunge's is <code>src/datamungeprolog/prolog</code>, or the installed <code>build/prolog/prefix/prolog</code>).</li>
+</ul>
+<p>A saved file is read again.</p>
+<h1>What it reports</h1>
+<table>
+<tr><th>Code</th><th>Severity</th><th>What it means</th></tr>
+<tr><td><code>syntax-error</code></td><td>error</td><td>the file does not parse there (<code>syntax error near `...`</code>)</td></tr>
+<tr><td><code>missing</code></td><td>error</td><td>a token the grammar needs is missing</td></tr>
+<tr><td><code>swipl</code></td><td>error</td><td>SWI-Prolog's reader's verdict (<code>syntax error: operator expected</code>)</td></tr>
+<tr><td><code>singleton</code></td><td>warning</td><td>a variable that appears once in its clause (use <code>_X</code> or <code>_</code>)</td></tr>
+<tr><td><code>multiton</code></td><td>warning</td><td>a <code>_X</code> variable that appears more than once in its clause</td></tr>
+<tr><td><code>discontiguous</code></td><td>warning</td><td>a predicate's clauses are not together (and no <code>:- discontiguous</code> says so)</td></tr>
+</table>
+<p>Syntax errors come from the tree-sitter-prolog grammar that highlights
+the file, which knows SWI-Prolog's standard operators (and clpfd's) but
+not the ones a program declares with <code>op/3</code>.</p>
+<p>When <code>swipl</code> is found (<code>MEP_PROLOG_SWIPL</code>, else <code>swipl</code> on <code>PATH</code>),
+SWI-Prolog's own reader checks the buffer's text on open and save, and
+its errors replace tree-sitter's. It runs nothing of the file: a separate
+<code>swipl</code> reads every term with <code>read_term/3</code>, applying only what changes
+how later terms read -- <code>op/3</code> directives, the operators a module exports,
+<code>encoding/1</code>, and the <code>use_module</code> of a library inside SWI-Prolog's own
+home (so <code>library(clpfd)</code>'s <code>#=</code> reads). Directives, <code>initialization/1</code>
+goals and other loaded files are not executed or read. It takes a tenth
+of a second or so. <code>MEP_PROLOG_LINT=0</code> turns it off.</p>
+<p>The warnings are the ones <code>swipl</code> prints when it loads the file; they
+come from the tree, with or without <code>swipl</code>.</p>
+<h1>What else it does</h1>
+<ul>
+<li><b>Completion</b>: after <code>module:</code>, that module's exported predicates (<code>datamunge:</code> lists the binding's); after <code>library(</code>, SWI-Prolog's library modules; inside a clause, its variables; elsewhere the file's predicates, the exports of the modules it loads and of the indexed files, and the built-ins, each as <code>name/arity</code> (<code>name//arity</code> for a grammar rule) with its mode line and documentation, inserting the name (quoted when it must be).</li>
+<li><b>Hover</b> over a predicate shows its PlDoc mode lines and comment, the module and <code>name/arity</code>; over a predicate defined at several arities, each one. Over a module name in <code>library(...)</code> or <code>module:</code>, the module's documentation. Over a variable, how often it occurs in its clause.</li>
+<li><b>Signature help</b> inside a call's parentheses shows the predicate's mode line with the current argument highlighted and its <code>@arg</code> text -- one signature per arity, the active one the smallest arity with room for the argument.</li>
+<li><b>Go to definition</b> jumps to a predicate's first clause, in the file, a file it loads, the index or SWI-Prolog's own library, and from a <code>use_module(library(x))</code> or <code>use_module(path)</code> to that file.</li>
+<li><b>Find references</b> and <b>highlight</b>, in the file: a predicate's clauses, calls (with the arity they call -- grammar rules count two more, and a closure handed to <code>maplist</code>, <code>foldl</code>, <code>call</code>, <code>include</code>, <code>findall</code> ... the arguments those add), and <code>name/arity</code> indicators in directives and export lists; a variable's occurrences in its clause. <b>Rename</b> renames those, for a predicate this file defines or a variable, and quotes the new name when it must be quoted.</li>
+<li><b>Outline</b>: the module, its imports and directives, and each predicate as <code>name/arity</code> with its clauses under it when it has more than one. <b>Folding</b> of clauses and directives spanning lines, comment blocks and runs of <code>use_module</code> lines.</li>
+<li>No formatting: <code>gf</code> says there is no formatter for a Prolog file, and Perl's formatter never touches a <code>.pl</code> that reads as Prolog.</li>
+</ul>
+<h1>From the command line</h1>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-prolog-lsp</span> <span class="tok-red">--lint</span> FILE...</code></pre></div>
+<p>prints every diagnostic as <code>path:line:col: severity: message [code]</code> --
+1-based line and column, then the severity, the message and the code
+(swipl's syntax errors replace tree-sitter's when it is found). It exits
+1 if anything printed is an error or a warning, 2 if a file could not be
+read, and 0 otherwise. <code>-</code> reads standard input. With no arguments,
+<code>mep-prolog-lsp</code> is the language server on stdio.</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh">MEP_PROLOG_PATH=src/datamungeprolog/prolog <span class="tok-blue">mep-prolog-lsp</span> <span class="tok-red">--doc</span> lm_new</code></pre></div>
+<p>prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none: a predicate as <code>name</code>, <code>name/arity</code>,
+<code>name//arity</code> or <code>module:name</code> (<code>lm_new</code>, <code>datamunge:lm_new/3</code>,
+<code>append/3</code>, <code>digits//1</code>), or a module (<code>datamunge</code>, <code>lists</code>). The files
+given (<code>FILE</code> or <code>--file FILE</code>) are searched first, then the Prolog files
+under <code>--dir</code> (default: the current directory), <code>MEP_PROLOG_PATH</code> and the
+built-ins.</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-prolog-lsp</span> <span class="tok-red">--outline</span> FILE</code></pre></div>
+<p>prints the file's declarations, one per line: depth, kind (<code>module</code>,
+<code>import</code>, <code>directive</code>, <code>predicate</code>, <code>dcg</code>), name, line, signature and
+summary, separated by tabs.</p>
+<h1>Running and code blocks</h1>
+<p>The run button runs a Prolog file with <code>swipl FILE</code>; a program that
+starts with <code>:- initialization(main, main).</code> runs <code>main</code> and exits, as
+datamunge's examples do. A binding is reached through the Setup flags,
+e.g. <code>-p library=PREFIX/prolog</code> for datamunge's <code>build/prolog/prefix</code>.
+A <code>.pl</code> that reads as Perl runs with Perl.</p>
+<p>A <code>prolog</code> (or <code>swipl</code>) code block in an org or mepml document is
+consulted as a file by <code>swipl -q -t halt</code> -- never at the interactive
+toplevel -- and its directives run as it loads; a block that defines
+<code>main/0</code> gets <code>:- initialization(main, main).</code> added. Errors go to
+stderr and fail the block. With <code>:main yes</code> the block is a clause body
+instead, run as <code>main</code>. See <a href="org-babel.html">Code blocks</a>.</p>
+<h1>See also</h1>
+<ul>
+<li><a href="lsp.html">Language servers</a> -- the keys, the diagnostics popup, and the other servers.</li>
+<li><a href="org-babel.html">Code blocks</a> -- running <code>prolog</code> blocks.</li>
+<li><a href="perl-lsp.html">The Perl language server</a> -- the other <code>.pl</code> language.</li>
+</ul>
+</body>
+</html>

@@ -282,6 +282,16 @@ perl-grammar: (grammar-generate "perl")
 swift-grammar: (grammar-generate "swift")
 # Regenerate the Pascal grammar (tree-sitter-pascal 0.10.3, vendored).
 pascal-grammar: (grammar-generate "pascal")
+# Regenerate the Dart grammar (tree-sitter-dart, UserNobody14, commit 0fc19c3, vendored).
+dart-grammar: (grammar-generate "dart")
+# Regenerate the Haskell grammar (tree-sitter-haskell 0.23.1, vendored).
+haskell-grammar: (grammar-generate "haskell")
+# Regenerate the Ada grammar (tree-sitter-ada 0.9.0, briot, commit 0a4c27d, vendored).
+ada-grammar: (grammar-generate "ada")
+# Regenerate the Objective-C grammar (tree-sitter-objc 3.0.2 on tree-sitter-c 0.23.4, vendored).
+objc-grammar: (grammar-generate "objc")
+# Regenerate the Prolog grammar (tree-sitter-prolog 3.0.2 with SWI-Prolog's operators, vendored).
+prolog-grammar: (grammar-generate "prolog")
 # Regenerate the OCaml grammars (tree-sitter-ocaml 0.26.0, vendored): .ml and .mli.
 ocaml-grammar: (grammar-generate "ocaml") (grammar-generate "ocaml_interface")
 ocaml_interface-grammar: (grammar-generate "ocaml_interface")
@@ -434,6 +444,16 @@ sql-lsp-vocab docdir:
 julia-vocab:
     env -u LD_LIBRARY_PATH julia --startup-file=no tools/gen_julia_vocab.jl > src/julia_lsp_vocab.cpp.tmp
     mv src/julia_lsp_vocab.cpp.tmp src/julia_lsp_vocab.cpp
+
+# Regenerate src/haskell_lsp_stdlib.cpp (mep-haskell-lsp's Prelude/base/containers
+# names, types and Haddock docs) from the ghci on PATH.
+haskell-lsp-vocab:
+    python3 -I tools/gen_haskell_vocab.py
+
+# Regenerate src/prolog_lsp_builtins.cpp (mep-prolog-lsp's SWI-Prolog built-in and
+# library predicates, modes and summaries) from the swipl on PATH and its manual.
+prolog-lsp-vocab:
+    python3 -I tools/gen_prolog_vocab.py
 
 # mep-go-lsp's standard-library table (src/go_lsp_vocab_data.cpp): names,
 # signatures and docs read with go/doc from Go's own source tree.
@@ -843,7 +863,7 @@ test: build-native
     ./{{native_build_dir}}/mep-check-help {{native_build_dir}}/mep --strict
     echo "== deps-audit"
     scripts/deps-audit.sh {{native_build_dir}}/mep
-    targets=(mep-test-runner-test mep-job-test mep-project-search-test mep-cad-math-test mep-cad-predicates-test mep-cad-nurbs-test mep-cad-curve-test mep-cad-surface-test mep-cad-mass-test mep-cad-topology-test mep-cad-intersect-test mep-cad-boolean-test mep-cad-sketch-test mep-cad-feature-test mep-cad-modify-test mep-cad-pattern-test mep-cad-assembly-test mep-cad-doc-test mep-cad-step-test mep-cad-exchange-test mep-fem-mesh-test mep-fem-movie-test mep-num-sparse-test mep-fem-test mep-html-doc-test mep-svg-raster-test mep-web-ladder-test mep-math-tex-test mep-org-doc-test mep-mepml-doc-test mep-mepml-style-test mep-mepml-ts-test mep-org-ts-test mep-ts-corpus-test mep-mepml-convert-test mep-org-lsp-test mep-mepml-lsp-test mep-python-lsp-test mep-cpp-lsp-test mep-r-lsp-test mep-c-lsp-test mep-maxima-lsp-test mep-lisp-lsp-test mep-bash-lsp-test mep-clojure-lsp-test mep-crystal-lsp-test mep-csharp-lsp-test mep-sql-lsp-test mep-nix-lsp-test mep-vb-lsp-test mep-vb-format-test mep-php-lsp-test mep-php-format-test mep-perl-lsp-test mep-perl-format-test mep-swift-lsp-test mep-swift-format-test mep-ocaml-lsp-test mep-ocaml-format-test mep-apl-lsp-test mep-apl-format-test mep-ruby-lsp-test mep-ruby-format-test mep-cobol-lsp-test mep-cobol-format-test mep-nim-lsp-test mep-nim-format-test mep-java-lsp-test mep-java-format-test mep-kotlin-lsp-test mep-kotlin-format-test mep-zig-lsp-test mep-zig-format-test mep-rust-lsp-test mep-rust-vocab-test mep-rust-format-test mep-rust-parse-test mep-go-lsp-test mep-go-format-test mep-gap-lsp-test mep-gap-format-test mep-julia-parse-test mep-julia-lsp-test mep-julia-format-test mep-tcl-lsp-test mep-tcl-format-test mep-octave-lsp-test mep-octave-format-test mep-fish-lsp-test mep-fish-format-test mep-fortran-lsp-test mep-fortran-format-test mep-scheme-lsp-test mep-scheme-format-test mep-lua-lsp-test mep-lua-format-test mep-js-lsp-test mep-vterm-test mep-term-run-timer-test mep-spell-test mep-indent-test mep-treesitter-test mep-python-format-test mep-r-format-test mep-cpp-format-test mep-maxima-format-test mep-bash-format-test mep-clojure-format-test mep-crystal-format-test mep-csharp-format-test mep-sql-format-test mep-nix-format-test mep-c-format-test mep-lisp-format-test mep-notebook-doc-test mep-sheet-view-test mep-office-rtf-test mep-workspace-test mep-git-test mep-fold-test mep-editor-fold-test mep-editor-reload-test mep-model3d-doc-test mep-blend-import-test mep-image-procgen-test mep-jpeg-codec-test mep-ccitt-codec-test mep-text-diff-test mep-pdf-object-test mep-pdf-xref-test mep-pdf-crypt-test mep-pdf-filters-test mep-pdf-document-test mep-pdf-outline-test mep-pdf-links-test mep-pdf-annots-test mep-pdf-writer-test mep-rasterizer-test mep-pdf-content-test mep-cff-test mep-type1-test mep-pdf-encodings-test mep-pdf-font-test mep-pdf-text-test mep-theme-recolor-test mep-text-quality-test mep-mov-container-test mep-youtube-player-test mep-collab-crdt-test mep-collab-session-test)
+    targets=(mep-test-runner-test mep-job-test mep-project-search-test mep-cad-math-test mep-cad-predicates-test mep-cad-nurbs-test mep-cad-curve-test mep-cad-surface-test mep-cad-mass-test mep-cad-topology-test mep-cad-intersect-test mep-cad-boolean-test mep-cad-sketch-test mep-cad-feature-test mep-cad-modify-test mep-cad-pattern-test mep-cad-assembly-test mep-cad-doc-test mep-cad-step-test mep-cad-exchange-test mep-fem-mesh-test mep-fem-movie-test mep-num-sparse-test mep-fem-test mep-html-doc-test mep-svg-raster-test mep-web-ladder-test mep-math-tex-test mep-org-doc-test mep-mepml-doc-test mep-mepml-style-test mep-mepml-ts-test mep-org-ts-test mep-ts-corpus-test mep-mepml-convert-test mep-org-lsp-test mep-mepml-lsp-test mep-python-lsp-test mep-cpp-lsp-test mep-r-lsp-test mep-c-lsp-test mep-maxima-lsp-test mep-lisp-lsp-test mep-bash-lsp-test mep-clojure-lsp-test mep-crystal-lsp-test mep-csharp-lsp-test mep-sql-lsp-test mep-nix-lsp-test mep-vb-lsp-test mep-vb-format-test mep-php-lsp-test mep-php-format-test mep-perl-lsp-test mep-perl-format-test mep-swift-lsp-test mep-swift-format-test mep-pascal-lsp-test mep-pascal-format-test mep-haskell-lsp-test mep-dart-lsp-test mep-ada-lsp-test mep-objc-lsp-test mep-prolog-lsp-test mep-ocaml-lsp-test mep-ocaml-format-test mep-apl-lsp-test mep-apl-format-test mep-ruby-lsp-test mep-ruby-format-test mep-cobol-lsp-test mep-cobol-format-test mep-nim-lsp-test mep-nim-format-test mep-java-lsp-test mep-java-format-test mep-kotlin-lsp-test mep-kotlin-format-test mep-zig-lsp-test mep-zig-format-test mep-rust-lsp-test mep-rust-vocab-test mep-rust-format-test mep-rust-parse-test mep-go-lsp-test mep-go-format-test mep-gap-lsp-test mep-gap-format-test mep-julia-parse-test mep-julia-lsp-test mep-julia-format-test mep-tcl-lsp-test mep-tcl-format-test mep-octave-lsp-test mep-octave-format-test mep-fish-lsp-test mep-fish-format-test mep-fortran-lsp-test mep-fortran-format-test mep-scheme-lsp-test mep-scheme-format-test mep-lua-lsp-test mep-lua-format-test mep-js-lsp-test mep-vterm-test mep-term-run-timer-test mep-spell-test mep-indent-test mep-treesitter-test mep-python-format-test mep-r-format-test mep-cpp-format-test mep-maxima-format-test mep-bash-format-test mep-clojure-format-test mep-crystal-format-test mep-csharp-format-test mep-sql-format-test mep-nix-format-test mep-c-format-test mep-lisp-format-test mep-notebook-doc-test mep-sheet-view-test mep-office-rtf-test mep-workspace-test mep-git-test mep-fold-test mep-editor-fold-test mep-editor-reload-test mep-model3d-doc-test mep-blend-import-test mep-image-procgen-test mep-jpeg-codec-test mep-ccitt-codec-test mep-text-diff-test mep-pdf-object-test mep-pdf-xref-test mep-pdf-crypt-test mep-pdf-filters-test mep-pdf-document-test mep-pdf-outline-test mep-pdf-links-test mep-pdf-annots-test mep-pdf-writer-test mep-rasterizer-test mep-pdf-content-test mep-cff-test mep-type1-test mep-pdf-encodings-test mep-pdf-font-test mep-pdf-text-test mep-theme-recolor-test mep-text-quality-test mep-mov-container-test mep-youtube-player-test mep-collab-crdt-test mep-collab-session-test)
     cmake --build {{native_build_dir}} -j --target "${targets[@]}"
     for t in "${targets[@]}"; do
         if [ -x "{{native_build_dir}}/$t" ]; then

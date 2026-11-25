@@ -1,0 +1,91 @@
+==========================
+unnamed library directive
+==========================
+
+/// Docs for the whole library.
+library;
+
+import 'dart:io' as io;
+
+---
+
+(program
+  (documentation_comment)
+  (library_name)
+  (import_or_export
+    (library_import
+      (import_specification
+        (configurable_uri
+          (uri
+            (string_literal)))
+        (identifier)))))
+
+==========================
+Function object pattern
+==========================
+
+String describe(Object? value) => switch (value) {
+      int() => 'an int',
+      Function() || List() => 'a function or list',
+      _ => 'other',
+    };
+
+---
+
+(program
+  (function_signature
+    (type_identifier)
+    (identifier)
+    (formal_parameter_list
+      (formal_parameter
+        (type_identifier)
+        (nullable_type)
+        (identifier))))
+  (function_body
+    (switch_expression
+      (parenthesized_expression
+        (identifier))
+      (switch_expression_case
+        (object_pattern
+          (type_identifier))
+        (string_literal))
+      (switch_expression_case
+        (object_pattern
+          (type_identifier))
+        (logical_or_operator)
+        (object_pattern
+          (type_identifier))
+        (string_literal))
+      (switch_expression_case
+        (constant_pattern
+          (identifier))
+        (string_literal)))))
+
+==========================
+labeled statement
+==========================
+
+void f() {
+  outer:
+  for (;;) {
+    break outer;
+  }
+}
+
+---
+
+(program
+  (function_signature
+    (void_type)
+    (identifier)
+    (formal_parameter_list))
+  (function_body
+    (block
+      (labeled_statement
+        (identifier)
+        (for_statement
+          (for_loop_parts)
+          (block
+            (break_statement
+              (break_builtin)
+              (identifier))))))))

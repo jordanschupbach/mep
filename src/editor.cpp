@@ -22,6 +22,8 @@
 #include "model3d_doc.h"
 #include "pdf_doc.h"
 #include "python_format.h"
+#include "m_dialect.h"
+#include "pl_dialect.h"
 #include "treesitter.h"
 #include "workspace_git.h"
 
@@ -1822,10 +1824,17 @@ bool OrgBabelShouldWrapMain(const std::string &lang_key, const std::string &args
     const std::string main_val = OrgHeaderArgValue(args_str, "main");
     if (main_val == "yes") return true;
     if (main_val == "no") return false;
-    // The two languages whose wrapper is not optional scaffolding but the
+    // The languages whose wrapper is not optional scaffolding but the
     // thing that makes the body a document at all: PHP needs its `<?php`
-    // tag, LaTeX its `\documentclass`/`document` environment.
-    return lang_key == "php" || lang_key == "latex";
+    // tag, LaTeX its `\documentclass`/`document` environment, and Visual
+    // Basic has no top-level statements (its wrap_main leaves a block that
+    // already declares a Module or Class alone). Dart has none either: its
+    // wrap_main leaves a block that declares its own top-level main alone.
+    // Nor Ada: its wrap_main leaves a block made of compilation units alone.
+    // Objective-C's statements need main and an @autoreleasepool; its
+    // wrap_main leaves a block that defines its own main() alone.
+    return lang_key == "php" || lang_key == "latex" || lang_key == "vb" || lang_key == "vbnet" || lang_key == "dart" ||
+           lang_key == "ada" || lang_key == "objc" || lang_key == "objective-c" || lang_key == "objectivec";
 }
 
 namespace {
@@ -34547,6 +34556,13 @@ const CommentSyntax kCommentSyntaxes[] = {
     {"\"", "", "vim"},
     {"'", "", "vb"},
     {"//", "", "pas pp lpr dpr inc"},  // Pascal
+    // Objective-C: .mm, and "objc" for a .m or .h that reads as it
+    // (CommentFiletypeOf); an Octave .m is "octave".
+    {"//", "", "mm objc"},
+    {"%", "", "octave"},
+    // Prolog: .pro, .prolog, and "prolog" for a .pl that reads as it
+    // (CommentFiletypeOf, pl_dialect.h); a Perl .pl keeps "#".
+    {"%", "", "prolog pro"},
     {"%", "", "tex sty cls bib erl hrl"},
     {"!", "", "f for f90 f95 f03"},
     // COBOL's floating comment: valid anywhere in free format and, written at
@@ -34579,10 +34595,25 @@ bool CommentSyntaxForFiletype(const std::string &ft, std::string *prefix, std::s
 }
 }  // namespace
 
+// The filetype comment markers are looked up by: the extension, except that
+// a .m is "objc" or "octave", an .h that reads as Objective-C is "objc"
+// (m_dialect.h) and a .pl that reads as Prolog is "prolog" (pl_dialect.h),
+// from the buffer's first lines.
+static std::string CommentFiletypeOf(const std::string &filename, const std::vector<std::string> &lines) {
+    std::string ft = LspFiletype(filename);
+    for (char &c : ft) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (ft != "m" && ft != "h" && ft != "pl") return ft;
+    std::string text;
+    for (size_t i = 0; i < lines.size() && i < 600 && text.size() < 32768; i++) text += lines[i] + "\n";
+    if (ft == "pl") return std::string(PlDialect(text)) == "prolog" ? "prolog" : ft;
+    if (ft == "m") return MDialect(text);
+    return ObjcHeader(text) ? "objc" : ft;
+}
+
 // gc: see the declaration in editor.h for the contract.
 void Editor::ToggleCommentLines(int start_row, int end_row) {
     std::string prefix, suffix;
-    const std::string ft = ToLowerAscii(LspFiletype(Buf().filename));
+    const std::string ft = CommentFiletypeOf(Buf().filename, Buf().lines);
     if (!CommentSyntaxForFiletype(ft, &prefix, &suffix)) {
         SetStatusMessage(ft.empty() ? "No comment marker known for this buffer"
                                     : "No comment marker known for ." + ft + " files");
@@ -34667,7 +34698,8 @@ namespace {
 // (Vim's 'comments'), by file extension and longest first, so `///` is
 // kept whole rather than read as `//` plus a word starting with `/`.
 // Prose formats have none: a Markdown `# Heading` is not a comment.
-const std::vector<std::string> &FormatCommentLeaders(const std::string &filename) {
+const std::vector<std::string> &FormatCommentLeaders(const std::string &filename,
+                                                     const std::vector<std::string> &lines) {
     static const std::vector<std::string> kNone;
     static const std::vector<std::string> kSlash = {"///", "//!", "//"};
     static const std::vector<std::string> kHash = {"#"};
@@ -34694,7 +34726,8 @@ const std::vector<std::string> &FormatCommentLeaders(const std::string &filename
         {"nix", &kHash},    {"cmake", &kHash},   {"mk", &kHash},      {"conf", &kHash},    {"cfg", &kHash},
         {"tcl", &kHash},    {"ps1", &kHash},     {"ex", &kHash},      {"exs", &kHash},     {"awk", &kHash},
         {"g", &kHash},      {"gap", &kHash},     {"org", &kHash},     {"lua", &kDash},     {"sql", &kDash},
-        {"hs", &kDash},     {"elm", &kDash},     {"ada", &kDash},     {"el", &kSemi},      {"lisp", &kSemi},
+        {"hs", &kDash},     {"elm", &kDash},     {"ada", &kDash},     {"adb", &kDash},     {"ads", &kDash},
+        {"el", &kSemi},     {"lisp", &kSemi},
         {"lsp", &kSemi},    {"cl", &kSemi},      {"scm", &kSemi},     {"ss", &kSemi},      {"rkt", &kSemi},
         {"clj", &kSemi},    {"cljs", &kSemi},    {"edn", &kSemi},     {"asm", &kSemi},     {"ini", &kIni},
         {"tex", &kPercent}, {"sty", &kPercent},  {"cls", &kPercent},  {"bib", &kPercent},  {"m", &kPercent},
@@ -34703,9 +34736,10 @@ const std::vector<std::string> &FormatCommentLeaders(const std::string &filename
         {"just", &kHash},   {"vb", &kApostrophe}, {"php", &kPhp},
         {"t", &kHash},  // Perl tests (.pl and .pm above)
         {"pas", &kPascal}, {"pp", &kPascal}, {"lpr", &kPascal}, {"dpr", &kPascal}, {"inc", &kPascal},
+        {"mm", &kSlash},    {"objc", &kSlash},   {"octave", &kPercent},  // CommentFiletypeOf's .m / .h
+        {"prolog", &kPercent}, {"pro", &kPercent},  // Prolog (and CommentFiletypeOf's Prolog .pl)
     };
-    std::string ext = LspFiletype(filename);
-    for (char &c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const std::string ext = CommentFiletypeOf(filename, lines);
     auto it = kByExt.find(ext);
     return it != kByExt.end() ? *it->second : kUnknown;
 }
@@ -34781,7 +34815,7 @@ void Editor::FormatLines(int start_row, int end_row) {
     end_row = std::min(end_row, Buf().LineCount() - 1);
     if (start_row > end_row) return;
     PushUndo();
-    const std::vector<std::string> &leaders = FormatCommentLeaders(Buf().filename);
+    const std::vector<std::string> &leaders = FormatCommentLeaders(Buf().filename, Buf().lines);
     std::string ext = LspFiletype(Buf().filename);
     for (char &c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     auto line_at = [&](int r) -> const std::string & { return Buf().lines[static_cast<size_t>(r)]; };

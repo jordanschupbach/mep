@@ -46,13 +46,16 @@ need to put the cursor there first.
 
 * Languages
 
-Thirty-one, each used when its toolchain is on =$PATH=:
+Forty-four, each used when its toolchain is on =$PATH=:
 
 =lua=, =python=, =sh= / =bash=, =javascript= / =js=, =typescript= / =ts=,
 =c=, =cpp= / =c++=, =csharp= / =cs= / =c#=, =ruby=, =elixir=, =julia=,
 =clojure=, =perl=, =r=, =php=, =rust=, =go=, =fortran=, =scala=, =zig=,
-=nim=, =crystal=, =java=, =kotlin=, =haskell=, =ocaml=, =d=, =maxima=,
-=gap=, =sql= / =sqlite=, =latex= / =tex=.
+=nim=, =crystal=, =java=, =kotlin=, =haskell= / =hs=, =ocaml=, =d=, =tcl=,
+=scheme= / =guile=, =lisp= / =common-lisp=, =octave= / =matlab=, =pascal=,
+=apl= (GNU APL), =cobol= / =cob=, =swift=, =dart=, =vb= / =vbnet=, =ada=,
+=objc= / =objective-c= / =objectivec=, =prolog= / =swipl=, =maxima=, =gap=,
+=sql= / =sqlite=, =latex= / =tex=.
 
 Compiled languages go through a real compile-then-run step rather than
 being interpreted. =:flags= are handed to the compiler, =:libs= follow the
@@ -61,6 +64,48 @@ source file (so a linker flag resolves against it), and for the C family
 =#define= / =using namespace= lines for you. A block that supplies its
 own =main= says =:main no=; one that does not gets the language's own
 entry point wrapped around its body.
+
+A few languages read their blocks their own way. A =cobol= block is free
+format when anything but sequence numbers sits in columns 1-6, fixed
+otherwise (=:flags -fixed= or =-free= decides); with =:main yes=, its
+level-numbered items go to =WORKING-STORAGE= and the rest becomes the
+=PROCEDURE DIVISION=. A =pascal= block is a whole program, or with
+=:main yes= the body of one, its leading =uses=, =const=, =var= and =type=
+sections kept ahead of =begin=. A =vb= block is wrapped in a =Module= with
+a =Sub Main= unless it declares a =Module= or =Class= itself (=:main no=
+turns that off), and is built by =dotnet= as a project of one file. A
+=dart= block is wrapped in =void main()= unless it declares a top-level
+=main= itself (=:main no= turns that off), its =import= lines kept ahead;
+it runs on the Dart VM, with =package:= imports resolved through the
+nearest =.dart_tool/package_config.json= above the document. An =ada=
+block is built by =gnatmake= after =gnatchop= has split it into files
+named after their units; its =with= / =use= clauses go first, its leading
+declarations become =procedure Main='s declarative part (a lone =begin=
+line may end them) and the rest its body -- unless the block is made of
+compilation units only, which is kept as written (=:main no= turns the
+wrapping off). =:flags= come last on =gnatmake='s command line, so
+=-aI DIR -aO DIR -largs -L DIR -lfoo= reaches a binding.
+An =objc= block is compiled by =clang= (else =cc=) with the GNUstep
+runtime's flags (=gnustep-config='s when it is on =PATH=; the Foundation
+framework on macOS). It is wrapped in =int main(void) { @autoreleasepool
+{ ... } return 0; }= with =Foundation= imported, its =#import= /
+=#include= / =#define= lines hoisted and its =@interface= /
+=@implementation= / =@protocol= sections kept ahead of =main=, unless it
+defines =main= itself (=:main no= turns the wrapping off). A value result
+(=:return EXPR=) is printed to stdout by its type: an object's
+=description=, a number, a C string.
+A =prolog= (or =swipl=) block is consulted as a file by SWI-Prolog
+(=swipl -q -t halt=, never the interactive toplevel): its directives run
+as it loads, and a block that defines =main/0= gets =:- initialization(main,
+main).= added, so =main= runs once it is loaded. Errors and warnings go to
+stderr and fail the block. With =:main yes= the block is a clause body --
+goals separated by commas, as after =:-= -- run as =main=; its leading
+=:-= directives (a =use_module=, the =:var= prelude) stay ahead of it,
+and =:includes lists apply= adds =:- use_module(library(lists)).= lines.
+A =:var n=5= becomes =:- nb_setval(n, 5).=, read with =nb_getval(n, N)=;
+=:return X= (with =:main yes=) prints =X= after the goals, and a value
+result prints its term with =format("~w~n", ...)= -- written, not
+evaluated (=6*7= prints =6*7=).
 
 =:flags=, =:libs= and =:cmdline= are shell-expanded before the command is
 built, which is the practical way to compile against a real library:

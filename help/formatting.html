@@ -852,23 +852,23 @@ or re-worded:</p>
 <li>statements go in Area B (one step in, in free format), with the bodies of <code>IF</code> / <code>ELSE</code>, <code>EVALUATE</code> ... <code>WHEN</code>, inline <code>PERFORM</code> ... <code>END-PERFORM</code>, <code>SEARCH</code> ... <code>WHEN</code> and the conditional phrases (=AT END=, <code>ON SIZE ERROR</code>, <code>INVALID KEY</code>, <code>ON EXCEPTION</code>, <code>ON OVERFLOW</code> and their <code>NOT</code> forms) one step further in; <code>END-IF</code> and friends and <code>ELSE</code> go back to their statement, and a period closes every open scope;</li>
 <li>a statement or entry continued over several lines keeps its later lines where they were relative to its first (in the procedure division at least one step in).</li>
 </ul>
-<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">cobol</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="cobol">       PROCEDURE DIVISION.
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">cobol</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="cobol">       <span class="tok-purple">PROCEDURE</span> <span class="tok-purple">DIVISION</span>.
        MAIN-PARA.
-       PERFORM VARYING I FROM 1 BY 1 UNTIL I &gt; 3
-       IF I = 2
-       DISPLAY "TWO"
+       <span class="tok-purple">PERFORM</span> VARYING I <span class="tok-purple">FROM</span> <span class="tok-orange">1</span> <span class="tok-blue">BY</span> <span class="tok-cyan">1</span> <span class="tok-purple">UNTIL</span> I &gt; <span class="tok-orange">3</span>
+       IF I = <span class="tok-orange">2</span>
+       <span class="tok-purple">DISPLAY</span> <span class="tok-green">"TWO"</span>
        END-IF
-       END-PERFORM
-       STOP RUN.</code></pre></div>
+       <span class="tok-purple">END-PERFORM</span>
+       <span class="tok-purple">STOP</span> <span class="tok-purple">RUN</span>.</code></pre></div>
 <p>becomes</p>
-<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">cobol</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="cobol">       PROCEDURE DIVISION.
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">cobol</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="cobol">       <span class="tok-purple">PROCEDURE</span> <span class="tok-purple">DIVISION</span>.
        MAIN-PARA.
-           PERFORM VARYING I FROM 1 BY 1 UNTIL I &gt; 3
-               IF I = 2
-                   DISPLAY "TWO"
+           <span class="tok-purple">PERFORM</span> VARYING I <span class="tok-purple">FROM</span> <span class="tok-orange">1</span> <span class="tok-blue">BY</span> <span class="tok-cyan">1</span> <span class="tok-purple">UNTIL</span> I &gt; <span class="tok-orange">3</span>
+               IF I = <span class="tok-orange">2</span>
+                   <span class="tok-purple">DISPLAY</span> <span class="tok-green">"TWO"</span>
                END-IF
-           END-PERFORM
-           STOP RUN.</code></pre></div>
+           <span class="tok-purple">END-PERFORM</span>
+           <span class="tok-purple">STOP</span> <span class="tok-purple">RUN</span>.</code></pre></div>
 <p>It leaves exactly as they are: comment and blank lines, compiler
 directives, <code>COPY</code> and <code>REPLACE</code> statements, <code>EXEC</code> ... <code>END-EXEC</code>
 blocks, debugging lines (<code>D</code> in column 7), comment entries (<code>AUTHOR.</code> and
@@ -1539,23 +1539,23 @@ line means (<code>x f←1</code>), so it is never removed.</p>
 <li><code>←</code> loses the spaces around it (<code>x←1</code>), <code>⋄</code> (and GNU's <code>◊</code>) gets one space on each side, a trailing comment gets a space before <code>⍝</code> when it has none (more are kept, so aligned comments stay aligned), and <code>⍝text</code> becomes <code>⍝ text</code> (more spaces after <code>⍝</code> are kept: they may be indented code in a doc block);</li>
 <li>trailing whitespace goes.</li>
 </ul>
-<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">apl</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="apl">:Namespace stats
-∇ R←Mean X
-R ← (+/X)÷≢X   ⍝the mean
-∇
-sd←{
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">apl</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="apl"><span class="tok-purple">:Namespace</span> <span class="tok-orange">stats</span>
+<span class="tok-purple">∇</span> R←<span class="tok-blue">Mean</span> <span class="tok-red">X</span>
+R ← (<span class="tok-blue">+</span>/X)<span class="tok-blue">÷</span><span class="tok-blue">≢</span>X   <span class="tok-comment">⍝the mean</span>
+<span class="tok-purple">∇</span>
+<span class="tok-blue">sd</span>←{
 m←Mean ⍵
-((+/(⍵-m)*2)÷≢⍵)*0.5}
-:EndNamespace</code></pre></div>
+((<span class="tok-blue">+</span>/(⍵<span class="tok-blue">-</span>m)<span class="tok-blue">*</span><span class="tok-cyan">2</span>)<span class="tok-blue">÷</span><span class="tok-blue">≢</span>⍵)<span class="tok-blue">*</span><span class="tok-cyan">0.5</span>}
+<span class="tok-purple">:EndNamespace</span></code></pre></div>
 <p>becomes</p>
-<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">apl</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="apl">:Namespace stats
-    ∇ R←Mean X
-      R←(+/X)÷≢X   ⍝ the mean
-    ∇
-    sd←{
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">apl</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="apl"><span class="tok-purple">:Namespace</span> <span class="tok-orange">stats</span>
+    <span class="tok-purple">∇</span> R←<span class="tok-blue">Mean</span> <span class="tok-red">X</span>
+      R←(<span class="tok-blue">+</span>/X)<span class="tok-blue">÷</span><span class="tok-blue">≢</span>X   <span class="tok-comment">⍝ the mean</span>
+    <span class="tok-purple">∇</span>
+    <span class="tok-blue">sd</span>←{
         m←Mean ⍵
-        ((+/(⍵-m)*2)÷≢⍵)*0.5}
-:EndNamespace</code></pre></div>
+        ((<span class="tok-blue">+</span>/(⍵<span class="tok-blue">-</span>m)<span class="tok-blue">*</span><span class="tok-cyan">2</span>)<span class="tok-blue">÷</span><span class="tok-blue">≢</span>⍵)<span class="tok-blue">*</span><span class="tok-cyan">0.5</span>}
+<span class="tok-purple">:EndNamespace</span></code></pre></div>
 <p>Lines outside any structure keep their indentation, and so do the
 continuation lines of a <code>(</code> or <code>[</code> left open, <code>)commands</code> and a <code>#!</code> line.
 No line is split or joined.</p>

@@ -8,7 +8,10 @@
 // claims the extension: mep-perl-lsp (its workspace index skips Prolog
 // files, and a Prolog document gets no Perl diagnostics), mep.format_perl
 // and mep.pl_dialect (lua_env.cpp; the Perl UI mode and the LSP attach use
-// it, after the Lua-side mep.pl_dialect_detectors).
+// it, after the Lua-side mep.pl_dialect_detectors), mep-prolog-lsp (its
+// index takes only the Prolog .pl files), the grammar a .pl is highlighted
+// with (main.cpp's mep.syntax_filetype: 'prolog'), the formatter, run and
+// org-babel keys, and gc's comment marker (editor.cpp's CommentFiletypeOf).
 
 #include <cctype>
 #include <string_view>

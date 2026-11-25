@@ -1,0 +1,151 @@
+==================
+Module qualification
+==================
+
+a :- lists:append(X, Y, Z).
+
+---
+
+(source_file (clause_term (operator_notation (atom) (binary_operator) (operator_notation (atom) (binary_operator) (functional_notation (atom) (open_ct) (arg_list (variable_term) (arg_list_separator (comma)) (variable_term) (arg_list_separator (comma)) (variable_term)) (close)))) (end)))
+
+==================
+Prefix minus and functional minus
+==================
+
+a :- X = - Y, Z = -(1), W = -1.
+
+---
+
+(source_file (clause_term (operator_notation (atom) (binary_operator) (operator_notation (operator_notation (variable_term) (binary_operator) (operator_notation (prefix_operator) (variable_term))) (comma) (operator_notation (operator_notation (variable_term) (binary_operator) (functional_notation (atom) (open_ct) (arg_list (integer)) (close))) (comma) (operator_notation (variable_term) (binary_operator) (integer))))) (end)))
+
+==================
+Operators as atoms
+==================
+
+:- meta_predicate p(+, -, ?, 0).
+
+---
+
+(source_file (directive_term (directive_head) (operator_notation (prefix_operator) (functional_notation (atom) (open_ct) (arg_list (atom) (arg_list_separator (comma)) (atom) (arg_list_separator (comma)) (atom) (arg_list_separator (comma)) (integer)) (close))) (end)))
+
+==================
+Declarations
+==================
+
+:- dynamic counter/1, seen/2.
+
+---
+
+(source_file (directive_term (directive_head) (operator_notation (prefix_operator) (operator_notation (operator_notation (atom) (binary_operator) (integer)) (comma) (operator_notation (atom) (binary_operator) (integer)))) (end)))
+
+==================
+Parenthesized directive
+==================
+
+a :- X = (:- dynamic(b/1)).
+
+---
+
+(source_file (clause_term (operator_notation (atom) (binary_operator) (operator_notation (variable_term) (binary_operator) (operator_notation (open) (operator_notation (prefix_operator) (functional_notation (atom) (open_ct) (arg_list (operator_notation (atom) (binary_operator) (integer))) (close))) (close)))) (end)))
+
+==================
+List with several items before the tail
+==================
+
+a([X, Y|T], T).
+
+---
+
+(source_file (clause_term (functional_notation (atom) (open_ct) (arg_list (list_notation (open_list) (variable_term) (list_notation_separator (comma)) (variable_term) (variable_term) (close_list)) (arg_list_separator (comma)) (variable_term)) (close)) (end)))
+
+==================
+Character codes
+==================
+
+a :- X = 0'a, Y = 0' , Z = 0'''.
+
+---
+
+(source_file (clause_term (operator_notation (atom) (binary_operator) (operator_notation (operator_notation (variable_term) (binary_operator) (integer)) (comma) (operator_notation (operator_notation (variable_term) (binary_operator) (integer)) (comma) (operator_notation (variable_term) (binary_operator) (integer))))) (end)))
+
+==================
+Floats and digit groups
+==================
+
+a :- X = 1.0e10, Y = 1e5, Z = 1.0Inf, W = 100_000.
+
+---
+
+(source_file (clause_term (operator_notation (atom) (binary_operator) (operator_notation (operator_notation (variable_term) (binary_operator) (float_number)) (comma) (operator_notation (operator_notation (variable_term) (binary_operator) (float_number)) (comma) (operator_notation (operator_notation (variable_term) (binary_operator) (float_number)) (comma) (operator_notation (variable_term) (binary_operator) (integer)))))) (end)))
+
+==================
+Unicode in quoted text
+==================
+
+a :- format("~w ∞~n", ['é']).
+
+---
+
+(source_file (clause_term (operator_notation (atom) (binary_operator) (functional_notation (atom) (open_ct) (arg_list (double_quoted_list_notation) (arg_list_separator (comma)) (list_notation (open_list) (atom) (close_list))) (close))) (end)))
+
+==================
+Soft cut, bar and SWI comparisons
+==================
+
+a :- ( b *-> c ; d | e ), X =@= Y, X >:< Y.
+
+---
+
+(source_file (clause_term (operator_notation (atom) (binary_operator) (operator_notation (operator_notation (open) (operator_notation (operator_notation (operator_notation (atom) (binary_operator) (atom)) (semicolon) (atom)) (binary_operator) (atom)) (close)) (comma) (operator_notation (operator_notation (variable_term) (binary_operator) (variable_term)) (comma) (operator_notation (variable_term) (binary_operator) (variable_term))))) (end)))
+
+==================
+clpfd
+==================
+
+a(X) :- X #= Y + 1, X in 1..10.
+
+---
+
+(source_file (clause_term (operator_notation (functional_notation (atom) (open_ct) (arg_list (variable_term)) (close)) (binary_operator) (operator_notation (operator_notation (variable_term) (binary_operator) (operator_notation (variable_term) (binary_operator) (integer))) (comma) (operator_notation (variable_term) (binary_operator) (operator_notation (integer) (binary_operator) (integer))))) (end)))
+
+==================
+Dicts
+==================
+
+a(D) :- D = _{x: 1}, X = D.x, Y = point{}.put(_{y: 2}).
+
+---
+
+(source_file (clause_term (operator_notation (functional_notation (atom) (open_ct) (arg_list (variable_term)) (close)) (binary_operator) (operator_notation (operator_notation (variable_term) (binary_operator) (dict (variable_term) (open_curly) (arg_list (operator_notation (atom) (binary_operator) (integer))) (close_curly))) (comma) (operator_notation (operator_notation (variable_term) (binary_operator) (dict_access (variable_term) (dict_key))) (comma) (operator_notation (variable_term) (binary_operator) (dict_access (dict (atom) (open_curly) (close_curly)) (dict_key) (open_ct) (arg_list (dict (variable_term) (open_curly) (arg_list (operator_notation (atom) (binary_operator) (integer))) (close_curly))) (close)))))) (end)))
+
+==================
+Back quoted codes and zero arguments
+==================
+
+a :- phrase(digits(D), `123`), f().
+
+---
+
+(source_file (clause_term (operator_notation (atom) (binary_operator) (operator_notation (functional_notation (atom) (open_ct) (arg_list (functional_notation (atom) (open_ct) (arg_list (variable_term)) (close)) (arg_list_separator (comma)) (back_quoted_string_notation)) (close)) (comma) (functional_notation (atom) (open_ct) (close)))) (end)))
+
+==================
+SSU and grammar rules
+==================
+
+a(X), X > 0 => b.
+c --> [x], {d}, \+ e.
+
+---
+
+(source_file (clause_term (operator_notation (operator_notation (functional_notation (atom) (open_ct) (arg_list (variable_term)) (close)) (comma) (operator_notation (variable_term) (binary_operator) (integer))) (binary_operator) (atom)) (end)) (clause_term (operator_notation (atom) (binary_operator) (operator_notation (list_notation (open_list) (atom) (close_list)) (comma) (operator_notation (curly_bracketed_notation (open_curly) (atom) (close_curly)) (comma) (operator_notation (prefix_operator) (atom))))) (end)))
+
+==================
+Line comment at end of file without newline
+==================
+
+a.
+% done
+
+---
+
+(source_file (clause_term (atom) (end)) (comment))

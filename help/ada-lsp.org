@@ -1,0 +1,177 @@
+#+TITLE: The Ada language server
+#+HTML_HEAD: <meta name="help-section" content="Code">
+#+HTML_HEAD: <meta name="help-order" content="14">
+#+HTML_HEAD: <link rel="stylesheet" href="help.css">
+
+* What it is
+
+Ada files get a language server of their own, =mep-ada-lsp=, built and
+shipped with mep. Open a =.adb=, =.ads= or =.ada= file and it attaches by
+itself. Completion, hover, navigation and the outline need nothing
+installed; with GNAT on =PATH= it also runs GNAT's syntax check for you.
+
+It parses with the tree-sitter-ada grammar that highlights Ada files and
+reads documentation the way GNATdoc does: the =--= comment lines right
+after a declaration (else the block just above it, when a blank line
+separates that from the previous declaration; for a package, the lines
+after its =is=), shown as Markdown -- =@param=, =@return= and =@exception=
+become lists, lines indented past the comment's margin become code
+blocks. That fits libraries whose Ada side is generated with the C++
+documentation carried along, such as datamunge's Rosetta-generated
+binding (its 39,000-line =datamunge.ads= and 61,000-line body are indexed
+in about 60 milliseconds).
+
+Ada is case-insensitive, and so is every lookup: =data_frame.nrows= finds
+=Data_Frame.Nrows=.
+
+AdaCore's =ada_language_server= is not registered; to use it instead of
+mep's:
+
+#+begin_src lua
+mep.lsp_servers.als = {cmd = {'ada_language_server'}, filetypes = {'adb', 'ads', 'ada'}}
+mep.lsp_servers.ada_ls.filetypes = {}
+#+end_src
+
+* Where it looks for code
+
+Beyond the file itself, the server reads the declarations of
+
+- the predefined library it knows by heart: =Standard= (=Integer=,
+  =Long_Float=, =String=, the predefined exceptions ...), =ASCII= and a
+  part of =Ada.*= -- =Text_IO=, =Integer_Text_IO=, =Float_Text_IO=,
+  =Long_Float_Text_IO=, =Strings.Fixed= and =Strings.Unbounded=,
+  =Characters.Handling=, =Numerics= and its elementary functions,
+  =Numerics.Float_Random=, =Command_Line=, =Exceptions=, =Calendar=,
+  =Finalization=, =Containers.Vectors= and =Indefinite_Vectors=,
+  =Unchecked_Deallocation= -- and =Interfaces='s integer types;
+- every =.ads=, =.adb= and =.ada= file under the workspace folder(s) the
+  editor opens it with (=build/=, =obj/=, =lib/=, =bin/=, =alire/=,
+  CMake build trees, symlinked and dot directories are skipped, and the
+  walk stops after two seconds), and
+- every entry of =MEP_ADA_PATH= -- a colon-separated list of directories
+  (scanned the same way) or single files, read first. Point it at a
+  binding's source directory (datamunge's is
+  =src/datamungeada/ada=).
+
+A saved file is read again. One file reached under two names (a symlinked
+checkout) is indexed once. A package's private part is visible only from
+its own files, its body and its child units.
+
+* What it reports
+
+| Code           | Severity | What it means                                              |
+|----------------+----------+------------------------------------------------------------|
+| =syntax-error= | error    | the file does not parse there (=syntax error near `...`=)  |
+| =missing=      | error    | a token the grammar needs is missing (a =;=, an =end= ...)   |
+| =gnat=         | error, warning | GNAT's own syntax check (=gnat: missing operand=, ...) |
+
+When a GNAT toolchain is found -- =MEP_GNAT_GCC= naming a =gcc= with Ada
+support, else the =gcc= beside a =gnatmake= on =PATH= (the plain =gcc= of
+a C toolchain has no Ada front end) -- =gcc -c -gnats -gnat2022= checks
+the buffer's text on open and save. It checks syntax only (no =with=ed
+unit is read, so it needs no project setup) and takes a few milliseconds
+even on a 40,000-line spec; the text is written under the file's own name
+to a temporary directory that is removed afterwards. Its diagnostics then
+replace tree-sitter's. While the buffer is being edited, tree-sitter's
+syntax errors stand. =MEP_ADA_LINT=0= turns GNAT off. On by default
+because it is that cheap and is the compiler's own verdict.
+
+There are no semantic diagnostics (undefined names, type errors): those
+need a full compile with the project's paths.
+
+* What else it does
+
+- *Completion* after =.= offers what the prefix has: a package's
+  declarations (=Datamunge.=, =Ada.Text_IO.=, through package renamings
+  and generic instances such as a binding's =Long_Float_Vectors=); a
+  record's components; and for a tagged type also its primitive
+  operations -- the subprograms of its package whose first parameter is
+  of the type, its ='Class= or an access to it -- callable as =Obj.Op
+  (...)=, the parent type's included. The prefix's type comes from
+  declarations: objects, components and parameters, function results
+  (overloads ranked by argument count and the first argument's type),
+  conversions =T (X)=, qualified expressions =T'(X)=, array indexing,
+  =.all=, and access types (=Data_Frame is access all
+  Data_Frame_Record'Class=) dereferenced implicitly. After a tick
+  (=X'=), the attributes. Elsewhere, the locals in scope, the file's
+  declarations, those of every indexed file and of the predefined library
+  once something is typed, and keywords. Nothing is offered inside a
+  string or a comment.
+- *Hover* shows the declaration as written, the package or type it
+  belongs to and its GNATdoc comment; on a subprogram body, the spec's
+  comment (where GNATdoc keeps it). Over a local or parameter, its
+  declared type; over an attribute, what it gives.
+- *Signature help* inside a call's parentheses shows the parameters (with
+  modes and defaults), the current one -- a named association =Name =>=
+  picks its own -- and the doc. In =Obj.Op (= the first parameter, the
+  object, is left out.
+- *Go to definition* jumps to a package, type, subprogram, object or
+  component in the file or any indexed file, or to a local's declaration.
+  On a declaration it jumps to its other half: a spec's subprogram,
+  package, task or protected unit to its body in the =.adb=, and a body
+  back to its spec (overloads paired by parameter profile).
+- *Find references* and *highlight*: a local's uses in its subprogram;
+  other names, by name (any case) in the file. *Rename* renames those,
+  refuses a name that is not an Ada identifier or is a reserved word, and
+  does not rename names declared outside the file.
+- *Outline*: packages, types (records with their components, enumerations
+  with their literals), subtypes, subprograms, entries, tasks, protected
+  units, objects, constants and exceptions, nested as declared.
+  *Folding* of packages, subprograms, types, blocks, =if=, =case= and
+  loops, aggregates and parameter lists, comment runs and the context
+  clauses at the top.
+- *Formatting*: none. =gnatpp= is not generally installed, and an
+  indenter that is safe on every Ada construct was not worth the risk.
+
+* From the command line
+
+#+begin_src sh
+mep-ada-lsp --lint FILE...
+#+end_src
+
+prints every diagnostic as =path:line:col: severity: message [code]= --
+1-based line and column, then the severity, the message and the code
+(with GNAT found, its verdict replaces tree-sitter's). It exits 1 if
+anything printed is an error or a warning, 2 if a file could not be read,
+and 0 otherwise. With no arguments, =mep-ada-lsp= is the language server
+on stdio.
+
+#+begin_src sh
+MEP_ADA_PATH=src/datamungeada/ada mep-ada-lsp --doc Data_Frame_Record.Nrows
+#+end_src
+
+prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. =Pkg.Name= is a package's declaration
+(=Datamunge.Data.Iris=, =Ada.Text_IO.Put_Line=), =Type.Name= a type's
+component or primitive operation (=Data_Frame.Nrows= works through the
+access type), a bare name any declaration of it, in any case;
+=df.nrows= looks =Nrows= up in the type the local =df= has in =FILE=. The
+files given (=FILE= or =--file FILE=) are searched first, then the Ada
+files under =--dir= (default: the current directory) and =MEP_ADA_PATH=.
+A package's or type's page lists its members.
+
+| Also             | Prints                                                               |
+|------------------+----------------------------------------------------------------------|
+| =--outline FILE= | the file's declarations: depth, kind, name, line, signature, summary |
+
+* Running and code blocks
+
+The run button builds a =.adb= file with =gnatmake -q -gnat2022=, its
+objects in a directory of their own beside the temporary executable, and
+runs it (a =-- CMD:= line in the file overrides it, as datamunge's
+examples do). The Setup flags may end in a =-cargs=, =-bargs= or =-largs=
+section, so a binding is reached with
+=-aI DIR -aO DIR -largs -L LIBDIR -Wl,-rpath,LIBDIR=. GNAT wants a main
+unit's file named after it (=procedure Hello= in =hello.adb=); a
+mismatch is only a warning for the main unit.
+
+An =ada= code block in an org or mepml document is compiled with GNAT:
+=gnatchop= splits it into properly named files in a temporary directory
+(removed afterwards) and =gnatmake= builds the last body. Bare statements
+are wrapped in =procedure Main= unless the block is made of compilation
+units only (=:main no= turns the wrapping off). See [[file:org-babel.html][Code blocks]].
+
+* See also
+
+- [[file:lsp.html][Language servers]] -- the keys, the diagnostics popup, and the other servers.
+- [[file:org-babel.html][Code blocks]] -- running =ada= blocks.

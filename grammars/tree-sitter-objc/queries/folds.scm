@@ -1,0 +1,27 @@
+; Fold ranges: C's blocks and lists, plus Objective-C's classes, protocols,
+; method bodies, blocks and collection literals.
+[
+  (compound_statement)
+  (field_declaration_list)
+  (enumerator_list)
+  (initializer_list)
+  (declaration_list)
+  (parameter_list)
+  (argument_list)
+  (preproc_if)
+  (preproc_ifdef)
+  (preproc_elif)
+  (preproc_else)
+  (comment)
+  (class_interface)
+  (class_implementation)
+  (protocol_declaration)
+  (instance_variables)
+  (method_definition)
+  (block_literal)
+  (array_literal)
+  (dictionary_literal)
+  (try_statement)
+  (catch_clause)
+  (finally_clause)
+] @fold

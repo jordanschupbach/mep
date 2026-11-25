@@ -28,6 +28,7 @@
 #include <memory>
 #include <set>
 
+#include "m_dialect.h"
 #include "octave_format.h"
 #include "octave_lsp_vocab.h"
 #include "octave_parse.h"
@@ -578,6 +579,8 @@ std::string OctaveLspOctaveCheck(const std::string &text, const std::string &pat
 
 std::vector<OctaveLspDiagnostic> OctaveLspDiagnostics(const OctaveLspDocument &doc) {
     std::vector<OctaveLspDiagnostic> out;
+    // A .m that reads as Objective-C (m_dialect.h) is mep-objc-lsp's: none of Octave's.
+    if (std::strcmp(MDialect(doc.text), "objc") == 0) return out;
     const ParseResult &p = doc.parse;
     if (!p.ok()) {
         OctaveLspDiagnostic d;
@@ -1187,6 +1190,12 @@ const CachedFile *Cached(const std::string &path) {
     e.mtime = mtime;
     e.file.lines = ReadLines(path, &ok);
     if (!ok) return nullptr;
+    // An Objective-C .m (m_dialect.h) is not an Octave function or class: skipped.
+    {
+        std::string head;
+        for (size_t i = 0; i < e.file.lines.size() && head.size() < 16384; i++) head += e.file.lines[i] + "\n";
+        if (std::strcmp(MDialect(head), "objc") == 0) return nullptr;
+    }
     e.file.doc = OctaveLspAnalyze(e.file.lines, path);
     e.file.outline = OutlineOf(*e.file.doc);
     return &(cache[path] = std::move(e)).file;

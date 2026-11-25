@@ -1,0 +1,20 @@
+{
+  "grammars": [
+    {
+      "name": "objc",
+      "camelcase": "Objc",
+      "scope": "source.objc",
+      "path": ".",
+      "file-types": ["m", "mm", "h"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "3.0.2",
+    "license": "MIT",
+    "description": "Objective-C, mep's own copy of tree-sitter-objc 3.0.2 (MIT), built on tree-sitter-c 0.23.4 (MIT)",
+    "links": {
+      "repository": "https://github.com/jordanschupbach/mep"
+    }
+  }
+}

@@ -39,6 +39,7 @@
 #include "swift_format.h"
 #include "pascal_format.h"
 #include "pl_dialect.h"
+#include "m_dialect.h"
 #include "ocaml_format.h"
 #include "apl_format.h"
 #include "ruby_format.h"
@@ -841,8 +842,8 @@ int l_format_tcl(lua_State *L) {
 // mep's own Octave formatter (octave_format.h): MISS_HIT's mh_style
 // layout, the builtin behind `gf` in a .m buffer. From the
 // mep.format_languages entry: `indent` (columns, mh_style's tab_width) and
-// `semicolons` (true: end every statement with ';' as mh_style does). On
-// failure it returns nil, the reason and the 1-based line.
+// `semicolons` (true: end every statement with ';' as mh_style does). A .m
+// that reads as Objective-C (m_dialect.h) is refused. On failure it returns nil, the reason and the 1-based line.
 /**
  * @brief Implements mep.format_octave(text, width?, spec?).
  * @param L Lua state; arg 1 the text, arg 2 the column width, arg 3 the format_languages entry.
@@ -866,6 +867,12 @@ int l_format_octave(lua_State *L) {
         lua_getfield(L, 3, "semicolons");
         opt.add_semicolons = lua_toboolean(L, -1) != 0;
         lua_pop(L, 1);
+    }
+    if (std::string_view(MDialect(std::string_view(src, len))) != "octave") {
+        lua_pushnil(L);
+        lua_pushliteral(L, "this file reads as Objective-C, not Octave: not formatted");
+        lua_pushnil(L);
+        return 3;
     }
     const octavefmt::Result r = octavefmt::Format(std::string_view(src, len), opt);
     if (!r.ok) {
@@ -1588,6 +1595,41 @@ int l_pl_dialect(lua_State *L) {
     size_t len = 0;
     const char *src = luaL_checklstring(L, 1, &len);
     lua_pushstring(L, PlDialect(std::string_view(src, len)));
+    return 1;
+}
+
+// mep.m_dialect(text) -> "octave" or "objc"
+//
+// The language of a .m file's text (m_dialect.h): Octave unless it clearly
+// reads as Objective-C. mep.buffer_m_dialect (main.cpp) asks it for the
+// grammar, the LSP attach, gf and the Run button.
+/**
+ * @brief Implements mep.m_dialect(text).
+ * @param L Lua state; arg 1 the text.
+ * @return 1: the dialect name.
+ */
+int l_m_dialect(lua_State *L) {
+    size_t len = 0;
+    const char *src = luaL_checklstring(L, 1, &len);
+    lua_pushstring(L, MDialect(std::string_view(src, len)));
+    return 1;
+}
+
+// mep.objc_header(text) -> boolean
+//
+// Whether a .h file's text reads as an Objective-C header (m_dialect.h's
+// ObjcHeader: an @interface/@protocol/@class line, NS_ASSUME_NONNULL_BEGIN,
+// an #import of Foundation and the like). Conservative: C and C++ headers
+// answer false.
+/**
+ * @brief Implements mep.objc_header(text).
+ * @param L Lua state; arg 1 the text.
+ * @return 1: whether the text reads as an Objective-C header.
+ */
+int l_objc_header(lua_State *L) {
+    size_t len = 0;
+    const char *src = luaL_checklstring(L, 1, &len);
+    lua_pushboolean(L, ObjcHeader(std::string_view(src, len)) ? 1 : 0);
     return 1;
 }
 
@@ -18745,6 +18787,8 @@ const luaL_Reg kMepFuncs[] = {
     {"format_swift", l_format_swift},
     {"format_pascal", l_format_pascal},
     {"pl_dialect", l_pl_dialect},
+    {"m_dialect", l_m_dialect},
+    {"objc_header", l_objc_header},
     {"format_ocaml", l_format_ocaml},
     {"format_apl", l_format_apl},
     {"format_ruby", l_format_ruby},

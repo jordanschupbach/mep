@@ -23,3 +23,14 @@ by the reference zstd 1.5.7 CLI with the options in each file name
 pascal/ -- written for mep-pascal-lsp-test: a datamunge-shaped binding
 (binding/datamunge.pas: classes over TNativeObject with `///` XML doc
 comments) and a program using it (example.pas).
+
+ada/ -- written for mep-ada-lsp-test: a datamunge-shaped package (mini.ads:
+a tagged handle type with primitive operations and GNATdoc comments, an
+Ada.Containers.Vectors instance, a nested package; its body mini.adb) and a
+program using it (example.adb). All three compile with GNAT.
+
+prolog/ -- written for mep-prolog-lsp-test: a datamunge-shaped module
+(binding/datamunge.pl: exports with PlDoc `%!` mode lines, a predicate
+documented at two arities, meta_predicate declarations), a small library
+(lib/util.pl: a predicate and a grammar rule) and a program loading both
+(example.pl). swipl loads example.pl without warnings.

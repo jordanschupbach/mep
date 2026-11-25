@@ -1,0 +1,4 @@
+name: mini
+description: A datamunge-shaped fixture for mep-dart-lsp's tests.
+environment:
+  sdk: ^3.0.0

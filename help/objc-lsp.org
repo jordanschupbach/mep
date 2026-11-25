@@ -1,0 +1,233 @@
+#+TITLE: The Objective-C language server
+#+HTML_HEAD: <meta name="help-section" content="Code">
+#+HTML_HEAD: <meta name="help-order" content="14">
+#+HTML_HEAD: <link rel="stylesheet" href="help.css">
+
+* What it is
+
+Objective-C files get a language server of their own, =mep-objc-lsp=,
+built and shipped with mep. Open a =.m= or =.mm= file, or an Objective-C
+=.h= header, and it attaches by itself. Completion, hover, navigation and
+the outline need nothing installed; with =clang-format= on =PATH= it also
+formats, and with =MEP_OBJC_LINT=1= it runs clang's syntax check.
+
+It reads documentation the way Doxygen and HeaderDoc do: the =///= lines
+or the =/** */= block right above a declaration (or a trailing =///<=
+after an enum constant, property or instance variable), shown as
+Markdown -- =@param= and =@throws= become lists, =@return= a line,
+=@see= links, =@code= ... =@endcode= a code block. That fits libraries
+whose Objective-C side is generated with the C++ documentation carried
+along, such as datamunge's Rosetta-generated binding (its 37,000-line
+=DM.h= and 36,000-line =DM.m= are indexed in about 40 milliseconds).
+
+To use =clangd= instead of mep's server:
+
+#+begin_src lua
+mep.lsp_servers.clangd.filetypes = {'m', 'mm'}
+mep.lsp_servers.objc_ls.filetypes = {}
+#+end_src
+
+* Which files are Objective-C
+
+=.m= is Octave's (MATLAB's) extension as well, and =.h= is C's and C++'s.
+mep decides by the text, the same way for highlighting, folding, the
+outline, the language server, the formatter, comment toggling and the run
+button:
+
+- a =.mm= file is always Objective-C (Objective-C++);
+- a =.m= file is Objective-C when a line outside a comment is an
+  =#import= or =#include= of a =<...>= or ="..."= header, an
+  =@interface=, =@implementation=, =@protocol=, =@class=, =@end=,
+  =@property=, =@autoreleasepool= or =@import=, an
+  =NS_ASSUME_NONNULL_BEGIN=, or a method line such as =- (void)run=. None
+  of those is Octave, so every other =.m= file stays Octave's (see
+  [[file:octave-lsp.html][The Octave language server]]);
+- an =.h= file is an Objective-C header only on clear evidence: an
+  =@interface=, =@protocol=, =@class=, =@end=, =@property= or =@import=
+  line, =NS_ASSUME_NONNULL_BEGIN=, or an =#import= of =Foundation/=,
+  =Cocoa/=, =AppKit/=, =UIKit/=, =objc/= or =CoreFoundation/= headers or
+  of a quoted =.h= header. A C or C++ header (MSVC's =#import "lib.tlb"=
+  included) is left to the C++ server and C highlighting.
+
+The first 16 KB of a =.m= file and 32 KB of an =.h= file are read.
+
+* Where it looks for code
+
+Beyond the file itself, the server reads the declarations of
+
+- the headers the file =#import=s or =#include=s -- found beside the file,
+  in the directories of =MEP_OBJC_PATH=, or as an indexed file of that
+  name -- and theirs in turn, four levels deep; a =Foo.m= also reads the
+  =Foo.h= beside it;
+- a Foundation and C library vocabulary it knows by heart: =NSObject= and
+  its protocol, =NSString=, =NSMutableString=, =NSArray=,
+  =NSMutableArray=, =NSDictionary=, =NSMutableDictionary=, =NSSet=,
+  =NSNumber=, =NSData=, =NSError=, =NSException=, =NSDate=, =NSNull=,
+  =NSProcessInfo=, =NSFileManager=, =NSCharacterSet=, =BOOL=,
+  =NSInteger=, =NSRange=, =NSLog= and a few C functions (=printf=,
+  =malloc=, =strlen= ...). The system's own Foundation headers are not
+  read;
+- every Objective-C file (=.m=, =.mm= and =.h= as above) under the
+  workspace folder(s) the editor opens it with (=build/=, =obj/=,
+  =DerivedData/=, =Pods/=, CMake build trees, symlinked and dot
+  directories are skipped, and the walk stops after two seconds), and
+- every entry of =MEP_OBJC_PATH= -- a colon-separated list of directories
+  (scanned the same way) or single files (any =.h= named there is read),
+  read first. Point it at a binding's directory (datamunge's is
+  =src/datamungeobjc/objc=, or the installed =build/objc/prefix/include/DM=).
+
+A saved file is read again. One file reached under two names (a symlinked
+checkout) is indexed once.
+
+* What it reports
+
+| Code           | Severity       | What it means                                              |
+|----------------+----------------+------------------------------------------------------------|
+| =syntax-error= | error          | the file does not parse there (=syntax error near `...`=)  |
+| =missing=      | error          | a token the grammar needs is missing (a =;=, a =]= ...)      |
+| =clang=        | error, warning | clang's own verdict (=use of undeclared identifier 'x'= ...) |
+
+Syntax errors come from the tree-sitter-objc grammar that highlights the
+file. It reads unpreprocessed code, so a header leaning on attribute
+macros it cannot know (GNUstep's own =GS_EXPORT_CLASS=, for one) may show
+errors that are not there; datamunge's binding and examples parse clean.
+
+With =MEP_OBJC_LINT=1= and clang found (=MEP_OBJC_CLANG=, else =clang= on
+=PATH=), =clang -fsyntax-only= checks the buffer's text on open and save,
+with the runtime flags (=gnustep-config --objc-flags= when it is on
+=PATH=, else the GNUstep 2.0 runtime's; on macOS =-fobjc-arc=), =-I= for
+the file's directory and each =MEP_OBJC_PATH= directory, then
+=MEP_OBJC_LINT_FLAGS= (=-fobjc-arc=, more =-I= ...). Its diagnostics in
+the file itself then replace tree-sitter's. It is off by default: it
+needs the Foundation headers on clang's include path (a Nix shell's
+clang wrapper has them; a bare clang does not) and the project's flags,
+and without them its verdicts are mostly about missing headers. It takes
+a few dozen milliseconds on a small file.
+
+* What else it does
+
+- *Completion* in a message: after =[receiver = it offers the
+  receiver's methods -- the class methods when the receiver is a class
+  (=[DMDataFrame =), the instance methods otherwise -- and its
+  properties, each labelled with its whole selector
+  (=addNumericColumn:values:validMask:=) and inserting its first part
+  (=addNumericColumn:=). After an argument, the next keyword of the
+  selectors that continue what is written (=[df addNumericColumn:@"x" =
+  offers =values:=). After =.=, the properties, the getters and a
+  struct's fields; after =->=, the instance variables. The receiver's
+  class comes from declarations: locals and parameters (an =id= or
+  =__auto_type= local by its initializer), instance variables and
+  properties, =self= and =super= (class methods inside a =+= method),
+  casts, literals (=@"..."= is an =NSString=, =@[]= an =NSArray=, =@{}=
+  an =NSDictionary=, =@(...)= and =@42= an =NSNumber=), message results
+  (=instancetype=, and =alloc=, =new= and =init...= keep the receiver's
+  class) and the element type of a generic collection
+  (=NSArray<DMDataFrame *>= gives =DMDataFrame= for =a[0]=,
+  =a.firstObject= or =[a objectAtIndex:0]=). Members include the
+  superclass chain, categories, class extensions and adopted protocols;
+  an unknown class still answers =NSObject='s. With an =id= receiver,
+  every method with the typed prefix. After =@=, the =@= keywords; after
+  =#=, the preprocessor directives. Elsewhere, the locals in scope, the
+  enclosing class's instance variables, the declarations of the file, its
+  headers, the index and the vocabulary, and keywords.
+- *Hover* shows the declaration as written, the class (and category) it
+  belongs to, its documentation and where it is declared. On a method in
+  an =@implementation=, the documented declaration of the =@interface=.
+  Over a local or parameter, its declared type.
+- *Signature help* inside a message shows the method whose selector
+  continues what is written, each keyword part a parameter and the
+  current one highlighted; inside a C function call's parentheses, the
+  function's parameters.
+- *Go to definition* jumps to a class's =@interface= (then its
+  =@implementation= and categories), a method's declaration and
+  implementation (from either one to both), a property, instance
+  variable, C function, enum constant, struct, typedef, macro or global,
+  in the file or any indexed or imported file, or to a local's
+  declaration.
+- *Find references* and *highlight*, in the file: a local's uses in its
+  scope; a selector part in the messages that resolve to the same method
+  and in its declarations; other names, by name where they mean the same
+  declaration. *Rename* renames those, refuses a name that is not an
+  identifier or is reserved, and leaves keywords and the Foundation
+  vocabulary alone.
+- *Outline*: classes, categories and protocols with their properties,
+  instance variables and methods (=-initWithName:sides:=,
+  =+unitSquare=), C functions, structs, enums with their constants,
+  typedefs and globals. *Folding* of =@interface= / =@implementation= /
+  =@protocol= sections, bodies and blocks, brackets spanning lines,
+  comment runs and the =#import= lines at the top.
+- *Formatting* through =clang-format= (=MEP_CLANG_FORMAT=, else
+  =clang-format= on =PATH=), with =--assume-filename= set to the file, so
+  the project's =.clang-format= applies and a header is read as
+  Objective-C. Without clang-format there is no formatting. =gf= uses it
+  too.
+
+* From the command line
+
+#+begin_src sh
+mep-objc-lsp --lint FILE...
+#+end_src
+
+prints every diagnostic as =path:line:col: severity: message [code]= --
+1-based line and column, then the severity, the message and the code
+(with =MEP_OBJC_LINT=1=, clang's verdict replaces tree-sitter's). It exits
+1 if anything printed is an error or a warning, 2 if a file could not be
+read, and 0 otherwise. With no arguments, =mep-objc-lsp= is the language
+server on stdio.
+
+#+begin_src sh
+MEP_OBJC_PATH=src/datamungeobjc/objc mep-objc-lsp --doc 'DMDataFrame initWithValues:names:'
+#+end_src
+
+prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. A class or protocol (=DMDataFrame=, whose page
+lists its members), a function, enum constant, typedef or macro
+(=NSLog=), a member as =Class.member= (=DMDataFrame.nrows=),
+=Class selector= or =-[Class selector]= / =+[Class selector]=, or a bare
+selector (=sortBy:ascending:=). The files given (=FILE= or =--file
+FILE=, with the headers they import) are searched first, then the
+Objective-C files under =--dir= (default: the current directory) and
+=MEP_OBJC_PATH=.
+
+| Also                       | Does                                                                  |
+|----------------------------+-----------------------------------------------------------------------|
+| =--outline FILE=           | prints the file's declarations: depth, kind, name, line, signature, summary |
+| =--format FILE...=         | prints the files through clang-format                                 |
+| =--run FILE [ARGS...]=     | compiles FILE with clang (below) and runs it                          |
+| =--run-command FILE=       | prints the command =--run= uses                                       |
+
+=--run= compiles with =MEP_OBJC_CLANG= or =clang=, the runtime flags and
+libraries (=gnustep-config --objc-flags --base-libs= when it is on
+=PATH=, else =-fobjc-runtime=gnustep-2.0 -fblocks -fobjc-exceptions
+-lgnustep-base -lobjc=; =-fobjc-arc -framework Foundation= on macOS),
+=-I= for the file's directory and =MEP_OBJC_PATH=, then =MEP_OBJC_FLAGS=
+(a binding's =-L DIR -lDM -Wl,-rpath,DIR=), into a directory of its own
+under =$XDG_CACHE_HOME/mep/objc=.
+
+* Running and code blocks
+
+The run button builds an Objective-C =.m= or =.mm= file with =clang=
+(=cc= on macOS, with =-framework Foundation=). On Linux it adds GNUstep's
+flags unless the Setup flags already choose a runtime
+(=-fobjc-runtime=...=): =gnustep-config='s =--objc-flags= and
+=--base-libs= when it is on =PATH= (without its =-MMD -MP=, plus
+=-lgnustep-base=, which nixpkgs' gnustep-config leaves out), else
+=-fobjc-runtime=gnustep-2.0 -fblocks -fobjc-exceptions -lobjc
+-lgnustep-base=. The include and library directories are left to the
+compiler: in a Nix shell with =gnustep-base= (datamunge's =nix develop
+.#objc=), clang's wrapper supplies them. A binding is reached through
+the Setup flags, e.g. =-fobjc-arc -I PREFIX/include/DM -L PREFIX/lib -lDM
+-Wl,-rpath,PREFIX/lib= for datamunge's =build/objc/prefix=. A =.m= file
+that reads as Octave runs with Octave.
+
+An =objc= (or =objective-c=, =objectivec=) code block in an org or mepml
+document is compiled with clang the same way and run; bare statements
+are wrapped in =main= with an =@autoreleasepool=, its =@interface= /
+=@implementation= sections kept ahead, unless the block defines =main=
+itself. See [[file:org-babel.html][Code blocks]].
+
+* See also
+
+- [[file:lsp.html][Language servers]] -- the keys, the diagnostics popup, and the other servers.
+- [[file:org-babel.html][Code blocks]] -- running =objc= blocks.
+- [[file:octave-lsp.html][The Octave language server]] -- the other =.m= language.

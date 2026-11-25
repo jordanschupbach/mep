@@ -11,6 +11,13 @@ attaches by itself -- nothing to install, and nothing in the file is ever
 run. It knows Octave 11: its 1,763 built-in and library functions, each with
 the usage lines from Octave's own help.
 
+=.m= is Objective-C's extension too. A =.m= file that reads as
+Objective-C -- an =#import= or =#include= line, an =@interface=,
+=@implementation= or =@autoreleasepool=, a method line such as
+=- (void)run= -- is highlighted and served as Objective-C instead (see
+[[file:objc-lsp.html][The Objective-C language server]]); every other =.m= file is Octave's.
+This server skips such files in its workspace lookups.
+
 The same binary is a command-line linter; see /Linting from the command line/ below.
 
 * The same errors as Octave

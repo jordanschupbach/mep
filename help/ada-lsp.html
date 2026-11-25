@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Ada language server</title>
+<style>body{max-width:48em;margin:2em auto;padding:0 1em;background:#fff;font-family:sans-serif;line-height:1.5;color:#222}pre{background:#f2f2f2;padding:0.6em;overflow:auto;border-radius:3px}code{background:#f2f2f2;padding:0.1em 0.3em;border-radius:3px}img{max-width:100%}h1,h2,h3{line-height:1.25}table{border-collapse:collapse;margin:1.2em 0;width:100%}th{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top;background:#f6f8fa;font-weight:600}td{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top}.org-code-block{margin:1.2em 0;border-top:1px solid #d0d7de;border-right:1px solid #d0d7de;border-bottom:1px solid #d0d7de;border-left:4px solid #6b8afd;border-radius:4px;overflow:hidden;background:#fff;color:#24292e;font-size:0.95em}.org-code-header{display:flex;justify-content:space-between;align-items:center;gap:0.6em;padding:0.35em 0.8em;background:#f6f8fa;border-bottom:1px solid #d0d7de;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.8em;color:#57606a}.org-code-lang{text-transform:lowercase;letter-spacing:0.02em}.org-code-copy{background:#eaeef2;color:#24292e;border:none;border-radius:3px;padding:0.2em 0.7em;font-size:0.85em;cursor:pointer;font-family:inherit}.org-code-copy:hover{background:#d0d7de}.org-code-pre{margin:0;padding:0.8em 1em;background:#fff;border-radius:0;overflow:auto}.org-code-body{background:#fff;padding:0;border-radius:0;color:#24292e;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.9em;line-height:1.5}.tok-comment{color:#6b7280;font-style:italic}.tok-green{color:#1a7f37}.tok-cyan{color:#0b7285}.tok-purple{color:#8250df}.tok-blue{color:#0550ae}.tok-orange{color:#953800}.tok-red{color:#cf222e}.tok-yellow{color:#9a6700}.hl-red{color:#cf222e;font-weight:bold}.hl-orange{color:#953800;font-weight:bold}.hl-yellow{color:#9a6700;font-weight:bold}.hl-green{color:#1a7f37;font-weight:bold}.hl-cyan{color:#0b7285;font-weight:bold}.hl-blue{color:#0550ae;font-weight:bold}.hl-purple{color:#8250df;font-weight:bold}</style>
+<script>function mepCopyCode(btn){var block=btn.closest(".org-code-block");var code=block&&block.querySelector("code");if(!code)return;var text=code.innerText;var restore=function(){setTimeout(function(){btn.textContent="Copy";},1200);};btn.textContent="Copied!";if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(restore,restore);}else{var ta=document.createElement("textarea");ta.value=text;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy");}catch(e){}document.body.removeChild(ta);restore();}}</script>
+<meta name="help-section" content="Code">
+<meta name="help-order" content="14">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<h1>The Ada language server</h1>
+<h1>What it is</h1>
+<p>Ada files get a language server of their own, <code>mep-ada-lsp</code>, built and
+shipped with mep. Open a <code>.adb</code>, <code>.ads</code> or <code>.ada</code> file and it attaches by
+itself. Completion, hover, navigation and the outline need nothing
+installed; with GNAT on <code>PATH</code> it also runs GNAT's syntax check for you.</p>
+<p>It parses with the tree-sitter-ada grammar that highlights Ada files and
+reads documentation the way GNATdoc does: the <code>--</code> comment lines right
+after a declaration (else the block just above it, when a blank line
+separates that from the previous declaration; for a package, the lines
+after its <code>is</code>), shown as Markdown -- <code>@param</code>, <code>@return</code> and <code>@exception</code>
+become lists, lines indented past the comment's margin become code
+blocks. That fits libraries whose Ada side is generated with the C++
+documentation carried along, such as datamunge's Rosetta-generated
+binding (its 39,000-line <code>datamunge.ads</code> and 61,000-line body are indexed
+in about 60 milliseconds).</p>
+<p>Ada is case-insensitive, and so is every lookup: <code>data_frame.nrows</code> finds
+<code>Data_Frame.Nrows</code>.</p>
+<p>AdaCore's <code>ada_language_server</code> is not registered; to use it instead of
+mep's:</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">lua</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="lua"><span class="tok-cyan">mep</span>.lsp_servers.als = <span class="tok-blue">{</span>cmd = <span class="tok-blue">{</span><span class="tok-green">'ada_language_server'</span><span class="tok-blue">}</span>, filetypes = <span class="tok-blue">{</span><span class="tok-green">'adb'</span>, <span class="tok-green">'ads'</span>, <span class="tok-green">'ada'</span><span class="tok-blue">}</span><span class="tok-blue">}</span>
+<span class="tok-cyan">mep</span>.lsp_servers.ada_ls.filetypes = <span class="tok-blue">{</span><span class="tok-blue">}</span></code></pre></div>
+<h1>Where it looks for code</h1>
+<p>Beyond the file itself, the server reads the declarations of</p>
+<ul>
+<li>the predefined library it knows by heart: <code>Standard</code> (<code>Integer</code>, <code>Long_Float</code>, <code>String</code>, the predefined exceptions ...), <code>ASCII</code> and a part of <code>Ada.*</code> -- <code>Text_IO</code>, <code>Integer_Text_IO</code>, <code>Float_Text_IO</code>, <code>Long_Float_Text_IO</code>, <code>Strings.Fixed</code> and <code>Strings.Unbounded</code>, <code>Characters.Handling</code>, <code>Numerics</code> and its elementary functions, <code>Numerics.Float_Random</code>, <code>Command_Line</code>, <code>Exceptions</code>, <code>Calendar</code>, <code>Finalization</code>, <code>Containers.Vectors</code> and <code>Indefinite_Vectors</code>, <code>Unchecked_Deallocation</code> -- and <code>Interfaces</code>'s integer types;</li>
+<li>every <code>.ads</code>, <code>.adb</code> and <code>.ada</code> file under the workspace folder(s) the editor opens it with (<code>build/</code>, <code>obj/</code>, <code>lib/</code>, <code>bin/</code>, <code>alire/</code>, CMake build trees, symlinked and dot directories are skipped, and the walk stops after two seconds), and</li>
+<li>every entry of <code>MEP_ADA_PATH</code> -- a colon-separated list of directories (scanned the same way) or single files, read first. Point it at a binding's source directory (datamunge's is <code>src/datamungeada/ada</code>).</li>
+</ul>
+<p>A saved file is read again. One file reached under two names (a symlinked
+checkout) is indexed once. A package's private part is visible only from
+its own files, its body and its child units.</p>
+<h1>What it reports</h1>
+<table>
+<tr><th>Code</th><th>Severity</th><th>What it means</th></tr>
+<tr><td><code>syntax-error</code></td><td>error</td><td>the file does not parse there (<code>syntax error near `...`</code>)</td></tr>
+<tr><td><code>missing</code></td><td>error</td><td>a token the grammar needs is missing (a <code>;</code>, an <code>end</code> ...)</td></tr>
+<tr><td><code>gnat</code></td><td>error, warning</td><td>GNAT's own syntax check (<code>gnat: missing operand</code>, ...)</td></tr>
+</table>
+<p>When a GNAT toolchain is found -- <code>MEP_GNAT_GCC</code> naming a <code>gcc</code> with Ada
+support, else the <code>gcc</code> beside a <code>gnatmake</code> on <code>PATH</code> (the plain <code>gcc</code> of
+a C toolchain has no Ada front end) -- <code>gcc -c -gnats -gnat2022</code> checks
+the buffer's text on open and save. It checks syntax only (no =with=ed
+unit is read, so it needs no project setup) and takes a few milliseconds
+even on a 40,000-line spec; the text is written under the file's own name
+to a temporary directory that is removed afterwards. Its diagnostics then
+replace tree-sitter's. While the buffer is being edited, tree-sitter's
+syntax errors stand. <code>MEP_ADA_LINT=0</code> turns GNAT off. On by default
+because it is that cheap and is the compiler's own verdict.</p>
+<p>There are no semantic diagnostics (undefined names, type errors): those
+need a full compile with the project's paths.</p>
+<h1>What else it does</h1>
+<ul>
+<li><b>Completion</b> after <code>.</code> offers what the prefix has: a package's declarations (<code>Datamunge.</code>, <code>Ada.Text_IO.</code>, through package renamings and generic instances such as a binding's <code>Long_Float_Vectors</code>); a record's components; and for a tagged type also its primitive operations -- the subprograms of its package whose first parameter is of the type, its ='Class= or an access to it -- callable as =Obj.Op (...)=, the parent type's included. The prefix's type comes from declarations: objects, components and parameters, function results (overloads ranked by argument count and the first argument's type), conversions <code>T (X)</code>, qualified expressions <code>T'(X)</code>, array indexing, <code>.all</code>, and access types (=Data_Frame is access all Data_Frame_Record'Class=) dereferenced implicitly. After a tick (=X'=), the attributes. Elsewhere, the locals in scope, the file's declarations, those of every indexed file and of the predefined library once something is typed, and keywords. Nothing is offered inside a string or a comment.</li>
+<li><b>Hover</b> shows the declaration as written, the package or type it belongs to and its GNATdoc comment; on a subprogram body, the spec's comment (where GNATdoc keeps it). Over a local or parameter, its declared type; over an attribute, what it gives.</li>
+<li><b>Signature help</b> inside a call's parentheses shows the parameters (with modes and defaults), the current one -- a named association <code>Name =&gt;</code> picks its own -- and the doc. In <code>Obj.Op (</code> the first parameter, the object, is left out.</li>
+<li><b>Go to definition</b> jumps to a package, type, subprogram, object or component in the file or any indexed file, or to a local's declaration. On a declaration it jumps to its other half: a spec's subprogram, package, task or protected unit to its body in the <code>.adb</code>, and a body back to its spec (overloads paired by parameter profile).</li>
+<li><b>Find references</b> and <b>highlight</b>: a local's uses in its subprogram; other names, by name (any case) in the file. <b>Rename</b> renames those, refuses a name that is not an Ada identifier or is a reserved word, and does not rename names declared outside the file.</li>
+<li><b>Outline</b>: packages, types (records with their components, enumerations with their literals), subtypes, subprograms, entries, tasks, protected units, objects, constants and exceptions, nested as declared. <b>Folding</b> of packages, subprograms, types, blocks, <code>if</code>, <code>case</code> and loops, aggregates and parameter lists, comment runs and the context clauses at the top.</li>
+<li><b>Formatting</b>: none. <code>gnatpp</code> is not generally installed, and an indenter that is safe on every Ada construct was not worth the risk.</li>
+</ul>
+<h1>From the command line</h1>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-ada-lsp</span> <span class="tok-red">--lint</span> FILE...</code></pre></div>
+<p>prints every diagnostic as <code>path:line:col: severity: message [code]</code> --
+1-based line and column, then the severity, the message and the code
+(with GNAT found, its verdict replaces tree-sitter's). It exits 1 if
+anything printed is an error or a warning, 2 if a file could not be read,
+and 0 otherwise. With no arguments, <code>mep-ada-lsp</code> is the language server
+on stdio.</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh">MEP_ADA_PATH=src/datamungeada/ada <span class="tok-blue">mep-ada-lsp</span> <span class="tok-red">--doc</span> Data_Frame_Record.Nrows</code></pre></div>
+<p>prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. <code>Pkg.Name</code> is a package's declaration
+(<code>Datamunge.Data.Iris</code>, <code>Ada.Text_IO.Put_Line</code>), <code>Type.Name</code> a type's
+component or primitive operation (<code>Data_Frame.Nrows</code> works through the
+access type), a bare name any declaration of it, in any case;
+<code>df.nrows</code> looks <code>Nrows</code> up in the type the local <code>df</code> has in <code>FILE</code>. The
+files given (<code>FILE</code> or <code>--file FILE</code>) are searched first, then the Ada
+files under <code>--dir</code> (default: the current directory) and <code>MEP_ADA_PATH</code>.
+A package's or type's page lists its members.</p>
+<table>
+<tr><th>Also</th><th>Prints</th></tr>
+<tr><td><code>--outline FILE</code></td><td>the file's declarations: depth, kind, name, line, signature, summary</td></tr>
+</table>
+<h1>Running and code blocks</h1>
+<p>The run button builds a <code>.adb</code> file with <code>gnatmake -q -gnat2022</code>, its
+objects in a directory of their own beside the temporary executable, and
+runs it (a <code>-- CMD:</code> line in the file overrides it, as datamunge's
+examples do). The Setup flags may end in a <code>-cargs</code>, <code>-bargs</code> or <code>-largs</code>
+section, so a binding is reached with
+<code>-aI DIR -aO DIR -largs -L LIBDIR -Wl,-rpath,LIBDIR</code>. GNAT wants a main
+unit's file named after it (<code>procedure Hello</code> in <code>hello.adb</code>); a
+mismatch is only a warning for the main unit.</p>
+<p>An <code>ada</code> code block in an org or mepml document is compiled with GNAT:
+<code>gnatchop</code> splits it into properly named files in a temporary directory
+(removed afterwards) and <code>gnatmake</code> builds the last body. Bare statements
+are wrapped in <code>procedure Main</code> unless the block is made of compilation
+units only (<code>:main no</code> turns the wrapping off). See <a href="org-babel.html">Code blocks</a>.</p>
+<h1>See also</h1>
+<ul>
+<li><a href="lsp.html">Language servers</a> -- the keys, the diagnostics popup, and the other servers.</li>
+<li><a href="org-babel.html">Code blocks</a> -- running <code>ada</code> blocks.</li>
+</ul>
+</body>
+</html>

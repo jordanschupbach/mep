@@ -1,0 +1,145 @@
+#+TITLE: The Dart language server
+#+HTML_HEAD: <meta name="help-section" content="Code">
+#+HTML_HEAD: <meta name="help-order" content="14">
+#+HTML_HEAD: <link rel="stylesheet" href="help.css">
+
+* What it is
+
+Dart files get a language server of their own, =mep-dart-lsp=, built and
+shipped with mep. Open a =.dart= file and it attaches by itself. Completion,
+hover, navigation and the outline need nothing installed; with the Dart SDK
+on =PATH= it also runs =dart analyze= and =dart format= for you.
+
+It parses with the tree-sitter-dart grammar that highlights =.dart= files
+and reads documentation the way Dart libraries write it: the =///= lines
+or =/** ... */= block above a declaration (dartdoc's Markdown), shown as
+Markdown with =[Name]= references as code. That fits libraries whose Dart
+side is generated with the C++ documentation carried along, such as
+datamunge's Rosetta-generated binding (its 39,000-line =datamunge.dart= is
+indexed in a few tens of milliseconds).
+
+The Dart SDK's own server (=dart language-server=) is not registered; to
+use it instead of mep's:
+
+#+begin_src lua
+mep.lsp_servers.dartls = {cmd = {'dart', 'language-server', '--protocol=lsp'}, filetypes = {'dart'}}
+mep.lsp_servers.dart_ls.filetypes = {}
+#+end_src
+
+* Where it looks for code
+
+Beyond the file itself, the server reads the declarations of
+
+- the libraries the file imports: =package:= URIs through the nearest
+  =.dart_tool/package_config.json= above the file (the one =dart pub get=
+  writes; without it, =pubspec.yaml='s own package and its =path:=
+  dependencies), relative URIs, and =dart:= libraries from the SDK next to
+  the =dart= executable (=MEP_DART_SDK= names another SDK). =dart:core= is
+  always read. A library comes with its =part= files and what it
+  =export=s;
+- every =.dart= file under the workspace folder(s) the editor opens it with
+  (=build/=, =node_modules/=, CMake build trees, symlinked and dot
+  directories -- =.dart_tool/= among them -- are skipped, and the walk stops
+  after two seconds), and
+- every entry of =MEP_DART_PATH= -- a colon-separated list of directories
+  (scanned the same way) or single files.
+
+A saved file is read again. One file reached under two names (a symlinked
+checkout) is indexed once. Members inherited from a class's superclass,
+mixins and interfaces, and those of extensions on it, are found.
+
+* What it reports
+
+| Code             | Severity                | What it means                                              |
+|------------------+-------------------------+------------------------------------------------------------|
+| =syntax-error=   | error                   | the file does not parse there (=syntax error near `...`=)  |
+| =missing=        | error                   | a token the grammar needs is missing (a =}=, a =)= ...)      |
+| /dart analyze's/ | error, warning, info    | =dart analyze='s own diagnostics (=undefined_function=, =unused_local_variable=, ...), on open and save |
+
+When =dart= is on =PATH= (or named by =MEP_DART=), =dart analyze= checks
+the file on open and save, as long as the buffer is what is on disk (it
+analyses the file in place, so the package's imports resolve; it takes
+well under a second). Its diagnostics then replace tree-sitter's (unused
+code comes with the "unnecessary" tag). While the buffer is being edited,
+tree-sitter's syntax errors stand. =MEP_DART_LINT=0= turns the analyzer
+off.
+
+* What else it does
+
+- *Completion* after =.=, =?.= and =..= offers the members of the
+  receiver's type: its own, its superclass's, mixins', interfaces' and
+  extensions' (instance members on a value; static members, named
+  constructors and enum values on a type name; a library's declarations
+  after an import prefix). The receiver's type comes from declarations:
+  =final x = T(...)=, =T.named(...)=, =T x=, =f()= / =T.make()= / =y.m()=
+  through the declared return, getter or field type (=!=, =?.=, =await=,
+  =as T=, =[i]= of a =List= or =Map=, =for (final x in xs)=), parameters,
+  =this= and literals. Elsewhere, the locals in scope, the members of the
+  enclosing class, the declarations of the imported libraries (of every
+  indexed file once something is typed) and keywords. Nothing is offered
+  inside a string or a comment, but =${...}= is code.
+- *Hover* shows the declaration as written, the type it belongs to and its
+  doc comment. Over a local or parameter, its type (=(local) DataFrame
+  sales=), worked out the same way.
+- *Signature help* inside a call's parentheses -- also =T(= and
+  =T.named(= for a constructor -- shows the parameters (positional,
+  =[optional]= and ={named}=), the current one -- a named argument picks
+  its own -- and the doc.
+- *Go to definition* jumps to a class, member, constructor or function in
+  the file, an imported library or any indexed file, or to a local's
+  declaration.
+- *Find references* and *highlight*: a local's uses in its scope; other
+  names, by name in the file. *Rename* renames those, and refuses a name
+  that is not a Dart identifier.
+- *Outline*: classes, mixins, enums and their values, extensions,
+  extension types, typedefs, functions, and members nested under their
+  type. *Folding* of every bracketed block, doc comments and runs of
+  =import= lines.
+- *Formatting* is =dart format= on the buffer, offered only when =dart= is
+  found, with the file's own package settings (language version, page
+  width). There is no range formatting, and no formatting without the SDK.
+
+* From the command line
+
+#+begin_src sh
+mep-dart-lsp --lint FILE...
+#+end_src
+
+prints every diagnostic as =path:line:col: severity: message [code]= --
+1-based line and column, then the severity, the message and the code (with
+=dart= on =PATH=, =dart analyze='s verdict on the file replaces
+tree-sitter's). It exits 1 if anything printed is an error or a warning, 2
+if a file could not be read, and 0 otherwise. With no arguments,
+=mep-dart-lsp= is the language server on stdio.
+
+#+begin_src sh
+mep-dart-lsp --doc DataFrame.select examples/dart/dataframe_ex.dart
+#+end_src
+
+prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. The name is matched against the end of each
+declaration's full name: =DataFrame=, =DataFrame.select=, =select= and
+=MonomialOrder.lex= all work; =df.select= looks =select= up in the type
+=df= has in =FILE=. The files given (=FILE= or =--file FILE=) and the
+libraries they import are searched first, then the =.dart= files under
+=--dir= (default: the current directory) and =MEP_DART_PATH=. A class's
+page lists its members.
+
+| Also             | Prints                                                               |
+|------------------+----------------------------------------------------------------------|
+| =--outline FILE= | the file's declarations: depth, kind, name, line, signature, summary |
+| =--format FILE...= | the files through =dart format= (needs =dart= on =PATH=)          |
+
+* Running and code blocks
+
+The run button runs a =.dart= file with =dart run FILE= (a =// CMD:= line
+at the top of the file overrides it). A =dart= code block in an org or
+mepml document runs on the Dart VM (=dart FILE=), with =package:= imports
+resolved through the =.dart_tool/package_config.json= above the
+document's directory; bare statements are wrapped in =void main()= unless
+the block declares its own =main= (see [[file:org-babel.html][Code blocks]]).
+
+* See also
+
+- [[file:lsp.html][Language servers]] -- the keys, the diagnostics popup, and the other servers.
+- [[file:org-babel.html][Code blocks]] -- running =dart= blocks.

@@ -1,0 +1,20 @@
+{
+  "grammars": [
+    {
+      "name": "prolog",
+      "camelcase": "Prolog",
+      "scope": "source.prolog",
+      "path": ".",
+      "file-types": ["pl", "pro", "prolog"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "3.0.2",
+    "license": "AGPL-3.0-or-later",
+    "description": "Prolog (ISO and SWI-Prolog), mep's own copy of tree-sitter-prolog 3.0.2 (AGPL-3.0-or-later)",
+    "links": {
+      "repository": "https://github.com/jordanschupbach/mep"
+    }
+  }
+}

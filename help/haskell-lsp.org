@@ -1,0 +1,158 @@
+#+TITLE: The Haskell language server
+#+HTML_HEAD: <meta name="help-section" content="Code">
+#+HTML_HEAD: <meta name="help-order" content="14">
+#+HTML_HEAD: <link rel="stylesheet" href="help.css">
+
+* What it is
+
+Haskell files get a language server of their own, =mep-haskell-lsp=, built
+and shipped with mep. Open a =.hs= file and it attaches by itself -- nothing
+to install, and no GHC is needed for anything but running programs.
+
+It parses with the tree-sitter-haskell grammar that highlights =.hs= files
+and reads documentation the way Haskell libraries write it: Haddock
+comments, =-- |= lines or a ={-| ... -}= block above a declaration and
+=-- ^= after a constructor, a record field or an argument of a type
+signature, shown as Markdown (=@code@=, ='identifier'=, =/emphasis/=,
+=__bold__=, =>>>= examples and bird-track code). That fits libraries whose
+Haskell side is generated with the C++ documentation carried along, such as
+datamunge's Rosetta-generated binding: its 60,000-line =Datamunge.hs= is
+indexed in a few tens of milliseconds.
+
+The Prelude and the common modules of GHC's own libraries (=Data.List=,
+=Data.Char=, =Data.Maybe=, =Data.IORef=, =Data.Map.Strict=, =Data.Set=,
+=Control.Monad=, =Control.Exception=, =System.IO=, =Text.Printf=,
+=Numeric=, =Data.ByteString= and a dozen more) are built in, with their
+types and Haddock, taken from GHC 9.10.
+
+=haskell-language-server= is registered as =hls= but claims no files; to
+use it instead of mep's server:
+
+#+begin_src lua
+mep.lsp_servers.hls.filetypes = {'hs'}
+mep.lsp_servers.haskell_ls.filetypes = {}
+#+end_src
+
+* Where it looks for code
+
+Beyond the file itself, the server indexes the declarations of
+
+- every =.hs= and =.hs-boot= file under the workspace folder(s) the editor
+  opens it with (=build/=, =dist-newstyle/=, =dist/=, =target/=, CMake build
+  trees, =node_modules/=, symlinked and dot directories such as
+  =.stack-work= are skipped, and the walk stops after two seconds), and
+- every entry of =MEP_HASKELL_PATH= -- a colon-separated list of
+  directories (scanned the same way) or single files. For datamunge that is
+  the binding's =src/datamungehaskell/haskell= directory.
+
+A saved file is read again.
+
+Names resolve through the file's imports, as GHC resolves them: =M.x= and
+=Alias.x= look in that module -- its own declarations and whatever its
+export list re-exports (=R.closeObject=, =module X=) -- and an unqualified
+name in the locals, the file's declarations, the unqualified imports (their
+=hiding= and import lists respected) and the Prelude (unless the file says
+=NoImplicitPrelude=).
+
+* What it reports
+
+| Code           | Severity | What it means                                              |
+|----------------+----------+------------------------------------------------------------|
+| =syntax-error= | error    | the file does not parse there (=syntax error near `...`=)  |
+| =missing=      | error    | something the grammar needs is missing (a bracket, a block) |
+
+Types, scopes and imports are the compiler's business. There is no
+compiler check either: GHC has no parse-only mode, and =ghc -fno-code=
+gives up at the first import it cannot find -- which, for a program using
+a package that is not installed where mep runs, is every import.
+
+* What else it does
+
+- *Completion* after =Module.= or an import alias (=DM.=, =M.=) offers that
+  module's names -- an indexed module's, re-exports included, or a library
+  module's -- and its sub-modules (=Data.= offers =Map=, =List=, ...).
+  After =value.= (=OverloadedRecordDot=) it offers record fields. On an
+  =import= line, module names. Elsewhere: the locals in scope (equation
+  arguments, =where= and =let= bindings, =<-= binds, lambda and =case=
+  patterns), the file's declarations, the names of every unqualified
+  import, the Prelude, keywords and the import aliases. Each name comes
+  with its type and its Haddock.
+- *Hover* shows the type signature (=name :: Type=), what a constructor,
+  field or method belongs to, the Haddock as Markdown, the =-- ^= comments
+  of the arguments and the result, and the module. On a qualifier or an
+  imported module's name, the module's header comment.
+- *Signature help* shows the function's type with the argument under the
+  cursor highlighted, counted by its position in the application
+  (=dataFrameSelect frame |= is the second argument), plus that argument's
+  =-- ^= comment. It also works for library functions.
+- *Go to definition* jumps to a declaration in any indexed file (to its
+  type signature, where the documentation is; from the signature to the
+  first equation), to a local's binding, and from an import to the module.
+- *Find references*, *highlight* and *rename*: document-wide, qualified
+  uses included; a local within its declaration. Only names declared in
+  the file can be renamed, and a constructor or type stays capitalised.
+- *Outline*: the module, data types and newtypes with their constructors
+  and record fields, type synonyms and families, classes with their
+  methods, instances, functions, foreign imports and pattern synonyms.
+  *Folding* of declarations, =do= blocks, =where= bindings, export and
+  import lists, and comment runs.
+
+There is no formatter: Haskell's layout makes a conservative re-indenter
+unsafe, so formatting is left to =ormolu= or =fourmolu= run from a shell.
+
+* Running programs
+
+The Run button (=<leader>rr=) compiles the file with =ghc= into a
+temporary directory and runs it. It compiles rather than using =runghc=
+because GHC's interpreter can only load packages built with dynamic
+libraries. For datamunge, whose GHC package is static and links a C++
+shared library, give Setup (right-click the button) the flags
+=datamunge='s own justfile uses:
+
+#+begin_src sh
+-package-db /path/to/datamunge/build/haskell/prefix/lib/haskell/package.db -optl-Wl,-rpath,/path/to/datamunge/build/haskell/prefix/lib
+#+end_src
+
+with the =ghc= that built that package first on =PATH= (datamunge's
+=nix develop .#haskell= shell).
+
+A =#+begin_src haskell= (or =hs=) block in an org or mepml file runs with
+=runghc=: the block is a whole program, or with =:main yes= bare =IO=
+statements that become the body of =main = do=. =:var= values become
+top-level bindings (so not together with =:main yes=, where they would land
+inside the =do= block).
+
+* From the command line
+
+#+begin_src sh
+mep-haskell-lsp --lint FILE...
+#+end_src
+
+prints every diagnostic as =path:line:col: severity: message [code]= --
+1-based line and column, then the severity, the message and the code. It
+exits 1 if anything printed is an error or a warning, 2 if a file could
+not be read, and 0 otherwise. With no arguments, =mep-haskell-lsp= is the
+language server on stdio.
+
+#+begin_src sh
+mep-haskell-lsp --doc dataFrameSelect examples/haskell/dataframe_ex.hs
+#+end_src
+
+prints a name's documentation as Markdown -- the text hover shows -- and
+exits 1 when it finds none. =dataFrameSelect=, =Datamunge.newDataFrame=,
+=DataFrame=, =Data.Map.Strict.insertWith=, =foldr= and a module name such
+as =Datamunge= all work; with =FILE=, its import aliases do too
+(=DM.newDataFrame=). The Haskell files under =--dir= (default: the current
+directory) and =MEP_HASKELL_PATH= are searched, after the files given
+(=FILE= or =--file FILE=), and then the library. A data type's page lists
+its constructors and fields, a class's its methods.
+
+| Also             | Prints                                                               |
+|------------------+----------------------------------------------------------------------|
+| =--outline FILE= | the file's declarations: depth, kind, name, line, signature, summary |
+
+* See also
+
+- [[file:lsp.html][Language servers]] -- the keys, the diagnostics popup, and the other servers.
+- [[file:exec.html][Running code]] -- the Run button and code blocks.
+- [[file:org-babel.html][Org Babel]] -- code blocks in org and mepml files.

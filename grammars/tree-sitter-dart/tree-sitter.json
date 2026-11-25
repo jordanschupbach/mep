@@ -1,0 +1,20 @@
+{
+  "grammars": [
+    {
+      "name": "dart",
+      "camelcase": "Dart",
+      "scope": "source.dart",
+      "path": ".",
+      "file-types": ["dart"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "1.0.0",
+    "license": "MIT",
+    "description": "Dart, mep's own copy of tree-sitter-dart (UserNobody14/tree-sitter-dart, MIT)",
+    "links": {
+      "repository": "https://github.com/jordanschupbach/mep"
+    }
+  }
+}

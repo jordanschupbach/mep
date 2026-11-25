@@ -2886,6 +2886,31 @@ int l_terminal_write(lua_State *L) {
     return 1;
 }
 
+// mep.terminal_run_timer(buffer_id [, label]) -> bool: starts the run timer
+// on a `:terminal` buffer, for a command the caller has just written to it
+// -- the pane shows the elapsed time while a foreground job holds the
+// terminal and the total once the shell is back at its prompt. `label` is
+// the command. mep.terminal_run_timer(buffer_id, false) removes the readout.
+// False if `buffer_id` isn't a live terminal, or on a platform where the
+// terminal's foreground can't be observed (Windows, the web build).
+/**
+ * @brief Implements mep.terminal_run_timer(buffer_id [, label]): starts (or, with false, clears) a terminal's run timer.
+ * @param L Lua state; arg 1 is the terminal buffer id, arg 2 an optional label string or false to clear.
+ * @return Number of values pushed (1: whether a timer was started).
+ */
+int l_terminal_run_timer(lua_State *L) {
+    int buffer_id = static_cast<int>(luaL_checkinteger(L, 1));
+    if (lua_isboolean(L, 2) && !lua_toboolean(L, 2)) {
+        GetEditor(L)->TerminalRunTimerClear(buffer_id);
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    size_t len = 0;
+    const char *s = luaL_optlstring(L, 2, "", &len);
+    lua_pushboolean(L, GetEditor(L)->TerminalRunTimerStart(buffer_id, std::string(s, len)));
+    return 1;
+}
+
 // mep.terminal_paste(buffer_id, text) -> ok, bracketed: pastes `text` into
 // a `:terminal` buffer the way a clipboard paste does -- newlines as CR,
 // wrapped in bracketed-paste markers when the child asked for them (DECSET
@@ -9873,7 +9898,7 @@ int l_buffer_workspace(lua_State *L) {
     return 1;
 }
 
-// mep.terminal_info(buffer_id) -> {title=, exited=, exit_code=} for a real
+// mep.terminal_info(buffer_id) -> {title=, exited=, exit_code= [, run_state=, run_seconds=]} for a real
 // `:terminal` buffer, nil otherwise. `title` is the live one: whatever the
 // program last set via an OSC 0/1/2 title sequence (Claude Code keeps its
 // current task summary there, which is what the AI-agents sidebar shows as
@@ -9898,6 +9923,19 @@ int l_terminal_info(lua_State *L) {
     lua_setfield(L, -2, "exited");
     lua_pushinteger(L, sess->exit_code);
     lua_setfield(L, -2, "exit_code");
+    // The run timer (mep.terminal_run_timer), when there is one to show:
+    // run_state is 'running' or 'done', run_seconds the elapsed time or the
+    // total (absent for a run that finished too quickly to be timed).
+    const TermRunTimer &timer = sess->run_timer;
+    if (timer.state != TermRunTimer::State::Idle) {
+        const bool done = timer.state == TermRunTimer::State::Done;
+        lua_pushstring(L, done ? "done" : "running");
+        lua_setfield(L, -2, "run_state");
+        if (!done || timer.duration >= 0) {
+            lua_pushnumber(L, done ? timer.duration : GetEditor(L)->TerminalRunTimerElapsed(id));
+            lua_setfield(L, -2, "run_seconds");
+        }
+    }
     return 1;
 }
 
@@ -18779,6 +18817,7 @@ const luaL_Reg kMepFuncs[] = {
     {"terminal_here_argv", l_terminal_here_argv},
     {"is_terminal_buffer", l_is_terminal_buffer},
     {"terminal_write", l_terminal_write},
+    {"terminal_run_timer", l_terminal_run_timer},
     {"terminal_paste", l_terminal_paste},
     {"sidebar_default_cols", l_sidebar_default_cols},
     {"quit", l_quit},

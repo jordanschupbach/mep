@@ -28,6 +28,7 @@
 #include "mail_ui.h"
 #include "folds.h"
 #include "vterm.h"
+#include "term_run_timer.h"
 #include "spell.h"
 #include "gfx/types.h"
 #include "gui_embed.h"
@@ -2043,6 +2044,10 @@ struct TerminalSession {
     bool sel_active = false;
     int sel_anchor_row = 0, sel_anchor_col = 0;
     int sel_head_row = 0, sel_head_col = 0;
+
+    // The elapsed-time readout for the last command mep ran here
+    // (Editor::TerminalRunTimerStart): live while it runs, the total after.
+    TermRunTimer run_timer;
 };
 
 // One image-viewer pane's decoded content, keyed by buffer id the same way
@@ -5525,6 +5530,40 @@ public:
      * @return -1 if the buffer isn't a live terminal, 1 if the paste was bracketed, 0 if sent raw.
      */
     int PasteToTerminalBuffer(int buffer_id, const std::string &text);
+    // The run timer (term_run_timer.h): mep.terminal_run_timer starts one
+    // when Run types a command into a terminal, PollTerminals samples the
+    // PTY's foreground each frame to notice the command ending, and DrawPane
+    // shows TerminalRunTimerText in the pane's corner.
+    /**
+     * @brief Starts timing a command that was just written to a terminal buffer.
+     * @param buffer_id The terminal buffer the command went to.
+     * @param label The command, quoted in the finish message.
+     * @return False when the buffer isn't a live terminal or its foreground can't be observed (Windows, wasm).
+     */
+    bool TerminalRunTimerStart(int buffer_id, const std::string &label);
+    /**
+     * @brief Removes a terminal's run-timer readout, running or finished.
+     * @param buffer_id The terminal buffer id.
+     */
+    void TerminalRunTimerClear(int buffer_id);
+    /**
+     * @brief The run-timer readout to draw over a terminal pane.
+     * @param buffer_id The terminal buffer id.
+     * @param running Set to whether the command is still running (as opposed to a finished total).
+     * @return The elapsed or total time, or empty when there is nothing to show.
+     */
+    std::string TerminalRunTimerText(int buffer_id, bool *running) const;
+    /**
+     * @brief Whether any terminal has a run being timed, so the frame loop keeps the readout ticking.
+     * @return True while at least one run timer is live.
+     */
+    bool TerminalRunTimerActive() const;
+    /**
+     * @brief Seconds since a terminal's timed run was started.
+     * @param buffer_id The terminal buffer id.
+     * @return The live elapsed time, or 0 when no run is being timed there.
+     */
+    double TerminalRunTimerElapsed(int buffer_id) const;
     // Called once per frame by DrawPane with the terminal pane's current
     // character-cell size; no-ops if unchanged since the last call
     // (cheap to call unconditionally rather than threading a "did this

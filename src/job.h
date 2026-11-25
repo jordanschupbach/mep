@@ -195,6 +195,18 @@ public:
     void ResizePty(int cols, int rows);
 
     /**
+     * @brief Whether something other than the child itself holds this PTY's foreground.
+     *
+     * A job-control shell hands the terminal to each job it starts and takes
+     * it back when the job ends, so for a `:terminal` shell this says whether
+     * a command is running or the shell is back at its prompt.
+     * @return 1 when another process group is in the foreground, 0 when the
+     * child's own is, -1 when that cannot be told (not a PTY job, the PTY is
+     * gone, or a platform with no foreground process group to ask about).
+     */
+    int PtyForegroundBusy() const;
+
+    /**
      * @brief Writes to the child's stdin (e.g. `git apply --cached -`, a REPL, a language server).
      * @param data Bytes to write. A pipe stdin never blocks the caller: what the pipe cannot take now is
      * queued, in order, and written by FlushStdin (JobManager::PollAll, every frame) as the child reads.
@@ -495,6 +507,12 @@ public:
      * @param rows New terminal height in rows.
      */
     void ResizePty(int id, int cols, int rows);
+    /**
+     * @brief Whether something other than the given PTY job's own child holds its terminal's foreground.
+     * @param id Id of the target job, as returned by Spawn().
+     * @return Job::PtyForegroundBusy() for that job, or -1 when there is no such job.
+     */
+    int PtyForegroundBusy(int id) const;
 
     /**
      * @brief Call once per frame: drains every live job's buffered lines/exit

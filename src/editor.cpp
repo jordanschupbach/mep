@@ -7879,7 +7879,63 @@ void Editor::PollTerminals() {
 #endif
     // Native builds get output/exit updates via JobManager's own
     // callback-driven PollAll() instead (see TerminalSpawn's native
-    // branch) -- nothing to do here for them.
+    // branch) -- nothing to do here for them but the run timers.
+#if !defined(__EMSCRIPTEN__)
+    for (auto &kv : terminals_) {
+        TerminalSession &sess = kv.second;
+        if (!sess.run_timer.Active()) continue;
+        const int busy = sess.exited ? -1 : JobManager::Instance().PtyForegroundBusy(sess.job_id);
+        if (!sess.run_timer.Update(MonotonicSeconds(), busy)) continue;
+        // Never seen running: over before a frame could sample it, so there
+        // is no honest number to give.
+        status_message_ = sess.run_timer.duration < 0
+                              ? "Run finished (too quick to time)"
+                              : "Run finished in " + FormatRunDuration(sess.run_timer.duration, true);
+    }
+#endif
+}
+
+bool Editor::TerminalRunTimerStart(int buffer_id, const std::string &label) {
+#if defined(__EMSCRIPTEN__)
+    (void)buffer_id;
+    (void)label;
+    return false;
+#else
+    TerminalSession *sess = FindTerminal(buffer_id);
+    if (!sess || sess->exited) return false;
+    if (JobManager::Instance().PtyForegroundBusy(sess->job_id) < 0) return false;
+    sess->run_timer.Start(MonotonicSeconds(), label);
+    return true;
+#endif
+}
+
+void Editor::TerminalRunTimerClear(int buffer_id) {
+    if (TerminalSession *sess = FindTerminal(buffer_id)) sess->run_timer.Clear();
+}
+
+std::string Editor::TerminalRunTimerText(int buffer_id, bool *running) const {
+    const TerminalSession *sess = GetTerminal(buffer_id);
+    if (running) *running = false;
+    if (!sess) return {};
+    const TermRunTimer &t = sess->run_timer;
+    if (t.Active()) {
+        if (running) *running = true;
+        return FormatRunDuration(t.Elapsed(MonotonicSeconds()), false);
+    }
+    if (t.state != TermRunTimer::State::Done) return {};
+    return t.duration < 0 ? std::string("done") : FormatRunDuration(t.duration, true);
+}
+
+double Editor::TerminalRunTimerElapsed(int buffer_id) const {
+    const TerminalSession *sess = GetTerminal(buffer_id);
+    return sess && sess->run_timer.Active() ? sess->run_timer.Elapsed(MonotonicSeconds()) : 0.0;
+}
+
+bool Editor::TerminalRunTimerActive() const {
+    for (const auto &kv : terminals_) {
+        if (kv.second.run_timer.Active()) return true;
+    }
+    return false;
 }
 
 bool Editor::AnyOtherRealBuffer(int except) const {

@@ -494,6 +494,19 @@ void Job::CloseStdin() {
 #endif
 }
 
+int Job::PtyForegroundBusy() const {
+#if MEP_JOB_POSIX
+    if (!use_pty_ || stdout_fd_ < 0 || pid_ <= 0) return -1;
+    // forkpty() made the child a session leader, so its process group id is
+    // its pid; any other foreground group is a job it started.
+    const pid_t fg = tcgetpgrp(stdout_fd_);
+    if (fg < 0) return -1;
+    return fg != pid_ ? 1 : 0;
+#else
+    return -1;
+#endif
+}
+
 void Job::ResizePty(int cols, int rows) {
 #if MEP_JOB_POSIX
     if (!use_pty_ || stdout_fd_ < 0) return;
@@ -733,6 +746,13 @@ int JobManager::SpawnTaskEx(Job::TaskEx task, Callbacks callbacks, const std::st
 
 void JobManager::ResizePty(int id, int cols, int rows) {
     if (Job *j = Find(id)) j->ResizePty(cols, rows);
+}
+
+int JobManager::PtyForegroundBusy(int id) const {
+    for (const auto &e : jobs_) {
+        if (e.id == id) return e.job->PtyForegroundBusy();
+    }
+    return -1;
 }
 
 bool JobManager::WriteStdin(int id, const std::string &data) {

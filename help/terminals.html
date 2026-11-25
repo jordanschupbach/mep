@@ -82,7 +82,14 @@ each drive a different terminal.</p>
 <div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">lua</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="lua"><span class="tok-cyan">mep</span>.<span class="tok-blue">terminal_here</span>()                  <span class="tok-comment">-- turn this pane into a terminal</span>
 <span class="tok-cyan">mep</span>.<span class="tok-blue">terminal_here</span>(<span class="tok-green">'make test'</span>)       <span class="tok-comment">-- ...running a shell command</span>
 <span class="tok-cyan">mep</span>.<span class="tok-blue">terminal_here_argv</span>(<span class="tok-blue">{</span><span class="tok-green">'python3'</span><span class="tok-blue">}</span>)  <span class="tok-comment">-- ...running argv directly, no shell</span>
-<span class="tok-cyan">mep</span>.<span class="tok-blue">terminal_info</span>(buffer_id)         <span class="tok-comment">-- {title=, exited=, exit_code=}</span></code></pre></div>
+<span class="tok-cyan">mep</span>.<span class="tok-blue">terminal_info</span>(buffer_id)         <span class="tok-comment">-- {title=, exited=, exit_code=}</span>
+<span class="tok-cyan">mep</span>.<span class="tok-blue">terminal_run_timer</span>(buffer_id, <span class="tok-green">'make'</span>)  <span class="tok-comment">-- time the command just written there</span></code></pre></div>
+<p><code>terminal_run_timer</code> is what Run uses for its
+<a href="run-button.html">elapsed-time readout</a>: call it right after
+<code>mep.terminal_write</code> sends a command, and the pane's header counts until
+the shell is back at its prompt. While there is a readout,
+<code>terminal_info</code> also carries <code>run_state</code> (='running'= or ='done'=) and
+<code>run_seconds</code>. Passing <code>false</code> instead of a label removes it.</p>
 <p><code>terminal_here_argv</code> avoids shell quoting entirely, which matters for
 arguments like a multi-line prompt.</p>
 <h1>See also</h1>

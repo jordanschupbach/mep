@@ -34,6 +34,31 @@ A compiled language gets a real two-step build-then-run. The binary lands
 outside the project tree, in a temporary file, so repeated runs never race a
 half-written executable and nothing needs cleaning up.
 
+* How long it took
+
+While the program runs, the terminal's header shows a clock and the time
+elapsed so far, counting live. When the program ends it becomes a tick and
+the total -- =3.24s=, =1m 05.3s= -- and the status line says
+=Run finished in 3.24s=.
+
+The total stays in the header until the next run, so a long job you walked
+away from still has its time waiting for you; click it to dismiss it.
+
+The time is that of the whole command line. For a compiled language that
+is the build *and* the run, since both are one line to the shell.
+
+Targets started from [[file:runners.html][the command runner]] are timed
+the same way; a command you type into the terminal yourself is not.
+
+mep times a run by watching which program holds the terminal, so it needs
+no cooperation from your shell or your program. Two consequences: a
+command that is over in less than a frame (a few milliseconds) reports only
+that it finished, and there is no timer on Windows or in the web build.
+
+#+begin_src lua
+mep.opt.run_timer = false   -- no timer
+#+end_src
+
 * Overriding the command with a =CMD:= comment
 
 A comment line anywhere in the file of the form

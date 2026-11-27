@@ -4484,6 +4484,18 @@ const char *kBuiltinFileTree =
     "local mep_tree_buf = nil\n"
     "local mep_tree_rows = nil\n"
     "local mep_tree_ns = nil\n"
+    // Visual selection (V): entries picked out for y, possibly several
+    // disconnected regions. Kept by path, not row index, so expanding or
+    // collapsing a directory (which shifts every row below it) or an fs
+    // refresh doesn't move the highlight onto other files. `anchor` is
+    // the path a region was started on while it is still open (nil
+    // otherwise), and `anchor_adds` whether finishing it selects its rows
+    // or -- a region started on an already-selected row -- deselects them.
+    "local mep_tree_selected = {}\n"
+    "local mep_tree_anchor = nil\n"
+    "local mep_tree_anchor_adds = true\n"
+    "local mep_tree_sel_ns = nil\n"
+    "local mep_tree_sel_painted_at = nil\n"
     // Image viewer (Shift+I) state: `mep_tree_images` is the ordered list of
     // image paths in the directory it was opened for, `mep_tree_image_index`
     // the 1-based position currently shown, `mep_tree_image_return_buf` the
@@ -4651,6 +4663,53 @@ const char *kBuiltinFileTree =
     "  if mep_tree_show_hidden then mep_tree_mark_ignored(root, rows, ignored) end\n"
     "  return rows\n"
     "end\n"
+    // The open region (V pressed, not yet pressed again): the rows between
+    // its anchor and the cursor, as a [lo, hi] row-index pair, or nil. The
+    // cursor is only the tree's own while the tree is focused; otherwise
+    // the region stays where it was last drawn to.
+    "local function mep_tree_anchor_range()\n"
+    "  if not mep_tree_anchor or not mep_tree_rows then return nil end\n"
+    "  local a = nil\n"
+    "  for i, row in ipairs(mep_tree_rows) do\n"
+    "    if row.path == mep_tree_anchor then a = i break end\n"
+    "  end\n"
+    "  if not a then return nil end\n"
+    "  local c = mep_tree_sel_painted_at or a\n"
+    "  if mep_tree_buf and mep.current_buffer() == mep_tree_buf then c = mep.cursor() end\n"
+    "  c = math.max(1, math.min(c, #mep_tree_rows))\n"
+    "  return math.min(a, c), math.max(a, c), c\n"
+    "end\n"
+    // Selected rows get a row tint and a bar in the sign column; the open
+    // region is tinted by what finishing it will do (Yellow selects, Red
+    // deselects). Its own namespace, so the per-file colors mep_tree_render
+    // lays down are untouched, and cheap enough to redo on every cursor
+    // move while a region is open (mep.on_frame below).
+    "local function mep_tree_paint_selection()\n"
+    "  if not mep_tree_buf then return end\n"
+    "  if not mep_tree_sel_ns then mep_tree_sel_ns = mep.ns_create('mep_tree_sel') end\n"
+    "  mep.buffer_ns_clear(mep_tree_buf, mep_tree_sel_ns)\n"
+    // (Never reached with the help view up: only mep_tree_render, which
+    // nothing calls while it shows, and the tree's own keys, which the
+    // help view swallows, paint -- mep_tree_render_help clears this.)
+    "  if not mep_tree_rows then return end\n"
+    "  local lo, hi, c = mep_tree_anchor_range()\n"
+    "  mep_tree_sel_painted_at = c\n"
+    "  local region_hl = mep_tree_anchor_adds and 'Yellow' or 'Red'\n"
+    "  for i, row in ipairs(mep_tree_rows) do\n"
+    "    local hl = nil\n"
+    "    if lo and i >= lo and i <= hi then hl = region_hl\n"
+    "    elseif mep_tree_selected[row.path] then hl = 'Accent' end\n"
+    "    if hl then\n"
+    "      mep.buffer_deco_add(mep_tree_buf, mep_tree_sel_ns, {row = i, whole_line = true, hl_group = hl,\n"
+    "        sign = '\\u{258E}', sign_hl = hl})\n"
+    "    end\n"
+    "  end\n"
+    "end\n"
+    "local function mep_tree_selection_count()\n"
+    "  local n = 0\n"
+    "  for _ in pairs(mep_tree_selected) do n = n + 1 end\n"
+    "  return n\n"
+    "end\n"
     "local function mep_tree_render(buf, rows)\n"
     "  if not mep_tree_ns then mep_tree_ns = mep.ns_create('mep_tree') end\n"
     "  local lines = {}\n"
@@ -4662,6 +4721,7 @@ const char *kBuiltinFileTree =
     "    local hl = row.ignored and 'Comment' or (row.is_dir and 'Blue' or mep.hl_for_file(row.name))\n"
     "    mep.buffer_deco_add(buf, mep_tree_ns, {row = i, col_start = 1, col_end = #lines[i] + 1, hl_group = hl})\n"
     "  end\n"
+    "  if buf == mep_tree_buf then mep_tree_paint_selection() end\n"
     "end\n"
     // Shared buffer setup for the sidebar tree.
     "local function mep_tree_new_buffer()\n"
@@ -4753,11 +4813,44 @@ const char *kBuiltinFileTree =
     // remembered (yanked) and pasted into the directory under the cursor
     // (or the one holding the file there). The paste is a copy, so the
     // original stays, and what was yanked can be pasted again elsewhere.
+    // With a V selection, y yanks every selected entry (and, like Vim's
+    // Visual y, clears the highlight); otherwise just the one under the
+    // cursor. A selected entry inside a selected directory is dropped:
+    // the directory's copy already brings it along, and pasting it again
+    // beside the directory would put a stray second copy at the top level.
     "local mep_tree_yanked = nil\n"
     "local function mep_tree_yank(row)\n"
-    "  if not row then return end\n"
-    "  mep_tree_yanked = {path = row.path, name = row.name, is_dir = row.is_dir}\n"
-    "  mep.notify('Yanked ' .. row.name .. (row.is_dir and '/' or '') .. ' -- p pastes a copy')\n"
+    "  local entries = {}\n"
+    "  if next(mep_tree_selected) then\n"
+    "    local picked = {}\n"
+    "    for path, e in pairs(mep_tree_selected) do\n"
+    "      picked[#picked + 1] = {path = path, norm = mep_tree_normalize(path), name = e.name, is_dir = e.is_dir}\n"
+    "    end\n"
+    "    table.sort(picked, function(a, b) return a.norm < b.norm end)\n"
+    "    local kept = {}\n"
+    "    for _, e in ipairs(picked) do\n"
+    "      local nested = false\n"
+    "      for _, dir in ipairs(kept) do\n"
+    "        if e.norm:sub(1, #dir + 1) == dir .. '/' then nested = true break end\n"
+    "      end\n"
+    "      if not nested and mep_tree_exists(e.path) then\n"
+    "        if e.is_dir then kept[#kept + 1] = e.norm end\n"
+    "        entries[#entries + 1] = {path = e.path, name = e.name, is_dir = e.is_dir}\n"
+    "      end\n"
+    "    end\n"
+    "    mep_tree_selected, mep_tree_anchor = {}, nil\n"
+    "    mep_tree_paint_selection()\n"
+    "  elseif row then\n"
+    "    entries[1] = {path = row.path, name = row.name, is_dir = row.is_dir}\n"
+    "  end\n"
+    "  if #entries == 0 then return end\n"
+    "  mep_tree_yanked = entries\n"
+    "  if #entries == 1 then\n"
+    "    local e = entries[1]\n"
+    "    mep.notify('Yanked ' .. e.name .. (e.is_dir and '/' or '') .. ' -- p pastes a copy')\n"
+    "  else\n"
+    "    mep.notify('Yanked ' .. #entries .. ' entries -- p pastes copies')\n"
+    "  end\n"
     "end\n"
     // A name that is not taken yet: "name copy", "name copy 2", ... (the
     // extension kept at the end), when what is pasted lands where an entry
@@ -4772,35 +4865,41 @@ const char *kBuiltinFileTree =
     "  end\n"
     "  return nil\n"
     "end\n"
-    "local function mep_tree_paste(row)\n"
-    "  local src = mep_tree_yanked\n"
-    "  if not src then\n"
-    "    mep.notify('Nothing yanked -- y yanks the entry under the cursor', 'warn')\n"
-    "    return\n"
+    // Pastes one yanked entry into `dir`; returns the destination, or nil
+    // and a reason it was skipped.
+    "local function mep_tree_paste_one(src, dir)\n"
+    "  if not mep_tree_exists(src.path) then return nil, src.path .. ' is gone' end\n"
+    "  local src_norm = mep_tree_normalize(src.path)\n"
+    "  if src.is_dir and (mep_tree_normalize(dir) .. '/'):sub(1, #src_norm + 1) == src_norm .. '/' then\n"
+    "    return nil, 'cannot paste ' .. src.name .. '/ into itself'\n"
     "  end\n"
-    "  if not mep_tree_exists(src.path) then\n"
-    "    mep.notify(src.path .. ' is gone', 'warn')\n"
-    "    mep_tree_yanked = nil\n"
+    "  local name = mep_tree_copy_name(dir, src.name)\n"
+    "  if not name then return nil, 'no free name for ' .. src.name .. ' in ' .. dir end\n"
+    "  local dest = mep_tree_resolve(dir, name)\n"
+    "  mep_tree_mkdir_parents(dest)\n"
+    "  if not mep.fs_copy(src.path, dest) then return nil, 'failed to paste to ' .. dest end\n"
+    "  return dest\n"
+    "end\n"
+    "local function mep_tree_paste(row)\n"
+    "  local srcs = mep_tree_yanked\n"
+    "  if not srcs or #srcs == 0 then\n"
+    "    mep.notify('Nothing yanked -- y yanks the entry under the cursor (or the V selection)', 'warn')\n"
     "    return\n"
     "  end\n"
     "  local dir = mep_tree_target_dir(row)\n"
-    "  local src_norm = mep_tree_normalize(src.path)\n"
-    "  if src.is_dir and (mep_tree_normalize(dir) .. '/'):sub(1, #src_norm + 1) == src_norm .. '/' then\n"
-    "    mep.notify('Cannot paste ' .. src.name .. '/ into itself', 'warn')\n"
-    "    return\n"
+    "  local pasted, problems = {}, {}\n"
+    "  for _, src in ipairs(srcs) do\n"
+    "    local dest, why = mep_tree_paste_one(src, dir)\n"
+    "    if dest then pasted[#pasted + 1] = dest else problems[#problems + 1] = why end\n"
     "  end\n"
-    "  local name = mep_tree_copy_name(dir, src.name)\n"
-    "  if not name then\n"
-    "    mep.notify('No free name for ' .. src.name .. ' in ' .. dir, 'warn')\n"
-    "    return\n"
-    "  end\n"
-    "  local dest = mep_tree_resolve(dir, name)\n"
-    "  mep_tree_mkdir_parents(dest)\n"
-    "  if mep.fs_copy(src.path, dest) then\n"
-    "    mep_tree_expanded[dir] = true\n"
-    "    mep.notify('Pasted ' .. dest)\n"
+    "  if #pasted > 0 then mep_tree_expanded[dir] = true end\n"
+    "  if #problems > 0 then\n"
+    "    local head = #pasted > 0 and ('Pasted ' .. #pasted .. ', skipped ' .. #problems .. ': ') or 'Paste failed: '\n"
+    "    mep.notify(head .. table.concat(problems, '; '), #pasted > 0 and 'warn' or 'error')\n"
+    "  elseif #pasted == 1 then\n"
+    "    mep.notify('Pasted ' .. pasted[1])\n"
     "  else\n"
-    "    mep.notify('Failed to paste to ' .. dest, 'error')\n"
+    "    mep.notify('Pasted ' .. #pasted .. ' entries into ' .. dir)\n"
     "  end\n"
     "  mep_tree_after_fs_change()\n"
     "end\n"
@@ -4826,11 +4925,19 @@ const char *kBuiltinFileTree =
     "local MEP_TREE_KEYS = {\n"
     "  {'Enter', 'open the file / expand or collapse the directory'},\n"
     "  {'a', 'add (end with / for a directory)'}, {'r', 'rename'}, {'d', 'delete'}, {'c', 'copy to a name'},\n"
-    "  {'y', 'yank'}, {'p', 'paste a copy of what was yanked here'},\n"
+    "  {'V', 'start / end a region to select (again for more; on a selected row, unselects)'},\n"
+    "  {'y', 'yank the selection (or this entry)'}, {'p', 'paste a copy of what was yanked here'},\n"
+    "  {'Esc', 'clear the selection'},\n"
     "  {'Y', 'copy the path'}, {'o', 'open with the OS'},\n"
     "  {'-', 'root up one directory'}, {'C', 'make the directory the root'}, {'R', 'refresh'},\n"
     "  {'H', 'show / hide hidden and git-ignored files'}, {'I', 'image viewer for the directory'}, {'q', 'close the tree'},\n"
     "  {'P', 'show / hide the preview of the file under the cursor'},\n"
+    "}\n"
+    "local MEP_TREE_FOLD_KEYS = {\n"
+    "  {'zo/zc/za', 'open / close / toggle the directory (on a file: the one holding it)'},\n"
+    "  {'zO/zC/zA', 'the same, with every directory inside it'},\n"
+    "  {'zr/zm', 'open / close one more level'}, {'zR/zM', 'open / close everything'},\n"
+    "  {'zj/zk', 'next / previous directory'},\n"
     "}\n"
     "local MEP_TREE_NAV_KEYS = {\n"
     "  {'j / k', 'move down / up'}, {'gg / G', 'first / last row'}, {'/', 'search'}, {'?', 'show / hide this help'},\n"
@@ -4848,12 +4955,16 @@ const char *kBuiltinFileTree =
     "  if id ~= mep_tree_ws then\n"
     "    if mep_tree_ws then\n"
     "      mep_tree_states[mep_tree_ws] = {root = mep_tree_root, expanded = mep_tree_expanded, ignored = mep_tree_ignored,\n"
-    "        buf = mep_tree_buf, rows = mep_tree_rows, help_open = mep_tree_help_open, help_saved = mep_tree_help_saved}\n"
+    "        buf = mep_tree_buf, rows = mep_tree_rows, help_open = mep_tree_help_open, help_saved = mep_tree_help_saved,\n"
+    "        selected = mep_tree_selected, anchor = mep_tree_anchor, anchor_adds = mep_tree_anchor_adds}\n"
     "    end\n"
     "    local st = mep_tree_states[id] or {}\n"
     "    mep_tree_root, mep_tree_buf, mep_tree_rows = st.root, st.buf, st.rows\n"
     "    mep_tree_expanded, mep_tree_ignored = st.expanded or {}, st.ignored or {}\n"
     "    mep_tree_help_open, mep_tree_help_saved = st.help_open or false, st.help_saved or {1, 1}\n"
+    "    mep_tree_selected, mep_tree_anchor = st.selected or {}, st.anchor\n"
+    "    mep_tree_anchor_adds = st.anchor_adds ~= false\n"
+    "    mep_tree_sel_painted_at = nil\n"
     "    mep_tree_ws = id\n"
     "  end\n"
     "  if mep_tree_buf and not mep.buffer_valid(mep_tree_buf) then\n"
@@ -4863,7 +4974,41 @@ const char *kBuiltinFileTree =
     "local function mep_tree_set_footer()\n"
     "  if not mep_tree_buf then return end\n"
     "  if mep_tree_help_open then mep.buffer_set_footer(mep_tree_buf, 'Esc: back to Files', 'Yellow')\n"
+    "  elseif mep_tree_anchor then mep.buffer_set_footer(mep_tree_buf, 'V: finish region  Esc: cancel', 'Yellow')\n"
+    "  elseif next(mep_tree_selected) then\n"
+    "    mep.buffer_set_footer(mep_tree_buf, mep_tree_selection_count() .. ' selected  y: yank  Esc: clear', 'Yellow')\n"
     "  else mep.buffer_set_footer(mep_tree_buf, '?: help', 'Comment') end\n"
+    "end\n"
+    // V: opens a region at the cursor, or finishes the open one. A region
+    // started on a row that is already selected deselects instead, so the
+    // same key both adds disconnected regions and takes them back out.
+    "local function mep_tree_visual_toggle(row)\n"
+    "  if not mep_tree_anchor then\n"
+    "    if not row then return end\n"
+    "    mep_tree_anchor = row.path\n"
+    "    mep_tree_anchor_adds = not mep_tree_selected[row.path]\n"
+    "  else\n"
+    "    local lo, hi = mep_tree_anchor_range()\n"
+    "    if lo then\n"
+    "      for i = lo, hi do\n"
+    "        local r = mep_tree_rows[i]\n"
+    "        mep_tree_selected[r.path] = mep_tree_anchor_adds and {name = r.name, is_dir = r.is_dir} or nil\n"
+    "      end\n"
+    "    end\n"
+    "    mep_tree_anchor = nil\n"
+    "  end\n"
+    "  mep_tree_paint_selection()\n"
+    "  mep_tree_set_footer()\n"
+    "end\n"
+    // Esc peels back one layer: the open region, then the selection.
+    // Returns whether it had anything to do.
+    "local function mep_tree_visual_escape()\n"
+    "  if mep_tree_anchor then mep_tree_anchor = nil\n"
+    "  elseif next(mep_tree_selected) then mep_tree_selected = {}\n"
+    "  else return false end\n"
+    "  mep_tree_paint_selection()\n"
+    "  mep_tree_set_footer()\n"
+    "  return true\n"
     "end\n"
     "local function mep_tree_wrap(text, width)\n"
     "  local out, cur = {}, ''\n"
@@ -4880,6 +5025,7 @@ const char *kBuiltinFileTree =
     "  local key_w = 0\n"
     "  for _, kv in ipairs(MEP_TREE_KEYS) do key_w = math.max(key_w, #kv[1]) end\n"
     "  for _, kv in ipairs(MEP_TREE_NAV_KEYS) do key_w = math.max(key_w, #kv[1]) end\n"
+    "  for _, kv in ipairs(MEP_TREE_FOLD_KEYS) do key_w = math.max(key_w, #kv[1]) end\n"
     "  local desc_w = math.max(8, (mep.buffer_text_cols(mep_tree_buf) or 30) - key_w - 5)\n"
     "  local lines, decos = {}, {}\n"
     "  local function heading(text)\n"
@@ -4900,10 +5046,14 @@ const char *kBuiltinFileTree =
     "  heading('Files keys')\n"
     "  for _, kv in ipairs(MEP_TREE_KEYS) do add(kv) end\n"
     "  lines[#lines + 1] = ''\n"
+    "  heading('Folding')\n"
+    "  for _, kv in ipairs(MEP_TREE_FOLD_KEYS) do add(kv) end\n"
+    "  lines[#lines + 1] = ''\n"
     "  heading('Navigation')\n"
     "  for _, kv in ipairs(MEP_TREE_NAV_KEYS) do add(kv) end\n"
     "  mep.buffer_set_lines(mep_tree_buf, lines)\n"
     "  mep.buffer_ns_clear(mep_tree_buf, mep_tree_ns)\n"
+    "  if mep_tree_sel_ns then mep.buffer_ns_clear(mep_tree_buf, mep_tree_sel_ns) end\n"
     "  for _, d in ipairs(decos) do mep.buffer_deco_add(mep_tree_buf, mep_tree_ns, d) end\n"
     "end\n"
     // Only ever called with the tree focused (its own on_key), so
@@ -4925,9 +5075,146 @@ const char *kBuiltinFileTree =
     // Normal-mode meaning; everything else is either a tree action below or
     // swallowed, so the tree's text can't be edited in place. (y is the
     // tree's own yank: the entry, not the row's text.)
+    // ---- folding (z commands) -----------------------------------------
+    // The tree's folds are its directories: an expanded directory is an
+    // open fold, a collapsed one a closed fold, so Vim's z commands work
+    // on mep_tree_expanded rather than on buffer folds (the tree's text
+    // has none). z is taken here rather than passed through, because once
+    // Normal mode holds a pending z the next key never reaches this hook;
+    // z commands that aren't about folding (zz, zt, zb, ...) are handed
+    // back to Normal mode through :normal.
+    //
+    // Whether a directory would be listed at all: zO/zR walk the disk, and
+    // must not open (or spend their budget on) what the tree hides.
+    "local function mep_tree_is_hidden_dir(path)\n"
+    "  if mep_tree_show_hidden then return false end\n"
+    "  if mep_tree_basename(path):sub(1, 1) == '.' then return true end\n"
+    "  local prefix = mep_tree_root:sub(-1) == '/' and mep_tree_root or (mep_tree_root .. '/')\n"
+    "  local rel = path:sub(1, #prefix) == prefix and path:sub(#prefix + 1) or path\n"
+    "  return mep_tree_ignored[rel] == true\n"
+    "end\n"
+    // Opens `dir` and every directory below it. Bounded, since this walks
+    // the disk: a tree with node_modules (or a symlink loop) in it would
+    // otherwise expand into tens of thousands of rows.
+    "local MEP_TREE_OPEN_ALL_LIMIT = 2000\n"
+    "local function mep_tree_expand_all(dir)\n"
+    "  local stack, opened = {dir}, 0\n"
+    "  while #stack > 0 do\n"
+    "    local d = table.remove(stack)\n"
+    "    mep_tree_expanded[d] = true\n"
+    "    opened = opened + 1\n"
+    "    if opened >= MEP_TREE_OPEN_ALL_LIMIT then\n"
+    "      mep.notify('Stopped after opening ' .. opened .. ' directories', 'warn')\n"
+    "      return\n"
+    "    end\n"
+    "    for _, e in ipairs(mep.list_dir(d) or {}) do\n"
+    "      if e.is_dir then\n"
+    "        local full = mep_tree_join(d, e.name)\n"
+    "        if not mep_tree_is_hidden_dir(full) then stack[#stack + 1] = full end\n"
+    "      end\n"
+    "    end\n"
+    "  end\n"
+    "end\n"
+    // Closes `dir` and forgets every expansion below it, so reopening it
+    // shows one level rather than whatever was open inside before.
+    "local function mep_tree_collapse_all(dir)\n"
+    "  local prefix = dir:sub(-1) == '/' and dir or (dir .. '/')\n"
+    "  for path in pairs(mep_tree_expanded) do\n"
+    "    if path == dir or path:sub(1, #prefix) == prefix then mep_tree_expanded[path] = nil end\n"
+    "  end\n"
+    "end\n"
+    // The fold the cursor is in: the row itself when it is an open
+    // directory, otherwise the directory holding it (nil at the top level,
+    // whose "fold" is the root, which never closes). Like Vim's zc on an
+    // already-closed fold, a closed directory's target is its parent.
+    "local function mep_tree_enclosing_dir(row)\n"
+    "  if not row then return nil end\n"
+    "  if row.is_dir and row.expanded then return row.path end\n"
+    "  if row.depth == 0 then return nil end\n"
+    "  return mep_tree_parent(row.path)\n"
+    "end\n"
+    // zr / zm: one fold level more open / closed, Vim's 'foldlevel' read
+    // off what is shown -- zr opens every shown closed directory at the
+    // shallowest depth one exists, zm closes every open one at the deepest.
+    "local function mep_tree_fold_level(open)\n"
+    "  local depth = nil\n"
+    "  for _, row in ipairs(mep_tree_rows or {}) do\n"
+    "    if row.is_dir and row.expanded ~= open then\n"
+    "      if depth == nil or (open and row.depth < depth) or (not open and row.depth > depth) then depth = row.depth end\n"
+    "    end\n"
+    "  end\n"
+    "  if depth == nil then return end\n"
+    "  for _, row in ipairs(mep_tree_rows) do\n"
+    "    if row.is_dir and row.depth == depth and row.expanded ~= open then\n"
+    "      if open then mep_tree_expanded[row.path] = true else mep_tree_collapse_all(row.path) end\n"
+    "    end\n"
+    "  end\n"
+    "end\n"
+    // zj / zk: the next / previous directory row.
+    "local function mep_tree_jump_dir(step)\n"
+    "  local rows = mep_tree_rows or {}\n"
+    "  local i = mep.cursor() + step\n"
+    "  while i >= 1 and i <= #rows do\n"
+    "    if rows[i].is_dir then mep.set_cursor(i, 1) return end\n"
+    "    i = i + step\n"
+    "  end\n"
+    "end\n"
+    "local mep_tree_pending_z = false\n"
+    "local mep_tree_replaying = false\n"
+    // The key after a z. Returns what mep_tree_on_key should return.
+    "local function mep_tree_fold_key(k)\n"
+    "  local row = mep_tree_cursor_row()\n"
+    "  if k == 'o' then\n"
+    "    if row and row.is_dir then mep_tree_expanded[row.path] = true end\n"
+    "  elseif k == 'O' then\n"
+    "    if row and row.is_dir then mep_tree_expand_all(row.path) end\n"
+    "  elseif k == 'c' then\n"
+    "    local dir = mep_tree_enclosing_dir(row)\n"
+    "    if dir then mep_tree_expanded[dir] = nil end\n"
+    "  elseif k == 'C' then\n"
+    "    local dir = mep_tree_enclosing_dir(row)\n"
+    "    if dir then mep_tree_collapse_all(dir) end\n"
+    "  elseif k == 'a' or k == 'A' then\n"
+    "    if row and row.is_dir and not row.expanded then\n"
+    "      if k == 'A' then mep_tree_expand_all(row.path) else mep_tree_expanded[row.path] = true end\n"
+    "    else\n"
+    "      local dir = mep_tree_enclosing_dir(row)\n"
+    "      if dir then\n"
+    "        if k == 'A' then mep_tree_collapse_all(dir) else mep_tree_expanded[dir] = nil end\n"
+    "      end\n"
+    "    end\n"
+    "  elseif k == 'R' then mep_tree_expand_all(mep_tree_root)\n"
+    "  elseif k == 'M' then\n"
+    "    mep_tree_collapse_all(mep_tree_root)\n"
+    "    mep_tree_expanded[mep_tree_root] = true\n"
+    "  elseif k == 'r' then mep_tree_fold_level(true)\n"
+    "  elseif k == 'm' then mep_tree_fold_level(false)\n"
+    "  elseif k == 'j' then mep_tree_jump_dir(1) return true\n"
+    "  elseif k == 'k' then mep_tree_jump_dir(-1) return true\n"
+    "  elseif k == 'x' or k == 'X' then\n"
+    "    mep_tree_refresh_ignored()\n"
+    // zv: the cursor's row is always shown; Esc cancels the z.
+    "  elseif k == 'v' or k == '\\27' then return true\n"
+    "  else\n"
+    // zz, zt, zb, z<CR>, z., z-, zh/zl, ...: Normal mode's own. The flag
+    // lets those keys through this hook (:normal offers its keys to it
+    // too) instead of starting another z here.
+    "    if #k == 1 and k:byte() >= 32 then\n"
+    "      mep_tree_replaying = true\n"
+    "      pcall(mep.cmd, 'normal! z' .. k)\n"
+    "      mep_tree_replaying = false\n"
+    "    end\n"
+    "    return true\n"
+    "  end\n"
+    // (mep.tree_refresh keeps the cursor on its entry, or on the
+    // directory it was folded into -- mep_tree_restore_cursor.)
+    "  mep.tree_refresh()\n"
+    "  return true\n"
+    "end\n"
     "local mep_tree_passthrough = {}\n"
-    "for c in ('hjklgGwbWBE0^$HML/?nN*#zZ:\\'`m{}()%fFtT;,123456789I'):gmatch('.') do mep_tree_passthrough[c] = true end\n"
+    "for c in ('hjklgGwbWBE0^$HML/?nN*#Z:\\'`m{}()%fFtT;,123456789I'):gmatch('.') do mep_tree_passthrough[c] = true end\n"
     "local function mep_tree_on_key(k)\n"
+    "  if mep_tree_replaying then return false end\n"
     "  mep_tree_sync()\n"
     // While the help view shows, only movement/search passes through (not
     // I's image viewer); every tree action is swallowed.
@@ -4935,13 +5222,26 @@ const char *kBuiltinFileTree =
     "    if k == '?' or k == 'q' or k == '\\27' then mep_tree_toggle_help() return true end\n"
     "    return k == 'I' or not mep_tree_passthrough[k]\n"
     "  end\n"
-    "  if k == '\\27' then return false end\n"
+    "  if mep_tree_pending_z then\n"
+    "    mep_tree_pending_z = false\n"
+    "    return mep_tree_fold_key(k)\n"
+    "  end\n"
+    "  if k == 'z' then\n"
+    "    mep_tree_pending_z = true\n"
+    "    return true\n"
+    "  end\n"
+    "  if k == '\\27' then return mep_tree_visual_escape() end\n"
     "  local row = mep_tree_cursor_row()\n"
-    "  if k == 'a' then mep_tree_add(row)\n"
+    "  if k == 'V' then mep_tree_visual_toggle(row)\n"
+    "  elseif k == 'a' then mep_tree_add(row)\n"
     "  elseif k == 'r' then mep_tree_rename(row)\n"
     "  elseif k == 'd' then mep_tree_delete(row)\n"
     "  elseif k == 'c' then mep_tree_copy(row)\n"
-    "  elseif k == 'y' then mep_tree_yank(row)\n"
+    "  elseif k == 'y' then\n"
+    // An open region is part of what y takes, as if V had closed it.
+    "    if mep_tree_anchor then mep_tree_visual_toggle(row) end\n"
+    "    mep_tree_yank(row)\n"
+    "    mep_tree_set_footer()\n"
     "  elseif k == 'p' then mep_tree_paste(row)\n"
     "  elseif k == 'Y' then\n"
     "    if row then\n"
@@ -4993,10 +5293,20 @@ const char *kBuiltinFileTree =
     "  local row = mep_tree_rows and mep_tree_rows[mep.cursor()]\n"
     "  return row and row.path\n"
     "end\n"
+    // Falls back to the nearest ancestor still shown: when the entry was
+    // folded away (zc/zM/zm, or Enter on a directory above it), the cursor
+    // lands on the directory that now stands for it, as Vim's cursor does
+    // on a closed fold, rather than staying at an index that is now some
+    // unrelated file.
     "local function mep_tree_restore_cursor(path)\n"
     "  if not path or mep_tree_help_open then return end\n"
-    "  for i, row in ipairs(mep_tree_rows or {}) do\n"
-    "    if row.path == path then mep.set_cursor(i, 1) return end\n"
+    "  local index = {}\n"
+    "  for i, row in ipairs(mep_tree_rows or {}) do index[row.path] = i end\n"
+    "  while path do\n"
+    "    if index[path] then mep.set_cursor(index[path], 1) return end\n"
+    "    local parent = mep_tree_parent(path)\n"
+    "    if not parent or parent == path then return end\n"
+    "    path = parent\n"
     "  end\n"
     "end\n"
     "function mep.tree_refresh()\n"
@@ -5120,6 +5430,16 @@ const char *kBuiltinFileTree =
     "    mep_tree_ignore_scanned_at = now\n"
     "    mep_tree_refresh_ignored()\n"
     "  end\n"
+    "end)\n"
+    // An open V region follows the cursor: j/k/G/search are passed through
+    // to Normal mode (mep_tree_passthrough), so the tree never hears about
+    // the move itself -- this notices the cursor row changed and repaints.
+    // Nothing to do (one compare) unless a region is open in a focused tree.
+    "mep.on_frame(function()\n"
+    "  mep_tree_sync()\n"
+    "  if not mep_tree_anchor or mep_tree_help_open or not mep_tree_buf then return end\n"
+    "  if mep.current_buffer() ~= mep_tree_buf then return end\n"
+    "  if mep.cursor() ~= mep_tree_sel_painted_at then mep_tree_paint_selection() end\n"
     "end)\n"
     // ---- preview float ------------------------------------------------
     // While the tree has focus, a small box beside it shows the row under

@@ -5569,17 +5569,35 @@ const Buffer::OrgLatexRender *Editor::RenderContaining(const Pane &pane, const B
 
 int Editor::PaneSlotOffsetOfRow(const Pane &pane, const Buffer &buf, int row, int wrap_cols, int cap) const {
     cap = std::max(1, cap);
+    // `cap` bounds the *walk* (a far-off row costs a bounded number of
+    // steps), never the answer: the result is the exact offset whenever
+    // it is within cap, and something past cap -- in the right direction
+    // -- otherwise. It used to be clamped to +/-cap *before* scroll_sub
+    // was subtracted, which broke whenever a row taller than the cap was
+    // involved (a tall figure in a short split, e.g. a document above a
+    // terminal). With the figure part-way off the top of the pane, its
+    // full height was clamped down to cap before the scrolled-off part was
+    // taken away, so every row below it came out up to (slots - cap) too
+    // high: UpdateScrollForPane saw a cursor that had run off the bottom
+    // of the pane as still on screen, and the view froze (even stepped
+    // backwards) while the cursor kept moving. Clamping *after* the
+    // subtraction instead breaks the mirror case: a cursor on that figure
+    // with more than cap of it scrolled off reads as only cap above the
+    // top, so ScrollFigureStep never sees the figure as passed and the
+    // view scrolls on without the cursor.
     int slots = 0;
     if (row >= pane.scroll_row) {
-        for (int r = pane.scroll_row; r < row && slots <= cap; r = PaneNextDrawnRow(pane, buf, r)) {
+        for (int r = pane.scroll_row; r < row && slots - pane.scroll_sub <= cap; r = PaneNextDrawnRow(pane, buf, r)) {
             slots += PaneRowSlots(pane, buf, r, wrap_cols);
         }
     } else {
+        // Always admits `row` itself first, so a tall row above the view
+        // is counted whole -- what ScrollFigureStep's "is it passed" needs.
         for (int r = row; r < pane.scroll_row && -slots <= cap; r = PaneNextDrawnRow(pane, buf, r)) {
             slots -= PaneRowSlots(pane, buf, r, wrap_cols);
         }
     }
-    return std::clamp(slots, -cap, cap) - pane.scroll_sub;
+    return slots - pane.scroll_sub;
 }
 
 void Editor::SetPaneScrollTop(Pane &pane, int row, int sub) {

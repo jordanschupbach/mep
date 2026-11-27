@@ -235,6 +235,53 @@ int main() {
     keyboard.Ctrl(ed, gfx::Key::K);
     Expect(ed.GetBuffer(buf).lines == L({"two", "three", "one", "four", "five"}) &&
            ed.CurrentVisualSelectionText() == "two\nthree\n", "Visual Ctrl-K moves them back up");
+
+    // A figure taller than the scroll walk's cap (2 * visible + 2), part-
+    // way scrolled off the top of a short pane (a document split above a
+    // terminal), with the cursor stepping down the rows under it. The
+    // cursor's offset must count from the pane's real top edge: clamping
+    // the figure's height to the cap *before* taking its scrolled-off part
+    // away put the cursor far above where it was drawn, so the view froze
+    // while the cursor ran off the bottom of the pane.
+    keyboard.Keys(ed, "\x1b");
+    ed.SetBufferFilenameForLua(buf, scratch + "/figure.org");
+    ed.SetBufferLinesForLua(buf, {"[[file:tall.png]]", "a", "b", "c", "d", "e", "f", "g", "h"});
+    ed.SetRenderCharMetrics(8.0, 16.0);
+    ed.SetPaneTextCols(ed.ActivePaneId(), 80);
+    ed.SetOrgImageRow(0, scratch + "/tall.png");
+    ed.SetOrgImageRowSize(buf, 0, 200, 2000);
+    {
+        Pane &fig_pane = ed.MutableActiveTabRoot()->pane;
+        const int visible = 6;
+        const int fig_slots = ed.PaneFigureSlots(fig_pane, ed.GetBuffer(buf), 0);
+        Expect(fig_slots > 2 * visible + 2, "the test figure is taller than the slot walk's cap");
+        // Two lines of the figure still showing, then rows 1..4 below it:
+        // row 4's top sits at slot 2 + 3 = 5, the pane's last line.
+        fig_pane.scroll_row = fig_pane.scroll_sub_row = 0;
+        fig_pane.scroll_sub = fig_slots - 2;
+        ed.SetCursorForLua(4, 0);
+        ed.UpdateScrollForPane(ed.ActivePaneId(), visible, 0);
+        ed.UpdateScrollForPane(ed.ActivePaneId(), visible, 0);
+        Expect(fig_pane.scroll_row == 0 && fig_pane.scroll_sub == fig_slots - 2,
+               "a cursor already on screen below a part-scrolled figure leaves the view alone");
+        ed.SetCursorForLua(5, 0);
+        ed.UpdateScrollForPane(ed.ActivePaneId(), visible, 0);
+        Expect(fig_pane.scroll_row == 0 && fig_pane.scroll_sub == fig_slots - 1,
+               "one more row down scrolls the figure off by exactly one line");
+        ed.SetCursorForLua(7, 0);
+        ed.UpdateScrollForPane(ed.ActivePaneId(), visible, 0);
+        Expect(fig_pane.scroll_row == 2 && fig_pane.scroll_sub == 0,
+               "the view keeps following the cursor once the figure is gone");
+        // The mirror case: the cursor on that figure with more than the
+        // cap of it already scrolled off. Only two of its lines are left,
+        // above the middle of the pane, so it has been passed and the
+        // next step down belongs to the cursor, not the view.
+        fig_pane.scroll_row = fig_pane.scroll_sub_row = 0;
+        fig_pane.scroll_sub = fig_slots - 2;
+        ed.SetCursorForLua(0, 0);
+        ed.UpdateScrollForPane(ed.ActivePaneId(), visible, 0);
+        Expect(!ed.ScrollFigureStep(true), "a figure scrolled off further than the cap counts as passed");
+    }
     std::printf("%d failures\n", failures);
     return failures == 0 ? 0 : 1;
 }

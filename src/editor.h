@@ -15599,13 +15599,13 @@ private:
     // than its raw row span.
     /**
      * @brief Returns where `row`'s top edge sits relative to a pane's top edge, in visual slots
-     * (negative above it), saturating at +/-`cap` so a far-off row costs a bounded walk.
+     * (negative above it). The walk stops once past +/-`cap`, so a far-off row costs a bounded
+     * walk; the result is then only known to be beyond `cap` in that direction.
      * @param pane The pane whose scroll position the offset is measured from.
      * @param buf The buffer `row` belongs to.
      * @param row The buffer row to locate.
      * @param wrap_cols The pane's soft-wrap budget in characters; 0 disables wrap-aware counting.
-     * @param cap The magnitude to stop walking at; the result is clamped to it before the
-     * sub-row offset is applied.
+     * @param cap The magnitude to stop walking at. The result is not clamped to it.
      * @return The slot offset of `row`'s top edge from the pane's own top edge.
      */
     int PaneSlotOffsetOfRow(const Pane &pane, const Buffer &buf, int row, int wrap_cols, int cap) const;

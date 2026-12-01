@@ -790,6 +790,16 @@ struct SidebarInstance {
     // and collapsing the popout closes it outright instead of leaving a
     // docked panel behind. Cleared by a plain OpenSidebar/CloseSidebar.
     bool popout_only = false;
+    // Optional third column on the popout's *left* (mep.sidebar_set_parent):
+    // read-only text beside the rows, the way a three-column file manager
+    // (ranger/yazi) shows the directory holding the one being listed --
+    // kBuiltinFileExplorer is the first caller. Drawn only while popped
+    // out; parent_current_row (0-indexed, -1 = none) is tinted and kept in
+    // view. parent_column false = the usual two-column popout.
+    bool parent_column = false;
+    std::string parent_text, parent_title;
+    std::vector<PickerHlSpan> parent_spans;
+    int parent_current_row = -1;
     // Sidebar-specific key bindings ({key, description}, in display order)
     // listed by the `?` help view (mep.sidebar_set_help), above the
     // generic navigation keys every sidebar shares.
@@ -12955,7 +12965,13 @@ public:
      * @return True if a sidebar is popped out and still has input focus.
      */
     bool SidebarPopoutActive() const {
-        return sidebar_popout_id_ != 0 && mode_ == Mode::Sidebar && focused_sidebar_id_ == sidebar_popout_id_;
+        if (sidebar_popout_id_ == 0 || focused_sidebar_id_ != sidebar_popout_id_) return false;
+        if (mode_ == Mode::Sidebar) return true;
+        // A prompt/confirm opened from the popout (mep.ui_input/ui_confirm
+        // from its on_key: a file explorer asking for a name or a yes) is
+        // drawn over it and hands focus back when done -- the popout stays
+        // up underneath instead of being taken as abandoned and closed.
+        return (mode_ == Mode::Prompt || mode_ == Mode::Confirm) && overlay_previous_mode_ == Mode::Sidebar;
     }
     /**
      * @brief Returns the id of the popped-out sidebar.
@@ -12987,6 +13003,25 @@ public:
         sidebar_popout_preview_title_ = title;
         sidebar_popout_preview_current_row_ = current_row;
         sidebar_popout_preview_scroll_ = 0;
+    }
+    /**
+     * @brief Sets (or, with `on` false, removes) a popped-out sidebar's left parent column (SidebarInstance::parent_column).
+     * @param id The sidebar id.
+     * @param on Whether the column is shown at all.
+     * @param text '\n'-separated lines.
+     * @param spans Per-span highlight groups, same shape as the preview's.
+     * @param title Caption drawn above the lines.
+     * @param current_row 0-indexed line to tint and keep in view, or -1.
+     */
+    void SetSidebarParentColumn(int id, bool on, const std::string &text, std::vector<PickerHlSpan> spans,
+                                const std::string &title, int current_row) {
+        SidebarInstance *sb = FindSidebarMut(id);
+        if (!sb) return;
+        sb->parent_column = on;
+        sb->parent_text = on ? text : std::string();
+        sb->parent_spans = on ? std::move(spans) : std::vector<PickerHlSpan>{};
+        sb->parent_title = on ? title : std::string();
+        sb->parent_current_row = on ? current_row : -1;
     }
     const std::string &SidebarPopoutPreview() const { return sidebar_popout_preview_text_; }
     const std::vector<PickerHlSpan> &SidebarPopoutPreviewSpans() const { return sidebar_popout_preview_spans_; }
@@ -16708,6 +16743,11 @@ private:
         auto it = hooks.find(buffer_id);
         return it == hooks.end() ? 0 : it->second;
     }
+    // True when `buffer_id` has a SetBufferOnKey filter -- such a buffer
+    // (kBuiltinFileTree's sidebar tree) is a read-only view, so HandleInput
+    // keeps Insert/Visual mode out of it and Normal mode refuses the Ctrl
+    // edits the filter never sees.
+    bool IsKeyFilteredBuffer(int buffer_id) const { return BufferHookRef(key_hook_refs_, buffer_id) != 0; }
     // Offers `cp` to the active buffer's SetBufferOnKey hook when no Normal-
     // mode command is mid-flight (a bare pending count is fine -- it's
     // dropped if the hook swallows the key); true = swallowed.

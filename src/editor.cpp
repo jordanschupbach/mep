@@ -5247,6 +5247,16 @@ void Editor::HandleInput() {
         const bool wheel_taken = HandleEmbeddedPointer(wheel);
         if (!wheel_taken && (wheel.x != 0.0f || wheel.y != 0.0f)) HandleMouseWheel(wheel.x, wheel.y);
     }
+    // A buffer with a mep.buffer_set_on_key filter (kBuiltinFileTree's
+    // sidebar tree) is read-only: the filter swallows every editing key,
+    // but it only sees plain Normal-mode keys. Insert/Visual mode carried
+    // in from another pane (still in Insert when the tree took focus by a
+    // click or a pane switch) would otherwise type straight into the tree's
+    // rows, so drop back to Normal before any key is handled.
+    if (IsKeyFilteredBuffer(CurPane().buffer_id) &&
+        (mode_ == Mode::Insert || mode_ == Mode::Visual || mode_ == Mode::VisualLine || mode_ == Mode::VisualBlock)) {
+        EnterNormal();
+    }
     if (HandleMod1Shortcuts()) return;
     if (HandleTabShortcuts()) return;
     // A program mep draws itself holding the keyboard: everything mep's
@@ -24659,7 +24669,12 @@ void Editor::HandleNormalInput() {
     // are checked separately from the gfx::GetCharPressed() loop below.
     bool ctrl = gfx::IsKeyDown(gfx::Key::LeftControl) || gfx::IsKeyDown(gfx::Key::RightControl);
     bool record_raw = recording_macro_ && !replaying_change_ && !replaying_macro_;
+    // Ctrl-R/Ctrl-A/Ctrl-X edit the text but never reach a
+    // mep.buffer_set_on_key filter (no char event while Ctrl is held), so a
+    // read-only key-filtered buffer (the file tree) refuses them here.
+    const bool read_only = IsKeyFilteredBuffer(CurPane().buffer_id);
     if (gfx::IsKeyPressed(gfx::Key::R) && ctrl) {
+        if (read_only) return;
         if (record_raw) macro_recording_buffer_.push_back(kReplayCtrlR);
         Redo();
         return;
@@ -24724,6 +24739,7 @@ void Editor::HandleNormalInput() {
         if (gfx::IsKeyPressedRepeat(gfx::Key::F)) ctrl_f = true;
         if (gfx::IsKeyPressedRepeat(gfx::Key::B)) ctrl_b = true;
     }
+    if (read_only) ctrl_a = ctrl_x = ctrl_v = false;
     if (ctrl_v) {
         // On an .html/.htm buffer, Ctrl-V is repurposed as the escape
         // hatch back to the rendered browser view instead of Vim's usual

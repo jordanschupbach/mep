@@ -3721,6 +3721,7 @@ const char *kKeybindingsText =
     "  Ctrl-Alt-] / Ctrl-Alt-[        next / previous workspace\n"
     "  Alt-1 .. Alt-9                 switch to workspace by number\n"
     "  <leader>w n/w/r/d/l/h          new / list / rename / delete / next / prev workspace\n"
+    "  <leader>fF                     file explorer popup (parent | dir | preview; tabs; d/y/x/p/r/a; ? lists keys)\n"
     "  <leader>gw                     git workspaces picker (branch, ahead/behind)\n"
     "  <leader>gg                     git popup (Tab / 1-5: Status, Log, Graph, Branches, Stash; P pushes; ? lists keys)\n"
     "  <leader>gG                     git sidebar (docked, or stacked with the file tree)\n"
@@ -5211,11 +5212,33 @@ const char *kBuiltinFileTree =
     "  mep.tree_refresh()\n"
     "  return true\n"
     "end\n"
+    // g is not passed straight through: once Normal mode holds a pending g
+    // the next key never reaches this hook, and gi/gI/gJ/gu/gU/g~/gp/...
+    // would enter Insert mode or edit the tree's text. Only g commands that
+    // just move the cursor are replayed through :normal; the rest are
+    // swallowed.
+    "local mep_tree_pending_g = false\n"
+    "local mep_tree_g_motions = {}\n"
+    "for c in ('geEjk0^$_mMo*#'):gmatch('.') do mep_tree_g_motions[c] = true end\n"
     "local mep_tree_passthrough = {}\n"
-    "for c in ('hjklgGwbWBE0^$HML/?nN*#Z:\\'`m{}()%fFtT;,123456789I'):gmatch('.') do mep_tree_passthrough[c] = true end\n"
+    "for c in ('hjklGwbWBE0^$HML/?nN*#Z:\\'`m{}()%fFtT;,123456789I'):gmatch('.') do mep_tree_passthrough[c] = true end\n"
     "local function mep_tree_on_key(k)\n"
     "  if mep_tree_replaying then return false end\n"
     "  mep_tree_sync()\n"
+    // (Before the help view's check, so gg/G-style moves work there too.)
+    "  if mep_tree_pending_g then\n"
+    "    mep_tree_pending_g = false\n"
+    "    if mep_tree_g_motions[k] then\n"
+    "      mep_tree_replaying = true\n"
+    "      pcall(mep.cmd, 'normal! g' .. k)\n"
+    "      mep_tree_replaying = false\n"
+    "    end\n"
+    "    return true\n"
+    "  end\n"
+    "  if k == 'g' then\n"
+    "    mep_tree_pending_g = true\n"
+    "    return true\n"
+    "  end\n"
     // While the help view shows, only movement/search passes through (not
     // I's image viewer); every tree action is swallowed.
     "  if mep_tree_help_open then\n"
@@ -6499,6 +6522,518 @@ const char *kBuiltinFileTree =
     "mep.command('MepProjectAddPath', function() mep.projects_add_path() end)\n"
     "mep.command('MepNewProject', function() mep.new_project() end)\n"
     "mep.leader_map('po', 'Projects', mep.projects)\n";
+
+// Full-screen file explorer (<leader>fF, :MepFileExplorer): a ranger/yazi-
+// style three-column popout -- the directory holding the current one (left,
+// mep.sidebar_set_parent), the current directory's entries (center, the
+// sidebar's rows) and the entry under the cursor (right, the preview: a
+// directory's listing or a file's first lines). Hosted on the popout-only
+// sidebar float like kBuiltinGit's <leader>gg, so Escape/q close it.
+// Explorer tabs are the sidebar's tab strip, one directory each, and stay
+// across openings. Operations act on the marked entries (v/Space) when
+// there are any, else on the one under the cursor; delete and anything
+// that would overwrite an existing entry ask first (mep.ui_confirm).
+const char *kBuiltinFileExplorer =
+    "local X = {id = nil, tabs = {}, active = 1, hidden = false, marked = {}, clip = nil, memo = {}, entries = {}}\n"
+    "local function join(dir, name)\n"
+    "  if dir:sub(-1) == '/' then return dir .. name end\n"
+    "  return dir .. '/' .. name\n"
+    "end\n"
+    "local function parent(path)\n"
+    "  if path == '/' then return nil end\n"
+    "  local p = path:gsub('/+$', ''):match('^(.*)/[^/]*$')\n"
+    "  if not p then return nil end\n"
+    "  if p == '' then return '/' end\n"
+    "  return p\n"
+    "end\n"
+    "local function basename(path)\n"
+    "  if path == '/' then return '/' end\n"
+    "  return (path:gsub('/+$', ''):match('([^/]*)$'))\n"
+    "end\n"
+    "local function normalize(path)\n"
+    "  path = path:gsub('/+', '/')\n"
+    "  if #path > 1 then path = path:gsub('/$', '') end\n"
+    "  return path\n"
+    "end\n"
+    "local function exists(path) return mep.fs_exists(path) end\n"
+    "local function mkdir_parents(path)\n"
+    "  local dir = parent(path)\n"
+    "  local missing = {}\n"
+    "  while dir and not exists(dir) do\n"
+    "    missing[#missing + 1] = dir\n"
+    "    dir = parent(dir)\n"
+    "  end\n"
+    "  for i = #missing, 1, -1 do mep.fs_mkdir(missing[i]) end\n"
+    "end\n"
+    "local function list(dir)\n"
+    "  local out = {}\n"
+    "  for _, e in ipairs(mep.list_dir(dir) or {}) do\n"
+    "    if X.hidden or e.name:sub(1, 1) ~= '.' then out[#out + 1] = e end\n"
+    "  end\n"
+    "  return out\n"
+    "end\n"
+    "local function tab() return X.tabs[X.active] end\n"
+    "local function cursor_index()\n"
+    "  if not X.id or not mep.sidebar_is_focused(X.id) then return nil end\n"
+    "  local i = mep.sidebar_cursor()\n"
+    "  if X.entries[i] then return i end\n"
+    "  return nil\n"
+    "end\n"
+    "local function cursor_entry()\n"
+    "  local i = cursor_index()\n"
+    "  return i and X.entries[i]\n"
+    "end\n"
+    // What an operation acts on: every marked entry, else the one under the cursor.
+    "local function targets()\n"
+    "  local out = {}\n"
+    "  for path, e in pairs(X.marked) do\n"
+    "    if exists(path) then out[#out + 1] = {path = path, name = e.name, is_dir = e.is_dir} end\n"
+    "  end\n"
+    "  if #out > 0 then\n"
+    "    table.sort(out, function(a, b) return a.path < b.path end)\n"
+    "    return out, true\n"
+    "  end\n"
+    "  local e = cursor_entry()\n"
+    "  if e then out[1] = {path = join(tab().dir, e.name), name = e.name, is_dir = e.is_dir} end\n"
+    "  return out, false\n"
+    "end\n"
+    "local function describe(list_)\n"
+    "  if #list_ == 1 then return list_[1].name .. (list_[1].is_dir and '/' or '') end\n"
+    "  return #list_ .. ' entries'\n"
+    "end\n"
+    "local function rows_text(entries, dir)\n"
+    "  local lines, spans = {}, {}\n"
+    "  for i, e in ipairs(entries) do\n"
+    // No icon glyph here: the parent/preview columns draw plain text, which
+    // has no fallback for nerd-font icons (they would show as '?').
+    "    local line = e.name .. (e.is_dir and '/' or '')\n"
+    "    lines[i] = line\n"
+    "    local hl = e.is_dir and 'Blue' or mep.hl_for_file(e.name)\n"
+    "    if dir and X.marked[join(dir, e.name)] then hl = 'Yellow' end\n"
+    "    if hl then spans[#spans + 1] = {row = i, col_start = 1, col_end = #line + 1, hl = hl} end\n"
+    "  end\n"
+    "  return lines, spans\n"
+    "end\n"
+    // Left column: the directory holding the current one, the current one tinted.
+    "local function render_parent(dir)\n"
+    "  local p = parent(dir)\n"
+    "  if not p then\n"
+    "    mep.sidebar_set_parent(X.id, '', {}, '(filesystem root)')\n"
+    "    return\n"
+    "  end\n"
+    "  local entries = list(p)\n"
+    "  local lines, spans = rows_text(entries, nil)\n"
+    "  local cur = nil\n"
+    "  local name = basename(dir)\n"
+    "  for i, e in ipairs(entries) do if e.name == name then cur = i end end\n"
+    "  mep.sidebar_set_parent(X.id, table.concat(lines, '\\n'), spans, p, cur)\n"
+    "end\n"
+    "local function tab_names()\n"
+    "  local names = {}\n"
+    "  for i, t in ipairs(X.tabs) do names[i] = i .. ':' .. basename(t.dir) end\n"
+    "  return names\n"
+    "end\n"
+    "local function focus_name(name)\n"
+    "  local row = 1\n"
+    "  for i, e in ipairs(X.entries) do if e.name == name then row = i end end\n"
+    "  local tries = 0\n"
+    "  local function go()\n"
+    "    if not X.id or not mep.sidebar_is_popout(X.id) then return end\n"
+    "    if mep.sidebar_is_focused(X.id) then\n"
+    "      mep.sidebar_focus_row(X.id, row)\n"
+    "    elseif tries < 20 then\n"
+    "      tries = tries + 1\n"
+    "      mep.defer(0.02, go)\n"
+    "    end\n"
+    "  end\n"
+    "  go()\n"
+    "end\n"
+    "local activate\n"
+    // Re-lists the active tab's directory. `keep` is the entry name to put the
+    // cursor on (default: the one under it now, else the last one seen here).
+    "local function render(keep)\n"
+    "  local t = tab()\n"
+    "  if not t or not X.id then return end\n"
+    "  if not exists(t.dir) then\n"
+    "    local d = t.dir\n"
+    "    while d and not exists(d) do d = parent(d) end\n"
+    "    t.dir = d or '/'\n"
+    "  end\n"
+    "  if keep == nil then\n"
+    "    local e = cursor_entry()\n"
+    "    keep = e and e.name or X.memo[t.dir]\n"
+    "  end\n"
+    "  X.entries = list(t.dir)\n"
+    "  local widgets = {}\n"
+    "  for i, e in ipairs(X.entries) do\n"
+    "    local path = join(t.dir, e.name)\n"
+    "    local mark = X.marked[path] and '+ ' or ''\n"
+    "    local hl = e.is_dir and 'Blue' or mep.hl_for_file(e.name)\n"
+    "    if X.marked[path] then hl = 'Yellow'\n"
+    "    elseif X.clip and X.clip.mode == 'cut' and X.clip.paths[path] then hl = 'Comment' end\n"
+    "    widgets[i] = {id = path, text = mark .. e.name .. (e.is_dir and '/' or ''),\n"
+    "      icon = e.is_dir and mep.icons.dir_closed or mep.icon_for_file(e.name), hl = hl,\n"
+    "      tooltip = path, on_click = function() activate(i) end}\n"
+    "  end\n"
+    "  if #widgets == 0 then\n"
+    "    widgets[1] = {id = '', text = '(empty directory)', hl = 'Comment'}\n"
+    "  end\n"
+    "  mep.sidebar_set_sections(X.id, {{id = 'files', title = '', widgets = widgets}})\n"
+    "  mep.sidebar_set_tabs(X.id, tab_names(), X.active)\n"
+    "  render_parent(t.dir)\n"
+    "  if keep then focus_name(keep) else focus_name(nil) end\n"
+    "end\n"
+    "local function cd(dir, keep)\n"
+    "  local t = tab()\n"
+    "  local e = cursor_entry()\n"
+    "  if e then X.memo[t.dir] = e.name end\n"
+    "  t.dir = normalize(dir)\n"
+    "  render(keep or X.memo[t.dir] or false)\n"
+    "end\n"
+    "local function open_file(path)\n"
+    "  mep.sidebar_popout_close()\n"
+    "  mep.open(path)\n"
+    "end\n"
+    "activate = function(i)\n"
+    "  local e = X.entries[i]\n"
+    "  if not e then return end\n"
+    "  local path = join(tab().dir, e.name)\n"
+    "  if e.is_dir then cd(path) else open_file(path) end\n"
+    "end\n"
+    "local function up()\n"
+    "  local d = tab().dir\n"
+    "  local p = parent(d)\n"
+    "  if p then cd(p, basename(d)) end\n"
+    "end\n"
+    "local function preview(widget_id)\n"
+    "  if not widget_id or widget_id == '' then mep.sidebar_set_preview('') return end\n"
+    // The cursor's spot in this directory, for coming back to it (Tab/S-Tab
+    // reset the cursor before on_tab runs, so it is kept here, not there).
+    "  local t = tab()\n"
+    "  if t and parent(widget_id) == t.dir then X.memo[t.dir] = basename(widget_id) end\n"
+    "  local kind, size = mep.file_preview_kind(widget_id)\n"
+    "  if kind == 'dir' then\n"
+    "    local entries = list(widget_id)\n"
+    "    if #entries == 0 then mep.sidebar_set_preview('(empty directory)', {}, widget_id) return end\n"
+    "    local lines, spans = rows_text(entries, widget_id)\n"
+    "    mep.sidebar_set_preview(table.concat(lines, '\\n'), spans, widget_id)\n"
+    "  elseif kind == 'text' then\n"
+    "    local lines = mep.read_lines(widget_id, 400)\n"
+    "    if not lines then mep.sidebar_set_preview('(cannot open ' .. widget_id .. ')', {}, widget_id) return end\n"
+    "    local ft = mep_lsp_filetype and mep_lsp_filetype(widget_id)\n"
+    "    mep.sidebar_preview_code(lines, ft, widget_id)\n"
+    "  elseif kind == 'missing' then\n"
+    "    mep.sidebar_set_preview('')\n"
+    "  else\n"
+    "    local kb = size and string.format('%.1f KB', size / 1024) or '?'\n"
+    "    mep.sidebar_set_preview('(' .. kind .. ' file, ' .. kb .. ')\\n\\nEnter/l opens it in mep, o with the OS.', {}, widget_id)\n"
+    "  end\n"
+    "end\n"
+    "local function clear_marks()\n"
+    "  X.marked = {}\n"
+    "end\n"
+    "local function toggle_mark()\n"
+    "  local i = cursor_index()\n"
+    "  local e = i and X.entries[i]\n"
+    "  if not e then return end\n"
+    "  local path = join(tab().dir, e.name)\n"
+    "  if X.marked[path] then X.marked[path] = nil else X.marked[path] = {name = e.name, is_dir = e.is_dir} end\n"
+    "  local nxt = X.entries[i + 1]\n"
+    "  render(nxt and nxt.name or e.name)\n"
+    "end\n"
+    "local function mark_all()\n"
+    "  local all = true\n"
+    "  for _, e in ipairs(X.entries) do if not X.marked[join(tab().dir, e.name)] then all = false end end\n"
+    "  for _, e in ipairs(X.entries) do\n"
+    "    local path = join(tab().dir, e.name)\n"
+    "    if all then X.marked[path] = nil else X.marked[path] = {name = e.name, is_dir = e.is_dir} end\n"
+    "  end\n"
+    "  render()\n"
+    "end\n"
+    "local function add()\n"
+    "  local dir = tab().dir\n"
+    "  mep.ui_input('New file in ' .. dir .. '/ (end with / for a directory):', '', function(name)\n"
+    "    if not name or name == '' then return end\n"
+    "    local is_dir = name:sub(-1) == '/'\n"
+    "    local clean = name:gsub('/+$', '')\n"
+    "    local full = clean:sub(1, 1) == '/' and clean or join(dir, clean)\n"
+    "    if exists(full) then mep.notify(full .. ' already exists', 'warn') return end\n"
+    "    mkdir_parents(full)\n"
+    "    local ok\n"
+    "    if is_dir then ok = mep.fs_mkdir(full) else ok = mep.fs_create_file(full) end\n"
+    "    if not ok then mep.notify('Failed to create ' .. full, 'error') end\n"
+    // Land on the top-level entry the new path went under.
+    "    local first = clean:sub(1, 1) == '/' and nil or clean:match('^([^/]+)')\n"
+    "    render(first)\n"
+    "  end)\n"
+    "end\n"
+    "local function rename()\n"
+    "  local e = cursor_entry()\n"
+    "  if not e then return end\n"
+    "  local dir = tab().dir\n"
+    "  local src = join(dir, e.name)\n"
+    "  mep.ui_input('Rename ' .. e.name .. ' to:', e.name, function(name)\n"
+    "    if not name or name == '' or name == e.name then return end\n"
+    "    local clean = name:gsub('/+$', '')\n"
+    "    local dest = clean:sub(1, 1) == '/' and clean or join(dir, clean)\n"
+    "    local function go()\n"
+    "      mkdir_parents(dest)\n"
+    "      if not mep.fs_rename(src, dest) then mep.notify('Failed to rename ' .. src .. ' to ' .. dest, 'error') end\n"
+    "      if X.marked[src] then X.marked[dest], X.marked[src] = X.marked[src], nil end\n"
+    "      render(clean:match('^([^/]+)'))\n"
+    "    end\n"
+    "    if exists(dest) then\n"
+    "      mep.ui_confirm(dest .. ' already exists. Overwrite it?', false, function(yes)\n"
+    "        if not yes then return end\n"
+    "        if not mep.fs_delete(dest) then mep.notify('Failed to remove ' .. dest, 'error') return end\n"
+    "        go()\n"
+    "      end)\n"
+    "    else\n"
+    "      go()\n"
+    "    end\n"
+    "  end)\n"
+    "end\n"
+    "local function duplicate()\n"
+    "  local e = cursor_entry()\n"
+    "  if not e then return end\n"
+    "  local dir = tab().dir\n"
+    "  mep.ui_input('Copy ' .. e.name .. ' to:', e.name, function(name)\n"
+    "    if not name or name == '' or name == e.name then return end\n"
+    "    local clean = name:gsub('/+$', '')\n"
+    "    local dest = clean:sub(1, 1) == '/' and clean or join(dir, clean)\n"
+    "    if exists(dest) then mep.notify(dest .. ' already exists', 'warn') return end\n"
+    "    mkdir_parents(dest)\n"
+    "    if not mep.fs_copy(join(dir, e.name), dest) then mep.notify('Failed to copy to ' .. dest, 'error') end\n"
+    "    render(clean:match('^([^/]+)'))\n"
+    "  end)\n"
+    "end\n"
+    "local function delete()\n"
+    "  local list_, from_marks = targets()\n"
+    "  if #list_ == 0 then return end\n"
+    "  local what = describe(list_)\n"
+    "  local any_dir = false\n"
+    "  for _, t in ipairs(list_) do if t.is_dir then any_dir = true end end\n"
+    "  local msg = 'Delete ' .. what .. (any_dir and ' and all contents' or '') .. '? (cannot be undone)'\n"
+    "  mep.ui_confirm(msg, false, function(yes)\n"
+    "    if not yes then return end\n"
+    "    local failed = {}\n"
+    "    for _, t in ipairs(list_) do\n"
+    "      if not mep.fs_delete(t.path) then failed[#failed + 1] = t.path end\n"
+    "      X.marked[t.path] = nil\n"
+    "    end\n"
+    "    if #failed > 0 then mep.notify('Failed to delete: ' .. table.concat(failed, ', '), 'error')\n"
+    "    else mep.notify('Deleted ' .. what) end\n"
+    "    if from_marks then clear_marks() end\n"
+    "    local i = cursor_index() or 1\n"
+    "    render(false)\n"
+    "    local e = X.entries[math.min(i, #X.entries)]\n"
+    "    focus_name(e and e.name)\n"
+    "  end)\n"
+    "end\n"
+    "local function yank(mode)\n"
+    "  local list_, from_marks = targets()\n"
+    "  if #list_ == 0 then return end\n"
+    "  local paths = {}\n"
+    "  for _, t in ipairs(list_) do paths[t.path] = true end\n"
+    "  X.clip = {mode = mode, entries = list_, paths = paths}\n"
+    "  if from_marks then clear_marks() end\n"
+    "  mep.notify((mode == 'cut' and 'Cut ' or 'Yanked ') .. describe(list_) .. ' -- p pastes ' ..\n"
+    "    (mode == 'cut' and '(moves) here' or 'a copy') .. ' in the current directory')\n"
+    "  render()\n"
+    "end\n"
+    "local function free_name(dir, name)\n"
+    "  if not exists(join(dir, name)) then return name end\n"
+    "  local stem, ext = name:match('^(.+)(%.[^.]+)$')\n"
+    "  if not stem or stem == '' or name:sub(1, 1) == '.' then stem, ext = name, '' end\n"
+    "  for k = 1, 999 do\n"
+    "    local candidate = stem .. ' copy' .. (k > 1 and (' ' .. k) or '') .. ext\n"
+    "    if not exists(join(dir, candidate)) then return candidate end\n"
+    "  end\n"
+    "  return nil\n"
+    "end\n"
+    "local function paste()\n"
+    "  local clip = X.clip\n"
+    "  if not clip or #clip.entries == 0 then\n"
+    "    mep.notify('Nothing yanked -- y yanks (copy) and x cuts (move) the entry under the cursor or the marked ones', 'warn')\n"
+    "    return\n"
+    "  end\n"
+    "  local dir = tab().dir\n"
+    "  local conflicts = {}\n"
+    "  for _, src in ipairs(clip.entries) do\n"
+    "    local dest = join(dir, src.name)\n"
+    "    if exists(dest) and normalize(dest) ~= normalize(src.path) then conflicts[#conflicts + 1] = src.name end\n"
+    "  end\n"
+    "  local function run(overwrite)\n"
+    "    local done, problems, last = 0, {}, nil\n"
+    "    for _, src in ipairs(clip.entries) do\n"
+    "      local srcn = normalize(src.path)\n"
+    "      if not exists(src.path) then\n"
+    "        problems[#problems + 1] = src.path .. ' is gone'\n"
+    "      elseif src.is_dir and (normalize(dir) .. '/'):sub(1, #srcn + 1) == srcn .. '/' then\n"
+    "        problems[#problems + 1] = 'cannot put ' .. src.name .. '/ inside itself'\n"
+    "      elseif clip.mode == 'cut' and normalize(join(dir, src.name)) == srcn then\n"
+    // Moving onto itself: nothing to do.
+    "      else\n"
+    "        local name = src.name\n"
+    "        local dest = join(dir, name)\n"
+    "        if exists(dest) then\n"
+    "          if overwrite then\n"
+    "            if not mep.fs_delete(dest) then problems[#problems + 1] = 'failed to remove ' .. dest; name = nil end\n"
+    "          elseif clip.mode == 'copy' then\n"
+    "            name = free_name(dir, src.name)\n"
+    "            if not name then problems[#problems + 1] = 'no free name for ' .. src.name end\n"
+    "          else\n"
+    "            problems[#problems + 1] = src.name .. ' already exists here'\n"
+    "            name = nil\n"
+    "          end\n"
+    "        end\n"
+    "        if name then\n"
+    "          dest = join(dir, name)\n"
+    "          local ok\n"
+    "          if clip.mode == 'cut' then ok = mep.fs_rename(src.path, dest) else ok = mep.fs_copy(src.path, dest) end\n"
+    "          if ok then done = done + 1; last = name else problems[#problems + 1] = 'failed to write ' .. dest end\n"
+    "        end\n"
+    "      end\n"
+    "    end\n"
+    "    local verb = clip.mode == 'cut' and 'Moved' or 'Pasted'\n"
+    "    if #problems > 0 then\n"
+    "      mep.notify(verb .. ' ' .. done .. ', skipped ' .. #problems .. ': ' .. table.concat(problems, '; '), done > 0 and 'warn' or 'error')\n"
+    "    else\n"
+    "      mep.notify(verb .. ' ' .. done .. (done == 1 and ' entry' or ' entries') .. ' into ' .. dir)\n"
+    "    end\n"
+    "    if clip.mode == 'cut' then X.clip = nil end\n"
+    "    render(last)\n"
+    "  end\n"
+    "  if #conflicts > 0 then\n"
+    "    local names = #conflicts == 1 and conflicts[1] or (#conflicts .. ' entries')\n"
+    "    local alt = clip.mode == 'copy' and ' (No pastes renamed copies.)' or ' (No skips them.)'\n"
+    "    mep.ui_confirm(names .. ' already exist' .. (#conflicts == 1 and 's' or '') .. ' here. Overwrite?' .. alt, false, run)\n"
+    "  else\n"
+    "    run(false)\n"
+    "  end\n"
+    "end\n"
+    "local function new_tab()\n"
+    "  local t = tab()\n"
+    "  table.insert(X.tabs, X.active + 1, {dir = t and t.dir or mep.getcwd()})\n"
+    "  X.active = X.active + 1\n"
+    "  render(false)\n"
+    "end\n"
+    "local function close_tab()\n"
+    "  if #X.tabs <= 1 then\n"
+    "    mep.sidebar_popout_close()\n"
+    "    return\n"
+    "  end\n"
+    "  table.remove(X.tabs, X.active)\n"
+    "  X.active = math.min(X.active, #X.tabs)\n"
+    "  render(false)\n"
+    "end\n"
+    "local function select_tab(i)\n"
+    "  if not X.tabs[i] then return end\n"
+    "  X.active = i\n"
+    "  render(X.memo[tab().dir] or false)\n"
+    "end\n"
+    "local KEYS = {\n"
+    "  {'', 'Navigate'},\n"
+    "  {'j / k', 'down / up'}, {'gg / G', 'first / last entry'},\n"
+    "  {'h / -', 'parent directory'}, {'l / Enter', 'enter the directory / open the file'},\n"
+    "  {'~', 'home directory'}, {'. / H', 'show / hide hidden files'}, {'R', 'refresh'},\n"
+    "  {'', 'Files'},\n"
+    "  {'a', 'add a file (end with / for a directory)'}, {'r', 'rename'}, {'c', 'copy to a new name'},\n"
+    "  {'d', 'delete the marked entries (or this one) -- asks first'},\n"
+    "  {'y', 'yank (copy) the marked entries or this one'}, {'x', 'cut (move) the marked entries or this one'},\n"
+    "  {'p', 'paste here -- asks before overwriting'},\n"
+    "  {'v / Space', 'mark / unmark and move down'}, {'V', 'mark / unmark everything here'}, {'u', 'clear marks'},\n"
+    "  {'Y', 'copy the path'}, {'o', 'open with the OS'},\n"
+    "  {'', 'Tabs'},\n"
+    "  {'t', 'new tab here'}, {'T', 'close the tab'}, {'Tab / S-Tab', 'next / previous tab'},\n"
+    "  {'[ / ]', 'previous / next tab'}, {'1-9', 'go to tab'},\n"
+    "  {'', 'Preview'}, {'mod1+j / mod1+k', 'scroll the preview'},\n"
+    "}\n"
+    "local function on_key(k)\n"
+    "  local n = tonumber(k)\n"
+    "  if n and n >= 1 then select_tab(n) return end\n"
+    "  if k == 'h' or k == '-' then up()\n"
+    "  elseif k == 'l' then\n"
+    "    local i = cursor_index()\n"
+    "    if i then activate(i) end\n"
+    "  elseif k == '~' then cd(os.getenv('HOME') or '/')\n"
+    "  elseif k == '.' or k == 'H' then\n"
+    "    X.hidden = not X.hidden\n"
+    "    render()\n"
+    "  elseif k == 'R' then render()\n"
+    "  elseif k == 'a' then add()\n"
+    "  elseif k == 'r' then rename()\n"
+    "  elseif k == 'c' then duplicate()\n"
+    "  elseif k == 'd' then delete()\n"
+    "  elseif k == 'y' then yank('copy')\n"
+    "  elseif k == 'x' then yank('cut')\n"
+    "  elseif k == 'p' then paste()\n"
+    "  elseif k == 'v' or k == ' ' then toggle_mark()\n"
+    "  elseif k == 'V' then mark_all()\n"
+    "  elseif k == 'u' then\n"
+    "    clear_marks()\n"
+    "    render()\n"
+    "  elseif k == 'Y' then\n"
+    "    local e = cursor_entry()\n"
+    "    if e then\n"
+    "      local path = join(tab().dir, e.name)\n"
+    "      mep.clipboard_set(path)\n"
+    "      mep.notify('Copied ' .. path)\n"
+    "    end\n"
+    "  elseif k == 'o' then\n"
+    "    local e = cursor_entry()\n"
+    "    if e then mep.open_url('file://' .. join(tab().dir, e.name)) end\n"
+    "  elseif k == 't' then new_tab()\n"
+    "  elseif k == 'T' then close_tab()\n"
+    "  elseif k == ']' then select_tab(X.active % #X.tabs + 1)\n"
+    "  elseif k == '[' then select_tab((X.active - 2) % #X.tabs + 1)\n"
+    "  end\n"
+    "end\n"
+    "local function start_dir()\n"
+    "  local f = mep.filename and mep.filename() or ''\n"
+    "  if f ~= '' and f:sub(1, 1) ~= '/' and not f:find('://', 1, true) then f = join(mep.getcwd(), f) end\n"
+    "  if f ~= '' and f:sub(1, 1) == '/' then\n"
+    // The file tree's buffer is named after its root directory.
+    "    if mep.file_preview_kind(f) == 'dir' then return normalize(f), nil end\n"
+    "    local p = parent(f)\n"
+    "    if p and exists(p) then return p, basename(f) end\n"
+    "  end\n"
+    "  return mep.getcwd(), nil\n"
+    "end\n"
+    "local function ensure()\n"
+    "  if X.id then return end\n"
+    "  X.id = mep.sidebar_create('Files', 'left', 40)\n"
+    "  mep.sidebar_set_on_key(X.id, on_key)\n"
+    "  mep.sidebar_set_on_preview(X.id, preview)\n"
+    "  mep.sidebar_set_help(X.id, KEYS)\n"
+    "  mep.sidebar_set_on_tab(X.id, function(i)\n"
+    "    if i ~= X.active then select_tab(i) end\n"
+    "  end)\n"
+    "end\n"
+    "function mep.file_explorer_open(dir)\n"
+    "  ensure()\n"
+    "  local keep\n"
+    "  if dir then\n"
+    "    keep = nil\n"
+    "  else\n"
+    "    dir, keep = start_dir()\n"
+    "  end\n"
+    "  if #X.tabs == 0 then\n"
+    "    X.tabs[1] = {dir = normalize(dir)}\n"
+    "    X.active = 1\n"
+    "  end\n"
+    "  mep.sidebar_popout_open(X.id)\n"
+    "  render(keep or X.memo[tab().dir] or false)\n"
+    "end\n"
+    "function mep.file_explorer_toggle()\n"
+    "  if X.id and mep.sidebar_is_popout(X.id) then\n"
+    "    mep.sidebar_popout_close()\n"
+    "  else\n"
+    "    mep.file_explorer_open()\n"
+    "  end\n"
+    "end\n"
+    "mep.command('MepFileExplorer', function() mep.file_explorer_toggle() end)\n"
+    "mep.leader_map('fF', 'Toggle file explorer (full screen)', mep.file_explorer_toggle)\n";
 
 // Buffers sidebar: a SidebarInstance that, like git status, can dock in
 // its own screen-edge column OR open paneably stacked with the file
@@ -46836,10 +47371,50 @@ void DrawSidebarPopout() {
     // The `?` key list gets the whole width -- there's no row to preview.
     const bool has_preview = sb->on_preview_ref != 0 && !sb->help_open;
     const int right_edge = f.box_x + f.box_w;
-    const int list_w = has_preview ? static_cast<int>((static_cast<float>(right_edge) - f.content_x) * 0.38f)
-                                   : right_edge - static_cast<int>(f.content_x) - 4;
+    // Optional parent column (SidebarInstance::parent_column) on the far
+    // left: the rows shift right by its width; everything else is unchanged.
+    const bool has_parent = sb->parent_column && !sb->help_open;
+    const int parent_w = has_parent ? static_cast<int>((static_cast<float>(right_edge) - f.content_x) * 0.2f) : 0;
+    const int list_x0 = f.box_x + parent_w;
+    const float list_text_x = f.content_x + static_cast<float>(parent_w);
+    const int list_w = has_preview ? static_cast<int>((static_cast<float>(right_edge) - list_text_x) * (has_parent ? 0.4f : 0.38f))
+                                   : right_edge - static_cast<int>(list_text_x) - 4;
     const float list_y = f.content_y + 4;
     const int list_bottom = f.box_y + f.box_h - hint_h;
+    if (has_parent) {
+        gfx::DrawLine(list_x0, static_cast<int>(list_y) - 4, list_x0, list_bottom, ResolveHlGroup("PickerBorder"));
+        const float px = f.content_x;
+        const int col_w = parent_w - 8;
+        gfx::BeginScissorMode(f.box_x, static_cast<int>(list_y) - 2, parent_w - 2, list_bottom - static_cast<int>(list_y) + 2);
+        gfx::DrawTextEx(g_font, sb->parent_title.c_str(), gfx::Vector2{px, list_y}, font_size, 0, ResolveHlGroup("Comment"));
+        const float text_y = list_y + static_cast<float>(line_h) + 4;
+        const int max_rows = std::max(1, (list_bottom - static_cast<int>(text_y)) / line_h);
+        const std::vector<std::string> plines = SplitLines(sb->parent_text);
+        const int cur = sb->parent_current_row;
+        // Keep the current row in view, roughly centered when the list is long.
+        int pscroll = 0;
+        if (cur >= max_rows) pscroll = std::min(cur - max_rows / 2, static_cast<int>(plines.size()) - max_rows);
+        pscroll = std::max(0, pscroll);
+        std::unordered_map<int, std::vector<PickerHlSpan>> spans_by_row;
+        for (const PickerHlSpan &sp : sb->parent_spans) spans_by_row[sp.row].push_back(sp);
+        const int max_chars = std::max(4, static_cast<int>(static_cast<float>(col_w) / g_char_width));
+        for (int r = 0; r < max_rows && pscroll + r < static_cast<int>(plines.size()); r++) {
+            const int li = pscroll + r;
+            const float ry = text_y + static_cast<float>(r * line_h);
+            if (li == cur) gfx::DrawRectangle(f.box_x + 4, static_cast<int>(ry) - 1, parent_w - 10, line_h, ResolveHlGroup("AccentTint"));
+            const std::string &raw = plines[static_cast<size_t>(li)];
+            if (raw.empty()) continue;
+            const size_t take = std::min(raw.size(), static_cast<size_t>(max_chars));
+            auto sit = spans_by_row.find(li);
+            if (sit != spans_by_row.end()) {
+                const std::vector<gfx::Color> colors = PickerLineColors(raw, sit->second, ResolveHlGroup("Normal"));
+                DrawPickerColoredRun(raw, colors, 0, take, px, ry);
+            } else {
+                gfx::DrawTextEx(g_font, raw.substr(0, take).c_str(), gfx::Vector2{px, ry}, font_size, 0, ResolveHlGroup("Normal"));
+            }
+        }
+        gfx::EndScissorMode();
+    }
 
     // --- Rows (left column): the docked panel's own draw loop, re-run
     // against this taller viewport. UpdateScrollForSidebar here (not just
@@ -46851,24 +47426,24 @@ void DrawSidebarPopout() {
     g_editor.UpdateScrollForSidebar(sb->id, visible_lines);
     const int scroll = sb->scroll_offset;
     const int cursor = g_editor.SidebarCursor();
-    gfx::BeginScissorMode(f.box_x, static_cast<int>(list_y) - 2, list_w, list_bottom - static_cast<int>(list_y) + 2);
+    gfx::BeginScissorMode(list_x0, static_cast<int>(list_y) - 2, list_w, list_bottom - static_cast<int>(list_y) + 2);
     const size_t first = static_cast<size_t>(scroll);
     const size_t last = std::min(lines.size(), first + static_cast<size_t>(visible_lines));
     for (size_t i = first; i < last; i++) {
         const float ly = list_y + static_cast<float>(i - first) * static_cast<float>(line_h);
         if (lines[i].current) {
-            gfx::DrawRectangle(f.box_x + 4, static_cast<int>(ly) - 1, list_w - 8, line_h, ResolveHlGroup("AccentTint"));
+            gfx::DrawRectangle(list_x0 + 4, static_cast<int>(ly) - 1, list_w - 8, line_h, ResolveHlGroup("AccentTint"));
         }
         if (static_cast<int>(i) == cursor) {
-            gfx::DrawRectangle(f.box_x + 4, static_cast<int>(ly) - 1, list_w - 8, line_h, ResolveHlGroup("PickerSelected"));
+            gfx::DrawRectangle(list_x0 + 4, static_cast<int>(ly) - 1, list_w - 8, line_h, ResolveHlGroup("PickerSelected"));
         }
         const gfx::Color color = lines[i].hl.empty() ? ResolveHlGroup("Normal") : ResolveHlGroup(lines[i].hl);
-        DrawSidebarRow(lines[i], gfx::Vector2{f.content_x, ly}, font_size, color, line_h, static_cast<float>(f.box_x + f.box_w) - f.content_x - 8.0f);
+        DrawSidebarRow(lines[i], gfx::Vector2{list_text_x, ly}, font_size, color, line_h, static_cast<float>(f.box_x + f.box_w) - list_text_x - 8.0f);
         g_sidebar_row_rects.push_back(
-            {sb->id, static_cast<int>(i), gfx::Rectangle{static_cast<float>(f.box_x), ly - 1, static_cast<float>(list_w), static_cast<float>(line_h)}});
+            {sb->id, static_cast<int>(i), gfx::Rectangle{static_cast<float>(list_x0), ly - 1, static_cast<float>(list_w), static_cast<float>(line_h)}});
     }
     if (lines.empty()) {
-        gfx::DrawTextEx(g_font, "-- empty --", gfx::Vector2{f.content_x, list_y}, font_size, 0, ResolveHlGroup("Comment"));
+        gfx::DrawTextEx(g_font, "-- empty --", gfx::Vector2{list_text_x, list_y}, font_size, 0, ResolveHlGroup("Comment"));
     }
     gfx::EndScissorMode();
 
@@ -46877,7 +47452,7 @@ void DrawSidebarPopout() {
     // "this is the row the widget refers to" tint (a structure item's
     // definition line, a todo's headline) on top of the per-span colors.
     if (has_preview) {
-        const int div_x = f.box_x + list_w + 6;
+        const int div_x = list_x0 + list_w + 6;
         gfx::DrawLine(div_x, static_cast<int>(list_y) - 4, div_x, list_bottom, ResolveHlGroup("PickerBorder"));
         const float px = static_cast<float>(div_x + 10);
         const int preview_w = right_edge - div_x - 20;
@@ -74522,6 +75097,7 @@ int main(int argc, char **argv) {
     lua->DoString(kBuiltinTextTools);
     lua->DoString(kBuiltinQuickJump);
     lua->DoString(kBuiltinFileTree);
+    lua->DoString(kBuiltinFileExplorer);
     lua->DoString(kBuiltinBuffers);
     lua->DoString(kBuiltinGit);
     lua->DoString(kBuiltinDirenv);

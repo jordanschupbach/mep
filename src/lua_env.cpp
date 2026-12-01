@@ -8998,6 +8998,29 @@ int l_sidebar_set_preview(lua_State *L) {
     return 0;
 }
 
+// mep.sidebar_set_parent(id, text [, spans [, title [, current_row]]]):
+// the popout's optional left column (SidebarInstance::parent_column) --
+// `text` nil removes it; the other arguments are mep.sidebar_set_preview's.
+/**
+ * @brief Implements mep.sidebar_set_parent(id, text, spans, title, current_row): sets or clears a sidebar popout's left parent column.
+ * @param L Lua state; arg 1 the sidebar id, arg 2 the text (nil removes the column), optional arg 3 spans, arg 4 a caption, arg 5 the 1-indexed line to tint.
+ * @return Number of values pushed (0).
+ */
+int l_sidebar_set_parent(lua_State *L) {
+    const int id = static_cast<int>(luaL_checkinteger(L, 1));
+    if (lua_isnoneornil(L, 2)) {
+        GetEditor(L)->SetSidebarParentColumn(id, false, "", {}, "", -1);
+        return 0;
+    }
+    size_t len = 0;
+    const char *text = luaL_checklstring(L, 2, &len);
+    std::vector<PickerHlSpan> spans = ReadPreviewSpans(L, 3);
+    const char *title = luaL_optstring(L, 4, "");
+    const int current_row = static_cast<int>(luaL_optinteger(L, 5, 0)) - 1;
+    GetEditor(L)->SetSidebarParentColumn(id, true, std::string(text, len), std::move(spans), title, current_row);
+    return 0;
+}
+
 // mep.file_preview_kind(path) -> kind, size: how the file preview float
 // would show `path` -- "dir", "image", "pdf", "binary", "text" or
 // "missing" -- and its size in bytes (0 for a directory).
@@ -19207,6 +19230,7 @@ const luaL_Reg kMepFuncs[] = {
     {"sidebar_active_tab", l_sidebar_active_tab},
     {"sidebar_set_on_preview", l_sidebar_set_on_preview},
     {"sidebar_set_preview", l_sidebar_set_preview},
+    {"sidebar_set_parent", l_sidebar_set_parent},
     {"file_preview_kind", l_file_preview_kind},
     {"file_preview_text", l_file_preview_text},
     {"file_preview_visual", l_file_preview_visual},

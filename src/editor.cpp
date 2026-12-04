@@ -27021,6 +27021,56 @@ void Editor::ReplaceCharsAtCursor(int codepoint, int count) {
     ClampCursor();
 }
 
+void Editor::ReplaceVisualSelection(int codepoint) {
+    CursorPos start, end;
+    const bool block = IsVisualBlock();
+    const bool linewise = mode_ == Mode::VisualLine;
+    if (block) VisualBlockRange(start.row, end.row, start.col, end.col);
+    else VisualRange(start, end);
+
+    std::string character;
+    AppendUtf8(character, codepoint);
+    const CursorPos cursor = CurPane().cursor;
+    const bool cursor_at_end = cursor.row == end.row && cursor.col == end.col;
+    bool changed = false;
+    for (int row = start.row; row <= end.row; ++row) {
+        std::string &line = Buf().lines[static_cast<size_t>(row)];
+        const bool from_start = linewise || (!block && row != start.row);
+        const bool to_end = linewise || (block ? end.col < 0 : row != end.row);
+        size_t first = from_start ? 0 : static_cast<size_t>(start.col);
+        const size_t limit = to_end ? line.size() : std::min(line.size(), static_cast<size_t>(end.col) + 1);
+        if (first >= limit) continue;
+
+        // Selection columns are byte offsets. Replace whole codepoints even
+        // when a motion or block edge lands inside a multi-byte character.
+        while (first > 0 && IsUtf8Cont(line[first])) --first;
+        size_t last = first;
+        std::string replacement;
+        while (last < limit) {
+            last += DecodeInsertedCodepoint(line, last).second;
+            replacement += character;
+        }
+        if (!block && !linewise) {
+            if (row == start.row) start.col = static_cast<int>(first);
+            if (row == end.row) end.col = static_cast<int>(first + replacement.size() - character.size());
+        }
+        if (line.compare(first, last - first, replacement) == 0) continue;
+        if (!changed) PushUndo();
+        line.replace(first, last - first, replacement);
+        changed = true;
+    }
+    if (changed) Buf().modified = true;
+
+    // Preserve the adjusted selection for gv before moving to its start.
+    if (!block && !linewise) {
+        CurPane().visual_anchor = cursor_at_end ? start : end;
+        CurPane().cursor = cursor_at_end ? end : start;
+    }
+    EnterNormal();
+    CurPane().cursor = start;
+    ClampCursor();
+}
+
 void Editor::ReplaceChar(int codepoint) {
     if (codepoint < 32 || codepoint > 126) return;
     CursorPos &cursor = CurPane().cursor;
@@ -27240,7 +27290,7 @@ void Editor::HandleVisualInput() {
 
     int cp = gfx::GetCharPressed();
     while (cp > 0) {
-        if (cp <= 127) {
+        if (cp <= 127 || pending_replace_) {
             ProcessVisualKey(cp);
             // An operator that committed the change exits back to Normal
             // (d/x/y/~/c/u/U) or into Insert (c, Visual Block I/A) --
@@ -27306,6 +27356,13 @@ void Editor::ProcessVisualKey(int key) {
 // logic, just extracted so ProcessVisualKey can wrap it uniformly on both
 // real input and replay (RepeatLastChange/PlayMacro).
 void Editor::DispatchVisualKey(int cp) {
+    if (pending_replace_) {
+        pending_replace_ = false;
+        if (cp >= 32 && (cp < 127 || cp >= 160) && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff)) {
+            ReplaceVisualSelection(cp);
+        }
+        return;
+    }
     char c = static_cast<char>(cp);
     CursorPos &cursor = CurPane().cursor;
 
@@ -27529,6 +27586,11 @@ void Editor::DispatchVisualKey(int cp) {
 
     if (TryLuaMapping(mode_, std::string(1, c))) return;
 
+    if (c == 'r') {
+        TakeRawCount();
+        pending_replace_ = true;
+        return;
+    }
     if (c == 'i' || c == 'a') {
         pending_textobj_scope_ = c;
         return;

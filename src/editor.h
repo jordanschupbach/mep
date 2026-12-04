@@ -15042,6 +15042,7 @@ private:
     // the end of the line). Distinct from ReplaceChar below (R's per-
     // keystroke overwrite) despite the similar name.
     void ReplaceCharsAtCursor(int codepoint, int count);
+    void ReplaceVisualSelection(int codepoint);
     // R (Replace mode): overwrites the character under the cursor instead
     // of inserting before it, remembering what was overwritten (or that
     // there was nothing there, i.e. this keystroke extended the line) on

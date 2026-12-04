@@ -203,6 +203,45 @@ int main() {
     keyboard.Keys(ed, "3rz");
     Expect(ed.GetBuffer(buf).lines == std::vector<std::string>({"azzzef"}), "3rz replaces three characters");
 
+    ed.SetBufferLinesForLua(buf, {"one word two"});
+    ed.SetCursorForLua(0, 5);
+    keyboard.Keys(ed, "viwr");
+    Expect(ed.HasVisualSelection() && ed.GetBuffer(buf).lines == std::vector<std::string>({"one word two"}),
+           "Visual r waits for a replacement character");
+    keyboard.Keys(ed, "5");
+    Expect(ed.CurrentMode() == Mode::Normal && ed.GetBuffer(buf).lines == std::vector<std::string>({"one 5555 two"}),
+           "Visual r replaces the highlighted word and takes a digit literally");
+    keyboard.Keys(ed, "u");
+    Expect(ed.GetBuffer(buf).lines == std::vector<std::string>({"one word two"}), "one undo restores the whole word");
+    ed.SetCursorForLua(0, 5);
+    keyboard.Keys(ed, "viwr\x1b");
+    Expect(ed.CurrentMode() == Mode::Normal && ed.GetBuffer(buf).lines == std::vector<std::string>({"one word two"}),
+           "Escape cancels a pending Visual replacement");
+    keyboard.Keys(ed, "viwr ");
+    Expect(ed.GetBuffer(buf).lines == std::vector<std::string>({"one      two"}), "Visual r takes a space literally");
+
+    ed.SetBufferLinesForLua(buf, {"abcd", "efgh"});
+    ed.SetCursorForLua(0, 2);
+    keyboard.Keys(ed, "vjhorx");
+    Expect(ed.GetBuffer(buf).lines == std::vector<std::string>({"abxx", "xxgh"}),
+           "Visual r replaces a reversed multiline selection across the same line break");
+    keyboard.Keys(ed, "Vjr0");
+    Expect(ed.GetBuffer(buf).lines == std::vector<std::string>({"0000", "0000"}), "Visual Line r replaces complete lines");
+
+    ed.SetBufferLinesForLua(buf, {"abcd", "e", "fghi"});
+    ed.SetCursorForLua(0, 1);
+    keyboard.Ctrl(ed, gfx::Key::V);
+    keyboard.Keys(ed, "l2jr\"");
+    Expect(ed.GetBuffer(buf).lines == std::vector<std::string>({"a\"\"d", "e", "f\"\"i"}),
+           "Visual Block r replaces the selected columns and takes a quote literally");
+
+    ed.SetBufferLinesForLua(buf, {"aéz"});
+    ed.SetCursorForLua(0, 1);
+    keyboard.Keys(ed, "vr");
+    keyboard.character = 0x2605;
+    ed.HandleInput();
+    Expect(ed.GetBuffer(buf).lines == std::vector<std::string>({"a★z"}), "Visual r replaces a whole UTF-8 character");
+
     // Ctrl-J/Ctrl-K move the cursor's line (or the selected lines) and the cursor with it.
     using L = std::vector<std::string>;
     auto at = [&](int row, int col) { return ed.Cursor().row == row && ed.Cursor().col == col; };

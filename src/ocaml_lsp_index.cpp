@@ -16,6 +16,7 @@
 #include <sstream>
 
 #include "ocaml_lsp_internal.h"
+#include "platform_compat.h"
 
 namespace mllsp {
 
@@ -813,7 +814,11 @@ bool OnPath(const std::string &exe) {
 
 std::vector<std::string> RunLines(const std::string &cmd) {
     std::vector<std::string> out;
+#if defined(_WIN32)
+    FILE *f = popen((cmd + " 2>NUL").c_str(), "r");
+#else
     FILE *f = popen((cmd + " 2>/dev/null").c_str(), "r");
+#endif
     if (!f) return out;
     std::string cur;
     char buf[512];

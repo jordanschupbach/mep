@@ -7,15 +7,13 @@
 // doc-test fixture, and mep's own speech-to-text debug recordings via
 // `ffmpeg -ar 16000 -ac 1`, both PCM16), which WavDoc already parses.
 //
-// Scope: Linux/ALSA and macOS/AudioToolbox. PulseAudio/PipeWire users
+// Scope: Linux/ALSA, macOS/AudioToolbox, and Windows/waveOut. PulseAudio/PipeWire users
 // are covered transparently via their ALSA compatibility shim, the same
 // assumption raylib's own miniaudio-based ALSA path already made. On
 // macOS each Sound/stream is an AudioQueue output in its own PCM16
 // format (the queue converts to the device's rate itself); AudioToolbox
-// is used for output only -- every decode stays in-house. Windows is a
-// graceful no-op (InitAudioDevice leaves `ready = false`, matching how a
-// real device-open failure already had to be handled) -- documented
-// future work; see the plan's own Scoping decision 3.
+// is used for output only -- every decode stays in-house. Windows sends
+// PCM16 to the default waveOut device, which handles device-rate conversion.
 //
 // Design: each Sound owns its own ALSA PCM handle, opened lazily on
 // first Play and configured for that WAV's own sample rate/channel
@@ -31,6 +29,15 @@
 #include "wav_doc.h"
 
 #include <cstdio>
+
+#if defined(_WIN32)
+#include <windows.h>
+#include <mmsystem.h>
+#undef PlaySound
+#include <algorithm>
+#include <deque>
+#include <memory>
+#endif
 
 #if !defined(__EMSCRIPTEN__) && !defined(_WIN32) && !defined(__APPLE__)
 #define MEP_AUDIO_ALSA 1
@@ -807,7 +814,185 @@ void NativeAudioBackend::SetAudioStreamVolume(gfx::AudioStream stream, float vol
     static_cast<StreamState *>(stream.backend_handle)->volume = std::clamp(volume, 0.0f, 2.0f);
 }
 
-#else  // Windows/Emscripten: graceful no-op, see this file's own top comment.
+#elif defined(_WIN32)
+
+namespace {
+// waveOut owns each prepared header until it completes or reset returns.
+// Keep headers and PCM at stable addresses for that entire lifetime.
+struct WinBuffer {
+    WAVEHDR header{};
+    std::vector<int16_t> pcm;
+};
+struct WinStream {
+    HWAVEOUT device = nullptr;
+    int channels = 0, rate = 0;
+    bool paused = false;
+    size_t completed = 0;
+    float volume = 1.0f;
+    std::deque<std::unique_ptr<WinBuffer>> buffers;
+    ~WinStream() {
+        if (!device) return;
+        waveOutReset(device);
+        for (auto &b : buffers) waveOutUnprepareHeader(device, &b->header, sizeof(WAVEHDR));
+        waveOutClose(device);
+    }
+    void Reap() {
+        while (!buffers.empty() && (buffers.front()->header.dwFlags & WHDR_DONE)) {
+            auto &b = buffers.front();
+            completed += b->pcm.size() / static_cast<size_t>(channels);
+            waveOutUnprepareHeader(device, &b->header, sizeof(WAVEHDR));
+            buffers.pop_front();
+        }
+    }
+};
+std::unique_ptr<WinStream> OpenWinStream(int channels, int rate) {
+    if (channels <= 0 || channels > 2 || rate <= 0 || rate > 384000) return {};
+    auto s = std::make_unique<WinStream>();
+    s->channels = channels;
+    s->rate = rate;
+    WAVEFORMATEX f{};
+    f.wFormatTag = WAVE_FORMAT_PCM;
+    f.nChannels = static_cast<WORD>(channels);
+    f.nSamplesPerSec = static_cast<DWORD>(rate);
+    f.wBitsPerSample = 16;
+    f.nBlockAlign = static_cast<WORD>(channels * 2);
+    f.nAvgBytesPerSec = f.nSamplesPerSec * f.nBlockAlign;
+    if (waveOutOpen(&s->device, WAVE_MAPPER, &f, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
+        std::fprintf(stderr, "gfx native: could not open Windows audio output\n");
+        return {};
+    }
+    return s;
+}
+struct WinSound {
+    std::vector<int16_t> pcm;
+    int channels = 0, rate = 0;
+    float volume = 1.0f;
+    gfx::AudioStream stream{};
+};
+}  // namespace
+
+struct NativeAudioBackend::Impl { bool ready = false; };
+NativeAudioBackend::NativeAudioBackend() : impl_(new Impl()) {}
+NativeAudioBackend::~NativeAudioBackend() { delete impl_; }
+void NativeAudioBackend::InitAudioDevice() {
+    if (!impl_->ready) impl_->ready = OpenWinStream(2, 44100) != nullptr;
+}
+bool NativeAudioBackend::IsAudioDeviceReady() { return impl_->ready; }
+gfx::AudioStream NativeAudioBackend::OpenAudioStream(int channels, int rate) {
+    gfx::AudioStream out{};
+    if (impl_->ready) out.backend_handle = OpenWinStream(channels, rate).release();
+    return out;
+}
+void NativeAudioBackend::CloseAudioStream(gfx::AudioStream stream) { delete static_cast<WinStream *>(stream.backend_handle); }
+void NativeAudioBackend::PushAudioStream(gfx::AudioStream stream, const int16_t *samples, size_t count) {
+    auto *s = static_cast<WinStream *>(stream.backend_handle);
+    if (!s || !samples) return;
+    s->Reap();
+    count -= count % static_cast<size_t>(s->channels);
+    if (!count || count > MAXDWORD / sizeof(int16_t)) return;
+    auto b = std::make_unique<WinBuffer>();
+    b->pcm.assign(samples, samples + count);
+    b->header.lpData = reinterpret_cast<LPSTR>(b->pcm.data());
+    b->header.dwBufferLength = static_cast<DWORD>(count * sizeof(int16_t));
+    if (waveOutPrepareHeader(s->device, &b->header, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) return;
+    if (waveOutWrite(s->device, &b->header, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
+        waveOutUnprepareHeader(s->device, &b->header, sizeof(WAVEHDR));
+        return;
+    }
+    s->buffers.push_back(std::move(b));
+}
+size_t NativeAudioBackend::AudioStreamQueuedFrames(gfx::AudioStream stream) {
+    auto *s = static_cast<WinStream *>(stream.backend_handle);
+    if (!s) return 0;
+    s->Reap();
+    size_t frames = 0;
+    for (const auto &b : s->buffers) frames += b->pcm.size() / static_cast<size_t>(s->channels);
+    return frames;
+}
+double NativeAudioBackend::AudioStreamPlayedSeconds(gfx::AudioStream stream) {
+    auto *s = static_cast<WinStream *>(stream.backend_handle);
+    if (!s) return 0.0;
+    s->Reap();
+    MMTIME position{};
+    position.wType = TIME_SAMPLES;
+    if (waveOutGetPosition(s->device, &position, sizeof(position)) == MMSYSERR_NOERROR && position.wType == TIME_SAMPLES)
+        return static_cast<double>(position.u.sample) / s->rate;
+    return static_cast<double>(s->completed) / s->rate;
+}
+void NativeAudioBackend::SetAudioStreamPaused(gfx::AudioStream stream, bool paused) {
+    auto *s = static_cast<WinStream *>(stream.backend_handle);
+    if (!s) return;
+    if (paused) waveOutPause(s->device); else waveOutRestart(s->device);
+    s->paused = paused;
+}
+void NativeAudioBackend::SetAudioStreamVolume(gfx::AudioStream stream, float volume) {
+    auto *s = static_cast<WinStream *>(stream.backend_handle);
+    if (!s) return;
+    s->volume = std::clamp(volume, 0.0f, 1.0f);
+    const DWORD gain = static_cast<DWORD>(s->volume * 65535.0f);
+    waveOutSetVolume(s->device, gain | (gain << 16));
+}
+gfx::Sound NativeAudioBackend::LoadSoundFromPcm(const int16_t *samples, size_t count, int channels, int rate) {
+    gfx::Sound out{};
+    if (!impl_->ready || !samples || !count || channels <= 0 || channels > 2 || rate <= 0) return out;
+    auto s = std::make_unique<WinSound>();
+    s->pcm.assign(samples, samples + count);
+    s->channels = channels;
+    s->rate = rate;
+    out.frameCount = static_cast<unsigned int>(count / static_cast<size_t>(channels));
+    out.backend_handle = s.release();
+    return out;
+}
+gfx::Sound NativeAudioBackend::LoadSound(const char *path) {
+    FILE *f = std::fopen(path, "rb");
+    if (!f) return {};
+    std::fseek(f, 0, SEEK_END);
+    const long size = std::ftell(f);
+    std::rewind(f);
+    std::vector<unsigned char> bytes(size > 0 ? static_cast<size_t>(size) : 0);
+    const size_t read = std::fread(bytes.data(), 1, bytes.size(), f);
+    std::fclose(f);
+    WavDoc wav;
+    if (read != bytes.size() || !wav.LoadFromMemory(bytes.data(), bytes.size())) return {};
+    return LoadSoundFromPcm(wav.Samples().data(), wav.Samples().size(), wav.Channels(), wav.SampleRate());
+}
+void NativeAudioBackend::UnloadSound(gfx::Sound sound) {
+    auto *s = static_cast<WinSound *>(sound.backend_handle);
+    if (!s) return;
+    CloseAudioStream(s->stream);
+    delete s;
+}
+void NativeAudioBackend::PlaySound(gfx::Sound sound) {
+    auto *s = static_cast<WinSound *>(sound.backend_handle);
+    if (!s) return;
+    CloseAudioStream(s->stream);
+    s->stream = OpenAudioStream(s->channels, s->rate);
+    SetAudioStreamVolume(s->stream, s->volume);
+    PushAudioStream(s->stream, s->pcm.data(), s->pcm.size());
+}
+void NativeAudioBackend::PauseSound(gfx::Sound sound) {
+    auto *s = static_cast<WinSound *>(sound.backend_handle);
+    if (s) SetAudioStreamPaused(s->stream, true);
+}
+void NativeAudioBackend::ResumeSound(gfx::Sound sound) {
+    auto *s = static_cast<WinSound *>(sound.backend_handle);
+    if (s) SetAudioStreamPaused(s->stream, false);
+}
+bool NativeAudioBackend::IsSoundPlaying(gfx::Sound sound) {
+    auto *s = static_cast<WinSound *>(sound.backend_handle);
+    auto *stream = s ? static_cast<WinStream *>(s->stream.backend_handle) : nullptr;
+    return stream && !stream->paused && AudioStreamQueuedFrames(s->stream) > 0;
+}
+void NativeAudioBackend::SetSoundVolume(gfx::Sound sound, float volume) {
+    auto *s = static_cast<WinSound *>(sound.backend_handle);
+    if (s) { s->volume = volume; SetAudioStreamVolume(s->stream, volume); }
+}
+double NativeAudioBackend::GetSoundTimePlayed(gfx::Sound sound) {
+    auto *s = static_cast<WinSound *>(sound.backend_handle);
+    return s ? AudioStreamPlayedSeconds(s->stream) : 0.0;
+}
+
+#else  // Emscripten: graceful no-op.
 
 struct NativeAudioBackend::Impl {};
 

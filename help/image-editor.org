@@ -5,6 +5,10 @@
 
 * Opening it
 
+Run =:MepDraw= to open a blank 640 × 480 canvas in the current pane. The
+drawing has its own buffer, so you can switch back to the previous buffer
+through the buffer list.
+
 Press =e= while viewing an image. =Esc= returns to the plain viewer.
 
 Layers and undo history are kept per buffer, so =Esc= then =e= again resumes
@@ -61,7 +65,9 @@ to rename it.
 
 * Saving
 
-=:w= flattens the visible layers and writes a real PNG.
+In the native app, save a new drawing with =:w sketch.png= or File → Save As.
+After naming it, use =:w= to save again. When editing an existing image, use
+a =.png= filename to save. The PNG contains the flattened visible layers.
 
 * Procedural textures
 

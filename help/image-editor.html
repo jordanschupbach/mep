@@ -13,6 +13,9 @@
 <body>
 <h1>The image editor</h1>
 <h1>Opening it</h1>
+<p>Run <code>:MepDraw</code> to open a blank 640 × 480 canvas in the current pane. The
+drawing has its own buffer, so you can switch back to the previous buffer
+through the buffer list.</p>
 <p>Press <code>e</code> while viewing an image. <code>Esc</code> returns to the plain viewer.</p>
 <p>Layers and undo history are kept per buffer, so <code>Esc</code> then <code>e</code> again resumes
 exactly where you left off -- leaving the editor is not the same as closing
@@ -57,7 +60,9 @@ leaves the selection in place. Edit → Deselect drops it.</p>
 layers, and sets each one's opacity. Click an already-selected layer's name
 to rename it.</p>
 <h1>Saving</h1>
-<p><code>:w</code> flattens the visible layers and writes a real PNG.</p>
+<p>In the native app, save a new drawing with <code>:w sketch.png</code> or File → Save As.
+After naming it, use <code>:w</code> to save again. When editing an existing image, use
+a <code>.png</code> filename to save. The PNG contains the flattened visible layers.</p>
 <h1>Procedural textures</h1>
 <p>For a generated texture rather than a drawn one, the headless generators are
 far quicker than painting: wood, turned wood, marble, noise, gradients and

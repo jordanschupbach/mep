@@ -21,6 +21,7 @@ tmp_assets/
 /README.html
 /README.md
 .scratch/
+examples/figures/*.png
 
 # NAFEMS example films and stills: build output, written by
 # `just nafems`. A repository is not a video host.

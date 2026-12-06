@@ -29,6 +29,7 @@
 #include <unordered_map>
 
 #include "vb_format.h"
+#include "platform_compat.h"
 
 extern "C" const TSLanguage *tree_sitter_vb(void);
 
@@ -2269,7 +2270,12 @@ std::string VbLspRunProject(const std::string &file, const std::string &cache_di
     }
     // No project: one that compiles just this file, for the SDK on PATH.
     std::string tfm = "net8.0";
-    if (FILE *p = popen("dotnet --version 2>/dev/null", "r")) {
+#if defined(_WIN32)
+    FILE *p = popen("dotnet --version 2>NUL", "r");
+#else
+    FILE *p = popen("dotnet --version 2>/dev/null", "r");
+#endif
+    if (p) {
         char buf[64] = {0};
         if (std::fgets(buf, sizeof(buf), p)) {
             const int major = std::atoi(buf);

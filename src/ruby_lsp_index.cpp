@@ -810,11 +810,11 @@ std::map<std::string, CacheEntry> &Cache() {
 
 bool IsFile(const std::string &p) {
     struct stat st;
-    return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+    return ::stat(p.c_str(), &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG;
 }
 bool IsDir(const std::string &p) {
     struct stat st;
-    return ::stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+    return ::stat(p.c_str(), &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR;
 }
 
 std::string g_workspace_root;
@@ -825,7 +825,7 @@ std::vector<std::string> g_override;
 
 std::shared_ptr<const FileIndex> IndexFile(const std::string &path) {
     struct stat st;
-    if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return nullptr;
+    if (::stat(path.c_str(), &st) != 0 || (st.st_mode & S_IFMT) != S_IFREG) return nullptr;
     if (st.st_size > 64 * 1024 * 1024) return nullptr;
     {
         std::lock_guard<std::mutex> lock(CacheMutex());

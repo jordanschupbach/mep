@@ -25065,13 +25065,16 @@ const char *kBuiltinOrgPolyglot =
     // that changes a handful of times per session.
     "mep_polyglot_epoch = 0\n"
     "local function mep_polyglot_sanitize(path)\n"
-    "  return (path:gsub('[/%.]', '_'))\n"
+    // Encode path punctuation, including Windows drive colons and separators,
+    // into one portable directory component. Encode underscores too so two
+    // distinct paths cannot collapse to the same shadow name.
+    "  return (path:gsub('[^%w%-]', function(c) return string.format('_%02x', string.byte(c)) end))\n"
     "end\n"
     "local function mep_polyglot_root_dir()\n"
     "  return mep_lsp_abspath('.') .. '/.mep-polyglot'\n"
     "end\n"
     "local function mep_polyglot_ensure_dir(dir)\n"
-    "  os.execute('mkdir -p ' .. dir)\n"
+    "  return mep.fs_mkdirp(dir)\n"
     "end\n"
     "local function mep_polyglot_per_block(lang_def)\n"
     "  return lang_def.compiled or lang_def.wrap_main ~= nil\n"
@@ -25508,7 +25511,7 @@ const char *kBuiltinOrgPolyglot =
     "local function mep_polyglot_create_shadow(key, org_abspath, blk, lang_def, server, per_block)\n"
     "  local dir = mep_polyglot_root_dir() .. '/' .. mep_polyglot_sanitize(org_abspath) .. '/' .. blk.lang\n"
     "  if per_block then dir = dir .. '/block_' .. blk.start_row end\n"
-    "  mep_polyglot_ensure_dir(dir)\n"
+    "  if not mep_polyglot_ensure_dir(dir) then return nil end\n"
     "  local basename = 'shadow' .. (lang_def.extension or ('.' .. blk.lang))\n"
     "  local content, prefix_len = '', 0\n"
     "  if per_block then\n"

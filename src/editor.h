@@ -2187,9 +2187,9 @@ struct ImageEditorLayer {
 };
 
 // One in-pane image-editor pane's state (IMAGE_EDITOR.md Phase 1), keyed
-// by buffer id the same way ImageSession is -- opened over an
-// already-open image-viewer buffer (Editor::EnterImageEditor), never
-// standalone. Kept alive in Editor::image_editors_ for the buffer's whole
+// by buffer id the same way ImageSession is. It can open over an image
+// viewer (Editor::EnterImageEditor) or start with a blank canvas
+// (Editor::NewImageEditorBuffer). Kept alive for the buffer's whole
 // lifetime once opened (not destroyed on Esc back to Mode::Image) so
 // undo history/layers survive toggling back and forth; `active` is what
 // actually gates whether DrawPane shows the editor UI vs the plain
@@ -2216,7 +2216,6 @@ struct ImageEditorSession {
     int viewport_w = 0, viewport_h = 0;
     float zoom = 1.0f;
 
-    bool modified = false;
     // Snapshot-based undo/redo, mirroring OfficeSession/SheetSession's own
     // full-vector-copy convention (not diffs) -- one push per completed
     // stroke/shape/fill/layer-op (Editor::PushUndoImageEditor), never per
@@ -5695,8 +5694,8 @@ public:
      */
     void CallLuaRef(int ref);
 
-    // --- In-pane image editor (IMAGE_EDITOR.md), opened via 'e' on a
-    // focused Mode::Image pane (Editor::EnterImageEditor). Mirrors the
+    // --- In-pane image editor, opened via :MepDraw or 'e' on a
+    // focused Mode::Image pane. Mirrors the
     // Image-viewer block above's shape, plus layer/tool/undo state main.cpp's
     // toolbar, layers sidebar, and canvas mouse-drag handling call directly
     // (same "moved to public since a toolbar button calls it from outside
@@ -5744,6 +5743,8 @@ public:
      * @brief Snapshots the current buffer_id's image-editor layers onto its undo stack, clearing redo.
      */
     void PushUndoImageEditor(int buffer_id);
+    // Records a pixel or layer edit and invalidates the flattened composite.
+    void ImageEditorMarkModified(ImageEditorSession &sess);
     /**
      * @brief Undoes the last image-editor edit for the given buffer id.
      * @param buffer_id The image-editor buffer id to undo.

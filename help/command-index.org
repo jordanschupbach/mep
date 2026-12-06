@@ -5,7 +5,7 @@
 
 * Every command
 
-All 452 ex commands mep defines: 147 built in and 306 registered from Lua.
+All 453 ex commands mep defines: 148 built in and 306 registered from Lua.
 
 =Tab= at the =:= prompt completes these, and =<leader>hk= lists the key
 bindings instead. A dash means no page covers that command yet.
@@ -121,6 +121,7 @@ bindings instead. A dash means no page covers that command yet.
 | =:MepDirenvReload= | [[file:status-line.html][The status line]] |
 | =:MepDocGen= | -- |
 | =:MepDocLookup= | -- |
+| =:MepDraw= | [[file:image-editor.html][The image editor]] |
 | =:MepFileTree= | [[file:file-tree.html][The file tree]] |
 | =:MepFileTreePreview= | [[file:file-tree.html][The file tree]] |
 | =:MepFormat= | [[file:formatting.html][Formatting]] |

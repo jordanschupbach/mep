@@ -8304,7 +8304,7 @@ void Editor::ConvertSvgBufferToText(int buffer_id) {
     auto it = images_.find(buffer_id);
     if (it == images_.end()) return;
     auto ed = image_editors_.find(buffer_id);
-    if (ed != image_editors_.end() && ed->second.modified) {
+    if (ed != image_editors_.end() && buffers_[static_cast<size_t>(buffer_id)].modified) {
         status_message_ = "E-The image editor has unsaved changes (:w name.png to keep them)";
         return;
     }
@@ -8749,6 +8749,7 @@ void Editor::EnterImageEditor() {
 }
 
 void Editor::ExitImageEditor() {
+    if (!IsImageBuffer(CurPane().buffer_id)) return;
     // Deliberately doesn't erase the session from image_editors_ -- layers/
     // undo history/tool state all survive so re-pressing 'e' resumes
     // exactly where this left off (see EnterImageEditor's own comment).
@@ -8807,6 +8808,11 @@ void Editor::PushUndoImageEditor(int buffer_id) {
     sess.redo_stack.clear();
 }
 
+void Editor::ImageEditorMarkModified(ImageEditorSession &sess) {
+    buffers_[static_cast<size_t>(sess.buffer_id)].modified = true;
+    sess.dirty = true;
+}
+
 void Editor::UndoImageEditor(int buffer_id) {
     auto it = image_editors_.find(buffer_id);
     if (it == image_editors_.end()) return;
@@ -8819,8 +8825,7 @@ void Editor::UndoImageEditor(int buffer_id) {
     sess.layers = sess.undo_stack.back();
     sess.undo_stack.pop_back();
     sess.active_layer = std::clamp(sess.active_layer, 0, std::max(0, static_cast<int>(sess.layers.size()) - 1));
-    sess.modified = true;
-    sess.dirty = true;
+    ImageEditorMarkModified(sess);
 }
 
 void Editor::RedoImageEditor(int buffer_id) {
@@ -8835,8 +8840,7 @@ void Editor::RedoImageEditor(int buffer_id) {
     sess.layers = sess.redo_stack.back();
     sess.redo_stack.pop_back();
     sess.active_layer = std::clamp(sess.active_layer, 0, std::max(0, static_cast<int>(sess.layers.size()) - 1));
-    sess.modified = true;
-    sess.dirty = true;
+    ImageEditorMarkModified(sess);
 }
 
 void Editor::ImageEditorPushRecentColor(ImageEditorSession &sess, RgbaColor color) {
@@ -8851,16 +8855,14 @@ void Editor::ImageEditorStrokeTo(ImageEditorSession &sess, int x0, int y0, int x
     ImageEditorLayer &layer = sess.layers[static_cast<size_t>(sess.active_layer)];
     RgbaColor c = sess.tool == ImageEditorTool::Eraser ? RgbaColor{0, 0, 0, 0} : sess.primary_color;
     ImageEditorBrushLine(layer, sess.width, sess.height, x0, y0, x1, y1, sess.brush_size, c);
-    sess.modified = true;
-    sess.dirty = true;
+    ImageEditorMarkModified(sess);
 }
 
 void Editor::ImageEditorCommitLine(ImageEditorSession &sess, int x0, int y0, int x1, int y1) {
     if (sess.active_layer < 0 || sess.active_layer >= static_cast<int>(sess.layers.size())) return;
     ImageEditorLayer &layer = sess.layers[static_cast<size_t>(sess.active_layer)];
     ImageEditorBrushLine(layer, sess.width, sess.height, x0, y0, x1, y1, sess.brush_size, sess.primary_color);
-    sess.modified = true;
-    sess.dirty = true;
+    ImageEditorMarkModified(sess);
 }
 
 void Editor::ImageEditorCommitRect(ImageEditorSession &sess, int x0, int y0, int x1, int y1, bool filled) {
@@ -8878,8 +8880,7 @@ void Editor::ImageEditorCommitRect(ImageEditorSession &sess, int x0, int y0, int
         ImageEditorBrushLine(layer, sess.width, sess.height, lo_x, lo_y, lo_x, hi_y, sess.brush_size, sess.primary_color);
         ImageEditorBrushLine(layer, sess.width, sess.height, hi_x, lo_y, hi_x, hi_y, sess.brush_size, sess.primary_color);
     }
-    sess.modified = true;
-    sess.dirty = true;
+    ImageEditorMarkModified(sess);
 }
 
 void Editor::ImageEditorCommitEllipse(ImageEditorSession &sess, int x0, int y0, int x1, int y1, bool filled) {
@@ -8907,8 +8908,7 @@ void Editor::ImageEditorCommitEllipse(ImageEditorSession &sess, int x0, int y0, 
             ImageEditorStampBrush(layer, sess.width, sess.height, px, py, sess.brush_size, sess.primary_color);
         }
     }
-    sess.modified = true;
-    sess.dirty = true;
+    ImageEditorMarkModified(sess);
 }
 
 void Editor::ImageEditorFloodFill(ImageEditorSession &sess, int x, int y) {
@@ -8935,8 +8935,7 @@ void Editor::ImageEditorFloodFill(ImageEditorSession &sess, int x, int y) {
         stack.emplace_back(cx, cy + 1);
         stack.emplace_back(cx, cy - 1);
     }
-    sess.modified = true;
-    sess.dirty = true;
+    ImageEditorMarkModified(sess);
 }
 
 void Editor::ImageEditorPickColor(ImageEditorSession &sess, int x, int y) {
@@ -9046,8 +9045,7 @@ void Editor::ImageEditorDeleteSelection(ImageEditorSession &sess) {
             }
         }
     }
-    sess.modified = true;
-    sess.dirty = true;
+    ImageEditorMarkModified(sess);
 }
 
 void Editor::ImageEditorMoveSelection(ImageEditorSession &sess, int dx, int dy) {
@@ -9105,8 +9103,7 @@ void Editor::ImageEditorMoveSelection(ImageEditorSession &sess, int dx, int dy) 
             sess.selection.y1 += dy;
         }
     }
-    sess.modified = true;
-    sess.dirty = true;
+    ImageEditorMarkModified(sess);
 }
 
 void Editor::ImageEditorComposite(ImageEditorSession &sess) {
@@ -9143,8 +9140,7 @@ void Editor::ImageEditorAddLayer(int buffer_id) {
     int insert_at = std::clamp(sess.active_layer + 1, 0, static_cast<int>(sess.layers.size()));
     sess.layers.insert(sess.layers.begin() + insert_at, std::move(layer));
     sess.active_layer = insert_at;
-    sess.modified = true;
-    sess.dirty = true;
+    ImageEditorMarkModified(sess);
 }
 
 void Editor::ImageEditorDeleteLayer(int buffer_id) {
@@ -9158,8 +9154,7 @@ void Editor::ImageEditorDeleteLayer(int buffer_id) {
     PushUndoImageEditor(buffer_id);
     sess.layers.erase(sess.layers.begin() + sess.active_layer);
     sess.active_layer = std::clamp(sess.active_layer, 0, static_cast<int>(sess.layers.size()) - 1);
-    sess.modified = true;
-    sess.dirty = true;
+    ImageEditorMarkModified(sess);
 }
 
 void Editor::ImageEditorDuplicateLayer(int buffer_id) {
@@ -9171,8 +9166,7 @@ void Editor::ImageEditorDuplicateLayer(int buffer_id) {
     copy.name += " copy";
     sess.layers.insert(sess.layers.begin() + sess.active_layer + 1, std::move(copy));
     sess.active_layer += 1;
-    sess.modified = true;
-    sess.dirty = true;
+    ImageEditorMarkModified(sess);
 }
 
 void Editor::ImageEditorMoveLayer(int buffer_id, int delta) {
@@ -9184,8 +9178,7 @@ void Editor::ImageEditorMoveLayer(int buffer_id, int delta) {
     PushUndoImageEditor(buffer_id);
     std::swap(sess.layers[static_cast<size_t>(sess.active_layer)], sess.layers[static_cast<size_t>(target)]);
     sess.active_layer = target;
-    sess.modified = true;
-    sess.dirty = true;
+    ImageEditorMarkModified(sess);
 }
 
 bool Editor::SaveImageEditorPng(ImageEditorSession &sess, const std::string &path) {
@@ -9195,7 +9188,10 @@ bool Editor::SaveImageEditorPng(ImageEditorSession &sess, const std::string &pat
     status_message_ = "E-Image editor save isn't supported in the browser build yet (see IMAGE_EDITOR.md)";
     return false;
 #else
+    // Saving can run before the renderer uploads the latest edits.
+    const bool needs_upload = sess.dirty;
     ImageEditorComposite(sess);
+    sess.dirty = needs_upload;
     gfx::Image img{};
     img.data = sess.composite.data();
     img.width = sess.width;
@@ -9206,19 +9202,13 @@ bool Editor::SaveImageEditorPng(ImageEditorSession &sess, const std::string &pat
         status_message_ = "E212: Can't write \"" + path + "\"";
         return false;
     }
-    sess.modified = false;
     status_message_ = "\"" + path + "\" written";
     return true;
 #endif
 }
 
-// CHESS_SET_BENCHMARK_PLAN.md Phase 4: headless image-editor creation and
-// procedural-fill support for the agent RPC surface (image.* methods,
-// agent_rpc.cpp). These deliberately don't go through EnterImageEditor
-// (which always seeds from an already-open ImageDoc/ImageSession) --
-// there is no source file for a brand-new procedural texture, so the
-// session is built directly, the same way NewModel3DScene builds a
-// Model3DSession with no source file either.
+// Shared by :MepDraw and image.new. With no source file, build the
+// session directly instead of seeding it from an ImageDoc.
 int Editor::NewImageEditorBuffer(int width, int height, RgbaColor fill) {
     if (width <= 0 || height <= 0) return -1;
     int buffer_id = CreateEmptyBuffer();
@@ -9239,9 +9229,12 @@ int Editor::NewImageEditorBuffer(int width, int height, RgbaColor fill) {
     }
     sess.layers.push_back(std::move(base));
     image_editors_[buffer_id] = std::move(sess);
-    CurPane().buffer_id = buffer_id;
-    CurPane().cursor = {0, 0};
-    CurPane().scroll_row = 0;
+    Pane &pane = CurPane();
+    EnsureBufferTabSeeded(pane);
+    pane.buffer_tabs[static_cast<size_t>(pane.buffer_tab_index)] = buffer_id;
+    pane.buffer_id = buffer_id;
+    pane.cursor = {0, 0};
+    pane.scroll_row = 0;
     mode_ = Mode::ImageEditor;
     status_message_.clear();
     return buffer_id;
@@ -9286,8 +9279,7 @@ bool Editor::ImageEditorApplyPixels(int buffer_id, int layer_index, const std::v
             }
         }
     }
-    sess.modified = true;
-    sess.dirty = true;
+    ImageEditorMarkModified(sess);
     return true;
 }
 
@@ -9307,8 +9299,12 @@ bool Editor::ImageEditorBlurLayer(int buffer_id, int layer_index, int radius) {
 
 bool Editor::ImageEditorExportPng(int buffer_id, const std::string &path) {
     ImageEditorSession *sess = GetImageEditorMutable(buffer_id);
-    if (!sess) return false;
-    return SaveImageEditorPng(*sess, path);
+    if (!sess || !SaveImageEditorPng(*sess, path)) return false;
+    Buffer &buf = buffers_[static_cast<size_t>(buffer_id)];
+    // A standalone procedural image may only ever be exported. For a
+    // named buffer, exporting a copy leaves changes pending in its file.
+    if (buf.filename.empty() || ResolveBufferPath(buf, buf.filename) == path) buf.modified = false;
+    return true;
 }
 
 // Tool hotkeys ('b'/'x'/'l'/'r'/'c'/'f'/'i'/'h' select Pencil/Eraser/Line/
@@ -9316,7 +9312,8 @@ bool Editor::ImageEditorExportPng(int buffer_id, const std::string &path) {
 // select/Ellipse-select/Lasso/Move), '['/']' shrink/grow the brush, 'u'/
 // Ctrl-R undo/redo, +/-/= zoom (same math as HandleImageInput's own),
 // Delete/BackSpace clears the selection's pixels (no-op with no
-// selection), Esc leaves back to Mode::Image. ':' and the leader key are
+// selection), Esc returns to the viewer for file-backed image sessions.
+// ':' and the leader key are
 // forwarded, same as HandleImageInput. Mouse painting itself is handled
 // by main.cpp's DrawPane instead -- see Mode::ImageEditor's own comment
 // (editor.h) for why.
@@ -21199,6 +21196,7 @@ void Editor::BufferDeleteById(int target, bool force) {
         if (target >= static_cast<int>(buffers_.size()) || buffers_[static_cast<size_t>(target)].deleted) return;
     }
     buffers_[static_cast<size_t>(target)].deleted = true;
+    image_editors_.erase(target);
     NotebookCloseSession(target);
     // A terminal buffer: stop its program and drop the session. Left
     // alone, the child kept running with no pane able to show it, and it
@@ -21907,6 +21905,9 @@ void Editor::ReleaseWorkspaceResources(int workspace_id) {
     for (Buffer &buf : buffers_) {
         if (buf.workspace_id == workspace_id) buf.deleted = true;
     }
+    std::erase_if(image_editors_, [this](const auto &entry) {
+        return buffers_[static_cast<size_t>(entry.first)].deleted;
+    });
 }
 
 bool Editor::WorkspaceRename(int id, const std::string &name) {
@@ -27806,14 +27807,15 @@ void Editor::HandleCommandInput() {
         // return to the list when the picker closes.
         if (IsSidebarPaneBuffer(CurPane().buffer_id)) mode_ = Mode::SidebarPane;
     };
-    // Back from the command line to a presentation's own mode (EnterNormal
-    // is plain Normal, which a deck's keys do not go through).
-    auto back_to_pres = [this] {
-        if (mode_ == Mode::Normal && IsPresBuffer(CurPane().buffer_id)) SyncModeToActivePaneBuffer();
+    auto restore_pane_mode = [this] {
+        const int buffer_id = CurPane().buffer_id;
+        if (mode_ == Mode::Normal && (IsPresBuffer(buffer_id) || IsImageEditorActive(buffer_id))) {
+            SyncModeToActivePaneBuffer();
+        }
     };
     if (escape) {
         leave_command_line();
-        back_to_pres();
+        restore_pane_mode();
         return;
     }
     if (enter) {
@@ -27823,7 +27825,7 @@ void Editor::HandleCommandInput() {
             command_history_.push_back(cmd);
         }
         ExecuteCommandLine(cmd);
-        back_to_pres();
+        restore_pane_mode();
         return;
     }
     if (backspace || gfx::IsKeyPressedRepeat(gfx::Key::Backspace)) {
@@ -27831,6 +27833,7 @@ void Editor::HandleCommandInput() {
             command_line_.pop_back();
         } else {
             leave_command_line();
+            restore_pane_mode();
         }
         return;
     }
@@ -33090,7 +33093,7 @@ const std::vector<std::string> &BuiltinCommandNames() {
         "projectp", "projects",
         "bnext", "bn", "bprevious", "bprev", "bp", "bNext", "bN", "bdelete", "bd", "bdelete!", "bd!",
         "set", "normal", "norm", "normal!", "norm!", "MepNotifyClear", "MepNotifyDismiss",
-        "MepNotifyPanel", "MepLayout", "MepScratch", "MepZen", "MepPaneZoom", "colorscheme", "colo", "lua", "source",
+        "MepNotifyPanel", "MepLayout", "MepScratch", "MepDraw", "MepZen", "MepPaneZoom", "colorscheme", "colo", "lua", "source",
         "MepNextSheet", "MepPrevSheet", "MepSheetSort", "MepSheetSortClear", "MepSheetFilter", "MepSheetFilterClear", "MepSheetFreeze", "MepSheetUnfreeze", "MepSheetZoom", "MepSheetWidth", "MepSheetHeight", "MepSheetAutofit", "MepSheetWrap", "MepSheetText", "MepSheetGrid", "MepSheetToggle", "MepSheetStats", "MepSheetFind", "MepSheetApply", "PresNew", "PresImage", "PresExport", "PresPresent", "PresBackground", "PresMath", "Model3DNew", "SketchNew", "CadNew", "CadExport", "Viewer", "ViewerBind", "ViewerRun", "Kanban", "Gantt", "Org", "Text", "CollabJoin", "CollabLeave",
         "CollabStatus", "AgentSocket",
     };
@@ -36133,6 +36136,8 @@ void Editor::ExecuteCommandLine(const std::string &raw) {
         ApplyLayout(args);
     } else if (name == "MepScratch") {
         OpenScratchBuffer();
+    } else if (name == "MepDraw") {
+        NewImageEditorBuffer(640, 480, {255, 255, 255, 255});
     } else if (name == "MepZen") {
         ToggleZenMode();
     } else if (name == "MepPaneZoom") {
@@ -40413,7 +40418,7 @@ bool Editor::BufferHasFileText(int buffer_id) const {
     // does hold editable text (NotebookSyncFromText), which `:w` writes
     // back, so diffing it is meaningful even though its text is the
     // cell-marker form rather than the raw JSON.
-    return !(IsImageBuffer(buffer_id) || IsPdfBuffer(buffer_id) || IsVideoBuffer(buffer_id) ||
+    return !(IsImageBuffer(buffer_id) || GetImageEditor(buffer_id) || IsPdfBuffer(buffer_id) || IsVideoBuffer(buffer_id) ||
              IsMusicBuffer(buffer_id) || IsYoutubeBuffer(buffer_id) || IsModel3DBuffer(buffer_id) ||
              IsCadBuffer(buffer_id) || IsCadSketchBuffer(buffer_id) || IsOfficeBuffer(buffer_id) ||
              IsSheetBuffer(buffer_id) || IsHtmlBuffer(buffer_id) || IsTerminalBuffer(buffer_id) || IsExecAppBuffer(buffer_id));
@@ -41027,6 +41032,7 @@ std::string Editor::BufferLabelForLua(int buffer_id) const {
     // genuinely unsaved buffer now that it is the one pathless row the
     // lists still show.
     std::string label = buf.scratch ? "[Scratch]" : buf.filename.empty() ? "[No Name]" : DisplayPathForBuffer(buf);
+    if (buf.filename.empty() && GetImageEditor(buffer_id)) label = "[Drawing]";
     if (buf.modified) label += " [+]";
     return label;
 }
@@ -41521,26 +41527,18 @@ bool Editor::WriteBufferToPath(Buffer &buf, const std::string &path) {
     // missing for PDF specifically (only the image guard existed), meaning
     // `:w` on a focused PDF pane was overwriting the real PDF file on disk
     // with a blank line.
-    if (IsImageBuffer(buffer_id)) {
-        // An opened-and-edited image-editor session (IMAGE_EDITOR.md)
-        // flattens its layers and writes a real PNG; a plain, never-
-        // edited image-viewer pane keeps the original reject -- there's
-        // nothing to flatten and no reason to let `:w` touch the file.
-        auto edit_it = image_editors_.find(buffer_id);
-        if (edit_it != image_editors_.end()) {
-            // The editor writes PNG data whatever the name says; over an
-            // SVG (or any format it was converted from) that would replace
-            // the real file with a PNG wearing the wrong extension.
-            if (IsSvgPath(io_path) || IsConvertedImagePath(io_path)) {
-                status_message_ = "E-The image editor writes PNG -- save it under a .png name (:w name.png)";
-                return false;
-            }
-            if (!SaveImageEditorPng(edit_it->second, io_path)) return false;
-            buf.filename = path;
-            buf.modified = false;
-            save_epoch_++;
-            return true;
+    if (ImageEditorSession *sess = GetImageEditorMutable(buffer_id)) {
+        if (ToLowerAscii(std::filesystem::path(io_path).extension().string()) != ".png") {
+            status_message_ = "E-The image editor writes PNG -- save it under a .png name (:w name.png)";
+            return false;
         }
+        if (!SaveImageEditorPng(*sess, io_path)) return false;
+        buf.filename = path;
+        buf.modified = false;
+        save_epoch_++;
+        return true;
+    }
+    if (IsImageBuffer(buffer_id)) {
         status_message_ = "E382: Cannot write, image buffer";
         return false;
     }

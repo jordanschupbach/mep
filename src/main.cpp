@@ -56201,11 +56201,13 @@ void DrawImageEditorPane(const Pane &pane, ImageEditorSession &sess, float x, fl
                             g_editor.BeginPromptNative("Save image as", current, [](const std::string &path) {
                                 if (!path.empty()) g_editor.SaveFile(path);
                             });
-                        }},
-                       {"Close editor", [pane_id] {
-                            g_editor.FocusPaneById(pane_id);
-                            g_editor.ExitImageEditor();
                         }}}});
+    if (g_editor.IsImageBuffer(buffer_id)) {
+        menus.back().items.push_back({"Close editor", [pane_id] {
+                                          g_editor.FocusPaneById(pane_id);
+                                          g_editor.ExitImageEditor();
+                                      }});
+    }
     menus.push_back({"Edit",
                       {{"Undo", [buffer_id] { g_editor.UndoImageEditor(buffer_id); }},
                        {"Redo", [buffer_id] { g_editor.RedoImageEditor(buffer_id); }},
@@ -56591,8 +56593,9 @@ void DrawImageEditorPane(const Pane &pane, ImageEditorSession &sess, float x, fl
             RegisterClickRegion(vis_rect, [buffer_id, li_capture] {
                 auto *s = g_editor.GetImageEditorMutable(buffer_id);
                 if (s && li_capture >= 0 && li_capture < static_cast<int>(s->layers.size())) {
+                    g_editor.PushUndoImageEditor(buffer_id);
                     s->layers[static_cast<size_t>(li_capture)].visible = !s->layers[static_cast<size_t>(li_capture)].visible;
-                    s->dirty = true;
+                    g_editor.ImageEditorMarkModified(*s);
                 }
             });
             float name_x = vis_rect.x + vis_rect.width + 8.0f;
@@ -56630,8 +56633,11 @@ void DrawImageEditorPane(const Pane &pane, ImageEditorSession &sess, float x, fl
                 float frac = name_w > 0.0f ? std::clamp((mx2 - name_x) / name_w, 0.0f, 1.0f) : 1.0f;
                 auto *s = g_editor.GetImageEditorMutable(buffer_id);
                 if (s && li_capture >= 0 && li_capture < static_cast<int>(s->layers.size())) {
-                    s->layers[static_cast<size_t>(li_capture)].opacity = frac;
-                    s->dirty = true;
+                    ImageEditorLayer &layer = s->layers[static_cast<size_t>(li_capture)];
+                    if (layer.opacity == frac) return;
+                    g_editor.PushUndoImageEditor(buffer_id);
+                    layer.opacity = frac;
+                    g_editor.ImageEditorMarkModified(*s);
                 }
             });
             RegisterClickRegion(row, [buffer_id, li_capture] {
@@ -61873,7 +61879,8 @@ void DrawPane(const Pane &pane, float x, float y, float w, float h, bool is_acti
             // timer rather than running underneath it.
             DrawTerminalRunTimer(pane.buffer_id, single_controls_x - 8.0f, y, static_cast<float>(header_h), x + 6.0f);
         } else if (imgedit_active) {
-            std::string label = "Image Editor: " + buf.filename + " (" + std::to_string(imgedit_sess->width) + "x" +
+            std::string title = buf.filename.empty() ? "Drawing" : "Image Editor: " + buf.filename;
+            std::string label = title + " (" + std::to_string(imgedit_sess->width) + "x" +
                                   std::to_string(imgedit_sess->height) + ") " +
                                   std::to_string(static_cast<int>(std::lround(imgedit_sess->zoom * 100.0f))) + "%";
             if (buf.modified) label += " [+]";
@@ -71061,6 +71068,11 @@ void DrawPanePickOverlay();
 static double g_frame_swap_ms = 0;
 
 void DrawEditor() {
+    std::erase_if(g_image_editor_textures, [](const auto &entry) {
+        if (g_editor.GetImageEditor(entry.first)) return false;
+        if (entry.second.id != 0) gfx::UnloadTexture(entry.second);
+        return true;
+    });
     // Rebuilt fresh this frame by DrawTabBar/DrawPane below -- see the
     // g_click_regions declaration for why clearing here (rather than after
     // dispatch) is correct even with the one-frame lag. Same reasoning for

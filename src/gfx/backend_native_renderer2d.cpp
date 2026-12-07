@@ -41,9 +41,7 @@ namespace gfx {
 
 namespace {
 
-struct Vtx {
-    float x, y, u, v, r, g, b, a;
-};
+using Vtx = NativeVtx2D;
 
 Vtx MakeVtx(float x, float y, float u, float v, gfx::Color c) {
     return {x, y, u, v, static_cast<float>(c.r) / 255.0f, static_cast<float>(c.g) / 255.0f,
@@ -189,9 +187,16 @@ struct NativeRenderer2DBackend::Impl {
     std::vector<Vtx> batch;
     gl::GLuint batch_tex = 0;
 
+    // SetSink: the CPU renderer takes every draw instead of GL.
+    Renderer2DSink sink;
+
     void Flush(gl::GLuint program, gl::GLint proj_loc, gl::GLuint texture, const Vtx *verts, int count,
                gl::GLenum mode) {
         if (count <= 0) return;
+        if (sink) {
+            sink(texture, verts, count, static_cast<int>(mode));
+            return;
+        }
         // MEP_GFX_NOBATCH=1: one draw per call, as before batching (for
         // comparing the two pixel for pixel).
         static const bool kNoBatch = std::getenv("MEP_GFX_NOBATCH") != nullptr;
@@ -288,6 +293,17 @@ void NativeRenderer2DBackend::EnsureInit() {
 }
 
 void NativeRenderer2DBackend::FlushBatch() { impl_->FlushBatch(); }
+
+void NativeRenderer2DBackend::SetSink(Renderer2DSink sink) { impl_->sink = std::move(sink); }
+
+void NativeRenderer2DBackend::SetTextureFilter(gfx::Texture2D texture, gfx::TextureFilter filter) {
+    impl_->FlushBatch();  // (a pending draw with this texture keeps its old filter)
+    gl::BindTexture(gl::GL_TEXTURE_2D, texture.id);
+    gl::GLint f = filter == gfx::TextureFilter::Bilinear ? static_cast<gl::GLint>(gl::GL_LINEAR)
+                                                          : static_cast<gl::GLint>(gl::GL_NEAREST);
+    gl::TexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_MIN_FILTER, f);
+    gl::TexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_MAG_FILTER, f);
+}
 
 void NativeRenderer2DBackend::BeginDrawing() {
     EnsureInit();

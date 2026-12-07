@@ -140,12 +140,34 @@ int main(int argc, char **argv) {
     int width = gfx::GetScreenWidth();
     int height = gfx::GetScreenHeight();
     unsigned char *pixels = gfx::ReadScreenPixels(width, height);  // already top-down, see its own comment
-    bool ok = HasVisualContent(pixels, width, height) && rt_ok;
+    bool ok = HasVisualContent(pixels, width, height) && rt_ok;  // (and flip_ok, below)
     if (argc > 2) {
         gfx::Image shot{pixels, width, height, 1, gfx::kPixelFormatR8G8B8A8};
         gfx::ExportImage(shot, argv[2]);
     }
     std::free(pixels);
+
+    // A render texture drawn the way main.cpp's 3D viewport draws one: a
+    // negative source height to flip GL's bottom-up rows (which only works
+    // because a render texture's sampling wraps). What was drawn at its top
+    // left must land at the top left on screen.
+    gfx::RenderTexture2D flip_rt = gfx::LoadRenderTexture(64, 64);
+    gfx::BeginTextureMode(flip_rt);
+    gfx::ClearBackground(gfx::Color{0, 0, 0, 255});
+    gfx::DrawRectangle(0, 0, 16, 16, gfx::Color{255, 0, 0, 255});
+    gfx::EndTextureMode();
+    gfx::BeginDrawing();
+    gfx::ClearBackground(gfx::Color{0, 0, 255, 255});
+    gfx::DrawTextureRec(flip_rt.texture, gfx::Rectangle{0, 0, 64, -64}, gfx::Vector2{0, 0}, gfx::White);
+    unsigned char *flip_px = gfx::ReadScreenPixels(gfx::GetScreenWidth(), gfx::GetScreenHeight());
+    const size_t stride = static_cast<size_t>(gfx::GetScreenWidth()) * 4;
+    const unsigned char *top = flip_px + 8 * stride + 8 * 4, *bottom = flip_px + 56 * stride + 8 * 4;
+    const bool flip_ok = top[0] > 200 && top[2] < 50 && bottom[0] < 50 && bottom[2] < 50;
+    std::free(flip_px);
+    gfx::EndDrawing();
+    gfx::UnloadRenderTexture(flip_rt);
+    if (!flip_ok) std::fprintf(stderr, "smoke: FAILED -- a render texture drawn flipped (negative source height) came out wrong\n");
+    ok = ok && flip_ok;
 
     gfx::UnloadTexture(swatch_tex);
     gfx::UnloadMesh(torus_mesh);

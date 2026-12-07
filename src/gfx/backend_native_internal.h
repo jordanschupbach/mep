@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
+#include <vector>
 
 // Internal wiring shared by gfx/backend_native.cpp and its
 // renderer2d/text implementation files (backend_native_renderer2d.cpp,
@@ -28,6 +30,34 @@ void NativeContextSwapBuffers(NativeContext *ctx);
 // draws reach the screen in the order they were made.
 void NativeContextFlush2D(NativeContext *ctx);
 void NativeContextSetFlush2D(NativeContext *ctx, std::function<void()> fn);
+// The CPU renderer's counterpart of NativeContextSwapBuffers: shows a
+// finished frame (tightly packed RGBA8 rows, top row first) in the window
+// with a plain XPutImage, then paces the frame the same way.
+void NativeContextPresentPixels(NativeContext *ctx, const uint32_t *rgba, int w, int h);
+
+// One vertex of the 2D renderer's draw stream: position, texture
+// coordinate, colour (0..1 floats). The GL renderer batches these into a
+// VBO; the CPU renderer rasterizes them (see Renderer2DSink below).
+struct NativeVtx2D {
+    float x, y, u, v, r, g, b, a;
+};
+
+// Where NativeRenderer2DBackend's draws go instead of GL when a sink is
+// installed: `texture` is 0 for a solid fill, `mode` is 1 (lines), 2 (a
+// line loop) or 4 (triangles) -- GL's own primitive numbers.
+using Renderer2DSink = std::function<void(unsigned texture, const NativeVtx2D *verts, int count, int mode)>;
+
+// Geometry the GL 3D renderer builds for its debug/gizmo primitives,
+// shared with the CPU renderer so both draw the same shapes (flat
+// triangle lists, x/y/z per vertex).
+namespace native3d {
+void AppendCubeTris(std::vector<Vector3> &out, Vector3 center, float half_w, float half_h, float half_l);
+void AppendSphereTris(std::vector<Vector3> &out, Vector3 center, float radius);
+void AppendCylinderTris(std::vector<Vector3> &out, Vector3 start, Vector3 end, float r0, float r1, int sides);
+// Per-vertex normals for a mesh that has none (area-weighted, the same
+// fallback UploadMesh computes for the GL path).
+std::vector<float> FallbackNormals(const Mesh &mesh);
+}  // namespace native3d
 
 class NativeAudioBackend : public IAudioBackend {
 public:
@@ -69,7 +99,10 @@ public:
 
     void BeginDrawing() override;
     // Draws the pending batch now (see this class's .cpp).
-    void FlushBatch();
+    virtual void FlushBatch();
+    // The text backend's SetTextureFilter lands here, since what a
+    // texture is depends on which renderer made it.
+    virtual void SetTextureFilter(Texture2D texture, TextureFilter filter);
     void EndDrawing() override;
     void ClearBackground(Color color) override;
     void BeginScissorMode(int x, int y, int width, int height) override;
@@ -126,6 +159,12 @@ public:
     Image LoadImageFromScreen() override;
     unsigned char *ReadScreenPixels(int width, int height) override;
 
+protected:
+    // Routes every primitive this class builds (rounded rectangles, rings,
+    // thick lines, ...) to `sink` instead of GL -- how the CPU renderer
+    // reuses the geometry below without a GL context.
+    void SetSink(Renderer2DSink sink);
+
 private:
     void EnsureInit();
 
@@ -137,6 +176,9 @@ class NativeTextBackend : public ITextBackend {
 public:
     explicit NativeTextBackend(NativeRenderer2DBackend *renderer2d);
     ~NativeTextBackend() override;
+    // Glyphs draw through this renderer (InitWindow switches it to the CPU
+    // one when there is no usable OpenGL).
+    void SetRenderer2D(NativeRenderer2DBackend *renderer2d);
     NativeTextBackend(const NativeTextBackend &) = delete;
     NativeTextBackend &operator=(const NativeTextBackend &) = delete;
 
@@ -214,6 +256,97 @@ public:
 private:
     struct Impl;
     Impl *impl_;
+};
+
+// The CPU fallback for machines with no usable OpenGL (no libGL, no GLX
+// visual, or no 3.3 core context): draws into an RGBA8 framebuffer in
+// memory and shows it with XPutImage. Shapes come from the GL renderer's
+// own geometry (via SetSink); textures and render targets live in memory.
+// See backend_software.cpp.
+class SoftwareRenderer2DBackend : public NativeRenderer2DBackend {
+public:
+    explicit SoftwareRenderer2DBackend(NativeContext *ctx);
+    ~SoftwareRenderer2DBackend() override;
+
+    void BeginDrawing() override;
+    void FlushBatch() override {}
+    void SetTextureFilter(Texture2D texture, TextureFilter filter) override;
+    void EndDrawing() override;
+    void ClearBackground(Color color) override;
+    void BeginScissorMode(int x, int y, int width, int height) override;
+    void EndScissorMode() override;
+
+    void DrawRectangle(int x, int y, int width, int height, Color color) override;
+    void DrawRectangleRec(Rectangle rec, Color color) override;
+    void DrawTexturePro(Texture2D texture, Rectangle source, Rectangle dest, Vector2 origin, float rotation,
+                        Color tint) override;
+
+    Texture2D LoadTextureFromImage(Image image) override;
+    void UpdateTexture(Texture2D texture, const void *pixels) override;
+    void UnloadTexture(Texture2D texture) override;
+
+    RenderTexture2D LoadRenderTexture(int width, int height) override;
+    void UnloadRenderTexture(RenderTexture2D target) override;
+    void BeginTextureMode(RenderTexture2D target) override;
+    void EndTextureMode() override;
+    Image LoadImageFromTexture(Texture2D texture) override;
+    Image LoadImageFromScreen() override;
+    unsigned char *ReadScreenPixels(int width, int height) override;
+
+    // -- For SoftwareRenderer3DBackend -------------------------------------
+    // One vertex as the rasterizer takes it: x/y in gfx:: pixel space
+    // (top-left origin), z the 0..1 window depth, w_inv 1/clip-w for
+    // perspective-correct interpolation (1 in 2D), u/v texture coords,
+    // r..a a multiplied colour, sr..sb an added (specular) colour.
+    struct RasterVtx {
+        float x, y, z, w_inv, u, v, r, g, b, a, sr, sg, sb;
+    };
+    // `texture` 0 = untextured. depth: test (LESS) and write the target's
+    // depth buffer -- what GL_DEPTH_TEST does in BeginMode3D.
+    void RasterTriangle(const RasterVtx &a, const RasterVtx &b, const RasterVtx &c, unsigned texture, bool depth);
+    void RasterLine(const RasterVtx &a, const RasterVtx &b, bool depth);
+    void TargetSize(int *w, int *h) const;
+
+private:
+    struct Soft;
+    Soft *soft_;
+};
+
+class SoftwareRenderer3DBackend : public NativeRenderer3DBackend {
+public:
+    SoftwareRenderer3DBackend(NativeContext *ctx, SoftwareRenderer2DBackend *r2d);
+    ~SoftwareRenderer3DBackend() override;
+
+    void BeginMode3D(Camera3D camera, int render_width, int render_height) override;
+    void EndMode3D() override;
+    void DrawGrid(int slices, float spacing) override;
+    void DrawLine3D(Vector3 start, Vector3 end, Color color) override;
+    void DrawCube(Vector3 position, float width, float height, float length, Color color) override;
+    void DrawSphere(Vector3 center, float radius, Color color) override;
+    void DrawCylinderEx(Vector3 start, Vector3 end, float start_radius, float end_radius, int sides,
+                        Color color) override;
+    void DrawBoundingBox(BoundingBox box, Color color) override;
+
+    void UnloadMesh(Mesh mesh) override;
+    void UploadMesh(Mesh *mesh, bool dynamic) override;
+    void DrawMesh(Mesh mesh, Material material, Matrix transform) override;
+
+    void EnableWireMode() override;
+    void DisableWireMode() override;
+    void SetUnlitMode(bool unlit) override;
+    void SetSceneLights(const SceneLight *lights, int count) override;
+    // No shadow maps on the CPU: the pass is accepted and skipped.
+    void BeginShadowPass(Vector3 light_dir, Vector3 scene_min, Vector3 scene_max) override;
+    void DrawMeshShadow(Mesh mesh, Matrix transform) override;
+    void EndShadowPass() override;
+    void PushMatrix() override;
+    void PopMatrix() override;
+    void TranslateMatrix(float x, float y, float z) override;
+    void MultMatrix(const float *matrix_16_column_major) override;
+
+private:
+    struct Soft;
+    Soft *soft_;
 };
 
 }  // namespace gfx

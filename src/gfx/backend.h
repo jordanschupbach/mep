@@ -372,5 +372,11 @@ struct Backends {
 // the process lifetime, same as raylib's own global state today).
 void SetBackends(const Backends &backends);
 const Backends &GetBackends();
+// Swaps the installed 2D/3D renderers for others, each only if the one
+// installed is `from` (a caller may have installed its own) -- how the
+// native backend changes to its CPU renderer inside InitWindow, once it
+// knows there is no usable OpenGL. Leaves every other backend untouched.
+void ReplaceRenderers(IRenderer2DBackend *from_2d, IRenderer2DBackend *to_2d, IRenderer3DBackend *from_3d,
+                      IRenderer3DBackend *to_3d);
 
 }  // namespace gfx

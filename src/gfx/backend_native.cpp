@@ -6,7 +6,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <memory>
+#include <functional>
+#include <vector>
 #include <string>
+#include <type_traits>
 
 #include <dlfcn.h>
 #include <sys/select.h>
@@ -46,13 +50,58 @@ using GLXFBConfig = GLXFBConfigOpaque *;
 using GLXDrawable = XID;
 using GLXExtFuncPtr = void (*)(void);
 
-GLXFBConfig *glXChooseFBConfig(Display *dpy, int screen, const int *attrib_list, int *nelements);
-XVisualInfo *glXGetVisualFromFBConfig(Display *dpy, GLXFBConfig config);
-Bool glXMakeCurrent(Display *dpy, GLXDrawable drawable, GLXContext ctx);
-void glXSwapBuffers(Display *dpy, GLXDrawable drawable);
-void glXDestroyContext(Display *dpy, GLXContext ctx);
-GLXExtFuncPtr glXGetProcAddressARB(const unsigned char *proc_name);
 }
+
+// The GLX entry points, resolved with dlopen/dlsym at InitWindow rather
+// than linked: a machine with no libGL at all still starts mep, which
+// then draws on the CPU (SoftwareRenderer2DBackend) instead.
+namespace {
+GLXFBConfig *(*glXChooseFBConfig)(Display *dpy, int screen, const int *attrib_list, int *nelements) = nullptr;
+XVisualInfo *(*glXGetVisualFromFBConfig)(Display *dpy, GLXFBConfig config) = nullptr;
+Bool (*glXMakeCurrent)(Display *dpy, GLXDrawable drawable, GLXContext ctx) = nullptr;
+void (*glXSwapBuffers)(Display *dpy, GLXDrawable drawable) = nullptr;
+void (*glXDestroyContext)(Display *dpy, GLXContext ctx) = nullptr;
+GLXExtFuncPtr (*glXGetProcAddressARB)(const unsigned char *proc_name) = nullptr;
+
+bool LoadGlx() {
+    static int loaded = -1;
+    if (loaded >= 0) return loaded == 1;
+    loaded = 0;
+    // MEP_LIBGL_PATH (CMakeLists.txt): the libGL the build found, by
+    // absolute path -- a Nix build's own runpath no longer lists it now
+    // that it isn't linked. Then the usual sonames.
+    const char *candidates[] = {
+#ifdef MEP_LIBGL_PATH
+        MEP_LIBGL_PATH,
+#endif
+        "libGL.so.1", "libGL.so", "libGLX.so.0"};
+    void *lib = nullptr;
+    for (const char *name : candidates) {
+        lib = dlopen(name, RTLD_NOW | RTLD_GLOBAL);
+        if (lib != nullptr) break;
+    }
+    if (lib == nullptr) {
+        std::fprintf(stderr, "gfx native: no libGL (%s)\n", dlerror());
+        return false;
+    }
+    bool ok = true;
+    auto sym = [&](auto &fn, const char *name) {
+        fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(dlsym(lib, name));
+        if (fn == nullptr) {
+            std::fprintf(stderr, "gfx native: libGL has no %s\n", name);
+            ok = false;
+        }
+    };
+    sym(glXChooseFBConfig, "glXChooseFBConfig");
+    sym(glXGetVisualFromFBConfig, "glXGetVisualFromFBConfig");
+    sym(glXMakeCurrent, "glXMakeCurrent");
+    sym(glXSwapBuffers, "glXSwapBuffers");
+    sym(glXDestroyContext, "glXDestroyContext");
+    sym(glXGetProcAddressARB, "glXGetProcAddressARB");
+    loaded = ok ? 1 : 0;
+    return ok;
+}
+}  // namespace
 
 // GLX 1.3 FBConfig attribute names/values (glx.h).
 constexpr int GLX_X_RENDERABLE = 0x8012;
@@ -185,6 +234,16 @@ struct NativeContext {
     Window focus_proxy = 0;
     Colormap colormap = 0;
     GLXContext glx_context = nullptr;
+    // No usable OpenGL: the window has the screen's default visual and
+    // frames arrive as pixels (NativeContextPresentPixels).
+    bool software = false;
+    GC gc = nullptr;
+    Visual *visual = nullptr;
+    int depth = 0;
+    std::vector<uint32_t> present_buf;  // RGBA converted to the visual's pixel layout
+    // InitWindow calls this once it has fallen back to the CPU renderer
+    // (NativeBackendSet swaps its renderers in).
+    std::function<void()> on_software;
     XIM input_method = nullptr;
     XIC input_context = nullptr;
 
@@ -285,20 +344,79 @@ void NativeContextFramebufferSize(NativeContext *ctx, int *w, int *h) {
 //     overruns (a slow redraw, or a target this machine simply cannot
 //     hold), the deadline resyncs to now instead of banking the debt and
 //     paying it back as a burst of unpaced frames.
-void NativeContextSwapBuffers(NativeContext *ctx) {
-    glXSwapBuffers(ctx->display, ctx->window);
-    if (ctx->target_fps <= 0) {
+namespace {
+void PaceFrame(NativeContext *ctx) {
+    // No vsync on the CPU path, so an uncapped mep would redraw as fast
+    // as it can whenever it is animating: cap it at 60 there.
+    const int fps = ctx->target_fps > 0 ? ctx->target_fps : (ctx->software ? 60 : 0);
+    if (fps <= 0) {
         ctx->frame_deadline = -1.0;
         return;
     }
     const double now = MonotonicSeconds();
     if (ctx->frame_deadline < 0.0) ctx->frame_deadline = now;
-    ctx->frame_deadline += 1.0 / static_cast<double>(ctx->target_fps);
+    ctx->frame_deadline += 1.0 / static_cast<double>(fps);
     if (ctx->frame_deadline <= now) {
         ctx->frame_deadline = now;
         return;
     }
     std::this_thread::sleep_for(std::chrono::duration<double>(ctx->frame_deadline - now));
+}
+
+int MaskShift(unsigned long mask) {
+    int shift = 0;
+    while (mask != 0 && (mask & 1UL) == 0) {
+        mask >>= 1;
+        shift++;
+    }
+    return shift;
+}
+
+int MaskBits(unsigned long mask) {
+    int bits = 0;
+    for (; mask != 0; mask >>= 1) bits += static_cast<int>(mask & 1UL);
+    return bits;
+}
+}  // namespace
+
+void NativeContextSwapBuffers(NativeContext *ctx) {
+    glXSwapBuffers(ctx->display, ctx->window);
+    PaceFrame(ctx);
+}
+
+void NativeContextPresentPixels(NativeContext *ctx, const uint32_t *rgba, int w, int h) {
+    if (ctx->display == nullptr || ctx->window == 0 || w <= 0 || h <= 0) return;
+    Visual *v = ctx->visual;
+    const int rs = MaskShift(v->red_mask), gs = MaskShift(v->green_mask), bs = MaskShift(v->blue_mask);
+    const int rl = 8 - MaskBits(v->red_mask), gl = 8 - MaskBits(v->green_mask), bl = 8 - MaskBits(v->blue_mask);
+    const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
+    ctx->present_buf.resize(n);
+    uint32_t *out = ctx->present_buf.data();
+    if (rs == 16 && gs == 8 && bs == 0 && rl == 0 && gl == 0 && bl == 0) {
+        // The usual 0x00RRGGBB visual.
+        for (size_t i = 0; i < n; i++) {
+            const uint32_t p = rgba[i];
+            out[i] = ((p & 0xFFu) << 16) | (p & 0xFF00u) | ((p >> 16) & 0xFFu);
+        }
+    } else {
+        for (size_t i = 0; i < n; i++) {
+            const uint32_t p = rgba[i];
+            out[i] = (((p & 0xFFu) >> rl) << rs) | ((((p >> 8) & 0xFFu) >> gl) << gs) | ((((p >> 16) & 0xFFu) >> bl) << bs);
+        }
+    }
+    XImage *img = XCreateImage(ctx->display, v, static_cast<unsigned int>(ctx->depth), ZPixmap, 0,
+                               reinterpret_cast<char *>(out), static_cast<unsigned int>(w), static_cast<unsigned int>(h), 32, 0);
+    if (img != nullptr) {
+        // The pixels are host-order uint32s; Xlib swaps them if the server
+        // wants the other byte order.
+        const uint32_t probe = 1;
+        img->byte_order = *reinterpret_cast<const unsigned char *>(&probe) == 1 ? LSBFirst : MSBFirst;
+        XPutImage(ctx->display, ctx->window, ctx->gc, img, 0, 0, 0, 0, static_cast<unsigned int>(w), static_cast<unsigned int>(h));
+        img->data = nullptr;  // ours (present_buf), not Xlib's to free
+        XDestroyImage(img);
+    }
+    XFlush(ctx->display);
+    PaceFrame(ctx);
 }
 
 namespace {
@@ -666,6 +784,27 @@ public:
         XSetErrorHandler(LogXError);
         ctx_->screen = DefaultScreen(ctx_->display);
 
+        // MEP_RENDERER=software skips OpenGL outright (to try the CPU path,
+        // or to get around a driver that misbehaves without failing).
+        const char *renderer = std::getenv("MEP_RENDERER");
+        const bool force_software = renderer != nullptr && std::strcmp(renderer, "software") == 0;
+        if (force_software || !InitGL(width, height, title)) {
+            if (!force_software) std::fprintf(stderr, "gfx native: no usable OpenGL; drawing on the CPU instead\n");
+            InitSoftware(width, height, title);
+        }
+
+        ctx_->input_method = XOpenIM(ctx_->display, nullptr, nullptr, nullptr);
+        if (ctx_->input_method != nullptr) {
+            ctx_->input_context =
+                XCreateIC(ctx_->input_method, XNInputStyle, XIMPreeditNothing | XIMStatusNothing, XNClientWindow,
+                          ctx_->window, XNFocusWindow, ctx_->window, static_cast<void *>(nullptr));
+        }
+    }
+
+    // The window with an OpenGL 3.3 core context on it, or false (with
+    // nothing left behind) when this machine can't give mep one.
+    bool InitGL(int width, int height, const char *title) {
+        if (!LoadGlx()) return false;
         bool fallback_mesa = PreloadFallbackMesa();
         GLXFBConfig best_fbc = ChooseFBConfig(ctx_->display, ctx_->screen);
         if (best_fbc == nullptr && fallback_mesa) {
@@ -680,32 +819,99 @@ public:
             XCloseDisplay(ctx_->display);
             setenv("__GLX_VENDOR_LIBRARY_NAME", "mesa", 1);
             ctx_->display = XOpenDisplay(nullptr);
-            if (ctx_->display != nullptr) {
-                ctx_->screen = DefaultScreen(ctx_->display);
-                best_fbc = ChooseFBConfig(ctx_->display, ctx_->screen);
-            }
             unsetenv("__GLX_VENDOR_LIBRARY_NAME");
+            if (ctx_->display == nullptr) {
+                std::fprintf(stderr, "gfx native: XOpenDisplay failed\n");
+                std::abort();
+            }
+            ctx_->screen = DefaultScreen(ctx_->display);
+            best_fbc = ChooseFBConfig(ctx_->display, ctx_->screen);
         }
         if (best_fbc == nullptr) {
             std::fprintf(stderr, "gfx native: glXChooseFBConfig failed (no usable OpenGL driver for this display)\n");
-            std::abort();
+            return false;
         }
 
         XVisualInfo *vi = glXGetVisualFromFBConfig(ctx_->display, best_fbc);
         if (vi == nullptr) {
             std::fprintf(stderr, "gfx native: glXGetVisualFromFBConfig failed\n");
-            std::abort();
+            return false;
+        }
+        CreateWindow(vi->visual, vi->depth, width, height, title);
+        XFree(vi);
+
+        using CreateContextAttribsFn = GLXContext (*)(Display *, GLXFBConfig, GLXContext, Bool, const int *);
+        auto create_context_attribs = reinterpret_cast<CreateContextAttribsFn>(
+            glXGetProcAddressARB(reinterpret_cast<const unsigned char *>("glXCreateContextAttribsARB")));
+        if (create_context_attribs == nullptr) {
+            std::fprintf(stderr, "gfx native: no glXCreateContextAttribsARB\n");
+            DestroyWindow();
+            return false;
+        }
+        int context_attribs[] = {GLX_CONTEXT_MAJOR_VERSION_ARB,
+                                  3,
+                                  GLX_CONTEXT_MINOR_VERSION_ARB,
+                                  3,
+                                  GLX_CONTEXT_PROFILE_MASK_ARB,
+                                  GLX_CONTEXT_CORE_PROFILE_BIT_ARB,
+                                  0};  // None (attrib-list terminator)
+        ctx_->glx_context = create_context_attribs(ctx_->display, best_fbc, nullptr, True, context_attribs);
+        XSync(ctx_->display, False);
+        if (ctx_->glx_context == nullptr) {
+            std::fprintf(stderr, "gfx native: glXCreateContextAttribsARB failed (no OpenGL 3.3 core)\n");
+            DestroyWindow();
+            return false;
+        }
+        glXMakeCurrent(ctx_->display, ctx_->window, ctx_->glx_context);
+
+        if (!gfx::gl::LoadGLFunctions(&LoadProcAddress)) {
+            std::fprintf(stderr, "gfx native: LoadGLFunctions failed\n");
+            glXMakeCurrent(ctx_->display, 0, nullptr);
+            glXDestroyContext(ctx_->display, ctx_->glx_context);
+            ctx_->glx_context = nullptr;
+            DestroyWindow();
+            return false;
         }
 
-        ctx_->colormap = XCreateColormap(ctx_->display, RootWindow(ctx_->display, vi->screen), vi->visual, AllocNone);
+        SetSwapInterval(1);
+        return true;
+    }
+
+    // A plain X11 window for the CPU renderer: the screen's own TrueColor
+    // visual, frames put into it with XPutImage.
+    void InitSoftware(int width, int height, const char *title) {
+        Display *d = ctx_->display;
+        Visual *visual = DefaultVisual(d, ctx_->screen);
+        int depth = DefaultDepth(d, ctx_->screen);
+        if (visual->c_class != TrueColor || (depth != 24 && depth != 32)) {
+            XVisualInfo vi{};
+            if (XMatchVisualInfo(d, ctx_->screen, 24, TrueColor, &vi) == 0) {
+                std::fprintf(stderr, "gfx native: no 24-bit TrueColor visual for the CPU renderer\n");
+                std::abort();
+            }
+            visual = vi.visual;
+            depth = 24;
+        }
+        CreateWindow(visual, depth, width, height, title);
+        ctx_->gc = XCreateGC(d, ctx_->window, 0, nullptr);
+        ctx_->software = true;
+        ctx_->visual = visual;
+        ctx_->depth = depth;
+        if (ctx_->on_software) ctx_->on_software();
+    }
+
+    void CreateWindow(Visual *visual, int depth, int width, int height, const char *title) {
+        ctx_->colormap = XCreateColormap(ctx_->display, RootWindow(ctx_->display, ctx_->screen), visual, AllocNone);
         XSetWindowAttributes swa{};
         swa.colormap = ctx_->colormap;
         swa.event_mask = StructureNotifyMask | ExposureMask | KeyPressMask | KeyReleaseMask | ButtonPressMask |
                           ButtonReleaseMask | PointerMotionMask | FocusChangeMask;
-        ctx_->window = XCreateWindow(ctx_->display, RootWindow(ctx_->display, vi->screen), 0, 0,
-                                      static_cast<unsigned int>(width), static_cast<unsigned int>(height), 0,
-                                      vi->depth, InputOutput, vi->visual, CWColormap | CWEventMask, &swa);
-        XFree(vi);
+        // Black, not the default 0-border/garbage, behind the first frame.
+        swa.border_pixel = 0;
+        swa.background_pixel = 0;
+        ctx_->window = XCreateWindow(ctx_->display, RootWindow(ctx_->display, ctx_->screen), 0, 0,
+                                      static_cast<unsigned int>(width), static_cast<unsigned int>(height), 0, depth,
+                                      InputOutput, visual, CWColormap | CWEventMask | CWBorderPixel | CWBackPixel, &swa);
         if (ctx_->window == 0) {
             std::fprintf(stderr, "gfx native: XCreateWindow failed\n");
             std::abort();
@@ -742,42 +948,16 @@ public:
 
         ctx_->window_handle.display = ctx_->display;
         ctx_->window_handle.window = ctx_->window;
+    }
 
-        using CreateContextAttribsFn = GLXContext (*)(Display *, GLXFBConfig, GLXContext, Bool, const int *);
-        auto create_context_attribs = reinterpret_cast<CreateContextAttribsFn>(
-            glXGetProcAddressARB(reinterpret_cast<const unsigned char *>("glXCreateContextAttribsARB")));
-        if (create_context_attribs == nullptr) {
-            std::fprintf(stderr, "gfx native: no glXCreateContextAttribsARB\n");
-            std::abort();
-        }
-        int context_attribs[] = {GLX_CONTEXT_MAJOR_VERSION_ARB,
-                                  3,
-                                  GLX_CONTEXT_MINOR_VERSION_ARB,
-                                  3,
-                                  GLX_CONTEXT_PROFILE_MASK_ARB,
-                                  GLX_CONTEXT_CORE_PROFILE_BIT_ARB,
-                                  0};  // None (attrib-list terminator)
-        ctx_->glx_context = create_context_attribs(ctx_->display, best_fbc, nullptr, True, context_attribs);
-        XSync(ctx_->display, False);
-        if (ctx_->glx_context == nullptr) {
-            std::fprintf(stderr, "gfx native: glXCreateContextAttribsARB failed\n");
-            std::abort();
-        }
-        glXMakeCurrent(ctx_->display, ctx_->window, ctx_->glx_context);
-
-        if (!gfx::gl::LoadGLFunctions(&LoadProcAddress)) {
-            std::fprintf(stderr, "gfx native: LoadGLFunctions failed\n");
-            std::abort();
-        }
-
-        SetSwapInterval(1);
-
-        ctx_->input_method = XOpenIM(ctx_->display, nullptr, nullptr, nullptr);
-        if (ctx_->input_method != nullptr) {
-            ctx_->input_context =
-                XCreateIC(ctx_->input_method, XNInputStyle, XIMPreeditNothing | XIMStatusNothing, XNClientWindow,
-                          ctx_->window, XNFocusWindow, ctx_->window, static_cast<void *>(nullptr));
-        }
+    // Undoes CreateWindow, for InitGL giving up after it.
+    void DestroyWindow() {
+        XDestroyWindow(ctx_->display, ctx_->window);
+        XFreeColormap(ctx_->display, ctx_->colormap);
+        ctx_->window = 0;
+        ctx_->colormap = 0;
+        ctx_->window_handle = {};
+        XSync(ctx_->display, True);  // drop the dead window's queued events
     }
     void CloseWindow() override {
         for (Cursor cursor : ctx_->cursors) {
@@ -789,6 +969,7 @@ public:
             glXMakeCurrent(ctx_->display, 0, nullptr);  // 0 == None (no drawable)
             glXDestroyContext(ctx_->display, ctx_->glx_context);
         }
+        if (ctx_->gc != nullptr) XFreeGC(ctx_->display, ctx_->gc);
         if (ctx_->window != 0) XDestroyWindow(ctx_->display, ctx_->window);
         if (ctx_->colormap != 0) XFreeColormap(ctx_->display, ctx_->colormap);
         if (ctx_->display != nullptr) XCloseDisplay(ctx_->display);
@@ -1135,6 +1316,19 @@ struct NativeBackendSet {
     NativeRenderer2DBackend renderer2d{&context};
     NativeTextBackend text{&renderer2d};
     NativeRenderer3DBackend renderer3d{&context};
+    // The CPU pair InitWindow switches to when there is no usable OpenGL
+    // (created then, not up front -- most runs never need them).
+    std::unique_ptr<SoftwareRenderer2DBackend> software2d;
+    std::unique_ptr<SoftwareRenderer3DBackend> software3d;
+
+    NativeBackendSet() {
+        context.on_software = [this] {
+            software2d = std::make_unique<SoftwareRenderer2DBackend>(&context);
+            software3d = std::make_unique<SoftwareRenderer3DBackend>(&context, software2d.get());
+            text.SetRenderer2D(software2d.get());
+            ReplaceRenderers(&renderer2d, software2d.get(), &renderer3d, software3d.get());
+        };
+    }
 };
 
 NativeBackendSet *CreateNativeBackendSet() { return new NativeBackendSet(); }
@@ -1145,8 +1339,8 @@ Backends ToBackends(NativeBackendSet *set) {
     b.input = &set->input;
     b.audio = &set->audio;
     b.text = &set->text;
-    b.renderer2d = &set->renderer2d;
-    b.renderer3d = &set->renderer3d;
+    b.renderer2d = set->software2d ? static_cast<IRenderer2DBackend *>(set->software2d.get()) : &set->renderer2d;
+    b.renderer3d = set->software3d ? static_cast<IRenderer3DBackend *>(set->software3d.get()) : &set->renderer3d;
     return b;
 }
 

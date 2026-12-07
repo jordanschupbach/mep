@@ -43,8 +43,8 @@ void InvalidateOrgInlineImageTexture(const std::string &path);
 void InvalidateOrgInlineImageTexture(const std::string &) {}
 void SetFontSizePx(float px);
 void SetFontSizePx(float) {}
-std::string MathRenderFastPng(const std::string &tex, float size_px, const std::string &out_dir);
-std::string MathRenderFastPng(const std::string &, float, const std::string &) { return std::string(); }
+bool MathRenderFastPng(const std::string &tex, float size_px, const std::string &out_path);
+bool MathRenderFastPng(const std::string &, float, const std::string &) { return false; }
 
 namespace {
 
@@ -162,6 +162,40 @@ int main() {
     const std::string dir = ScratchDir();
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
+
+#if defined(_WIN32)
+    std::printf("\n== Windows absolute paths and home expansion\n");
+    {
+        const std::string path = dir + "/OneDrive/Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1";
+        WriteWholeFile(path, "# profile\n");
+        Editor ed;
+        ed.LoadFile(path);
+        const int id = ed.CurrentBufferId();
+        EXPECT(ed.SaveBufferById(id), "a mixed-separator absolute path saves", ed.StatusMessage());
+        EXPECT(ReadWholeFile(path) == "# profile\n", "the save writes the original file", ReadWholeFile(path));
+        const std::string native = std::filesystem::path(path).make_preferred().string();
+        ed.RunCommand("w " + native);
+        EXPECT(ed.StatusMessage().find("written") != std::string::npos,
+               "a backslash absolute save-as succeeds", ed.StatusMessage());
+
+        const char *home_env = std::getenv("HOME");
+        const std::string old_home = home_env ? home_env : "";
+        const char *profile_env = std::getenv("USERPROFILE");
+        const std::string old_profile = profile_env ? profile_env : "";
+        _putenv_s("HOME", "");
+        _putenv_s("USERPROFILE", dir.c_str());
+        for (const std::string &prefix : {std::string("~/"), std::string("~\\")}) {
+            Editor from_home;
+            from_home.RunCommand("e " + prefix + "OneDrive/Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1");
+            EXPECT(BufferText(from_home, from_home.CurrentBufferId()) == "# profile\n",
+                   "tilde opens the profile without HOME", from_home.StatusMessage());
+            EXPECT(from_home.SaveBufferById(from_home.CurrentBufferId()),
+                   "the tilde-opened profile saves", from_home.StatusMessage());
+        }
+        _putenv_s("HOME", old_home.c_str());
+        _putenv_s("USERPROFILE", old_profile.c_str());
+    }
+#endif
 
     // ------------------------------------------------------------------ 1
     // THE REPORTED BUG, END TO END. A buffer open on a file, the file

@@ -21724,7 +21724,12 @@ void Editor::WorkspacePrevious() {
 }
 
 std::string Editor::ResolveBufferPath(const Buffer &buf, const std::string &path) const {
-    if (path.empty() || path[0] == '/') return path;
+    if (path.empty() || std::filesystem::path(path).is_absolute()) return path;
+#if defined(_WIN32)
+    // A root-relative Windows path (\foo) also must not be appended to
+    // the buffer directory. Drive-qualified and UNC paths are absolute.
+    if (std::filesystem::path(path).has_root_directory()) return path;
+#endif
     // The directory this buffer's own relative names actually mean
     // (Buffer::base_dir -- the cwd it was reached from). Needed even for a
     // buffer in the *active* workspace, because a file buffer loaded from
@@ -33116,13 +33121,21 @@ bool CommandTakesFileArg(const std::string &name) {
 }
 
 /**
- * @brief Expands a leading `~` or `~/` in a command-line path to $HOME, the way a shell would.
+ * @brief Expands a leading tilde in a command-line path to the user's home directory.
  * @param path The path as typed (`~user` forms are left alone).
- * @return The expanded path, or `path` unchanged when there is nothing to expand or $HOME is unset.
+ * @return The expanded path, or `path` unchanged when no home directory is available.
  */
 std::string ExpandCmdlineTilde(const std::string &path) {
-    if (path.empty() || path[0] != '~' || (path.size() > 1 && path[1] != '/')) return path;
+    if (path.empty() || path[0] != '~') return path;
+    if (path.size() > 1 && path[1] != '/'
+#if defined(_WIN32)
+        && path[1] != '\\'
+#endif
+    ) return path;
     const char *home = std::getenv("HOME");
+#if defined(_WIN32)
+    if (home == nullptr || home[0] == '\0') home = std::getenv("USERPROFILE");
+#endif
     if (home == nullptr || home[0] == '\0') return path;
     return std::string(home) + path.substr(1);
 }
@@ -36605,7 +36618,9 @@ std::string NormalizedAbsolutePath(const std::string &path) {
         if (ec) return path;
         p = cwd / p;
     }
-    return p.lexically_normal().string();
+    // PathSuffixUnder compares directory boundaries using '/'. Keep the
+    // comparison spelling independent of the platform's native separator.
+    return p.lexically_normal().generic_string();
 }
 
 // Reads a whole text file as lines, SplitIntoLines-style (a missing or

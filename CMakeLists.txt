@@ -786,8 +786,24 @@ elseif(APPLE)
     list(APPEND MEP_GFX_NATIVE_SOURCES src/gfx/backend_native_macos.mm)
     find_package(OpenGL REQUIRED)
 else()
-    list(APPEND MEP_GFX_NATIVE_SOURCES src/gfx/backend_native.cpp)
-    find_package(OpenGL REQUIRED)
+    # backend_software.cpp: the CPU renderer backend_native.cpp falls back
+    # on when the machine has no usable OpenGL.
+    list(APPEND MEP_GFX_NATIVE_SOURCES src/gfx/backend_native.cpp src/gfx/backend_software.cpp)
+    # libGL is not linked: backend_native.cpp dlopen()s it at InitWindow so
+    # mep still starts (and draws on the CPU) where there is none. Found
+    # here only to hand that dlopen the build's own copy by absolute path
+    # (a Nix build's runpath won't list a library nothing links).
+    find_package(OpenGL)
+    set(MEP_LIBGL_PATH "")
+    foreach(MEP_GL_CANDIDATE ${OPENGL_gl_LIBRARY} ${OPENGL_glx_LIBRARY})
+        if(NOT MEP_LIBGL_PATH AND MEP_GL_CANDIDATE AND EXISTS "${MEP_GL_CANDIDATE}" AND MEP_GL_CANDIDATE MATCHES "\\.so")
+            set(MEP_LIBGL_PATH "${MEP_GL_CANDIDATE}")
+        endif()
+    endforeach()
+    if(MEP_LIBGL_PATH)
+        set_property(SOURCE src/gfx/backend_native.cpp APPEND PROPERTY
+            COMPILE_DEFINITIONS "MEP_LIBGL_PATH=\"${MEP_LIBGL_PATH}\"")
+    endif()
     # Xi: not called directly by any mep code (agent_ui_input.h's own
     # comment explains why XInput2 was deliberately not used for
     # synthetic scroll), but CMake's FindX11 module models Xtst's
@@ -1407,10 +1423,9 @@ if(NOT EMSCRIPTEN)
         target_link_libraries(mep_core PUBLIC ole32)
     else()
         # X11::X11: gfx/backend_native.cpp's own X11/GLX window/input/context
-        # implementation (GLFW_REMOVAL_PLAN.md) -- GLX itself is part of
-        # libGL/OpenGL::GL (Mesa exports both from the same shared object), so
-        # no separate GLX find_package/target is needed.
-        target_link_libraries(mep_core PUBLIC OpenGL::GL X11::X11)
+        # implementation (GLFW_REMOVAL_PLAN.md). libGL (GLX and GL both) is
+        # dlopen()ed at runtime rather than linked -- see MEP_LIBGL_PATH.
+        target_link_libraries(mep_core PUBLIC X11::X11 ${CMAKE_DL_LIBS})
     endif()
 endif()
 # Mail's own pooled IMAP connections (mail_imap.cpp) need OpenSSL for
@@ -1584,7 +1599,7 @@ function(mep_add_gfx_native_smoke name main_src)
         elseif(WIN32)
             target_link_libraries(${name} PRIVATE OpenGL::GL user32 gdi32 winmm)
         else()
-            target_link_libraries(${name} PRIVATE OpenGL::GL X11::X11)
+            target_link_libraries(${name} PRIVATE X11::X11 ${CMAKE_DL_LIBS})
         endif()
         if(NOT WIN32 AND NOT APPLE)
             target_link_libraries(${name} PRIVATE Threads::Threads m ALSA::ALSA)
@@ -4499,7 +4514,7 @@ if(NOT EMSCRIPTEN)
     elseif(WIN32)
         target_link_libraries(mep-model3d-doc-test PRIVATE OpenGL::GL user32 gdi32 winmm)
     else()
-        target_link_libraries(mep-model3d-doc-test PRIVATE OpenGL::GL X11::X11)
+        target_link_libraries(mep-model3d-doc-test PRIVATE X11::X11 ${CMAKE_DL_LIBS})
     endif()
     if(NOT WIN32 AND NOT APPLE)
         target_link_libraries(mep-model3d-doc-test PRIVATE Threads::Threads m ALSA::ALSA)
@@ -4731,7 +4746,7 @@ if(NOT EMSCRIPTEN AND NOT WIN32)
         # Linux-only X11::X11 target. It's EXCLUDE_FROM_ALL either way.
         target_link_libraries(mep-amalgam PRIVATE OpenGL::GL "-framework Cocoa" "-framework AudioToolbox" lua tree_sitter ${TS_GRAMMAR_LIBS} OpenSSL::SSL OpenSSL::Crypto)
     else()
-        target_link_libraries(mep-amalgam PRIVATE OpenGL::GL X11::X11 lua tree_sitter ${TS_GRAMMAR_LIBS} OpenSSL::SSL OpenSSL::Crypto)
+        target_link_libraries(mep-amalgam PRIVATE X11::X11 lua tree_sitter ${TS_GRAMMAR_LIBS} OpenSSL::SSL OpenSSL::Crypto)
     endif()
     target_link_libraries(mep-amalgam PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
     if(NOT APPLE)

@@ -24,7 +24,6 @@
 #include <unordered_map>
 #include <vector>
 
-#include "gfx/gl_loader.h"
 #include "gfx/truetype.h"
 
 namespace gfx {
@@ -107,6 +106,8 @@ NativeTextBackend::NativeTextBackend(NativeRenderer2DBackend *renderer2d) : impl
 }
 
 NativeTextBackend::~NativeTextBackend() { delete impl_; }
+
+void NativeTextBackend::SetRenderer2D(NativeRenderer2DBackend *renderer2d) { impl_->renderer2d = renderer2d; }
 
 gfx::GlyphInfo *NativeTextBackend::LoadFontData(const unsigned char *file_data, int data_size, int font_size,
                                                  int *codepoints, int codepoint_count) {
@@ -323,12 +324,7 @@ void NativeTextBackend::UnloadFont(gfx::Font font) {
 }
 
 void NativeTextBackend::SetTextureFilter(gfx::Texture2D texture, gfx::TextureFilter filter) {
-    impl_->renderer2d->FlushBatch();  // (a pending draw with this texture keeps its old filter)
-    gl::BindTexture(gl::GL_TEXTURE_2D, texture.id);
-    gl::GLint f = filter == gfx::TextureFilter::Bilinear ? static_cast<gl::GLint>(gl::GL_LINEAR)
-                                                          : static_cast<gl::GLint>(gl::GL_NEAREST);
-    gl::TexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_MIN_FILTER, f);
-    gl::TexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_MAG_FILTER, f);
+    impl_->renderer2d->SetTextureFilter(texture, filter);
 }
 
 int NativeTextBackend::GetGlyphIndex(gfx::Font font, int codepoint) { return LookupGlyph(font, codepoint); }

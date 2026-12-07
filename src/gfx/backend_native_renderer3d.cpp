@@ -1411,4 +1411,39 @@ void NativeRenderer3DBackend::MultMatrix(const float *matrix_16_column_major) {
     impl_->ComposeIntoTop(m);
 }
 
+namespace native3d {
+
+namespace {
+void ToVector3(const std::vector<FlatVtx> &in, std::vector<Vector3> &out) {
+    out.reserve(out.size() + in.size());
+    for (const FlatVtx &v : in) out.push_back({v.x, v.y, v.z});
+}
+}  // namespace
+
+void AppendCubeTris(std::vector<Vector3> &out, Vector3 center, float half_w, float half_h, float half_l) {
+    std::vector<FlatVtx> v;
+    gfx::AppendCubeTris(v, center, half_w, half_h, half_l);
+    ToVector3(v, out);
+}
+
+void AppendSphereTris(std::vector<Vector3> &out, Vector3 center, float radius) {
+    std::vector<FlatVtx> v;
+    gfx::AppendSphereTris(v, center, radius);
+    ToVector3(v, out);
+}
+
+void AppendCylinderTris(std::vector<Vector3> &out, Vector3 start, Vector3 end, float r0, float r1, int sides) {
+    std::vector<FlatVtx> v;
+    gfx::AppendCylinderTris(v, start, end, r0, r1, sides);
+    ToVector3(v, out);
+}
+
+std::vector<float> FallbackNormals(const Mesh &mesh) {
+    std::vector<float> normals;
+    ComputeFallbackNormalsAndTangents(mesh, true, false, &normals, nullptr);
+    return normals;
+}
+
+}  // namespace native3d
+
 }  // namespace gfx

@@ -14,6 +14,9 @@
 #include <cstring>
 #include <set>
 #include <utility>
+#include "embed/web/mepml.css.h"
+#include "embed/web/mepml_slides.css.h"
+#include "embed/web/mepml_slides.js.h"
 
 namespace mepml {
 
@@ -6204,99 +6207,7 @@ std::string BoxCss() {
 // user stylesheet can retheme it by overriding :root.
 // Never name the results-html class here: mepml_import.cpp finds code
 // results by that text in the page (HtmlResultSources).
-const char *kCss = R"css(
-:root {
-  --fg: #1f2328; --muted: #59636e; --bg: #fff; --link: #0b5cad; --rule: #d1d9e0; --rule-strong: #1f2328;
-  --code-bg: #eff1f3; --pre-bg: #f6f8fa; --th-bg: #f6f8fa; --mark: #fff3a3; --results-bg: #fffbeb; --results-rule: #e5c07b;
-  --cite: #0b5cad; --missing: #c62828; --ins: #2f7d32; --del: #c62828;
-  color-scheme: light;
-}
-:root[data-theme="dark"] {
-  --fg: #e6e6e6; --muted: #9ba3ad; --bg: #16181c; --link: #7cb7ff; --rule: #3a3f47; --rule-strong: #c9d1d9;
-  --code-bg: #262a31; --pre-bg: #1e2227; --th-bg: #1e2227; --mark: #6b5a00; --results-bg: #262216; --results-rule: #9c7c2c;
-  --cite: #7cb7ff; --missing: #ff7b72; --ins: #7ee787; --del: #ff7b72;
-  color-scheme: dark;
-}
-*, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-body { font-family: Charter, 'Bitstream Charter', 'Sitka Text', Cambria, Georgia, 'Times New Roman', serif; font-size: 1.0625rem;
-  max-width: 46rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; line-height: 1.6; color: var(--fg); background: var(--bg);
-  overflow-wrap: break-word; font-kerning: normal; }
-h1, h2, h3, h4, h5, h6 { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; line-height: 1.25; margin: 2em 0 .6em; scroll-margin-top: 1rem; text-wrap: balance; }
-h1 { font-size: 1.7em; padding-bottom: .25em; border-bottom: 1px solid var(--rule); }
-h2 { font-size: 1.35em; } h3 { font-size: 1.15em; } h4, h5, h6 { font-size: 1em; }
-h1.title { font-size: 2.2em; text-align: center; border: 0; margin: 0 0 .8em; }
-p { margin: 0 0 1em; }
-a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: .15em; }
-a.cite, a.footnote-ref, sup a { text-decoration: none; }
-.cite-missing { color: var(--missing); }
-ul, ol { padding-left: 1.6em; margin: 0 0 1em; } li { margin: .2em 0; } li > p { margin: 0; }
-blockquote { margin: 1em 0; padding: 0 1em; color: var(--muted); border-left: 3px solid var(--rule); }
-hr { border: 0; border-top: 1px solid var(--rule); margin: 2em 0; }
-code, pre, kbd, .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .86em; }
-code { background: var(--code-bg); padding: .1em .3em; border-radius: 4px; }
-pre { background: var(--pre-bg); border: 1px solid var(--rule); padding: .8em 1em; margin: 0 0 1em; overflow-x: auto; border-radius: 6px; line-height: 1.45; tab-size: 4; }
-pre code { background: none; padding: 0; font-size: 1em; border-radius: 0; }
-pre.results { background: var(--results-bg); border-color: var(--results-rule); border-left-width: 3px; }
-img, svg, video { max-width: 100%; height: auto; }
-figure { margin: 1.8em 0; text-align: center; }
-figure img { display: block; margin: 0 auto; }
-figure img + img { margin-top: 1em; }
-figure.code { text-align: left; margin: 1.2em 0; }
-figure.code > pre:last-child { margin-bottom: 0; }
-figure.code figcaption.lang { font: .72em system-ui, sans-serif; color: var(--muted); text-align: left; letter-spacing: .04em; text-transform: uppercase; margin: 0 0 .3em; max-width: none; }
-figcaption, caption, .caption { font-size: .9em; color: var(--muted); text-align: center; line-height: 1.45; }
-figcaption { margin: .7em auto 0; max-width: 38rem; }
-.caption { margin: -.4em 0 1.2em; }
-/* A table may use more than the text column, up to 60rem, centred on it. */
-.table-wrap { width: min(100vw - 2.5rem, 60rem); max-width: none; margin: 1.8em 0 1.8em calc(50% - min(50vw - 1.25rem, 30rem)); overflow-x: auto; }
-table { border-collapse: collapse; margin: 0 auto; font-size: .9em; line-height: 1.4; font-variant-numeric: lining-nums tabular-nums;
-  border-top: 2px solid var(--rule-strong); border-bottom: 2px solid var(--rule-strong); }
-caption { caption-side: top; padding-bottom: .6em; }
-th, td { padding: .4em .75em; border-bottom: 1px solid var(--rule); vertical-align: top; }
-th { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: .92em; font-weight: 600; background: var(--th-bg);
-  border-bottom: 1px solid var(--rule-strong); }
-tr:last-child > td { border-bottom: 0; }
-td img, th img { display: block; max-height: 13em; width: auto; margin: 0 auto; }
-figure.code > div.results { overflow-x: auto; }
-.big { font-size: 1.3em; } mark { background: var(--mark); color: inherit; padding: 0 .1em; } ins { color: var(--ins); } del { color: var(--del); }
-.callout { --c: #61afef; border-left: 4px solid var(--c); background: color-mix(in srgb, var(--c) 11%, transparent); padding: .7em 1em; margin: 1.2em 0; border-radius: 4px; }
-.callout > :last-child { margin-bottom: 0; }
-.callout-title { font: 600 .78em system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; margin-bottom: .3em; }
-.callout-warning, .callout-caution { --c: #e5a50a; }
-.callout-error, .callout-danger { --c: #e06c75; }
-.callout-tip, .callout-hint, .callout-success { --c: #98c379; }
-.callout-todo, .callout-fixme, .callout-important { --c: #c678dd; }
-.math-display { text-align: center; margin: 1.2em 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
-mjx-container[display="true"] { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
-.footnotes { font-size: .88em; color: var(--muted); border-top: 1px solid var(--rule); margin-top: 3em; padding-top: 1em; }
-.footnotes ol { padding-left: 1.4em; }
-.abstract { margin: 0 auto 2.5em; max-width: 38rem; font-size: .95em; padding: 1em 1.4em; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
-.abstract p:last-child { margin-bottom: 0; }
-.mep-raw { display: none; }
-.slide { margin: 1.5em 0; padding: .4em 1.4em 1em; border: 1px solid var(--rule); border-radius: 6px; }
-.slide > :first-child { margin-top: .6em; }
-.abstract-title { font: 600 .8em system-ui, sans-serif; text-align: center; letter-spacing: .1em; text-transform: uppercase; margin: 0 0 .6em; color: var(--muted); }
-.toc { margin: 0 0 2em; } .toc ul { list-style: none; padding-left: 0; } .toc a { text-decoration: none; }
-.toc-2 { padding-left: 1em; } .toc-3 { padding-left: 2em; } .toc-4 { padding-left: 3em; }
-@media (max-width: 36rem) {
-  body { font-size: 1rem; padding: 1.5rem 1rem 3rem; }
-  h1.title { font-size: 1.8em; }
-  .abstract { padding: .8em 0; }
-  .table-wrap { width: calc(100vw - 2rem); margin-left: calc(50% - 50vw + 1rem); }
-  pre { padding: .7em .8em; }
-}
-@media print {
-  @page { margin: 2cm; }
-  :root { --fg: #000; --bg: #fff; --link: #000; }
-  body { max-width: none; padding: 0; font-size: 11pt; }
-  a { text-decoration: none; }
-  h1, h2, h3, h4 { break-after: avoid; }
-  figure, table, pre, .math-display, .callout { break-inside: avoid; }
-  .table-wrap, pre, .math-display { overflow: visible; }
-  pre { white-space: pre-wrap; }
-}
-)css";
+const char *kCss = kEmbed_web_mepml_css;
 
 }  // namespace
 
@@ -6361,138 +6272,12 @@ namespace {
 // The slideshow's own look, over kCss's content styles: 1280x720 slides
 // (16:9) on a dark backdrop, the whole deck scaled to the window, one slide
 // shown at a time; printing gives each its own page.
-const char *kSlidesCss = R"css(
-html, body { height: 100%; }
-body { max-width: none; margin: 0; padding: 0; overflow: hidden; background: #1b1d22; font-size: 26px; line-height: 1.4; }
-.deck { position: absolute; left: 50%; top: 50%; width: 1280px; height: 720px; transform: translate(-50%, -50%) scale(var(--scale, 1)); }
-.slide { position: absolute; inset: 0; margin: 0; padding: 44px 64px 40px; border: 0; border-radius: 0; background: var(--bg);
-  display: none; flex-direction: column; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,.45); }
-.slide.current { display: flex; }
-.slide.measuring { display: flex; visibility: hidden; }
-.slide > :first-child { margin-top: 0; }
-.slide-title { font-size: 1.6em; margin: 0 0 .55em; padding-bottom: .2em; border-bottom: 3px solid var(--link); flex: none; }
-.slide-body { flex: 1; min-height: 0; transform-origin: top left; }
-.slide-body > :first-child { margin-top: 0; }
-.slide-body h1, .slide-body h2, .slide-body h3, .slide-body h4 { margin: .6em 0 .3em; border: 0; font-size: 1.1em; }
-.slide-body p, .slide-body ul, .slide-body ol, .slide-body pre, .slide-body blockquote { margin-bottom: .45em; }
-.slide-body li { margin: .1em 0; }
-.slide-body .math-display { margin: .45em 0; }
-.slide-body .mbox { margin: .5em 0; padding: .45em .9em .5em; }
-.slide-body .mbox-title { margin-bottom: .25em; }
-.slide-body .math-display > mjx-container[display="true"] { margin: 0; }
-.slide-body figure { margin: .6em 0; }
-.slide-body figure img, .slide-body > p > img { max-height: 480px; width: auto; }
-.slide-body .table-wrap { width: auto; margin: .6em 0; }
-.slide-body pre { font-size: .72em; }
-.slide-body .footnotes { margin-top: 1em; font-size: .6em; }
-.title-slide { justify-content: center; align-items: center; text-align: center; }
-.title-slide h1 { font-size: 2.3em; border: 0; margin: 0 0 .3em; }
-.title-slide .subtitle { font-size: 1.2em; color: var(--muted); margin: 0 0 1.4em; }
-.title-slide .author, .title-slide .date { margin: .2em 0; }
-.slide-number { position: absolute; right: 26px; bottom: 16px; font: 16px system-ui, sans-serif; color: var(--muted); }
-.progress { position: fixed; left: 0; bottom: 0; height: 4px; background: #6b8afd; transition: width .2s; }
-.nav { position: fixed; left: 0; right: 0; bottom: 0; height: 96px; z-index: 10; display: flex; justify-content: center; align-items: center;
-  gap: 18px; text-align: center; opacity: 0; transition: opacity .25s; background: linear-gradient(transparent, rgba(0,0,0,.35)); }
-.nav:hover, .nav:focus-within { opacity: 1; }
-.nav button { width: 52px; height: 52px; border: 0; border-radius: 50%; background: rgba(20,22,27,.8); color: #fff; font: bold 26px/1 system-ui, sans-serif;
-  cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,.4); }
-.nav button:hover { background: #6b8afd; }
-.nav button:disabled { opacity: .3; cursor: default; background: rgba(20,22,27,.8); }
-.nav .count { min-width: 5em; text-align: center; font: 16px system-ui, sans-serif; color: #fff; text-shadow: 0 1px 3px #000; }
-@media print {
-  @page { size: 1280px 720px; margin: 0; }
-  html, body { height: auto; overflow: visible; background: #fff; }
-  .deck { position: static; transform: none; width: 1280px; height: auto; }
-  .slide { position: relative; width: 1280px; height: 720px; display: flex; box-shadow: none; break-after: page; }
-  .progress, .nav { display: none; }
-}
-)css";
+const char *kSlidesCss = kEmbed_web_mepml_slides_css;
 
 // Stepping through the deck, and fitting it: the deck scales to the
 // window, and a slide whose content runs past its bottom has that content
 // scaled down until it fits (again once maths and pictures have loaded).
-const char *kSlidesJs = R"js(
-(function () {
-  var slides = Array.prototype.slice.call(document.querySelectorAll('.deck > .slide'));
-  var bar = document.querySelector('.progress');
-  var prev = document.querySelector('.nav .prev'), next = document.querySelector('.nav .next');
-  var count = document.querySelector('.nav .count');
-  var cur = 0;
-  // A slide that is not the one showing has no layout (display: none), so
-  // it is shown, unseen, for as long as it takes to measure it -- or only
-  // the slide on screen at load time would ever be fitted.
-  function fitBody(s) {
-    var b = s.querySelector('.slide-body');
-    if (!b) return;
-    var hidden = !s.classList.contains('current');
-    if (hidden) s.classList.toggle('measuring', true);
-    b.style.transform = ''; b.style.width = '';
-    var avail = b.clientHeight, need = b.scrollHeight;
-    if (need > avail + 1 && avail > 0) {
-      var k = Math.max(0.35, avail / need);
-      b.style.transform = 'scale(' + k + ')';
-      b.style.width = (100 / k) + '%';
-    }
-    if (hidden) s.classList.toggle('measuring', false);
-  }
-  function fit() {
-    var k = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
-    document.documentElement.style.setProperty('--scale', k);
-    slides.forEach(fitBody);
-  }
-  function show(i) {
-    cur = Math.max(0, Math.min(slides.length - 1, i));
-    slides.forEach(function (s, j) { s.classList.toggle('current', j === cur); });
-    if (bar) bar.style.width = (slides.length > 1 ? 100 * cur / (slides.length - 1) : 100) + '%';
-    if (prev) prev.disabled = cur === 0;
-    if (next) next.disabled = cur === slides.length - 1;
-    if (count) count.textContent = (cur + 1) + ' / ' + slides.length;
-    if (history.replaceState) history.replaceState(null, '', '#' + (cur + 1));
-    // (Fitting is a nicety: a viewer that cannot measure must still step.)
-    try { fitBody(slides[cur]); } catch (err) {}
-  }
-  document.addEventListener('keydown', function (e) {
-    if (e.altKey || e.ctrlKey || e.metaKey) return;
-    var k = e.key;
-    if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || k === ' ' || k === 'n' || k === 'l' || k === '>') show(cur + 1);
-    else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'Backspace' || k === 'p' || k === 'h' || k === '<') show(cur - 1);
-    else if (k === 'Home') show(0);
-    else if (k === 'End') show(slides.length - 1);
-    else if (k === 'f' && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
-    else return;
-    e.preventDefault();
-  });
-  // The buttons in the bottom strip, which shows itself while the mouse
-  // is over it; a click leaves no focus behind, so Space still steps.
-  function step(d) { return function (e) { show(cur + d); e.currentTarget.blur(); }; }
-  if (prev) prev.addEventListener('click', step(-1));
-  if (next) next.addEventListener('click', step(1));
-  document.addEventListener('click', function (e) {
-    if (typeof e.clientX !== 'number' || e.target.closest('a, button, input, select, textarea, video, audio, .nav')) return;
-    show(e.clientX > window.innerWidth / 2 ? cur + 1 : cur - 1);
-  });
-  var x0 = null;
-  document.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; }, {passive: true});
-  document.addEventListener('touchend', function (e) {
-    if (x0 === null) return;
-    var dx = e.changedTouches[0].clientX - x0;
-    if (Math.abs(dx) > 40) show(dx < 0 ? cur + 1 : cur - 1);
-    x0 = null;
-  });
-  window.addEventListener('resize', fit);
-  window.addEventListener('load', fit);
-  // (A printed slide is the same 1280x720 as a shown one, so the fit
-  // made for the screen is the fit for the page.)
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
-  Array.prototype.forEach.call(document.querySelectorAll('.slide-body img'), function (im) {
-    if (!im.complete) im.addEventListener('load', function () { fitBody(im.closest('.slide')); });
-  });
-  if (window.MathJax && MathJax.startup && MathJax.startup.promise) MathJax.startup.promise.then(fit);
-  else window.MathJax = Object.assign(window.MathJax || {}, {startup: {pageReady: function () { return MathJax.startup.defaultPageReady().then(fit); }}});
-  fit();
-  show((parseInt(location.hash.slice(1), 10) || 1) - 1);
-})();
-)js";
+const char *kSlidesJs = kEmbed_web_mepml_slides_js;
 
 }  // namespace
 

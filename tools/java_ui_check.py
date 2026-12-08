@@ -31,9 +31,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
-HEADER = (ROOT / 'src/language_ui_java.h').read_text()
-# The chunk is a concatenation of raw string pieces (MSVC caps each literal's length).
-CHUNK = ''.join(m.group(2) for m in re.finditer(r'R"(MEPLUA|MEPJAVA)\((.*?)\)\1"', HEADER, re.S))
+CHUNK = (ROOT / 'src/embed/language_ui/java.lua').read_text()
 CONSOLE = CHUNK.split('local console_source = [===[\n', 1)[1].split(']===]', 1)[0]
 LAUNCHER = CHUNK.split('local launcher = [==[\n', 1)[1].split(']==]', 1)[0]
 

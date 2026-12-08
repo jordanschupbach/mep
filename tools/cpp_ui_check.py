@@ -14,9 +14,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
-HEADER = (ROOT / 'src/language_ui_cpp.h').read_text()
-RUNTIME = HEADER.split('R"MEPCPP(', 1)[1].split(')MEPCPP"', 1)[0]
-LUA = HEADER.split('R"MEPLUA(', 1)[1].split(')MEPLUA"', 1)[0]
+_CHUNK = (ROOT / 'src/embed/language_ui/cpp.lua').read_text()
+RUNTIME, LUA = _CHUNK.split('local runtime = [==[\n', 1)[1].split(']==]\n', 1)
 
 class CppUi(unittest.TestCase):
     def test_previews_and_nonblocking_figure_capture(self):

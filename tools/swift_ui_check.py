@@ -27,9 +27,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
-HEADER = (ROOT / 'src/language_ui_swift.h').read_text()
-# The chunk is a concatenation of raw string pieces (MSVC caps each literal's length).
-CHUNK = ''.join(m.group(2) for m in re.finditer(r'R"(MEPLUA|MEPPY)\((.*?)\)\1"', HEADER, re.S))
+CHUNK = (ROOT / 'src/embed/language_ui/swift.lua').read_text()
 CONSOLE = CHUNK.split('local console_source = [===[\n', 1)[1].split(']===]', 1)[0]
 FIXTURES = ROOT / 'test/fixtures/swift'
 

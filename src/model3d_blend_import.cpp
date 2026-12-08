@@ -19,6 +19,7 @@
 #include <map>
 #include <sstream>
 #include <vector>
+#include "embed/python/blender_export.py.h"
 
 namespace {
 
@@ -26,16 +27,7 @@ namespace {
 // as glTF binary. Written to a temp file rather than passed via
 // `--python-expr`, since that flag only accepts a single expression and
 // this needs a real (multi-statement) script.
-[[maybe_unused]] constexpr const char *kBlenderExportScript = R"PY(
-import bpy
-import sys
-
-argv = sys.argv[sys.argv.index("--") + 1:]
-in_path, out_path = argv[0], argv[1]
-
-bpy.ops.wm.open_mainfile(filepath=in_path)
-bpy.ops.export_scene.gltf(filepath=out_path, export_format='GLB')
-)PY";
+[[maybe_unused]] constexpr const char *kBlenderExportScript = kEmbed_python_blender_export_py;
 
 #if MEP_BLEND_IMPORT_POSIX
 std::string MakeTempPath(const std::string &suffix) {

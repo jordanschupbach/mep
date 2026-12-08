@@ -1,0 +1,7 @@
+\makeatletter
+\ifmep@tag
+\def\ps@plain{\let\@mkboth\@gobbletwo\let\@oddhead\@empty\let\@evenhead\@empty
+  \def\@oddfoot{\mepA{\reset@font\hfil\thepage\hfil}}\let\@evenfoot\@oddfoot}
+\pagestyle{plain}
+\fi
+\makeatother

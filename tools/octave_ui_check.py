@@ -28,8 +28,7 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
-HEADER = (ROOT / 'src/language_ui_octave.h').read_text()
-CHUNK = HEADER.split('R"MEPLUA(', 1)[1].split(')MEPLUA"', 1)[0]
+CHUNK = (ROOT / 'src/embed/language_ui/octave.lua').read_text()
 INIT = CHUNK.split('[==[\n', 1)[1].split(']==]', 1)[0]
 
 STUBS = r"""

@@ -1,0 +1,85 @@
+\makeatletter
+\newif\ifmep@tag \mep@tagfalse
+\ifdefined\XeTeXversion \mep@tagtrue \fi
+\ifdefined\meptexversion \mep@tagtrue \fi
+\newcount\mep@mc
+\newcount\mep@p
+\def\mep@pend{}
+\def\mep@defs{}
+\def\mep@open{}
+\def\mep@tcbopen{}
+\def\mep@dash{-}
+\def\mep@lastpg{0}
+\def\mep@hpend{}
+\def\mep@lblid{}
+\def\mep@mcpage#1#2{%
+  \expandafter\ifx\csname mep@n@#2\endcsname\relax
+    \expandafter\gdef\csname mep@n@#2\endcsname{0}\expandafter\gdef\csname mep@pg@#2\endcsname{}\fi
+  \expandafter\xdef\csname mep@l@#1\endcsname{\csname mep@n@#2\endcsname}%
+  \expandafter\xdef\csname mep@n@#2\endcsname{\the\numexpr\csname mep@n@#2\endcsname+1\relax}%
+  \expandafter\g@addto@macro\csname mep@pg@#2\endcsname{\mep@pt{#1}}%
+  \ifnum#2>\mep@lastpg\relax\xdef\mep@lastpg{#2}\fi}
+\AtBeginDocument{\global\let\mep@mcpage\@gobbletwo}
+\ifmep@tag
+\newmarks\mep@marks
+\def\mepS#1#2#3#4{\xdef\mep@defs{\mep@defs
+  \special{pdf:obj @mepk#1 []}%
+  \special{pdf:obj @mepse#1 << /Type /StructElem /S /#3 /P @mepse#2 /K @mepk#1 #4 >>}}%
+  \xdef\mep@pend{\mep@pend\special{pdf:put @mepk#2 @mepse#1}}}
+\def\mep@bdc#1#2{%
+  \mep@pend\gdef\mep@pend{}%
+  \global\advance\mep@mc\@ne
+  \expandafter\xdef\csname mep@o@\the\mep@mc\endcsname{#1}%
+  \edef\mep@id{\ifcsname mep@l@\the\mep@mc\endcsname\csname mep@l@\the\mep@mc\endcsname\else\the\mep@mc\fi}%
+  \special{pdf:code EMC /#2 <</MCID \mep@id>> BDC}%
+  \special{pdf:put @mepk#1 << /Type /MCR /Pg @thispage /MCID \mep@id >>}%
+  \if@filesw\edef\mep@w{\write\@auxout{\string\mep@mcpage{\the\mep@mc}{\noexpand\the\ReadonlyShipoutCounter}}}\mep@w\fi}
+\def\mep@emc{\special{pdf:code EMC /Artifact BMC}}
+\def\mepM#1#2{\leavevmode\mep@bdc{#1}{#2}\marks\mep@marks{{#1}{#2}}}
+\def\mepMb#1#2{\mep@bdc{#1}{#2}}
+\def\mepE{\mep@emc\marks\mep@marks{-}}
+\def\mepEb{\mep@emc}
+\def\mepA#1{#1}
+\def\mepH#1#2{\gdef\mep@hpend{\mepM{#1}{#2}}}
+\DeclareRobustCommand\mepHs{\mep@hpend\gdef\mep@hpend{}}
+\def\@seccntformat#1{\mepHs\csname the#1\endcsname\quad}
+\def\mepV#1{\def\FancyVerbFormatLine##1{\mepMb{#1}{Code}##1\mepEb}}
+\def\mepLbl#1{\gdef\mep@lblid{#1}}
+\def\mep@lbl#1{\ifx\mep@lblid\@empty#1\else\mepMb{\mep@lblid}{Lbl}\global\let\mep@lblid\@empty#1\mepEb\fi}
+\def\mepLfix{\let\mep@oml\makelabel\def\makelabel##1{\mep@oml{\mep@lbl{##1}}}}
+\def\mep@colopen{\ifx\mep@open\@empty\else\expandafter\mep@bdc\mep@open\fi}
+\def\mep@colclose{\edef\mep@bot{\botmarks\mep@marks}%
+  \ifx\mep@bot\mep@dash\global\let\mep@open\@empty\else\global\let\mep@open\mep@bot\fi
+  \ifx\mep@open\@empty\else\mep@emc\fi}
+\g@addto@macro\@makecol{\setbox\@outputbox\vbox to\@colht{\mep@colopen\unvbox\@outputbox\mep@colclose}}
+\def\mep@tcbfinish{\edef\mep@bot{\splitbotmarks\mep@marks}%
+  \ifx\mep@bot\@empty\else\ifx\mep@bot\mep@dash\global\let\mep@tcbopen\@empty\else\global\let\mep@tcbopen\mep@bot\fi\fi
+  \ifx\mep@tcbopen\@empty\else\mep@emc\fi}
+\def\mep@tcbstart{\ifx\mep@tcbopen\@empty\else\expandafter\mep@bdc\mep@tcbopen\fi}
+\def\mep@tcblast{\global\let\mep@tcbopen\@empty}
+\tcbset{meptagged/.style={extras first and middle={finish={\mep@tcbfinish}},
+  extras middle and last={overlay={\mep@tcbstart}},extras last={finish={\mep@tcblast}}}}
+\AddToHook{shipout/background}{\mep@defs\gdef\mep@defs{}%
+  \special{pdf:put @thispage << /StructParents \the\numexpr\ReadonlyShipoutCounter-1\relax\space /Tabs /S >>}%
+  \special{pdf:code /Artifact BMC}}
+\AddToHook{shipout/foreground}{\special{pdf:code EMC}}
+\def\mep@pt#1{ \ifcsname mep@o@#1\endcsname @mepse\csname mep@o@#1\endcsname\else null\fi}
+\def\mep@parents{%
+  \mep@p=\z@ \def\mep@nums{}%
+  \loop\ifnum\mep@p<\mep@lastpg\relax \advance\mep@p\@ne
+    \special{pdf:obj @meppt\the\mep@p\space [\ifcsname mep@pg@\the\mep@p\endcsname\csname mep@pg@\the\mep@p\endcsname\fi]}%
+    \edef\mep@nums{\mep@nums\space\the\numexpr\mep@p-1\relax\space @meppt\the\mep@p}%
+  \repeat
+  \special{pdf:put @meproot << /ParentTree << /Nums [\mep@nums] >> /ParentTreeNextKey \mep@lastpg >>}}
+\AddToHook{shipout/lastpage}{\mep@defs\gdef\mep@defs{}\mep@pend\gdef\mep@pend{}\mep@parents}
+\def\mepDoc#1#2{\xdef\mep@defs{\special{pdf:obj @mepk0 []}%
+    \special{pdf:obj @meproot << /Type /StructTreeRoot /RoleMap << /Title /P >> >>}%
+    \special{pdf:obj @mepse0 << /Type /StructElem /S /Document /P @meproot /K @mepk0 >>}%
+    \special{pdf:put @meproot << /K @mepse0 >>}%
+    \special{pdf:put @catalog << /StructTreeRoot @meproot /MarkInfo << /Marked true >> #1 >>}#2}}
+\else
+\def\mepS#1#2#3#4{}\def\mepM#1#2{}\def\mepMb#1#2{}\def\mepE{}\def\mepEb{}\def\mepA#1{#1}
+\def\mepH#1#2{}\def\mepHs{}\def\mepV#1{}\def\mepLbl#1{}\def\mepLfix{}\def\mepDoc#1#2{}
+\ifdefined\tcbset\tcbset{meptagged/.style={}}\fi
+\fi
+\makeatother

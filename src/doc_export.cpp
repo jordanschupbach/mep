@@ -20,6 +20,9 @@
 #include "zip_archive.h"
 
 #include "path_util.h"
+#include "embed/latex/tagging.tex.h"
+#include "embed/latex/tagging_article.tex.h"
+#include "embed/latex/unicode_fallback.tex.h"
 
 namespace {
 
@@ -1068,104 +1071,12 @@ namespace {
 // its page to the .aux as it is shipped, the next run numbers from that,
 // and from that too comes the parent tree (which element each MCID of
 // each page belongs to), written on the last page.
-const char *kLatexTagging = R"tex(\makeatletter
-\newif\ifmep@tag \mep@tagfalse
-\ifdefined\XeTeXversion \mep@tagtrue \fi
-\ifdefined\meptexversion \mep@tagtrue \fi
-\newcount\mep@mc
-\newcount\mep@p
-\def\mep@pend{}
-\def\mep@defs{}
-\def\mep@open{}
-\def\mep@tcbopen{}
-\def\mep@dash{-}
-\def\mep@lastpg{0}
-\def\mep@hpend{}
-\def\mep@lblid{}
-\def\mep@mcpage#1#2{%
-  \expandafter\ifx\csname mep@n@#2\endcsname\relax
-    \expandafter\gdef\csname mep@n@#2\endcsname{0}\expandafter\gdef\csname mep@pg@#2\endcsname{}\fi
-  \expandafter\xdef\csname mep@l@#1\endcsname{\csname mep@n@#2\endcsname}%
-  \expandafter\xdef\csname mep@n@#2\endcsname{\the\numexpr\csname mep@n@#2\endcsname+1\relax}%
-  \expandafter\g@addto@macro\csname mep@pg@#2\endcsname{\mep@pt{#1}}%
-  \ifnum#2>\mep@lastpg\relax\xdef\mep@lastpg{#2}\fi}
-\AtBeginDocument{\global\let\mep@mcpage\@gobbletwo}
-\ifmep@tag
-\newmarks\mep@marks
-\def\mepS#1#2#3#4{\xdef\mep@defs{\mep@defs
-  \special{pdf:obj @mepk#1 []}%
-  \special{pdf:obj @mepse#1 << /Type /StructElem /S /#3 /P @mepse#2 /K @mepk#1 #4 >>}}%
-  \xdef\mep@pend{\mep@pend\special{pdf:put @mepk#2 @mepse#1}}}
-\def\mep@bdc#1#2{%
-  \mep@pend\gdef\mep@pend{}%
-  \global\advance\mep@mc\@ne
-  \expandafter\xdef\csname mep@o@\the\mep@mc\endcsname{#1}%
-  \edef\mep@id{\ifcsname mep@l@\the\mep@mc\endcsname\csname mep@l@\the\mep@mc\endcsname\else\the\mep@mc\fi}%
-  \special{pdf:code EMC /#2 <</MCID \mep@id>> BDC}%
-  \special{pdf:put @mepk#1 << /Type /MCR /Pg @thispage /MCID \mep@id >>}%
-  \if@filesw\edef\mep@w{\write\@auxout{\string\mep@mcpage{\the\mep@mc}{\noexpand\the\ReadonlyShipoutCounter}}}\mep@w\fi}
-\def\mep@emc{\special{pdf:code EMC /Artifact BMC}}
-\def\mepM#1#2{\leavevmode\mep@bdc{#1}{#2}\marks\mep@marks{{#1}{#2}}}
-\def\mepMb#1#2{\mep@bdc{#1}{#2}}
-\def\mepE{\mep@emc\marks\mep@marks{-}}
-\def\mepEb{\mep@emc}
-\def\mepA#1{#1}
-\def\mepH#1#2{\gdef\mep@hpend{\mepM{#1}{#2}}}
-\DeclareRobustCommand\mepHs{\mep@hpend\gdef\mep@hpend{}}
-\def\@seccntformat#1{\mepHs\csname the#1\endcsname\quad}
-\def\mepV#1{\def\FancyVerbFormatLine##1{\mepMb{#1}{Code}##1\mepEb}}
-\def\mepLbl#1{\gdef\mep@lblid{#1}}
-\def\mep@lbl#1{\ifx\mep@lblid\@empty#1\else\mepMb{\mep@lblid}{Lbl}\global\let\mep@lblid\@empty#1\mepEb\fi}
-\def\mepLfix{\let\mep@oml\makelabel\def\makelabel##1{\mep@oml{\mep@lbl{##1}}}}
-\def\mep@colopen{\ifx\mep@open\@empty\else\expandafter\mep@bdc\mep@open\fi}
-\def\mep@colclose{\edef\mep@bot{\botmarks\mep@marks}%
-  \ifx\mep@bot\mep@dash\global\let\mep@open\@empty\else\global\let\mep@open\mep@bot\fi
-  \ifx\mep@open\@empty\else\mep@emc\fi}
-\g@addto@macro\@makecol{\setbox\@outputbox\vbox to\@colht{\mep@colopen\unvbox\@outputbox\mep@colclose}}
-\def\mep@tcbfinish{\edef\mep@bot{\splitbotmarks\mep@marks}%
-  \ifx\mep@bot\@empty\else\ifx\mep@bot\mep@dash\global\let\mep@tcbopen\@empty\else\global\let\mep@tcbopen\mep@bot\fi\fi
-  \ifx\mep@tcbopen\@empty\else\mep@emc\fi}
-\def\mep@tcbstart{\ifx\mep@tcbopen\@empty\else\expandafter\mep@bdc\mep@tcbopen\fi}
-\def\mep@tcblast{\global\let\mep@tcbopen\@empty}
-\tcbset{meptagged/.style={extras first and middle={finish={\mep@tcbfinish}},
-  extras middle and last={overlay={\mep@tcbstart}},extras last={finish={\mep@tcblast}}}}
-\AddToHook{shipout/background}{\mep@defs\gdef\mep@defs{}%
-  \special{pdf:put @thispage << /StructParents \the\numexpr\ReadonlyShipoutCounter-1\relax\space /Tabs /S >>}%
-  \special{pdf:code /Artifact BMC}}
-\AddToHook{shipout/foreground}{\special{pdf:code EMC}}
-\def\mep@pt#1{ \ifcsname mep@o@#1\endcsname @mepse\csname mep@o@#1\endcsname\else null\fi}
-\def\mep@parents{%
-  \mep@p=\z@ \def\mep@nums{}%
-  \loop\ifnum\mep@p<\mep@lastpg\relax \advance\mep@p\@ne
-    \special{pdf:obj @meppt\the\mep@p\space [\ifcsname mep@pg@\the\mep@p\endcsname\csname mep@pg@\the\mep@p\endcsname\fi]}%
-    \edef\mep@nums{\mep@nums\space\the\numexpr\mep@p-1\relax\space @meppt\the\mep@p}%
-  \repeat
-  \special{pdf:put @meproot << /ParentTree << /Nums [\mep@nums] >> /ParentTreeNextKey \mep@lastpg >>}}
-\AddToHook{shipout/lastpage}{\mep@defs\gdef\mep@defs{}\mep@pend\gdef\mep@pend{}\mep@parents}
-\def\mepDoc#1#2{\xdef\mep@defs{\special{pdf:obj @mepk0 []}%
-    \special{pdf:obj @meproot << /Type /StructTreeRoot /RoleMap << /Title /P >> >>}%
-    \special{pdf:obj @mepse0 << /Type /StructElem /S /Document /P @meproot /K @mepk0 >>}%
-    \special{pdf:put @meproot << /K @mepse0 >>}%
-    \special{pdf:put @catalog << /StructTreeRoot @meproot /MarkInfo << /Marked true >> #1 >>}#2}}
-\else
-\def\mepS#1#2#3#4{}\def\mepM#1#2{}\def\mepMb#1#2{}\def\mepE{}\def\mepEb{}\def\mepA#1{#1}
-\def\mepH#1#2{}\def\mepHs{}\def\mepV#1{}\def\mepLbl#1{}\def\mepLfix{}\def\mepDoc#1#2{}
-\ifdefined\tcbset\tcbset{meptagged/.style={}}\fi
-\fi
-\makeatother
-)tex";
+const char *kLatexTagging = kEmbed_latex_tagging_tex;
 
 // An article's page number, set where no content is open (so it is an
 // artifact like the rest of the page's furniture) rather than in the
 // middle of a paragraph that runs over the page.
-const char *kLatexTaggingArticle = R"tex(\makeatletter
-\ifmep@tag
-\def\ps@plain{\let\@mkboth\@gobbletwo\let\@oddhead\@empty\let\@evenhead\@empty
-  \def\@oddfoot{\mepA{\reset@font\hfil\thepage\hfil}}\let\@evenfoot\@oddfoot}
-\pagestyle{plain}
-\fi
-\makeatother
-)tex";
+const char *kLatexTaggingArticle = kEmbed_latex_tagging_article_tex;
 
 // \mepDoc for a document in `lang` called `title`: its language and title
 // in the catalog and the document information, where a reader looks.
@@ -1215,60 +1126,7 @@ std::string LatexTaggingDocument(const std::string &lang, const std::string &tit
 // nearest LaTeX glyph (where LaTeX defines nothing for them already), and
 // any other character a visible stand-in and a warning instead of an
 // error.
-const char *kLatexUnicodeFallback = R"tex(\makeatletter
-\ifdefined\pdftexversion\ifdefined\DeclareUnicodeCharacter
-\def\mep@uc#1#2#3{\ifcsname u8:\detokenize{#1}\endcsname\else\DeclareUnicodeCharacter{#2}{#3}\fi}
-\mep@uc{✓}{2713}{\ensuremath{\checkmark}}\mep@uc{✔}{2714}{\ensuremath{\checkmark}}
-\mep@uc{✗}{2717}{\ensuremath{\times}}\mep@uc{✘}{2718}{\ensuremath{\times}}
-\mep@uc{●}{25CF}{\ensuremath{\bullet}}\mep@uc{○}{25CB}{\ensuremath{\circ}}
-\mep@uc{■}{25A0}{\ensuremath{\blacksquare}}\mep@uc{□}{25A1}{\ensuremath{\square}}
-\mep@uc{∎}{220E}{\ensuremath{\blacksquare}}\mep@uc{★}{2605}{\ensuremath{\bigstar}}
-\mep@uc{→}{2192}{\ensuremath{\rightarrow}}\mep@uc{←}{2190}{\ensuremath{\leftarrow}}
-\mep@uc{↑}{2191}{\ensuremath{\uparrow}}\mep@uc{↓}{2193}{\ensuremath{\downarrow}}
-\mep@uc{↔}{2194}{\ensuremath{\leftrightarrow}}\mep@uc{⇒}{21D2}{\ensuremath{\Rightarrow}}
-\mep@uc{⇐}{21D0}{\ensuremath{\Leftarrow}}\mep@uc{⇔}{21D4}{\ensuremath{\Leftrightarrow}}
-\mep@uc{≤}{2264}{\ensuremath{\le}}\mep@uc{≥}{2265}{\ensuremath{\ge}}
-\mep@uc{≠}{2260}{\ensuremath{\ne}}\mep@uc{≈}{2248}{\ensuremath{\approx}}
-\mep@uc{≡}{2261}{\ensuremath{\equiv}}\mep@uc{∞}{221E}{\ensuremath{\infty}}
-\mep@uc{∑}{2211}{\ensuremath{\sum}}\mep@uc{∏}{220F}{\ensuremath{\prod}}
-\mep@uc{√}{221A}{\ensuremath{\surd}}\mep@uc{∫}{222B}{\ensuremath{\int}}
-\mep@uc{∂}{2202}{\ensuremath{\partial}}\mep@uc{∇}{2207}{\ensuremath{\nabla}}
-\mep@uc{∈}{2208}{\ensuremath{\in}}\mep@uc{∉}{2209}{\ensuremath{\notin}}
-\mep@uc{⊂}{2282}{\ensuremath{\subset}}\mep@uc{⊆}{2286}{\ensuremath{\subseteq}}
-\mep@uc{∪}{222A}{\ensuremath{\cup}}\mep@uc{∩}{2229}{\ensuremath{\cap}}
-\mep@uc{∀}{2200}{\ensuremath{\forall}}\mep@uc{∃}{2203}{\ensuremath{\exists}}
-\mep@uc{∧}{2227}{\ensuremath{\wedge}}\mep@uc{∨}{2228}{\ensuremath{\vee}}
-\mep@uc{⊕}{2295}{\ensuremath{\oplus}}\mep@uc{⊗}{2297}{\ensuremath{\otimes}}
-\mep@uc{−}{2212}{\ensuremath{-}}\mep@uc{⋅}{22C5}{\ensuremath{\cdot}}
-\mep@uc{∘}{2218}{\ensuremath{\circ}}\mep@uc{∅}{2205}{\ensuremath{\emptyset}}
-\mep@uc{α}{03B1}{\ensuremath{\alpha}}\mep@uc{β}{03B2}{\ensuremath{\beta}}
-\mep@uc{γ}{03B3}{\ensuremath{\gamma}}\mep@uc{δ}{03B4}{\ensuremath{\delta}}
-\mep@uc{ε}{03B5}{\ensuremath{\varepsilon}}\mep@uc{ζ}{03B6}{\ensuremath{\zeta}}
-\mep@uc{η}{03B7}{\ensuremath{\eta}}\mep@uc{θ}{03B8}{\ensuremath{\theta}}
-\mep@uc{ι}{03B9}{\ensuremath{\iota}}\mep@uc{κ}{03BA}{\ensuremath{\kappa}}
-\mep@uc{λ}{03BB}{\ensuremath{\lambda}}\mep@uc{μ}{03BC}{\ensuremath{\mu}}
-\mep@uc{ν}{03BD}{\ensuremath{\nu}}\mep@uc{ξ}{03BE}{\ensuremath{\xi}}
-\mep@uc{π}{03C0}{\ensuremath{\pi}}\mep@uc{ρ}{03C1}{\ensuremath{\rho}}
-\mep@uc{σ}{03C3}{\ensuremath{\sigma}}\mep@uc{τ}{03C4}{\ensuremath{\tau}}
-\mep@uc{υ}{03C5}{\ensuremath{\upsilon}}\mep@uc{φ}{03C6}{\ensuremath{\varphi}}
-\mep@uc{χ}{03C7}{\ensuremath{\chi}}\mep@uc{ψ}{03C8}{\ensuremath{\psi}}
-\mep@uc{ω}{03C9}{\ensuremath{\omega}}\mep@uc{Γ}{0393}{\ensuremath{\Gamma}}
-\mep@uc{Δ}{0394}{\ensuremath{\Delta}}\mep@uc{Θ}{0398}{\ensuremath{\Theta}}
-\mep@uc{Λ}{039B}{\ensuremath{\Lambda}}\mep@uc{Ξ}{039E}{\ensuremath{\Xi}}
-\mep@uc{Π}{03A0}{\ensuremath{\Pi}}\mep@uc{Σ}{03A3}{\ensuremath{\Sigma}}
-\mep@uc{Φ}{03A6}{\ensuremath{\Phi}}\mep@uc{Ψ}{03A8}{\ensuremath{\Psi}}
-\mep@uc{Ω}{03A9}{\ensuremath{\Omega}}
-\mep@uc{₀}{2080}{\textsubscript{0}}\mep@uc{₁}{2081}{\textsubscript{1}}\mep@uc{₂}{2082}{\textsubscript{2}}
-\mep@uc{₃}{2083}{\textsubscript{3}}\mep@uc{₄}{2084}{\textsubscript{4}}\mep@uc{₅}{2085}{\textsubscript{5}}
-\mep@uc{₆}{2086}{\textsubscript{6}}\mep@uc{₇}{2087}{\textsubscript{7}}\mep@uc{₈}{2088}{\textsubscript{8}}
-\mep@uc{₉}{2089}{\textsubscript{9}}\mep@uc{⁰}{2070}{\textsuperscript{0}}\mep@uc{⁴}{2074}{\textsuperscript{4}}
-\mep@uc{⁵}{2075}{\textsuperscript{5}}\mep@uc{⁶}{2076}{\textsuperscript{6}}\mep@uc{⁷}{2077}{\textsuperscript{7}}
-\mep@uc{⁸}{2078}{\textsuperscript{8}}\mep@uc{⁹}{2079}{\textsuperscript{9}}\mep@uc{ⁿ}{207F}{\textsuperscript{n}}
-\def\UTFviii@undefined@err#1{\@latex@warning{Unicode character \expandafter\UTFviii@splitcsname\string#1\relax
-  \MessageBreak has no glyph in pdfLaTeX: shown as a box}\fbox{\tiny?}}
-\fi\fi
-\makeatother
-)tex";
+const char *kLatexUnicodeFallback = kEmbed_latex_unicode_fallback_tex;
 
 // The packages and definitions WalkLatexNode's output needs. Beamer
 // brings hyperref itself and sizes its own pages; longtable is article-only.

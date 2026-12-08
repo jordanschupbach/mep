@@ -54,6 +54,11 @@
 #include "json.h"
 #include "python_lsp.h"
 #include "rpc_framing.h"
+#include "embed/lsp/python_definition.py.h"
+#include "embed/lsp/python_introspect.py.h"
+#include "embed/lsp/python_members.py.h"
+#include "embed/lsp/python_modules.py.h"
+#include "embed/lsp/python_return_type.py.h"
 
 namespace {
 
@@ -171,48 +176,7 @@ Json RangeLines(int start_line, int end_line, int end_col) {
 // Prints "<header>\n\n<docstring>" for the dotted path in argv[1], or
 // exits non-zero when it cannot be imported. stdout is swapped for
 // stderr while importing so a chatty module cannot corrupt the answer.
-const char *const kIntrospectScript = R"PY(
-import sys, os, importlib, inspect
-os.environ.setdefault('MPLBACKEND', 'Agg')
-out = sys.stdout
-sys.stdout = sys.stderr
-q = sys.argv[1]
-parts = q.split('.')
-try:
-    obj = importlib.import_module(parts[0])
-    for i in range(1, len(parts)):
-        try:
-            obj = getattr(obj, parts[i])
-        except AttributeError:
-            obj = importlib.import_module('.'.join(parts[:i + 1]))
-except BaseException:
-    sys.exit(1)
-try:
-    # `...` stands for a default with no literal spelling (native text signatures use it).
-    sig = str(inspect.signature(obj)).replace('=Ellipsis', '=...')
-except BaseException:
-    sig = ''
-if inspect.ismodule(obj):
-    head = 'module ' + obj.__name__
-elif inspect.isclass(obj):
-    head = 'class ' + q + sig
-elif callable(obj):
-    head = 'def ' + q + sig if sig else q
-else:
-    r = repr(obj)
-    head = q + ': ' + type(obj).__name__ + (' = ' + r if len(r) <= 80 else '')
-own = inspect.ismodule(obj) or inspect.isclass(obj) or callable(obj) or \
-    getattr(obj, '__doc__', None) != getattr(type(obj), '__doc__', None)
-doc = (inspect.getdoc(obj) or '') if own else ''
-lines = doc.splitlines()
-if len(lines) > 200:
-    lines = lines[:200] + ['...']
-text = head + ('\n\n' + '\n'.join(lines) if lines else '')
-src = getattr(inspect.getmodule(obj), '__name__', '')
-if src and not inspect.ismodule(obj) and src != q.rsplit('.', 1)[0]:
-    text += '\n\nDefined in ' + src
-out.buffer.write(text.encode('utf-8', 'replace'))
-)PY";
+const char *const kIntrospectScript = kEmbed_lsp_python_introspect_py;
 
 // Lists the attributes of the object at the dotted path in argv[1], one
 // per line as "name<TAB>kind<TAB>detail<TAB>doc" -- kind a
@@ -220,161 +184,12 @@ out.buffer.write(text.encode('utf-8', 'replace'))
 // line -- or exits non-zero when it cannot be imported. Same stdout swap
 // as above. `inspect.signature` on every member of numpy costs well under
 // a second, and the answer is cached for the session.
-const char *const kMembersScript = R"PY(
-import sys, os, importlib, inspect, warnings
-warnings.simplefilter('ignore')
-os.environ.setdefault('MPLBACKEND', 'Agg')
-out = sys.stdout
-sys.stdout = sys.stderr
-parts = sys.argv[1].split('.')
-try:
-    obj = importlib.import_module(parts[0])
-    for i in range(1, len(parts)):
-        try:
-            obj = getattr(obj, parts[i])
-        except AttributeError:
-            obj = importlib.import_module('.'.join(parts[:i + 1]))
-except BaseException:
-    sys.exit(1)
-def clean(s):
-    return ' '.join(str(s).split())
-rows = []
-for name in sorted(dir(obj), key=lambda n: (n.startswith('_'), n.lower())):
-    try:
-        val = getattr(obj, name)
-    except BaseException:
-        continue
-    if inspect.ismodule(val):
-        kind, detail = 9, 'module'
-    elif inspect.isclass(val):
-        kind, detail = 7, 'class'
-    elif callable(val):
-        kind = 2 if inspect.isclass(obj) else 3
-        try:
-            detail = str(inspect.signature(val)).replace('=Ellipsis', '=...')
-        except BaseException:
-            detail = '(...)'
-    else:
-        kind, detail = 21 if name.isupper() else 6, type(val).__name__
-    doc = ''
-    if kind != 6 and kind != 21:
-        try:
-            doc = (inspect.getdoc(val) or '').strip().split('\n\n')[0]
-        except BaseException:
-            pass
-    detail, doc = clean(detail)[:160], clean(doc)[:200]
-    rows.append(name + '\t' + str(kind) + '\t' + detail + '\t' + doc)
-out.buffer.write('\n'.join(rows).encode('utf-8', 'replace'))
-)PY";
+const char *const kMembersScript = kEmbed_lsp_python_members_py;
 
 // Reads constructor/return metadata, without calling the object's code.
 // String annotations are parsed as syntax, never eval'd. For libraries
 // without annotations, accept unambiguous NumPy-style Returns entries.
-const char *const kReturnTypeScript = R"PY(
-import sys, os, importlib, inspect, ast, typing, json, re, builtins, textwrap
-os.environ.setdefault('MPLBACKEND', 'Agg')
-out = sys.stdout
-sys.stdout = sys.stderr
-parts = sys.argv[1].split('.')
-try:
-    obj = importlib.import_module(parts[0])
-    for i in range(1, len(parts)):
-        try:
-            obj = getattr(obj, parts[i])
-        except AttributeError:
-            obj = importlib.import_module('.'.join(parts[:i + 1]))
-except BaseException:
-    sys.exit(1)
-def class_type(cls):
-    if not inspect.isclass(cls):
-        return {}
-    q = cls.__module__ + '.' + cls.__qualname__
-    return {'name': q} if all(p.isidentifier() for p in q.split('.')) else {}
-def named_type(name):
-    name = name.strip().strip('`').lstrip('~.')
-    if not re.fullmatch(r'[A-Za-z_]\w*(\.[A-Za-z_]\w*)*', name):
-        return {}
-    bits = name.split('.')
-    # Extension methods (method_descriptor) have no __module__: use their class's.
-    module = inspect.getmodule(obj) or inspect.getmodule(getattr(obj, '__objclass__', None))
-    value = getattr(module, bits[0], getattr(builtins, bits[0], None)) if module else None
-    try:
-        for bit in bits[1:]:
-            value = getattr(value, bit)
-        result = class_type(value)
-        if result:
-            return result
-    except AttributeError:
-        pass
-    for i in range(len(bits) - 1, 0, -1):
-        try:
-            value = importlib.import_module('.'.join(bits[:i]))
-            for bit in bits[i:]:
-                value = getattr(value, bit)
-            return class_type(value)
-        except (ImportError, AttributeError):
-            pass
-    return {}
-def syntax_type(node, depth=0):
-    if depth > 16:
-        return {}
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return string_type(node.value, depth + 1)
-    if isinstance(node, ast.Subscript) and ast.unparse(node.value) in ('tuple', 'typing.Tuple', 'Tuple'):
-        items = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
-        if any(isinstance(n, ast.Constant) and n.value is Ellipsis for n in items):
-            return {}
-        return {'elements': [syntax_type(n, depth + 1) for n in items]}
-    if isinstance(node, (ast.Name, ast.Attribute)):
-        return named_type(ast.unparse(node))
-    return {}
-def string_type(text, depth=0):
-    try:
-        return syntax_type(ast.parse(text, mode='eval').body, depth)
-    except (SyntaxError, ValueError):
-        return {}
-def annotation_type(ann, depth=0):
-    if depth > 16 or ann is inspect.Signature.empty:
-        return {}
-    if isinstance(ann, str):
-        return string_type(ann)
-    if typing.get_origin(ann) is tuple:
-        args = typing.get_args(ann)
-        if not args or Ellipsis in args:
-            return {}
-        return {'elements': [annotation_type(a, depth + 1) for a in args]}
-    return class_type(ann)
-result = class_type(obj)
-if not result:
-    try:
-        if sys.version_info >= (3, 14) and (inspect.isfunction(obj) or inspect.ismethod(obj)):
-            # Even Format.STRING can execute parts of a deferred annotation.
-            # Read its source syntax instead of invoking __annotate__.
-            tree = ast.parse(textwrap.dedent(inspect.getsource(obj)))
-            node = tree.body[0]
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.returns:
-                result = syntax_type(node.returns)
-        else:
-            result = annotation_type(inspect.signature(obj).return_annotation)
-    except (OSError, ValueError, TypeError, SyntaxError):
-        pass
-if not result:
-    lines = (inspect.getdoc(obj) or '').splitlines()
-    for i in range(len(lines) - 1):
-        if lines[i].strip() != 'Returns' or not re.fullmatch(r'-+', lines[i + 1].strip()):
-            continue
-        entries = []
-        for j in range(i + 2, len(lines)):
-            line = lines[j]
-            if j + 1 < len(lines) and re.fullmatch(r'-+', lines[j + 1].strip()):
-                break
-            if line and not line[0].isspace():
-                entries.append(named_type(line.split(':', 1)[-1]))
-        if entries:
-            result = entries[0] if len(entries) == 1 else {'elements': entries}
-        break
-out.write(json.dumps(result))
-)PY";
+const char *const kReturnTypeScript = kEmbed_lsp_python_return_type_py;
 
 // Lists importable modules in kMembersScript's row format (kind 9):
 // with argv[1] empty, every top-level module on sys.path -- found by
@@ -388,169 +203,9 @@ out.write(json.dumps(result))
 // whose doc comment matches the docstring, which binding generators copy
 // over, so a wrapper class wins over a same-named class it wraps. Prints
 // {"path": ..., "line": 0-based} or nothing.
-const char *const kDefinitionScript = R"PY(
-import sys, os, importlib, inspect, json, re
-os.environ.setdefault('MPLBACKEND', 'Agg')
-out = sys.stdout
-sys.stdout = sys.stderr
-parts = sys.argv[1].split('.')
-owner = None
-try:
-    obj = importlib.import_module(parts[0])
-    for i in range(1, len(parts)):
-        owner = obj
-        try:
-            obj = getattr(obj, parts[i])
-        except AttributeError:
-            obj = importlib.import_module('.'.join(parts[:i + 1]))
-except BaseException:
-    sys.exit(1)
-def emit(path, line):
-    out.write(json.dumps({'path': os.path.abspath(path), 'line': max(0, line)}))
-    sys.exit(0)
-def python_source(o):
-    if isinstance(o, (property, staticmethod, classmethod)):
-        o = getattr(o, 'fget', None) or getattr(o, '__func__', None)
-    try:
-        o = inspect.unwrap(o)
-    except (TypeError, ValueError):
-        pass
-    try:
-        path = inspect.getsourcefile(o)
-        if not path or not os.path.isfile(path):
-            return
-        if inspect.ismodule(o):
-            emit(path, 0)
-        emit(path, inspect.getsourcelines(o)[1] - 1)
-    except (TypeError, OSError):
-        return
-if inspect.ismodule(obj) or inspect.isclass(obj) or callable(obj) or isinstance(obj, property):
-    python_source(obj)
-# Native: which class (if any) and which member to look for.
-if inspect.isclass(obj):
-    cls, member = obj, None
-elif inspect.isclass(owner):
-    cls, member = owner, parts[-1]
-else:
-    cls, member = None, parts[-1]
-module = sys.modules.get(getattr(cls if cls is not None else obj, '__module__', '') or '')
-if not (getattr(module, '__file__', '') or '').endswith(('.so', '.pyd')):
-    sys.exit(1)
-root = os.getcwd()
-while not os.path.exists(os.path.join(root, '.git')):
-    parent = os.path.dirname(root)
-    if parent == root:
-        sys.exit(1)  # no project to search: never scan the whole disk
-    root = parent
-def words(text):
-    return ' '.join(re.findall(r'[a-z0-9]+', text.lower()))
-def doc_key(o):
-    for line in (inspect.getdoc(o) or '').splitlines():
-        line = line.strip()
-        if line and not re.match(r'^[\w.]+\(.*\)(\s*->.*)?$', line):  # skip a signature line
-            return ' '.join(words(line).split()[:8])
-    return ''
-SKIP = ('node_modules', '__pycache__', 'site-packages', 'venv', 'target', 'dist', 'third_party')
-headers = []
-for dirpath, dirnames, filenames in os.walk(root):
-    dirnames[:] = sorted(d for d in dirnames if not d.startswith(('.', 'build', 'cmake-build')) and d not in SKIP)
-    for f in sorted(filenames):
-        if f.endswith(('.h', '.hh', '.hpp', '.hxx', '.ipp', '.inl')):
-            headers.append(os.path.join(dirpath, f))
-    if len(headers) > 20000:
-        break
-def doc_above(lines, i):
-    text = []
-    j = i - 1
-    while j >= 0 and re.match(r'\s*template\s*<', lines[j]):
-        j -= 1
-    while j >= 0:
-        s = lines[j].strip()
-        if not (s.startswith('//') or s.startswith('/*') or s.startswith('*')):
-            break
-        text.append(s)
-        j -= 1
-    return words(' '.join(reversed(text)))
-def best(candidates, key):
-    # (path, lines, index): a doc-comment match wins, then the first found.
-    for c in candidates:
-        if key and key in doc_above(c[1], c[2]):
-            return c
-    return candidates[0] if candidates else None
-def read(path, token):
-    try:
-        with open(path, 'rb') as fh:
-            data = fh.read()
-    except OSError:
-        return None
-    if token.encode() not in data:
-        return None
-    return data.decode('utf-8', 'replace').splitlines()
-def body_end(lines, start):
-    depth, opened = 0, False
-    for i in range(start, len(lines)):
-        code = re.sub(r'//.*', '', lines[i])
-        depth += code.count('{') - code.count('}')
-        opened = opened or '{' in code
-        if opened and depth <= 0:
-            return i
-    return len(lines) - 1
-found_cls = None
-if cls is not None:
-    name = re.escape(cls.__name__)
-    decl = re.compile(r'\b(?:class|struct)\s+(?:\[\[[^\]]*\]\]\s*)?(?:[A-Z_][A-Z0-9_]*\s+)?' + name +
-                      r'\b(?:\s+final)?\s*(?:[:{]|$)')
-    candidates = []
-    for path in headers:
-        lines = read(path, cls.__name__)
-        for i, line in enumerate(lines or []):
-            if decl.search(line):
-                candidates.append((path, lines, i))
-    found_cls = best(candidates, doc_key(cls))
-    if found_cls and member is None:
-        emit(found_cls[0], found_cls[2])
-if member is not None:
-    call = re.compile(r'(?<![\w.:>~])' + re.escape(member) + r'\s*\(')
-    key = doc_key(obj)
-    if found_cls:
-        path, lines, start = found_cls
-        hits = [(path, lines, i) for i in range(start + 1, body_end(lines, start) + 1) if call.search(lines[i])]
-        hit = best(hits, key)
-        if hit:
-            emit(hit[0], hit[2])
-        emit(path, start)  # declared out of line or inherited: the class is the nearest answer
-    if key:
-        # A free function: only a declaration documented with the same text, never a mere call.
-        for path in headers:
-            lines = read(path, member)
-            for i, line in enumerate(lines or []):
-                if call.search(line) and key in doc_above(lines, i):
-                    emit(path, i)
-sys.exit(1)
-)PY";
+const char *const kDefinitionScript = kEmbed_lsp_python_definition_py;
 
-const char *const kModulesScript = R"PY(
-import sys, pkgutil, importlib, warnings
-warnings.simplefilter('ignore')
-out = sys.stdout
-sys.stdout = sys.stderr
-pkg = sys.argv[1] if len(sys.argv) > 1 else ''
-found = {}
-try:
-    if pkg:
-        for info in pkgutil.iter_modules(importlib.import_module(pkg).__path__):
-            found[info.name] = info.ispkg
-    else:
-        for name in sys.builtin_module_names:
-            found[name] = False
-        for info in pkgutil.iter_modules():
-            found.setdefault(info.name, info.ispkg)
-except BaseException:
-    sys.exit(1)
-rows = [n + '\t9\t' + ('package' if p else 'module') + '\t'
-        for n, p in sorted(found.items(), key=lambda kv: (kv[0].startswith('_'), kv[0].lower()))]
-out.buffer.write('\n'.join(rows).encode('utf-8', 'replace'))
-)PY";
+const char *const kModulesScript = kEmbed_lsp_python_modules_py;
 
 // A cold `import matplotlib.pyplot` can take a few seconds (font cache);
 // anything slower is treated as a hang and killed.

@@ -160,8 +160,7 @@ def main():
     args = parser.parse_args()
     syntax = builtin('kBuiltinSyntax')
     mapping = 'mep.ts_capture_hl = {' + syntax.split('mep.ts_capture_hl = {', 1)[1].split('\n}\n', 1)[0] + '\n}\n'
-    header = (ROOT / 'src/hover_highlight_lua.h').read_text()
-    helper = header.split('R"LUA(', 1)[1].split(')LUA"', 1)[0]
+    helper = (ROOT / 'src/embed/lua/hover_highlight.lua').read_text()
     lsp = builtin('kBuiltinLsp')
     hover = 'function mep.lsp_hover()' + lsp.split('function mep.lsp_hover()', 1)[1].split('function mep.lsp_goto_definition()', 1)[0]
     with tempfile.TemporaryDirectory(prefix='mep-hover-') as directory:

@@ -26,8 +26,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
-HEADER = (ROOT / 'src/language_ui_apl.h').read_text()
-CHUNK = HEADER.split('R"MEPLUA(', 1)[1].split(')MEPLUA"', 1)[0]
+CHUNK = (ROOT / 'src/embed/language_ui/apl.lua').read_text()
 
 STUBS = r"""
 local files, sections, sent, notes, jobs, inserted = {}, {}, {}, {}, {}, {}

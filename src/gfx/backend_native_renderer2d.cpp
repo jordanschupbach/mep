@@ -36,6 +36,8 @@
 #include "gfx/vecmath.h"
 #include "image_codec.h"
 #include "png_codec.h"
+#include "embed/shaders/solid.frag.h"
+#include "embed/shaders/solid.vert.h"
 
 namespace gfx {
 
@@ -119,30 +121,9 @@ int CircleSegments(float radius) { return std::clamp(static_cast<int>(radius), 1
 
 // No #version line here (or in kSolidFragmentSrc below) -- gl_shader.cpp's
 // CompileShaderStage prepends the right one for the target platform.
-const char *kSolidVertexSrc = R"GLSL(
-layout(location=0) in vec2 aPos;
-layout(location=1) in vec2 aUV;
-layout(location=2) in vec4 aColor;
-uniform mat4 uProj;
-out vec2 vUV;
-out vec4 vColor;
-void main() {
-    gl_Position = uProj * vec4(aPos, 0.0, 1.0);
-    vUV = aUV;
-    vColor = aColor;
-}
-)GLSL";
+const char *kSolidVertexSrc = kEmbed_shaders_solid_vert;
 
-const char *kSolidFragmentSrc = R"GLSL(
-in vec2 vUV;
-in vec4 vColor;
-uniform sampler2D uTex;
-out vec4 FragColor;
-void main() {
-    // A solid fill's sentinel UV (-2, -2): no texture, just its colour.
-    FragColor = vUV.x < -1.0 ? vColor : texture(uTex, vUV) * vColor;
-}
-)GLSL";
+const char *kSolidFragmentSrc = kEmbed_shaders_solid_frag;
 
 }  // namespace
 

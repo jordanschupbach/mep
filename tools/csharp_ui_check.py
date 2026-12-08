@@ -21,9 +21,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
-HEADER = (ROOT / 'src/language_ui_csharp.h').read_text()
-PROGRAM = HEADER.split('kReplProgram = R"MEPCS(', 1)[1].split(')MEPCS"', 1)[0]
-PROJECT = HEADER.split('kReplProject = R"MEPCS(', 1)[1].split(')MEPCS"', 1)[0]
+PROGRAM = (ROOT / 'src/embed/language_ui/csharp_repl.cs').read_text()
+PROJECT = (ROOT / 'src/embed/language_ui/csharp_repl.csproj').read_text()
 
 LIBRARY_PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>

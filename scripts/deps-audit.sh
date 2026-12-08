@@ -50,7 +50,9 @@ else
 fi
 
 echo "Programs mep's own code runs:"
-progs=$(find src -name '*.cpp' -o -name '*.mm' -o -name '*.h' |
+# src/embed/ holds the Lua chunks and helper scripts (any extension) that
+# used to be raw string literals in the .h/.cpp files.
+progs=$( { find src -name '*.cpp' -o -name '*.mm' -o -name '*.h'; find src/embed -type f; } | sort -u |
     grep -v -e '_test\.cpp$' -e '_smoke_main\.cpp$' -e 'bench' -e '_vocab\.cpp$' -e '_core_names\.cpp$' |
     xargs grep -hoE "(job_start|_run|Spawn|SpawnTask|RunProcess|_action|_cmd)\(\s*\{\s*['\"][a-zA-Z0-9_.+/-]+['\"]|\{\s*'[a-z][a-zA-Z0-9_.+-]*'\s*,\s*'-|\{\s*\"[a-z][a-zA-Z0-9_.+-]*\"\s*,\s*\"-|(posix_spawnp|execvp)\([^,\"]*,?\s*\"[a-z][^\"]*\"" |
     grep -oE "['\"][a-zA-Z0-9_.+/-]+['\"]" | tr -d "'\"" | sort -u)

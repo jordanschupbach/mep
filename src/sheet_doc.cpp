@@ -10,7 +10,7 @@
 
 #include "formula.h"
 
-import mep.path_util;
+#include "path_util.h"
 
 namespace {
 

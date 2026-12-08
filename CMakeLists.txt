@@ -49,86 +49,15 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Emscripten's CMake platform file points C++ module dependency scanning at
-# `emscan-deps`, but some emscripten packages (nixpkgs' 6.0.x) ship only
-# `emscan-deps.py` without the shell wrapper every other em* tool gets
-# (which sets EM_CACHE before running the Python). Generate that wrapper
-# in the build tree when it is missing, so scanning works either way.
-if(EMSCRIPTEN AND CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS
-   AND NOT EXISTS "${CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS}"
-   AND EXISTS "${CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS}.py")
-    set(MEP_EMSCAN_DEPS_WRAPPER "${CMAKE_BINARY_DIR}/emscan-deps")
-    set(MEP_EMSCAN_DEPS_SETUP "")
-    if(EXISTS "${EMSCRIPTEN_ROOT_PATH}/locate_cache.sh")
-        set(MEP_EMSCAN_DEPS_SETUP ". \"${EMSCRIPTEN_ROOT_PATH}/locate_cache.sh\"\n")
-    endif()
-    file(WRITE "${MEP_EMSCAN_DEPS_WRAPPER}"
-        "#!/bin/sh\n${MEP_EMSCAN_DEPS_SETUP}exec \"${CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS}.py\" \"$@\"\n")
-    file(CHMOD "${MEP_EMSCAN_DEPS_WRAPPER}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-    # Compiler/Clang-CXX.cmake already baked the old path into the scan
-    # rule during project(), so swap it there as well.
-    string(REPLACE "${CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS}" "${MEP_EMSCAN_DEPS_WRAPPER}"
-        CMAKE_CXX_SCANDEP_SOURCE "${CMAKE_CXX_SCANDEP_SOURCE}")
-    set(CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS "${MEP_EMSCAN_DEPS_WRAPPER}")
-endif()
+# No C++20 modules (C_MIGRATION_PLAN.md Stage 0 turned the three there
+# were back into headers), so no module dependency scanning: no
+# clang-scan-deps, and none of the include-path workarounds it needed.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
-# BUILD_PERFORMANCE_PLAN.md Round 2 Phase D: Clang is this project's
-# default compiler (see flake.nix's `mepStdenv`, switched from GCC
-# specifically to get real, working C++20 modules -- GCC 15's own module
-# support was verified broken here). Clang on Linux still depends on a
-# GCC installation for libstdc++'s headers/runtime (no libc++ toolchain
-# is set up for this project), and ordinary compilation auto-discovers
-# that fine -- but `clang-scan-deps` (the tool CMake's own C++ module
-# dependency scanning shells out to) does NOT inherit the same implicit
-# search paths, in a plain `nix develop` shell *or* one built on
-# `clangStdenv` (both verified live: a trivial one-module toy project
-# failed dependency scanning with "'string' file not found" either way).
-# Reuses the exact same discovery trick justfile's lint-iwyu recipe
-# already established for the same "Clang needs GCC's own headers
-# spelled out" problem (`gcc -E -v -xc++ /dev/null`, parsed for the
-# `#include <...> search starts here` block) -- applied globally via
-# add_compile_options rather than per-recipe since every target's C++
-# module scanning needs it, not just one lint tool's own invocation.
-# A no-op when the compiler isn't Clang (GCC needs none of this), and
-# Linux-only: on macOS `gcc` is Apple Clang, whose libc++ headers belong
-# to a different toolchain than the Homebrew LLVM this project builds
-# with there (see the APPLE branch of the gfx backend selection below) --
-# injecting them would mix two libc++ header versions, and macOS Clang's
-# own clang-scan-deps finds its headers fine without any of this.
-# Never for Emscripten either: emcc reports itself as Clang and APPLE is
-# false there, but it compiles against its own sysroot's libc++ -- GCC's
-# (or, on a macOS host, the Apple SDK's) headers injected here break every
-# wasm compile ("Unsupported architecture").
-if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT APPLE AND NOT EMSCRIPTEN)
-    execute_process(
-        COMMAND gcc -E -v -xc++ /dev/null
-        ERROR_VARIABLE MEP_GCC_VERBOSE_OUTPUT
-        OUTPUT_QUIET
-    )
-    if(MEP_GCC_VERBOSE_OUTPUT MATCHES "#include <\\.\\.\\.> search starts here:\n(.*)\nEnd of search list")
-        string(STRIP "${CMAKE_MATCH_1}" MEP_GCC_ISYSTEM_BLOCK)
-        string(REPLACE "\n" ";" MEP_GCC_ISYSTEM_DIRS "${MEP_GCC_ISYSTEM_BLOCK}")
-        foreach(MEP_GCC_ISYSTEM_DIR ${MEP_GCC_ISYSTEM_DIRS})
-            string(STRIP "${MEP_GCC_ISYSTEM_DIR}" MEP_GCC_ISYSTEM_DIR)
-            if(MEP_GCC_ISYSTEM_DIR)
-                add_compile_options("-isystem${MEP_GCC_ISYSTEM_DIR}")
-            endif()
-        endforeach()
-    endif()
-    # The Clang wrapper's own injected dirs too (alsa-lib, openssl, libx11, ...):
-    # they're in CMake's implicit list, so no target ever passes them, and the
-    # gcc first on PATH (gfortran's, in a shell with several toolchains) may not
-    # report them -- then clang-scan-deps fails on e.g. <alsa/asoundlib.h>.
-    foreach(MEP_IMPLICIT_DIR ${CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES})
-        if(NOT MEP_IMPLICIT_DIR IN_LIST MEP_GCC_ISYSTEM_DIRS)
-            add_compile_options("-isystem${MEP_IMPLICIT_DIR}")
-        endif()
-    endforeach()
-endif()
 
 # ccache (BUILD_PERFORMANCE_PLAN.md): auto-detected, not opt-in -- every
 # invocation path (the justfile, `nix build`'s mepPackage, a manual
@@ -152,7 +81,9 @@ endif()
 # under different flags, so they are different serialized ASTs). With no
 # PCH anywhere, every TU and every BMI parses libc++ textually and
 # Clang merges the declarations fine. Costs clean-build time on macOS
-# only; Linux keeps the PCH.
+# only; Linux keeps the PCH. The modules are gone now (C_MIGRATION_PLAN.md
+# Stage 0), so this can likely be lifted -- left in place until it has been
+# tried on a Mac.
 if(APPLE)
     set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
     # js_engine.cpp's generator coroutines use the POSIX ucontext
@@ -402,7 +333,8 @@ if(WIN32)
 endif()
 # Emscripten's Clang hits the same PCH-vs-module-BMI mismatch as macOS
 # above (identical "'std::basic_string_view' from module '' is not
-# present" errors), so the web build goes without PCH too.
+# present" errors), so the web build goes without PCH too. Same caveat:
+# the modules are gone, so this can be retried.
 if(EMSCRIPTEN)
     set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
 endif()
@@ -1326,17 +1258,6 @@ add_library(mep_core STATIC
     src/git/git_job.cpp
     ${MEP_GFX_NATIVE_SOURCES}
 )
-# C++20 module (BUILD_PERFORMANCE_PLAN.md Round 2 Phase D): the interface
-# unit (text_diff.cppm, `export module mep.diff;`) goes in its own FILE_SET
-# so CMake knows up front what module it provides and can propagate that to
-# anything linking mep_core (PUBLIC -- `mep`'s own target_sources(mep
-# PRIVATE ... src/collab_session.cpp) importing mep.diff needs this, since
-# collab_session.cpp isn't compiled as part of mep_core itself). The
-# implementation unit (text_diff.cpp, `module mep.diff;`, no `export`)
-# stays a plain source above -- only interface units need their own
-# FILE_SET entry; Ninja's own module dependency scanning discovers
-# implementation units' module membership from their content.
-target_sources(mep_core PUBLIC FILE_SET CXX_MODULES FILES src/text_diff.cppm src/path_util.cppm src/gfx/model_read_util.cppm)
 target_include_directories(mep_core PUBLIC src "${CMAKE_BINARY_DIR}/generated")
 target_compile_definitions(mep_core PRIVATE MEP_SOURCE_HELP_DIR="${CMAKE_SOURCE_DIR}/help")
 target_compile_options(mep_core PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -1457,8 +1378,7 @@ if(NOT EMSCRIPTEN AND NOT WIN32 AND NOT APPLE)
         target_compile_options(mep-webview PRIVATE -Wall -Wextra -Wshadow ${MEP_SANITIZE_FLAGS})
         if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT APPLE)
             # GTK's graphene includes <xmmintrin.h>, and the GCC include
-            # directory the Clang-modules workaround at the top adds as
-            # -isystem (Nix's clang wrapper adds it too) holds GCC's copy,
+            # directory Nix's clang wrapper adds as -isystem holds GCC's copy,
             # which Clang cannot compile (GCC-only builtins). Clang's own
             # copies have to come first: a plain -I is searched before any
             # -isystem -- but naming Clang's resource directory itself in a
@@ -1583,11 +1503,6 @@ function(mep_add_gfx_native_smoke name main_src)
     # three of these get created.
     add_executable(${name} EXCLUDE_FROM_ALL ${main_src} ${MEP_GFX_NATIVE_SOURCES} src/wav_doc.cpp src/deflate.cpp
         src/png_codec.cpp src/jpeg_codec.cpp src/bmp_codec.cpp src/gif_codec.cpp src/image_codec.cpp)
-    # This target compiles the gfx model loaders (part of
-    # MEP_GFX_NATIVE_SOURCES) directly rather than linking mep_core, so
-    # (like mep-collab-session-test/mep.diff above) it needs its own copy
-    # of mep.gfx.model_read_util's interface FILE_SET.
-    target_sources(${name} PUBLIC FILE_SET CXX_MODULES FILES src/gfx/model_read_util.cppm)
     target_include_directories(${name} PRIVATE src)
     target_compile_options(${name} PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     if(EMSCRIPTEN)
@@ -3480,14 +3395,12 @@ add_executable(mep-mepml src/mepml_tool.cpp src/tex/tex_backend.cpp ${MEPML_CONV
 target_include_directories(mep-mepml PRIVATE src "${CMAKE_BINARY_DIR}/generated")
 target_compile_options(mep-mepml PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-mepml PRIVATE ${MEP_SANITIZE_FLAGS})
-target_sources(mep-mepml PUBLIC FILE_SET CXX_MODULES FILES src/path_util.cppm)
 install(TARGETS mep-mepml RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 add_executable(mep-mepml-convert-test EXCLUDE_FROM_ALL src/mepml_convert_test.cpp ${MEPML_CONVERT_SOURCES})
 target_include_directories(mep-mepml-convert-test PRIVATE src "${CMAKE_BINARY_DIR}/generated")
 target_compile_definitions(mep-mepml-convert-test PRIVATE MEPML_REFERENCE_FILE="${CMAKE_SOURCE_DIR}/test.mepml")
 target_compile_options(mep-mepml-convert-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-mepml-convert-test PRIVATE ${MEP_SANITIZE_FLAGS})
-target_sources(mep-mepml-convert-test PUBLIC FILE_SET CXX_MODULES FILES src/path_util.cppm)
 add_dependencies(tests mep-mepml-convert-test)
 # Accessibility: the model's reading / outline / checks, mepml and HTML into
 # it, the PDF structure-tree reader over synthetic tagged PDFs, and -- when
@@ -3497,7 +3410,6 @@ add_executable(mep-a11y-test EXCLUDE_FROM_ALL src/a11y_test.cpp ${MEPML_CONVERT_
 target_include_directories(mep-a11y-test PRIVATE src "${CMAKE_BINARY_DIR}/generated")
 target_compile_options(mep-a11y-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-a11y-test PRIVATE ${MEP_SANITIZE_FLAGS})
-target_sources(mep-a11y-test PUBLIC FILE_SET CXX_MODULES FILES src/path_util.cppm)
 add_dependencies(tests mep-a11y-test)
 # `just bench-mepml`: timed runs of every headless mepml path -- parser,
 # highlight spans, exporters, importers, language-server analyses and the
@@ -3510,7 +3422,6 @@ target_link_libraries(mep-mepml-bench PRIVATE tree_sitter ts_mepml)
 target_compile_definitions(mep-mepml-bench PRIVATE MEPML_REFERENCE_FILE="${CMAKE_SOURCE_DIR}/test.mepml")
 target_compile_options(mep-mepml-bench PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-mepml-bench PRIVATE ${MEP_SANITIZE_FLAGS})
-target_sources(mep-mepml-bench PUBLIC FILE_SET CXX_MODULES FILES src/path_util.cppm)
 add_dependencies(tests mep-mepml-bench)
 
 # :terminal's VT emulator (vterm.cpp is dependency-free): Unicode width
@@ -3964,7 +3875,6 @@ add_executable(mep-office-rtf-test EXCLUDE_FROM_ALL src/office_rtf_test.cpp src/
 target_include_directories(mep-office-rtf-test PRIVATE src)
 target_compile_options(mep-office-rtf-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-office-rtf-test PRIVATE ${MEP_SANITIZE_FLAGS})
-target_sources(mep-office-rtf-test PUBLIC FILE_SET CXX_MODULES FILES src/path_util.cppm)
 add_dependencies(tests mep-office-rtf-test)
 
 # The spreadsheet pane's view layer: the display order (filter + sort with
@@ -3974,13 +3884,12 @@ add_dependencies(tests mep-office-rtf-test)
 # find-in-grid, and the apply-the-view-order-to-the-data rewrite. Pure
 # CPU-side -- no window, no font, no GL context -- the same windowless
 # model as mep-notebook-doc-test below. Links regex.cpp for the regex
-# filter, and path_util.cppm because sheet_doc.cpp imports that module.
+# filter.
 add_executable(mep-sheet-view-test EXCLUDE_FROM_ALL src/sheet_view_test.cpp src/sheet_view.cpp
     src/sheet_doc.cpp src/formula.cpp src/regex.cpp)
 target_include_directories(mep-sheet-view-test PRIVATE src)
 target_compile_options(mep-sheet-view-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-sheet-view-test PRIVATE ${MEP_SANITIZE_FLAGS})
-target_sources(mep-sheet-view-test PUBLIC FILE_SET CXX_MODULES FILES src/path_util.cppm)
 add_dependencies(tests mep-sheet-view-test)
 
 add_executable(mep-notebook-doc-test EXCLUDE_FROM_ALL src/notebook_doc_test.cpp src/notebook_doc.cpp)
@@ -4065,16 +3974,15 @@ target_compile_options(mep-pdf-crypt-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANI
 target_link_options(mep-pdf-crypt-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-pdf-crypt-test)
 
-# text_diff.cppm/.cpp's Myers diff -- the git gutter's hunk engine, and
+# text_diff.h/.cpp's Myers diff -- the git gutter's hunk engine, and
 # the one place in this codebase whose cost is quadratic in its input if
-# left unbounded (see that module's own kMaxEditDistance note). The
+# left unbounded (see text_diff.h's kMaxEditDistance note). The
 # randomized round-trip in this test is what guards the trimmed
 # backtracking trace that bound made possible.
 add_executable(mep-text-diff-test EXCLUDE_FROM_ALL src/text_diff_test.cpp src/text_diff.cpp)
 target_include_directories(mep-text-diff-test PRIVATE src)
 target_compile_options(mep-text-diff-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-text-diff-test PRIVATE ${MEP_SANITIZE_FLAGS})
-target_sources(mep-text-diff-test PUBLIC FILE_SET CXX_MODULES FILES src/text_diff.cppm)
 add_dependencies(tests mep-text-diff-test)
 
 # ccitt_codec.h/.cpp's Group 3/Group 4 fax decoder, against strips
@@ -4336,9 +4244,7 @@ if(NOT EMSCRIPTEN)
     target_include_directories(mep-editor-fold-test PRIVATE src)
     target_compile_options(mep-editor-fold-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-editor-fold-test PRIVATE ${MEP_SANITIZE_FLAGS})
-    # Same PCH as `mep` itself: collab_session.cpp imports the mep.diff
-    # module, and compiling it without the precompiled header mixes a
-    # textual <algorithm> with the module's own BMI copy of it.
+    # Same PCH as `mep` itself, for build speed.
     target_precompile_headers(mep-editor-fold-test PRIVATE ${MEP_PCH_HEADERS})
     if(OpenSSL_FOUND)
         target_link_libraries(mep-editor-fold-test PRIVATE OpenSSL::SSL OpenSSL::Crypto)
@@ -4504,9 +4410,6 @@ if(NOT EMSCRIPTEN)
         src/model3d_blend_import.cpp src/blend_file.cpp src/blend_scene.cpp src/zstd_decode.cpp
         src/png_codec.cpp src/jpeg_codec.cpp src/bmp_codec.cpp src/gif_codec.cpp src/image_codec.cpp
         ${MEP_GFX_NATIVE_SOURCES})
-    # Own copy of mep.gfx.model_read_util's FILE_SET -- same reasoning as
-    # mep_add_gfx_native_smoke's targets above.
-    target_sources(mep-model3d-doc-test PUBLIC FILE_SET CXX_MODULES FILES src/gfx/model_read_util.cppm)
     target_include_directories(mep-model3d-doc-test PRIVATE src)
     target_compile_definitions(mep-model3d-doc-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(APPLE)
@@ -4607,10 +4510,6 @@ if(NOT EMSCRIPTEN AND OpenSSL_FOUND)
     target_link_libraries(mep-lua-frame-hook-bench PRIVATE lua)
     add_dependencies(tests mep-lua-frame-hook-bench)
     add_executable(mep-collab-session-test EXCLUDE_FROM_ALL src/collab_session_test.cpp src/collab_session.cpp src/collab_crdt.cpp src/collab_websocket.cpp src/text_diff.cpp)
-    # This target deliberately doesn't link mep_core (see collab_session.cpp's
-    # own decoupling comment), so it needs its own copy of mep.diff's
-    # interface FILE_SET rather than inheriting mep_core's.
-    target_sources(mep-collab-session-test PUBLIC FILE_SET CXX_MODULES FILES src/text_diff.cppm)
     target_include_directories(mep-collab-session-test PRIVATE src)
     target_compile_options(mep-collab-session-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-collab-session-test PRIVATE ${MEP_SANITIZE_FLAGS})

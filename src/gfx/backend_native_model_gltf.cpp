@@ -42,7 +42,7 @@
 #include "image_codec.h"
 #include "json.h"
 
-import mep.gfx.model_read_util;
+#include "gfx/model_read_util.h"
 
 namespace gfx {
 

@@ -1,29 +1,20 @@
-module;
+#ifndef MEP_GFX_MODEL_READ_UTIL_H
+#define MEP_GFX_MODEL_READ_UTIL_H
 
 #include <cstdint>
 #include <cstring>
 #include <string>
 #include <vector>
 
-export module mep.gfx.model_read_util;
-
 // Shared by the model loaders under gfx/backend_native_model_*.cpp, which
 // each used to carry their own identical copy of these -- harmless until
 // BUILD_PERFORMANCE_PLAN.md Round 2 Phase C's unity build merges several
 // .cpp files into one translation unit, where duplicate same-named
 // anonymous-namespace helpers collide (`-Werror=unused-function`/
-// redefinition on whichever copy loses name lookup). Converted from a
-// plain `inline` header into a real C++20 module in Phase D, alongside
-// `mep.diff`/`mep.path_util`. Unlike those two, this module needs its own
-// FILE_SET entry on *five* separate targets (mep_core, the three
-// mep_add_gfx_native_smoke()-generated smoke tests, and
-// mep-model3d-doc-test) rather than just one or two -- every one of them
-// compiles the gfx model loaders directly instead of linking mep_core
-// (the same "compiled into multiple targets" duplication ccache's own
-// CMakeLists.txt comment already calls out), and unlike a plain header,
-// a module's interface unit has to be listed on each target that
-// compiles a consumer of it, not just included for free.
-export namespace gfx {
+// redefinition on whichever copy loses name lookup). One `inline`
+// definition here avoids that. (It was briefly a C++20 module;
+// C_MIGRATION_PLAN.md Stage 0 made it a header again.)
+namespace gfx {
 
 /**
  * @brief Reads a little-endian uint32_t out of `buf` at `offset`.
@@ -72,3 +63,5 @@ inline std::string DirOf(const std::string &path) {
 }
 
 }  // namespace gfx
+
+#endif  // MEP_GFX_MODEL_READ_UTIL_H

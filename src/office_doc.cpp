@@ -14,7 +14,7 @@
 #include "xml_doc.h"
 #include "zip_archive.h"
 
-import mep.path_util;
+#include "path_util.h"
 
 // ============================================================================
 // Span-editing primitives

@@ -25,7 +25,7 @@
 
 #include "gfx/vecmath.h"
 
-import mep.gfx.model_read_util;
+#include "gfx/model_read_util.h"
 
 namespace gfx {
 

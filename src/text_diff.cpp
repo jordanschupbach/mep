@@ -1,10 +1,8 @@
-module;
+#include "text_diff.h"
 
 #include <algorithm>
 #include <string>
 #include <vector>
-
-module mep.diff;
 
 namespace mep::diff {
 

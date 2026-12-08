@@ -10,7 +10,7 @@
 // script, which catches an off-by-one in the trace indexing that a
 // handful of fixed cases would sail past.
 
-import mep.diff;
+#include "text_diff.h"
 
 #include <cstdio>
 #include <cstdlib>

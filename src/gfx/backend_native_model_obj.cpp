@@ -33,7 +33,7 @@
 #include "gfx/vecmath.h"
 #include "image_codec.h"
 
-import mep.gfx.model_read_util;
+#include "gfx/model_read_util.h"
 
 namespace gfx {
 

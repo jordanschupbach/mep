@@ -1,9 +1,8 @@
-module;
+#ifndef MEP_TEXT_DIFF_H
+#define MEP_TEXT_DIFF_H
 
 #include <string>
 #include <vector>
-
-export module mep.diff;
 
 // Myers diff (NVIM_PARITY_PLAN.md Part IV Phase 17): the equivalent of
 // Neovim's built-in vim.diff(), needed so git-gutter hunks don't have to
@@ -19,17 +18,10 @@ export module mep.diff;
 // site (Editor::GitGutterRefresh/GitStageHunk, mep.diff_lines) is
 // unchanged.
 //
-// BUILD_PERFORMANCE_PLAN.md Round 2 Phase D: this project's first real
-// C++20 module (a small, macro-free, standard-library-only leaf was
-// deliberately chosen as the pilot -- see that phase's own notes on why
-// most of the codebase, which leans heavily on macros and deep,
-// established #include chains, isn't a realistic modules-conversion
-// candidate without much larger, riskier surgery). `module;` above opens
-// a global module fragment purely to house the *legacy* #includes this
-// module's own interface needs (<string>/<vector>) -- the standard's own
-// mechanism for a module that still depends on non-modular headers.
+// (It was briefly a C++20 module; C_MIGRATION_PLAN.md Stage 0 made it a
+// header again.)
 
-export namespace mep::diff {
+namespace mep::diff {
 
 struct DiffHunk {
     int old_start, old_count, new_start, new_count;
@@ -65,3 +57,5 @@ inline constexpr int kMaxEditDistance = 2000;
 std::vector<DiffHunk> MyersDiffHunks(const std::vector<std::string> &a, const std::vector<std::string> &b);
 
 }  // namespace mep::diff
+
+#endif  // MEP_TEXT_DIFF_H

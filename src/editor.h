@@ -4001,18 +4001,12 @@ struct GanttSession {
 // Myers diff (NVIM_PARITY_PLAN.md Part IV Phase 17): the equivalent of
 // Neovim's built-in vim.diff(), needed so git-gutter hunks don't have to
 // shell `git diff` per keystroke. The actual implementation moved to the
-// small, dependency-free `mep.diff` C++20 module (CRDT_PERFORMANCE_PLAN.md
-// Phase 3 extracted it so collab_session.cpp could reuse it without
-// pulling in all of editor.cpp; BUILD_PERFORMANCE_PLAN.md Round 2 Phase D
-// converted it into this project's first real module) -- these aliases
+// small, dependency-free text_diff.h (CRDT_PERFORMANCE_PLAN.md Phase 3
+// extracted it so collab_session.cpp could reuse it without pulling in
+// all of editor.cpp) -- these aliases
 // keep every existing call site (Editor::GitGutterRefresh/GitStageHunk,
-// mep.diff_lines in lua_env.cpp) unchanged. The `import` below is valid
-// here despite editor.h being an ordinary (non-module) header included
-// partway through other headers/declarations in every consumer -- unlike
-// a module's own interface/implementation unit, an *ordinary* translation
-// unit has no "imports must come first" constraint; verified directly
-// against this exact shape before relying on it.
-import mep.diff;
+// mep.diff_lines in lua_env.cpp) unchanged.
+#include "text_diff.h"
 using DiffHunk = mep::diff::DiffHunk;
 using mep::diff::MyersDiffHunks;
 

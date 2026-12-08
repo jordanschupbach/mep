@@ -3,10 +3,8 @@ REM Configure + build mep on Windows with the MSVC toolchain.
 REM
 REM Everything here is environment setup: vcvars64.bat is what puts cl.exe,
 REM the Windows SDK headers and the linker on PATH, and nothing in this
-REM build works without having run it first. Ninja (rather than the Visual
-REM Studio generator) because the C++20 modules in this tree -- text_diff,
-REM path_util, gfx.model_read_util -- need a generator with module
-REM dependency scanning.
+REM build works without having run it first. Ninja rather than the Visual
+REM Studio generator, to match the other platforms' builds.
 REM
 REM Usage:  scripts\windows-build.bat [build-dir] [build-type]
 REM Default build dir is build\win, default type Release.

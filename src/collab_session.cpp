@@ -4,7 +4,7 @@
 #include "collab_websocket.h"
 #include "json.h"
 
-import mep.diff;
+#include "text_diff.h"
 
 #include <algorithm>
 #include <stddef.h>

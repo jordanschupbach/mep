@@ -1,11 +1,7 @@
 #ifndef MEP_RPC_FRAMING_H
 #define MEP_RPC_FRAMING_H
 
-#include <cstdlib>
-#include <functional>
-#include <string>
-
-// Consumes as many complete Content-Length-framed messages
+// rpc_pump_frames consumes as many complete Content-Length-framed messages
 // ("Content-Length: N\r\n\r\n" followed by N raw bytes -- JSON-RPC 2.0's
 // own wire framing, byte-count- rather than line-delimited so a JSON body
 // with no trailing newline can't get concatenated with the next message)
@@ -38,45 +34,71 @@
 // (PumpLspBuffer/LspClientState) predates this extraction and is left
 // as-is rather than migrated, to avoid touching a working, recently-
 // stabilized code path without its own test coverage.
-/** @brief Consumes as many complete Content-Length-framed messages as `buffer` currently holds, invoking `on_message` with each message body in arrival order and erasing consumed bytes from `buffer`.
- *  @param buffer the accumulated input stream; consumed bytes are erased in place, leaving any trailing partial message for a later call.
- *  @param on_message callback invoked with each complete message body, in arrival order.
- *  @return false on an unrecoverable framing violation (caller should drop the connection); true otherwise, including "no complete message yet". */
-inline bool PumpRpcFrames(std::string &buffer, const std::function<void(const std::string &)> &on_message) {
-    // A real Content-Length header is a couple dozen bytes; a real
-    // message body is a small JSON-RPC call, not a bulk payload. Both
-    // caps are generous headroom over any legitimate use of this wire
-    // format, and exist only to bound how much unparseable/malicious
-    // input this function will buffer before giving up rather than
-    // growing `buffer` without limit.
-    constexpr size_t kMaxHeaderBytes = size_t{8} * 1024;
-    constexpr size_t kMaxBodyBytes = size_t{64} * 1024 * 1024;
 
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum RpcFrameStatus {
+    RPC_FRAME_NEED_MORE = 0,  // no complete message yet: wait for more bytes
+    RPC_FRAME_READY = 1,      // *body is a whole message; drop *consumed bytes
+    RPC_FRAME_ERROR = -1,     // framing lost: drop the connection
+} RpcFrameStatus;
+
+/**
+ * @brief Looks for one complete message at the start of `buffer`. On
+ * RPC_FRAME_READY, `*body` views the message body inside `buffer` and
+ * `*consumed` is how many bytes (header and body) it occupies.
+ */
+RpcFrameStatus rpc_next_frame(StrView buffer, size_t *consumed, StrView *body);
+
+typedef void (*RpcMessageFn)(void *ctx, StrView body);
+
+/**
+ * @brief Consumes every complete message `buffer` holds, in arrival order,
+ * erasing each from `buffer` before calling on_message(ctx, body) with a
+ * copy of its body. False on an unrecoverable framing violation (the
+ * caller should drop the connection); true otherwise, including "no
+ * complete message yet".
+ */
+bool rpc_pump_frames(Str *buffer, RpcMessageFn on_message, void *ctx);
+
+/** @brief Appends `body` framed with its "Content-Length: N\r\n\r\n" header to `out`. */
+void rpc_frame_message(Str *out, StrView body);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+#include <functional>
+#include <string>
+
+#include "base/cxx_shim.h"
+
+/** @brief rpc_pump_frames over a std::string buffer, erasing each message before its callback runs. */
+inline bool PumpRpcFrames(std::string &buffer, const std::function<void(const std::string &)> &on_message) {
     for (;;) {
-        size_t header_end = buffer.find("\r\n\r\n");
-        if (header_end == std::string::npos) return buffer.size() <= kMaxHeaderBytes;  // waiting for more, unless it's gone on far too long
-        int expected_len = -1;
-        size_t pos = 0;
-        while (pos < header_end) {
-            size_t eol = buffer.find("\r\n", pos);
-            if (eol == std::string::npos || eol > header_end) eol = header_end;
-            if (buffer.compare(pos, 15, "Content-Length:") == 0) {
-                expected_len = std::atoi(buffer.c_str() + pos + 15);
-            }
-            pos = eol + 2;
-        }
-        if (expected_len < 0 || static_cast<size_t>(expected_len) > kMaxBodyBytes) return false;  // malformed or implausible
-        size_t body_start = header_end + 4;
-        if (buffer.size() < body_start + static_cast<size_t>(expected_len)) return true;  // body incomplete, wait for more
-        std::string body = buffer.substr(body_start, static_cast<size_t>(expected_len));
-        buffer.erase(0, body_start + static_cast<size_t>(expected_len));
-        on_message(body);
+        size_t consumed = 0;
+        StrView body;
+        const RpcFrameStatus status = rpc_next_frame(mepc::sv(buffer), &consumed, &body);
+        if (status == RPC_FRAME_ERROR) return false;
+        if (status == RPC_FRAME_NEED_MORE) return true;
+        std::string message = mepc::to_std(body);
+        buffer.erase(0, consumed);
+        on_message(message);
     }
 }
 
-/** @brief Wraps `body` in a Content-Length-framed JSON-RPC message header.
- *  @param body the raw message body to frame.
- *  @return the "Content-Length: N\r\n\r\n" header followed by `body`. */
-inline std::string FrameRpcMessage(const std::string &body) { return "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body; }
+inline std::string FrameRpcMessage(const std::string &body) {
+    Str out = STR_INIT;
+    rpc_frame_message(&out, mepc::sv(body));
+    return mepc::take_std(out);
+}
+#endif
 
 #endif  // MEP_RPC_FRAMING_H

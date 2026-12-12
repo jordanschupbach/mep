@@ -18393,7 +18393,7 @@ void Editor::SheetPaste(int buffer_id) {
             }
             for (int c = 0; c <= src.max_col; c++) {
                 const Cell *cell = src.FindCell(r, c);
-                SetCellRaw(sess->wb, sheet, target_row, sess->cursor_col + c, cell ? cell->raw : "");
+                SetCellRaw(sess->wb, sheet, target_row, sess->cursor_col + c, cell ? cell->raw.str() : "");
             }
         }
         status_message_ = "pasted " + std::to_string(src.max_row + 1) + " x " + std::to_string(src.max_col + 1) + " cells";
@@ -19343,7 +19343,7 @@ void Editor::SheetBeginEdit(int buffer_id, SheetEditStart how) {
     PushUndoSheet();
     const Sheet &sh = sess->wb.sheets[static_cast<size_t>(sess->active_sheet)];
     const Cell *cell = sh.FindCell(sess->cursor_row, sess->cursor_col);
-    sess->edit_buffer = how == SheetEditStart::Replace || !cell ? "" : cell->raw;
+    sess->edit_buffer = how == SheetEditStart::Replace || !cell ? "" : cell->raw.str();
     sess->edit_cursor = how == SheetEditStart::AtStart ? 0 : static_cast<int>(sess->edit_buffer.size());
     sess->editing = true;
     sess->has_selection = false;
@@ -20680,7 +20680,7 @@ void Editor::EnterTerminalNormalMode(TerminalSession &sess) {
             cell_fg.reserve(static_cast<size_t>(cols));
             for (int c = 0; c < cols; c++) {
                 const VTermCell &cell = i < sb_lines ? term->ScrollbackAt(i, c) : term->At(i - sb_lines, c);
-                const std::string &ch = cell.ch.empty() ? " " : cell.ch;
+                const std::string ch = cell.ch[0] ? cell.ch : " ";
                 // Same reverse-video/faint handling DrawTerminalGrid
                 // (main.cpp) applies live -- reverse swaps which of the
                 // cell's two colors is "foreground" for display purposes,
@@ -20996,7 +20996,7 @@ void Editor::TerminalCopySelection(int buffer_id) {
                                     : (crow < sb) ? vt->ScrollbackAt(crow, c)
                                                   : vt->At(crow - sb, c);
             if (cell.width == 0) continue;  // continuation half of a wide glyph
-            line += cell.ch.empty() ? " " : cell.ch;
+            line += cell.ch[0] ? cell.ch : " ";
         }
         // Trim trailing blanks so a selection over a short line doesn't
         // capture the row's padding out to the right margin.

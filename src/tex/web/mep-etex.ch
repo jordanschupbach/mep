@@ -1,6 +1,6 @@
 % mep-etex.ch -- e-TeX's extensions, for mep's TeX engine.
 %
-% Applied after mep-tex.ch (tools/web2cpp). It gives mep-tex the
+% Applied after mep-tex.ch (tools/web2c). It gives mep-tex the
 % primitives, parameters and behaviour described in the e-TeX manual
 % (etex_man.tex, in TeX Live's doc/etex), always in what e-TeX calls
 % extended mode: what LaTeX and expl3 require of an engine. It is written
@@ -10,7 +10,7 @@
 %    kind instead of 256), so TeX's own save stack does their grouping;
 %  * mark classes are kept in plain arrays, one per kind of mark;
 %  * the larger pieces (expressions, \showgroups, \scantokens, the status
-%    enquiries) are hand-written C++ in src/tex/tex_etex.cpp, called from
+%    enquiries) are hand-written C in src/tex/tex_etex.c, called from
 %    here like any other routine.
 %
 % Written for mep (MIT licence). e-TeX is the work of the NTS team and
@@ -1319,7 +1319,7 @@ itself will get a new section number.
 @* \[54/e-TeX] The e-TeX extensions.
 These sections hold what the changes above need that has no home in
 \TeX's own sections: e-TeX's new command codes and primitives, and a few
-procedures. The larger algorithms are in \.{tex\_etex.cpp}.
+procedures. The larger algorithms are in \.{tex\_etex.c}.
 
 @d protected_token=@'7001 {$2^8\cdot|end_match|+1$: marks a \.{\\protected} macro}
 @d eTeX_version_code=badness_code+1 {code for \.{\\eTeXversion}}

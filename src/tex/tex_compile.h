@@ -12,56 +12,64 @@
 // (~/.cache/...), one directory per engine build, format and set of
 // trees, so a new mep-tex or an updated TeX Live gets a fresh one.
 
-#include <string>
-#include <vector>
+#include <stdbool.h>
 
-namespace meptex {
+#include "base/str.h"
 
-struct CompileOptions {
-    std::string tex;                  // the document
-    std::string outdir;               // where the PDF, log and aux files go ("" = the document's directory)
-    std::string format;               // pdflatex, pdftex, or "" (from the document: %&name, \documentclass)
-    std::vector<std::string> trees;   // TeX trees (empty = from `packages`)
-    std::string packages;             // bundle, bundle+system, system ("" = $MEP_TEX_PACKAGES, else bundle)
-    std::vector<std::string> dirs;    // more directories searched for the document's own files (after its own)
-    std::string cache_dir;            // "" = $XDG_CACHE_HOME/mep/tex
-    int max_passes = 4;               // runs, at most, while labels and the like change
-    bool rebuild_format = false;      // build the format even if a cached one exists
-    bool verbose = false;             // say on stderr what is being done
-};
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-/** @brief TeX trees to read from when none are given: $MEP_TEX_TREES, else TeX Live's. */
-std::vector<std::string> DiscoverTexTrees();
+typedef struct TexCompileOptions {
+    Str tex;                  // the document
+    Str outdir;               // where the PDF, log and aux files go ("" = the document's directory)
+    Str format;               // pdflatex, pdftex, or "" (from the document: %&name, \documentclass)
+    StrList trees;            // TeX trees (empty = from `packages`)
+    Str packages;             // bundle, bundle+system, system ("" = $MEP_TEX_PACKAGES, else bundle)
+    StrList dirs;             // more directories searched for the document's own files (after its own)
+    Str cache_dir;            // "" = $XDG_CACHE_HOME/mep/tex
+    int max_passes;           // runs, at most, while labels and the like change (4 by default)
+    bool rebuild_format;      // build the format even if a cached one exists
+    bool verbose;             // say on stderr what is being done
+} TexCompileOptions;
+
+/** @brief The defaults: everything empty, max_passes 4. */
+void tex_compile_options_init(TexCompileOptions *o);
+void tex_compile_options_free(TexCompileOptions *o);
+
+/** @brief TeX trees to read from when none are given: $MEP_TEX_TREES, else TeX Live's (appended to `trees`). */
+void tex_discover_trees(StrList *trees);
 
 /**
  * @brief The TeX trees for a package source: `bundle` (mep's own tree, or
  * the system's when no bundle is installed), `bundle+system` (the system's
- * trees, then the bundle), or `system`. Empty with `*err` set if none.
+ * trees, then the bundle), or `system`. Appended to `trees`; false (and
+ * none added) with `*err` set if there are none.
  */
-std::vector<std::string> TexTreesFor(const std::string &packages, const std::string &cache_dir, bool verbose,
-                                     std::string *err);
+bool tex_trees_for(StrView packages, StrView cache_dir, bool verbose, StrList *trees, Str *err);
 
 /** @brief The default cache directory: $XDG_CACHE_HOME/mep/tex, else ~/.cache/mep/tex. */
-std::string DefaultTexCacheDir();
+Str tex_default_cache_dir(void);
 
 /** @brief The format a document wants: `%&name` on its first line, else pdflatex for LaTeX, else pdftex. */
-std::string FormatForDocument(const std::string &text);
+Str tex_format_for_document(StrView text);
 
 /**
  * @brief Builds (or finds in the cache) `format`'s .fmt for `trees` and
  * returns the directory holding it; "" with `*err` set if it cannot.
  */
-std::string EnsureFormat(const std::string &format, const std::vector<std::string> &trees,
-                         const std::string &cache_dir, bool rebuild, bool verbose, std::string *err);
+Str tex_ensure_format(StrView format, const StrList *trees, StrView cache_dir, bool rebuild, bool verbose, Str *err);
 
 /**
- * @brief Typesets opt.tex. The engine's terminal output goes to stdout (an
+ * @brief Typesets opt->tex. The engine's terminal output goes to stdout (an
  * error shows there as TeX's `! ...` line). Returns 0 when the PDF was
  * written without errors, 1 otherwise (with `*err` set when the failure
  * was before TeX ran).
  */
-int CompileDocument(const CompileOptions &opt, std::string *err);
+int tex_compile_document(const TexCompileOptions *opt, Str *err);
 
-}  // namespace meptex
+#ifdef __cplusplus
+}
+#endif
 
 #endif

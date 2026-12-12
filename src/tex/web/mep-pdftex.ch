@@ -1,12 +1,12 @@
 % mep-pdftex.ch -- pdfTeX's primitives, for mep's TeX engine.
 %
-% Applied after mep-tex.ch and mep-etex.ch (tools/web2cpp). It gives
+% Applied after mep-tex.ch and mep-etex.ch (tools/web2c). It gives
 % mep-tex the primitives of pdfTeX 1.40 as the pdfTeX manual (pdftex.tex,
 % in TeX Live's doc/pdftex) describes them: the PDF output parameters, the
 % expandable string and file primitives (\pdfstrcmp, \expanded, \pdffilesize
 % ...), the PDF objects, annotations, links, images and forms, and the rest.
 % Written from that manual, not from pdftex.web (which is GPL); the routines
-% that do the work are hand-written C++ in src/tex/tex_pdf.cpp, reached from
+% that do the work are hand-written C in src/tex/tex_pdf.c, reached from
 % here like any other routine.
 %
 % Written for mep (MIT licence). pdfTeX is the work of Han The Thanh and
@@ -932,7 +932,7 @@ else back_input;
 
 @* \[54/pdfTeX] The pdfTeX extensions.
 pdfTeX's command codes and primitives. The work is done in
-\.{tex\_pdf.cpp}.
+\.{tex\_pdf.c}.
 
 @d pdf_first_convert_code=eTeX_revision_code+1 {first convert code of pdfTeX}
 @d pdf_strcmp_code=pdf_first_convert_code {\.{\\pdfstrcmp}}

@@ -1,62 +1,94 @@
-#pragma once
+#ifndef MEP_JS_PARSE_PARSER_H
+#define MEP_JS_PARSE_PARSER_H
 
-// jsparse::Parser: the port of acorn 8.15.0's Parser (tokenizer, token
-// contexts, statement/expression/lval parsing, scopes, the RegExp
-// validator) and JsxParser, the port of acorn-jsx 5.3.2. Method names are
-// acorn's, so a line of acorn and its port can be read side by side.
+// JsParser: the port of acorn 8.15.0's Parser (tokenizer, token contexts,
+// statement/expression/lval parsing, scopes, the RegExp validator) and the
+// JSX layer, the port of acorn-jsx 5.3.2. Function names are acorn's
+// method names (jsp_parseStatement is Parser.prototype.parseStatement), so
+// a line of acorn and its port can be read side by side.
 //
 // Internally everything is in UTF-16 code units, like acorn's `input`
 // string: positions (pos, start, end, ustart/uend) are UTF-16 offsets;
 // finishNode also fills the byte offsets. Token values and node strings are
-// WTF-8 std::strings / string_views.
+// WTF-8 (Str / StrView).
 //
-// Extension: the methods acorn plugins override are virtual. JsxParser
-// overrides readToken / updateContext / parseExprAtom as acorn-jsx does.
-// TsParser (js_parse_ts.h) derives from JsxParser for TypeScript and
-// overrides the same way acorn-typescript overrides acorn (parseStatement
-// for interfaces and enums, parseExprOp for `as` and `satisfies`, ...),
-// adding its own TokenType and NodeType values.
+// Extension. The methods acorn plugins override are called through a table
+// of function pointers, p->vt (JspVt below; JSP_V(p, name)(p, ...)). There
+// are three tables: jsp_vt_base (acorn), jsp_vt_jsx (acorn-jsx: readToken,
+// updateContext, parseExprAtom as acorn-jsx overrides them -- jsxp_*) and
+// jsp_vt_ts (js_parse_ts.h, tsp_*: TypeScript on top of the JSX layer,
+// overriding the way acorn-typescript overrides acorn: parseStatement for
+// interfaces and enums, parseExprOp for `as` and `satisfies`, ...). One
+// struct holds the state of all three; the TS fields are unused otherwise.
+//
+// Naming: Parser::foo is jsp_foo, JsxParser::foo jsxp_foo, TsParser::foo
+// tsp_foo, all taking the JsParser first. A call through the table is
+// JSP_V(p, foo)(p, ...); a call to one class's own version (C++'s
+// `Parser::foo(...)`) is the function itself.
+//
+// Errors. acorn throws its SyntaxError; here jsp_raise longjmps to the
+// innermost jsp_try (setjmp/longjmp is the C form of the C++ original's
+// exceptions: a parse error can come from any depth, and both the error
+// recovery and TypeScript's speculative parsing catch it). Like C++
+// unwinding, a throw first runs the JspUnwind handlers registered since
+// that jsp_try (DepthGuard, saved-flag restores), innermost first. Nothing
+// a frame allocates may be lost to a throw: node lists grow in the result
+// arena, other temporaries in p->tmp (freed with the parser) or in
+// parser-owned buffers, snapshot copies on the snapshot stacks (which a
+// catching jsp_try truncates).
 
-#include <cstdint>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
+#include <setjmp.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
+#include "base/defaults.h"
+#include "base/mem.h"
+#include "base/str.h"
 #include "js_parse.h"
 
-namespace jsparse {
+#ifdef __cplusplus
+extern "C" {
+#endif
+// (JsNodeList and JsPos carry C++ default initializers: see base/defaults.h.)
+MEP_BEGIN_C_STRUCT_RETURNS
 
-bool IsIdentifierStart(int code, bool astral = true);
-bool IsIdentifierChar(int code, bool astral = true);
-int XhtmlEntityCode(std::u16string_view name);  // -1 if not an entity
+typedef struct JsParser JsParser;
 
-// Bump allocator for nodes and strings.
-class Arena {
-public:
-    Arena() = default;
-    Arena(const Arena&) = delete;
-    Arena& operator=(const Arena&) = delete;
-    ~Arena();
-    void* Alloc(size_t size, size_t align);
-    Node* NewNode();
-    std::string_view Str(std::string_view s);
-    NodeList List(const std::vector<Node*>& v);
+bool js_is_identifier_start(int code, bool astral);
+bool js_is_identifier_char(int code, bool astral);
 
-private:
-    std::vector<char*> blocks_;
-    char* cur_ = nullptr;
-    size_t left_ = 0;
-};
+// ---------------------------------------------------------------- UTF-16 / WTF-8
 
-// UTF-16 <-> WTF-8 helpers.
-void AppendWtf8(std::string& out, uint32_t cp);
-std::string ToWtf8(std::u16string_view s);
-bool HasLoneSurrogate(std::string_view wtf8);
+typedef struct JspU16View {
+    const uint16_t *ptr;
+    size_t len;
+} JspU16View;
 
-struct TokenType {
-    const char* label;
-    const char* keyword;  // nullptr unless a keyword token
+// A growable UTF-16 buffer (heap; parser-owned ones only -- see "Errors").
+typedef struct JspU16Buf {
+    uint16_t *items;
+    size_t len, cap;
+} JspU16Buf;
+
+void jsp_u16_push(JspU16Buf *b, uint16_t c);
+void jsp_u16_append(JspU16Buf *b, JspU16View v);
+JspU16View jsp_u16_view(const JspU16Buf *b);
+/** @brief `v` == the ASCII string `ascii` (a C++ u"..." literal comparison). */
+bool jsp_u16_eq_ascii(JspU16View v, const char *ascii);
+
+int js_xhtml_entity_code(JspU16View name);  // -1 if not an entity
+
+void jsp_append_wtf8(Str *out, uint32_t cp);
+/** @brief Appends `s` as WTF-8 (pairs joined, lone surrogates kept as 3-byte sequences). */
+void jsp_to_wtf8(Str *out, JspU16View s);
+bool jsp_has_lone_surrogate(StrView wtf8);
+
+// ---------------------------------------------------------------- token types
+
+typedef struct JsTokenType {
+    const char *label;
+    const char *keyword;  // NULL unless a keyword token
     bool beforeExpr;
     bool startsExpr;
     bool isLoop;
@@ -64,44 +96,161 @@ struct TokenType {
     bool prefix;
     bool postfix;
     int binop;  // -1: not a binary operator
-};
+} JsTokenType;
 
-namespace tt {
-extern const TokenType num, regexp, string, name, privateId, eof;
-extern const TokenType bracketL, bracketR, braceL, braceR, parenL, parenR, comma, semi, colon, dot, question,
-    questionDot, arrow, template_, invalidTemplate, ellipsis, backQuote, dollarBraceL;
-extern const TokenType eq, assign, incDec, prefix, logicalOR, logicalAND, bitwiseOR, bitwiseXOR, bitwiseAND,
-    equality, relational, bitShift, plusMin, modulo, star, slash, starstar, coalesce;
-extern const TokenType _break, _case, _catch, _continue, _debugger, _default, _do, _else, _finally_, _for,
-    _function, _if, _return, _switch, _throw, _try_, _var, _const, _while, _with, _new, _this, _super, _class,
-    _extends, _export, _import, _null, _true, _false, _in, _instanceof, _typeof, _void, _delete;
+// acorn's `tt` (tt.name is jt_name; keywords keep acorn's leading
+// underscore: tt._break is jt__break).
+extern const JsTokenType jt_num, jt_regexp, jt_string, jt_name, jt_privateId, jt_eof;
+extern const JsTokenType jt_bracketL, jt_bracketR, jt_braceL, jt_braceR, jt_parenL, jt_parenR, jt_comma, jt_semi,
+    jt_colon, jt_dot, jt_question, jt_questionDot, jt_arrow, jt_template_, jt_invalidTemplate, jt_ellipsis,
+    jt_backQuote, jt_dollarBraceL;
+extern const JsTokenType jt_eq, jt_assign, jt_incDec, jt_prefix, jt_logicalOR, jt_logicalAND, jt_bitwiseOR,
+    jt_bitwiseXOR, jt_bitwiseAND, jt_equality, jt_relational, jt_bitShift, jt_plusMin, jt_modulo, jt_star, jt_slash,
+    jt_starstar, jt_coalesce;
+extern const JsTokenType jt__break, jt__case, jt__catch, jt__continue, jt__debugger, jt__default, jt__do, jt__else,
+    jt__finally_, jt__for, jt__function, jt__if, jt__return, jt__switch, jt__throw, jt__try_, jt__var, jt__const,
+    jt__while, jt__with, jt__new, jt__this, jt__super, jt__class, jt__extends, jt__export, jt__import, jt__null,
+    jt__true, jt__false, jt__in, jt__instanceof, jt__typeof, jt__void, jt__delete;
 // acorn-jsx
-extern const TokenType jsxName, jsxText, jsxTagStart, jsxTagEnd;
-const TokenType* Keyword(std::string_view word);  // the keyword token type for a word, or nullptr
-}  // namespace tt
+extern const JsTokenType jt_jsxName, jt_jsxText, jt_jsxTagStart, jt_jsxTagEnd;
+// TypeScript: `@` (decorators)
+extern const JsTokenType jt_at;
+/** @brief The keyword token type for a word, or NULL (tt::Keyword). */
+const JsTokenType *jt_keyword(StrView word);
 
-struct TokContext {
-    const char* token;
+typedef struct JsTokContext {
+    const char *token;
     bool isExpr;
     bool preserveSpace;
     bool overrideTemplate;  // q_tmpl: the context's override reads a template token
     bool generator;
-};
+} JsTokContext;
 
-namespace tc {
-extern const TokContext b_stat, b_expr, b_tmpl, p_stat, p_expr, q_tmpl, f_stat, f_expr, f_expr_gen, f_gen;
-extern const TokContext j_oTag, j_cTag, j_expr;  // acorn-jsx
-}  // namespace tc
+// acorn's `types` (tc.b_stat is jc_b_stat)
+extern const JsTokContext jc_b_stat, jc_b_expr, jc_b_tmpl, jc_p_stat, jc_p_expr, jc_q_tmpl, jc_f_stat, jc_f_expr,
+    jc_f_expr_gen, jc_f_gen;
+extern const JsTokContext jc_j_oTag, jc_j_cTag, jc_j_expr;  // acorn-jsx
 
-// acorn's SyntaxError.
-struct SyntaxErr {
-    std::string message;
+// ---------------------------------------------------------------- errors
+
+// acorn's SyntaxError (SyntaxErr). The message is a string literal or lives
+// in p->tmp, so a copy stays valid for the whole parse.
+typedef struct JspErr {
+    StrView message;
     int pos;
     int raisedAt;
+} JspErr;
+
+// What was thrown. SyntaxErr is the parse error; the other two are the
+// tokenizer's and the RegExp validator's private signals.
+enum {
+    JSP_EXC_SYNTAX = 1,            // SyntaxErr
+    JSP_EXC_INVALID_TEMPLATE = 2,  // the tokenizer's InvalidTemplateEscape
+    JSP_EXC_REGEXP_ABORT = 4,      // RegexpParser::Abort
+    JSP_EXC_ALL = 7,               // catch (...)
 };
 
+// A handler a throw runs on its way out (a C++ destructor or a
+// `catch (...) { restore; throw; }`). Embed it first in a struct holding
+// what it needs; push it where the C++ object was constructed (or its try
+// began) and pop it, on the normal path, where that ended.
+typedef struct JspUnwind JspUnwind;
+struct JspUnwind {
+    JspUnwind *prev;
+    void (*fn)(JsParser *p, JspUnwind *self);
+};
+void jsp_unwind_push(JsParser *p, JspUnwind *u, void (*fn)(JsParser *p, JspUnwind *self));
+/** @brief Unregisters `u` (the innermost handler) without running it. */
+void jsp_unwind_pop(JsParser *p, JspUnwind *u);
+
+// A jsp_try in progress (the innermost is p->try_top).
+typedef struct JspTry JspTry;
+struct JspTry {
+    jmp_buf jb;
+    JspTry *prev;
+    JspUnwind *unwind;  // p->unwind_top at entry
+    size_t snap_ctx_len, snap_labels_len, snap_chars_len;
+};
+
+/** @brief `throw` of an exception of `kind` (JSP_EXC_*) carrying `e`. Runs
+ *  the unwind handlers, then jumps to the innermost jsp_try. */
+// An intended switch fall-through (clang's -Wimplicit-fallthrough wants the
+// attribute; GCC accepts a comment too).
+#if defined(__GNUC__) || defined(__clang__)
+#define JSP_FALLTHROUGH __attribute__((fallthrough))
+#else
+#define JSP_FALLTHROUGH ((void)0)
+#endif
+
+#if defined(__GNUC__) || defined(__clang__)
+#define JSP_NORETURN __attribute__((noreturn))
+#else
+#define JSP_NORETURN _Noreturn
+#endif
+JSP_NORETURN void jsp_throw(JsParser *p, int kind, const JspErr *e);
+/** @brief Parser::raise: throw SyntaxErr{message, pos, p->pos}. */
+JSP_NORETURN void jsp_raise(JsParser *p, int pos, StrView message);
+/** @brief jsp_raise with a printf-formatted message (in p->tmp). For numbers
+ *  and literal text only: a name may hold a NUL, so splice names in with
+ *  jsp_cat instead. */
+JSP_NORETURN void jsp_raisef(JsParser *p, int pos, const char *fmt, ...) MEP_PRINTF(3, 4);
+/** @brief Parser::unexpected(pos); pos -1: p->start. */
+JSP_NORETURN void jsp_unexpected(JsParser *p, int pos);
+
+typedef void (*JspTryFn)(JsParser *p, void *ctx);
+/** @brief try { fn(p, ctx); } catch (an exception whose kind is in `kinds`).
+ *  True when fn returned; false when it threw such an exception -- then
+ *  *caught (if non-NULL) is its error and *caught_kind (if non-NULL) its
+ *  kind, the snapshot stacks are back at their length at entry, and the
+ *  handlers registered inside have run. Exceptions of other kinds go on
+ *  to the next jsp_try out. To rethrow (`throw;`): jsp_throw(p, kind, &caught). */
+bool jsp_try(JsParser *p, int kinds, JspTryFn fn, void *ctx, JspErr *caught, int *caught_kind);
+
+// Parser::recordError.
+void jsp_recordError(JsParser *p, const JspErr *e);
+/** @brief Drops recorded errors past the first `n` (TsParser's out.errors.resize). */
+void jsp_errors_truncate(JsParser *p, size_t n);
+
+// ---------------------------------------------------------------- temporaries
+
+// A node vector (std::vector<Node*>): grows in the result arena, so a
+// throw cannot leak it. Zero-initialise ({0} / JSP_NVEC_INIT).
+typedef struct JsNodeVec {
+    JsNode **items;
+    size_t len, cap;
+} JsNodeVec;
+#define JSP_NVEC_INIT {NULL, 0, 0}
+void jsp_nvec_push(JsParser *p, JsNodeVec *v, JsNode *n);
+/** @brief Arena::List: a copy of `v` in the arena ({NULL, 0} when empty). */
+JsNodeList jsp_list(JsParser *p, const JsNodeVec *v);
+
+// A StrView vector (std::vector<std::string> / <std::string_view> of
+// names): grows in p->tmp.
+typedef struct JspSvVec {
+    StrView *items;
+    size_t len, cap;
+} JspSvVec;
+#define JSP_SVVEC_INIT {NULL, 0, 0}
+void jsp_svvec_push(JsParser *p, JspSvVec *v, StrView s);
+bool jsp_svvec_contains(const JspSvVec *v, StrView s);
+
+/** @brief Arena::Str: a copy of `s` in the result arena ({NULL, 0} when empty). */
+StrView jsp_str(JsParser *p, StrView s);
+/** @brief A copy of `s` in p->tmp (valid for the whole parse). */
+StrView jsp_tmp_str(JsParser *p, StrView s);
+/** @brief The concatenation of `n` StrView arguments, in p->tmp. */
+StrView jsp_cat(JsParser *p, int n, ...);
+/** @brief A printf-formatted string in p->tmp. */
+StrView jsp_tmp_printf(JsParser *p, const char *fmt, ...) MEP_PRINTF(2, 3);
+/** @brief Parser::sliceStr: input[a, b) (clamped) as WTF-8, in p->tmp. */
+StrView jsp_sliceStr(JsParser *p, int a, int b);
+/** @brief Parser::slice: input[a, b), clamped. */
+JspU16View jsp_slice(const JsParser *p, int a, int b);
+
+// ---------------------------------------------------------------- parser state
+
 // Scope flags and binding kinds (acorn's SCOPE_* / BIND_*).
-enum : int {
+enum {
     SCOPE_TOP = 1,
     SCOPE_FUNCTION = 2,
     SCOPE_ASYNC = 4,
@@ -114,52 +263,118 @@ enum : int {
     SCOPE_CLASS_FIELD_INIT = 512,
     SCOPE_VAR = SCOPE_TOP | SCOPE_FUNCTION | SCOPE_CLASS_STATIC_BLOCK,
 };
-enum : int { BIND_NONE = 0, BIND_VAR = 1, BIND_LEXICAL = 2, BIND_FUNCTION = 3, BIND_SIMPLE_CATCH = 4, BIND_OUTSIDE = 5 };
-enum : int { FUNC_STATEMENT = 1, FUNC_HANGING_STATEMENT = 2, FUNC_NULLABLE_ID = 4 };
+enum { BIND_NONE = 0, BIND_VAR = 1, BIND_LEXICAL = 2, BIND_FUNCTION = 3, BIND_SIMPLE_CATCH = 4, BIND_OUTSIDE = 5 };
+enum { FUNC_STATEMENT = 1, FUNC_HANGING_STATEMENT = 2, FUNC_NULLABLE_ID = 4 };
 
-struct Scope {
+typedef ARRAY(StrView) JspNameArray;
+
+// acorn's Scope. The name arrays are heap; jsp_exitScope (and a snapshot
+// restore popping scopes) frees them.
+typedef struct JspScope {
     int flags;
-    std::vector<std::string_view> var, lexical, functions;
-};
+    JspNameArray var, lexical, functions;
+} JspScope;
 
-struct Label {
-    std::string_view name;
+typedef struct JspLabel {
+    StrView name;
     int kind;  // 0: none (null), 1: loop, 2: switch
     int statementStart;
-};
+} JspLabel;
 
-struct DestructuringErrors {
-    int shorthandAssign = -1;
-    int trailingComma = -1;
-    int parenthesizedAssign = -1;
-    int parenthesizedBind = -1;
-    int doubleProto = -1;
-};
+typedef struct JspDestructuringErrors {
+    int shorthandAssign;
+    int trailingComma;
+    int parenthesizedAssign;
+    int parenthesizedBind;
+    int doubleProto;
+} JspDestructuringErrors;
+#define JSP_DESTRUCTURING_INIT {-1, -1, -1, -1, -1}
 
-struct PrivateNameScope {
-    std::vector<std::pair<std::string_view, std::string_view>> declared;  // name -> "true"/"iget"/...
-    std::vector<Node*> used;
-};
+typedef struct JspPrivateDecl {
+    StrView name;
+    StrView kind;  // "true"/"iget"/...
+} JspPrivateDecl;
+
+// acorn's privateNameStack entry; heap arrays, freed by jsp_exitClassBody
+// (and a snapshot restore popping entries).
+typedef struct JspPrivateNameScope {
+    ARRAY(JspPrivateDecl) declared;
+    ARRAY(JsNode *) used;
+} JspPrivateNameScope;
 
 // forInit in acorn is false / true / "await".
-enum class ForInit : uint8_t { No, Yes, Await };
+typedef enum JspForInit { JSP_FORINIT_NO, JSP_FORINIT_YES, JSP_FORINIT_AWAIT } JspForInit;
 
-class Parser {
-public:
-    Parser(const Options& options, std::u16string_view input, Arena& arena, ParseResult& out);
-    virtual ~Parser();
-    Parser(const Parser&) = delete;
-    Parser& operator=(const Parser&) = delete;
+typedef struct JspUndefinedExport {
+    StrView name;
+    JsNode *node;
+} JspUndefinedExport;
 
-    Node* parse();
-    // parse(), with an error that escapes the recovery recorded (the
-    // result is then null).
-    Node* parseRecording();
+// Parser::PropHash (checkPropClash). Entries grow in p->tmp.
+typedef struct JspPropHashEntry {
+    StrView name;
+    bool init, get, set;
+} JspPropHashEntry;
+typedef struct JspPropHash {
+    bool proto;
+    JspPropHashEntry *entries;
+    size_t len, cap;
+} JspPropHash;
 
-protected:
+// Parser::Snapshot (error recovery; TypeScript speculation). The context
+// stack, labels and token value are copied onto the parser's snapshot
+// stacks at [*_base, *_base + *_len); jsp_releaseSnapshot pops them again.
+// Release snapshots in reverse order of taking them; a catching jsp_try
+// releases the ones taken inside it.
+typedef struct JspSnapshot {
+    size_t scopeDepth;
+    size_t ctx_base, ctx_len;
+    size_t labels_base, labels_len;
+    size_t privateDepth;
+    bool strict;
+    int yieldPos, awaitPos, awaitIdentPos;
+    int potentialArrowAt;
+    bool potentialArrowInForAwait;
+    bool inTemplateElement;
+    int depth;
+    // token state at the snapshot
+    int pos, lineStart, curLine, start, end, lastTokStart, lastTokEnd;
+    JsPos startLoc, endLoc, lastTokStartLoc, lastTokEndLoc;
+    const JsTokenType *type;
+    size_t value_base, value_len;
+    bool exprAllowed;
+    bool containsEsc;
+    size_t commentCount, tokenCount;
+} JspSnapshot;
+
+// TsParser::Mods (js_parse_ts_statement.c): what a declaration's
+// modifiers and decorators said.
+typedef struct TspMods {
+    JsNodeVec decorators;
+    int start;  // first modifier or decorator (-1)
+    JsPos startLoc;
+    int afterDecorators;  // start of the first modifier after leading decorators (-1)
+    JsPos afterDecoratorsLoc;
+    bool exp, def, decl, abstract_, async_, const_;
+    bool static_, readonly_, override_, accessor_, in_, out_;
+    StrView access;
+    int count;  // modifiers (not decorators)
+    int exportPos;  // -1
+    JsPos exportLoc;
+    int innerStart;  // first modifier after `export` / `export default` (-1)
+    JsPos innerLoc;
+} TspMods;
+/** @brief A Mods as the C++ default member initializers made it. */
+void tsp_mods_init(TspMods *m);
+
+typedef struct JspVt JspVt;
+
+struct JsParser {
+    const JspVt *vt;
+
     // ---- options ----
     int ecmaVersion;
-    SourceType sourceType;
+    uint8_t sourceType;  // JsSourceType
     bool allowReserved;
     bool allowHashBang;
     bool allowReturnOutsideFunction;
@@ -172,373 +387,526 @@ protected:
     bool collectTokens;
     int maxDepth;
     int keywordSet;  // which keyword list: 5, 6 or 50 ("5module")
-    std::vector<std::string_view> reservedWords, reservedWordsStrict, reservedWordsStrictBind;
+    JspNameArray reservedWords, reservedWordsStrict, reservedWordsStrictBind;
 
-    Arena& arena;
-    ParseResult& out;
-    std::u16string_view input;
+    Arena *arena;         // the result's: nodes, strings, node lists
+    Arena tmp;            // temporaries, freed by jsp_destroy
+    JsParseResult *out;
+    const uint16_t *input;
     int inputLen;
 
     // ---- tokenizer state ----
-    bool containsEsc = false;
-    int pos = 0, lineStart = 0, curLine = 1;
-    const TokenType* type;
-    std::string value;          // WTF-8: names, strings, templates, operators, keywords
-    bool valueIsNull = false;   // number tokens' bigint failed / regex: never
-    double numValue = 0;        // num tokens
-    bool numIsBigInt = false;   // num tokens: value is a BigInt (bigintValue is its decimal string)
-    std::string bigintValue;
-    std::string regexPattern, regexFlags;  // regexp tokens
-    int start = 0, end = 0;
-    Pos startLoc, endLoc;
-    int lastTokStart = 0, lastTokEnd = 0;
-    Pos lastTokStartLoc, lastTokEndLoc;
-    std::vector<const TokContext*> context;
-    bool exprAllowed = true;
+    bool containsEsc;
+    int pos, lineStart, curLine;
+    const JsTokenType *type;
+    Str value;                 // WTF-8: names, strings, templates, operators, keywords
+    bool valueIsNull;          // number tokens' bigint failed / regex: never
+    double numValue;           // num tokens
+    bool numIsBigInt;          // num tokens: value is a BigInt (bigintValue is its decimal string)
+    Str bigintValue;
+    Str regexPattern, regexFlags;  // regexp tokens
+    int start, end;
+    JsPos startLoc, endLoc;
+    int lastTokStart, lastTokEnd;
+    JsPos lastTokStartLoc, lastTokEndLoc;
+    ARRAY(const JsTokContext *) context;
+    bool exprAllowed;
     bool inModule;
     bool strict;
-    int potentialArrowAt = -1;
-    bool potentialArrowInForAwait = false;
-    int yieldPos = 0, awaitPos = 0, awaitIdentPos = 0;
-    std::vector<Label> labels;
-    std::vector<std::pair<std::string_view, Node*>> undefinedExports;
-    std::vector<Scope> scopeStack;
-    std::vector<PrivateNameScope> privateNameStack;
-    bool inTemplateElement = false;
+    int potentialArrowAt;
+    bool potentialArrowInForAwait;
+    int yieldPos, awaitPos, awaitIdentPos;
+    ARRAY(JspLabel) labels;
+    ARRAY(JspUndefinedExport) undefinedExports;
+    ARRAY(JspScope) scopeStack;
+    ARRAY(JspPrivateNameScope) privateNameStack;
+    bool inTemplateElement;
     // TypeScript: never enter strict mode ("use strict" directives and class
     // bodies leave it off; tsc's parser has no strict-mode errors).
-    bool neverStrict = false;
+    bool neverStrict;
     // TypeScript: no RegExp pattern/flag validation (tsc's checker does it).
-    bool skipRegExpValidation = false;
-    int depth = 0;
-    int sawErrors = 0;  // errors recorded so far (recovery)
+    bool skipRegExpValidation;
+    int depth;
+    int sawErrors;  // errors recorded so far (recovery)
+    bool quietRecoverable;  // resync's token scan: drop recoverable errors
 
-    // ---- helpers ----
-    int charAt(int i) const { return i >= 0 && i < inputLen ? input[static_cast<size_t>(i)] : -1; }
-    std::u16string_view slice(int a, int b) const;
-    std::string sliceStr(int a, int b) const { return ToWtf8(slice(a, b)); }
-    bool lineBreakIn(int a, int b) const;  // lineBreak.test(input.slice(a, b))
-    int lineIndentAt(int p) const;         // columns of leading space/tab on p's line (recovery)
-    int skipWhiteSpaceAt(int p) const;     // skipWhiteSpace regex from p, returns end
-    bool isKeywordWord(std::string_view w) const;
-    static bool inList(const std::vector<std::string_view>& l, std::string_view w);
-    Pos curPosition() const { return Pos{static_cast<uint32_t>(curLine), static_cast<uint32_t>(pos - lineStart)}; }
-    Pos lineInfo(int offset) const;
-    std::string_view str(std::string_view s) { return arena.Str(s); }
-    NodeList list(const std::vector<Node*>& v) { return arena.List(v); }
+    // ---- tokenizer scratch (parser-owned, so a throw cannot leak them) ----
+    JspU16Buf buf16[3];
+    Str buf8[2];
 
-    struct DepthGuard {
-        Parser& p;
-        explicit DepthGuard(Parser& parser);
-        ~DepthGuard() { --p.depth; }
-        DepthGuard(const DepthGuard&) = delete;
-        DepthGuard& operator=(const DepthGuard&) = delete;
-    };
+    // ---- exceptions ----
+    JspTry *try_top;
+    JspUnwind *unwind_top;
+    int exc_kind;     // the exception in flight
+    JspErr exc;
+    // snapshot stacks (JspSnapshot)
+    ARRAY(const JsTokContext *) snap_ctx;
+    ARRAY(JspLabel) snap_labels;
+    Str snap_chars;
 
-    // ---- errors ----
-    [[noreturn]] void raise(int pos, const std::string& message);
-    // acorn's raiseRecoverable: an error the parse can continue past (acorn
-    // throws it like any other; acorn-loose ignores it). With recovery on,
-    // it is recorded and parsing continues in place -- the first error is
-    // still the one acorn throws, and the statement around it survives.
-    virtual void raiseRecoverable(int at, const std::string& message);
-    bool quietRecoverable = false;  // resync's token scan: drop them
-    [[noreturn]] void unexpected(int pos = -1);
-    void recordError(const SyntaxErr& e);
-
-    // ---- state accessors (acorn's prototypeAccessors) ----
-    bool inFunction() { return (currentVarScope().flags & SCOPE_FUNCTION) > 0; }
-    bool inGenerator() { return (currentVarScope().flags & SCOPE_GENERATOR) > 0; }
-    bool inAsync() { return (currentVarScope().flags & SCOPE_ASYNC) > 0; }
-    bool canAwait();
-    bool allowSuper() { return (currentThisScope().flags & SCOPE_SUPER) > 0 || allowSuperOutsideMethod; }
-    bool allowDirectSuper() { return (currentThisScope().flags & SCOPE_DIRECT_SUPER) > 0; }
-    bool treatFunctionsAsVar() { return treatFunctionsAsVarInScope(currentScope()); }
-    bool allowNewDotTarget();
-    bool inClassStaticBlock() { return (currentVarScope().flags & SCOPE_CLASS_STATIC_BLOCK) > 0; }
-
-    // ---- parseutil ----
-    bool strictDirective(int start);
-    bool eat(const TokenType& t);
-    bool isContextual(std::string_view name) const;
-    bool eatContextual(std::string_view name);
-    void expectContextual(std::string_view name);
-    bool canInsertSemicolon() const;
-    bool insertSemicolon() { return canInsertSemicolon(); }
-    void semicolon();
-    bool afterTrailingComma(const TokenType& tokType, bool notNext = false);
-    void expect(const TokenType& t);
-    virtual void checkPatternErrors(DestructuringErrors* r, bool isAssign);
-    virtual bool checkExpressionErrors(DestructuringErrors* r, bool andThrow = false);
-    virtual void checkYieldAwaitInDefaultParams();
-    bool isSimpleAssignTarget(Node* expr);
-
-    // ---- node ----
-    Node* startNode();
-    Node* startNodeAt(int pos, Pos loc);
-    Node* finishNode(Node* node, NodeType type);
-    Node* finishNodeAt(Node* node, NodeType type, int pos, Pos loc);
-    Node* copyNode(Node* node);
-
-    // ---- scope ----
-    void enterScope(int flags) { scopeStack.push_back(Scope{flags, {}, {}, {}}); }
-    void exitScope() { scopeStack.pop_back(); }
-    bool treatFunctionsAsVarInScope(const Scope& scope) const;
-    void declareName(std::string_view name, int bindingType, int pos);
-    void checkLocalExport(Node* id);
-    Scope& currentScope() { return scopeStack.back(); }
-    Scope& currentVarScope();
-    Scope& currentThisScope();
-    void removeUndefinedExport(std::string_view name);
-
-    // ---- tokenizer ----
-    virtual void next(bool ignoreEscapeSequenceInKeyword = false);
-    virtual void nextToken();
-    virtual void readToken(int code);
-    virtual void getTokenFromCode(int code);
-    virtual void updateContext(const TokenType* prevType);
-    void updateContextBase(const TokenType* prevType);
-    const TokContext* curContext() const { return context.empty() ? nullptr : context.back(); }
-    bool braceIsBlock(const TokenType* prevType);
-    bool inGeneratorContext() const;
-    void overrideContext(const TokContext* tokenCtx);
-    int fullCharCodeAtPos() const;
-    void skipBlockComment();
-    void skipLineComment(int startSkip);
-    void skipSpace();
-    void finishToken(const TokenType& type);
-    void finishToken(const TokenType& type, std::u16string_view val);
-    void finishOp(const TokenType& type, int size);
-    void readToken_dot();
-    void readToken_slash();
-    void readToken_mult_modulo_exp(int code);
-    void readToken_pipe_amp(int code);
-    void readToken_caret();
-    void readToken_plus_min(int code);
-    void readToken_lt_gt(int code);
-    void readToken_eq_excl(int code);
-    void readToken_question();
-    void readToken_numberSign();
-    void readRegexp();
-    bool readInt(int radix, int len, bool maybeLegacyOctal, double& out);  // false: acorn's null
-    void readRadixNumber(int radix);
-    void readNumber(bool startsWithDot);
-    int readCodePoint();
-    void readString(int quote);
-    void tryReadTemplateToken();
-    void invalidStringToken(int position, const std::string& message);
-    void readTmplToken();
-    void readInvalidTemplateToken();
-    void readEscapedChar(bool inTemplate, std::u16string& out);
-    int readHexChar(int len);
-    std::u16string readWord1();
-    void readWord();
-
-    // ---- statements ----
-    Node* parseTopLevel(Node* node);
-    bool isLet(const char* context = nullptr);
-    bool isAsyncFunction();
-    bool isUsingKeyword(bool isAwaitUsing, bool isFor);
-    bool isAwaitUsing(bool isFor) { return isUsingKeyword(true, isFor); }
-    bool isUsing(bool isFor) { return isUsingKeyword(false, isFor); }
-    virtual Node* parseStatement(const char* context, bool topLevel = false, std::vector<std::string>* exports = nullptr);
-    Node* parseStatementRecovering(const char* context, bool topLevel, std::vector<std::string>* exports);
-    virtual Node* parseBreakContinueStatement(Node* node, const char* keyword);
-    virtual Node* parseDebuggerStatement(Node* node);
-    virtual Node* parseDoStatement(Node* node);
-    virtual Node* parseForStatement(Node* node);
-    virtual Node* parseForAfterInit(Node* node, Node* init, int awaitAt);
-    virtual Node* parseFunctionStatement(Node* node, bool isAsync, bool declarationPosition);
-    virtual Node* parseIfStatement(Node* node);
-    virtual Node* parseReturnStatement(Node* node);
-    virtual Node* parseSwitchStatement(Node* node);
-    virtual Node* parseThrowStatement(Node* node);
-    virtual Node* parseCatchClauseParam();
-    virtual Node* parseTryStatement(Node* node);
-    virtual Node* parseVarStatement(Node* node, std::string_view kind, bool allowMissingInitializer = false);
-    virtual Node* parseWhileStatement(Node* node);
-    virtual Node* parseWithStatement(Node* node);
-    virtual Node* parseEmptyStatement(Node* node);
-    virtual Node* parseLabeledStatement(Node* node, const std::string& maybeName, Node* expr, const char* context);
-    virtual Node* parseExpressionStatement(Node* node, Node* expr);
-    virtual Node* parseBlock(bool createNewLexicalScope = true, Node* node = nullptr, bool exitStrict = false);
-    virtual Node* parseFor(Node* node, Node* init);
-    virtual Node* parseForIn(Node* node, Node* init);
-    virtual Node* parseVar(Node* node, bool isFor, std::string_view kind, bool allowMissingInitializer = false);
-    virtual void parseVarId(Node* decl, std::string_view kind);
-    virtual Node* parseFunction(Node* node, int statement, bool allowExpressionBody = false, bool isAsync = false,
-                                ForInit forInit = ForInit::No);
-    virtual void parseFunctionParams(Node* node);
-    virtual Node* parseClass(Node* node, int isStatement);  // 0 false, 1 true, 2 "nullableID"
-    virtual Node* parseClassElement(bool constructorAllowsSuper);
-    virtual bool isClassElementNameStart();
-    virtual void parseClassElementName(Node* element);
-    virtual Node* parseClassMethod(Node* method, bool isGenerator, bool isAsync, bool allowsDirectSuper);
-    virtual Node* parseClassField(Node* field);
-    virtual Node* parseClassStaticBlock(Node* node);
-    virtual void parseClassId(Node* node, int isStatement);
-    virtual void parseClassSuper(Node* node);
-    PrivateNameScope& enterClassBody();
-    void exitClassBody();
-    virtual Node* parseExportAllDeclaration(Node* node, std::vector<std::string>* exports);
-    virtual Node* parseExport(Node* node, std::vector<std::string>* exports);
-    virtual Node* parseExportDeclaration(Node* node);
-    virtual Node* parseExportDefaultDeclaration();
-    void checkExport(std::vector<std::string>* exports, std::string_view name, int pos);
-    void checkExportNode(std::vector<std::string>* exports, Node* name, int pos);
-    void checkPatternExport(std::vector<std::string>* exports, Node* pat);
-    void checkVariableExport(std::vector<std::string>* exports, const NodeList& decls);
-    virtual bool shouldParseExportStatement();
-    virtual Node* parseExportSpecifier(std::vector<std::string>* exports);
-    NodeList parseExportSpecifiers(std::vector<std::string>* exports);
-    virtual Node* parseImport(Node* node);
-    virtual Node* parseImportSpecifier();
-    virtual Node* parseImportDefaultSpecifier();
-    virtual Node* parseImportNamespaceSpecifier();
-    NodeList parseImportSpecifiers();
-    NodeList parseWithClause();
-    virtual Node* parseImportAttribute();
-    virtual Node* parseModuleExportName();
-    void adaptDirectivePrologue(const NodeList& statements);
-    bool isDirectiveCandidate(Node* statement);
-
-    // ---- lval ----
-    virtual Node* toAssignable(Node* node, bool isBinding, DestructuringErrors* r = nullptr);
-    virtual void toAssignableList(Node** items, size_t n, bool isBinding);
-    virtual Node* parseSpread(DestructuringErrors* r);
-    virtual Node* parseRestBinding();
-    virtual Node* parseBindingAtom();
-    virtual std::vector<Node*> parseBindingList(const TokenType& close, bool allowEmpty, bool allowTrailingComma,
-                                                bool allowModifiers = false);
-    virtual Node* parseAssignableListItem(bool allowModifiers);
-    virtual Node* parseBindingListItem(Node* param) { return param; }
-    virtual Node* parseMaybeDefault(int startPos, Pos startLoc, Node* left = nullptr);
-    virtual void checkLValSimple(Node* expr, int bindingType = BIND_NONE, std::vector<std::string_view>* checkClashes = nullptr);
-    virtual void checkLValPattern(Node* expr, int bindingType = BIND_NONE, std::vector<std::string_view>* checkClashes = nullptr);
-    virtual void checkLValInnerPattern(Node* expr, int bindingType = BIND_NONE,
-                                       std::vector<std::string_view>* checkClashes = nullptr);
-
-    // ---- expressions ----
-    struct PropHashEntry {
-        std::string name;
-        bool init = false, get = false, set = false;
-    };
-    struct PropHash {
-        bool proto = false;
-        std::vector<PropHashEntry> entries;
-    };
-    void checkPropClash(Node* prop, PropHash& propHash, DestructuringErrors* r);
-    virtual Node* parseExpression(ForInit forInit = ForInit::No, DestructuringErrors* r = nullptr);
-    // afterLeftParse: acorn's parseParenItem callback (the only one acorn passes)
-    virtual Node* parseMaybeAssign(ForInit forInit = ForInit::No, DestructuringErrors* r = nullptr,
-                                   bool afterLeftParseParenItem = false);
-    virtual Node* parseMaybeConditional(ForInit forInit, DestructuringErrors* r);
-    virtual Node* parseExprOps(ForInit forInit, DestructuringErrors* r);
-    virtual Node* parseExprOp(Node* left, int leftStartPos, Pos leftStartLoc, int minPrec, ForInit forInit);
-    Node* buildBinary(int startPos, Pos startLoc, Node* left, Node* right, std::string_view op, bool logical);
-    virtual Node* parseMaybeUnary(DestructuringErrors* r, bool sawUnary, bool incDec, ForInit forInit);
-    virtual Node* parseExprSubscripts(DestructuringErrors* r, ForInit forInit);
-    virtual Node* parseSubscripts(Node* base, int startPos, Pos startLoc, bool noCalls, ForInit forInit);
-    virtual bool shouldParseAsyncArrow();
-    virtual Node* parseSubscriptAsyncArrow(int startPos, Pos startLoc, std::vector<Node*>& exprList, ForInit forInit);
-    virtual Node* parseSubscript(Node* base, int startPos, Pos startLoc, bool noCalls, bool maybeAsyncArrow,
-                                 bool optionalChained, ForInit forInit);
-    virtual Node* parseExprAtom(DestructuringErrors* r = nullptr, ForInit forInit = ForInit::No, bool forNew = false);
-    Node* parseExprAtomBase(DestructuringErrors* r, ForInit forInit, bool forNew);
-    virtual Node* parseExprAtomDefault();
-    virtual Node* parseExprImport(bool forNew);
-    virtual Node* parseDynamicImport(Node* node);
-    virtual Node* parseImportMeta(Node* node);
-    virtual Node* parseLiteral();
-    virtual Node* parseParenExpression();
-    virtual bool shouldParseArrow(std::vector<Node*>& exprList);
-    virtual Node* parseParenAndDistinguishExpression(bool canBeArrow, ForInit forInit);
-    virtual Node* parseParenItem(Node* item) { return item; }
-    virtual Node* parseParenArrowList(int startPos, Pos startLoc, std::vector<Node*>& exprList, ForInit forInit);
-    virtual Node* parseNew();
-    virtual Node* parseTemplateElement(bool isTagged);
-    virtual Node* parseTemplate(bool isTagged = false);
-    bool isAsyncProp(Node* prop);
-    virtual Node* parseObj(bool isPattern, DestructuringErrors* r = nullptr);
-    virtual Node* parseProperty(bool isPattern, DestructuringErrors* r);
-    virtual void parseGetterSetter(Node* prop);
-    virtual void parsePropertyValue(Node* prop, bool isPattern, bool isGenerator, bool isAsync, int startPos,
-                                    Pos startLoc, DestructuringErrors* r, bool containsEsc);
-    virtual Node* parsePropertyName(Node* prop);
-    void initFunction(Node* node);
-    virtual Node* parseMethod(bool isGenerator, bool isAsync = false, bool allowDirectSuper = false);
-    virtual Node* parseArrowExpression(Node* node, std::vector<Node*>& params, bool isAsync, ForInit forInit);
-    virtual void parseFunctionBody(Node* node, bool isArrowFunction, bool isMethod, ForInit forInit);
-    bool isSimpleParamList(const NodeList& params);
-    void checkParams(Node* node, bool allowDuplicates);
-    virtual std::vector<Node*> parseExprList(const TokenType& close, bool allowTrailingComma, bool allowEmpty,
-                                             DestructuringErrors* r = nullptr);
-    virtual void checkUnreserved(Node* ref);
-    virtual Node* parseIdent(bool liberal = false);
-    virtual Node* parseIdentNode();
-    virtual Node* parsePrivateIdent();
-    virtual Node* parseYield(ForInit forInit);
-    virtual Node* parseAwait(ForInit forInit);
-
-    // ---- regexp ----
-    // validateRegExpFlags + validateRegExpPattern (js_parse_regexp.cpp)
-    void validateRegExpFlagsAndPattern(int start, std::u16string_view pattern, std::u16string_view flags);
-    friend struct RegexpParser;
-
-    // ---- recovery ----
-    struct Snapshot {
-        size_t scopeDepth;
-        std::vector<const TokContext*> context;
-        std::vector<Label> labels;
-        size_t privateDepth;
-        bool strict;
-        int yieldPos, awaitPos, awaitIdentPos;
-        int potentialArrowAt;
-        bool potentialArrowInForAwait;
-        bool inTemplateElement;
-        int depth;
-        // token state at the snapshot
-        int pos, lineStart, curLine, start, end, lastTokStart, lastTokEnd;
-        Pos startLoc, endLoc, lastTokStartLoc, lastTokEndLoc;
-        const TokenType* type;
-        std::string value;
-        bool exprAllowed;
-        bool containsEsc;
-        size_t commentCount, tokenCount;
-    };
-    Snapshot takeSnapshot() const;
-    void restoreSnapshot(const Snapshot& s);
-    // After an error in a statement (or class member) that began at the
-    // snapshot: skip to where parsing can resume. Returns false at EOF.
-    void resync(const Snapshot& s, int errorPos, bool inClassBody, bool topLevel);
+    // ---- TypeScript (TsParser; js_parse_ts.h) ----
+    // tsc's reparseTopLevelAwait: js_parse parses a module file again with
+    // the top level an await context when the first parse met `await` there.
+    bool topLevelAwait;
+    bool sawTopLevelAwait;
+    bool tsx;  // JSX on (a .tsx file)
+    bool dts;  // a declaration file
+    // context (tsc's contextFlags that matter to the parse)
+    bool inDisallowConditionalTypes;
+    bool inDecorator;  // `@a.b[c]`: no element access
+    bool inType;       // parsing a type (for token re-reads)
+    int inAmbient;     // inside `declare` / a .d.ts
+    bool pendingNoArrowReturnType;  // parseMaybeAssign's allowReturnTypeInArrowFunction (false)
+    bool curAllowArrowReturnType;
+    ARRAY(int) tsNotArrowAt;  // tsc's notParenthesizedArrow
 };
 
-class JsxParser : public Parser {
-public:
-    using Parser::Parser;
+#define JSP_V(p, name) ((p)->vt->name)
 
-protected:
-    void jsx_readToken();
-    std::u16string jsx_readNewLine(bool normalizeCRLF);
-    void jsx_readString(int quote);
-    std::u16string jsx_readEntity();
-    void jsx_readWord();
-    Node* jsx_parseIdentifier();
-    Node* jsx_parseNamespacedName();
-    Node* jsx_parseElementName();  // nullptr: acorn's ''
-    virtual Node* jsx_parseAttributeValue();
-    Node* jsx_parseEmptyExpression();
-    virtual Node* jsx_parseExpressionContainer();
-    Node* jsx_parseAttribute();
-    virtual Node* jsx_parseOpeningElementAt(int startPos, Pos startLoc);
-    Node* jsx_parseClosingElementAt(int startPos, Pos startLoc);
-    Node* jsx_parseElementAt(int startPos, Pos startLoc);
-    Node* jsx_parseText();
-    Node* jsx_parseElement();
-
-    Node* parseExprAtom(DestructuringErrors* r = nullptr, ForInit forInit = ForInit::No, bool forNew = false) override;
-    void readToken(int code) override;
-    void updateContext(const TokenType* prevType) override;
+// The methods acorn plugins override (the C++ virtuals), in the C++
+// declaration order. Default arguments are explicit in C.
+struct JspVt {
+    void (*raiseRecoverable)(JsParser *p, int at, StrView message);
+    void (*checkPatternErrors)(JsParser *p, JspDestructuringErrors *r, bool isAssign);
+    bool (*checkExpressionErrors)(JsParser *p, JspDestructuringErrors *r, bool andThrow);
+    void (*checkYieldAwaitInDefaultParams)(JsParser *p);
+    // tokenizer
+    void (*next)(JsParser *p, bool ignoreEscapeSequenceInKeyword);
+    void (*nextToken)(JsParser *p);
+    void (*readToken)(JsParser *p, int code);
+    void (*getTokenFromCode)(JsParser *p, int code);
+    void (*updateContext)(JsParser *p, const JsTokenType *prevType);
+    // statements
+    JsNode *(*parseStatement)(JsParser *p, const char *context, bool topLevel, JspSvVec *exports);
+    JsNode *(*parseBreakContinueStatement)(JsParser *p, JsNode *node, const char *keyword);
+    JsNode *(*parseDebuggerStatement)(JsParser *p, JsNode *node);
+    JsNode *(*parseDoStatement)(JsParser *p, JsNode *node);
+    JsNode *(*parseForStatement)(JsParser *p, JsNode *node);
+    JsNode *(*parseForAfterInit)(JsParser *p, JsNode *node, JsNode *init, int awaitAt);
+    JsNode *(*parseFunctionStatement)(JsParser *p, JsNode *node, bool isAsync, bool declarationPosition);
+    JsNode *(*parseIfStatement)(JsParser *p, JsNode *node);
+    JsNode *(*parseReturnStatement)(JsParser *p, JsNode *node);
+    JsNode *(*parseSwitchStatement)(JsParser *p, JsNode *node);
+    JsNode *(*parseThrowStatement)(JsParser *p, JsNode *node);
+    JsNode *(*parseCatchClauseParam)(JsParser *p);
+    JsNode *(*parseTryStatement)(JsParser *p, JsNode *node);
+    JsNode *(*parseVarStatement)(JsParser *p, JsNode *node, StrView kind, bool allowMissingInitializer);
+    JsNode *(*parseWhileStatement)(JsParser *p, JsNode *node);
+    JsNode *(*parseWithStatement)(JsParser *p, JsNode *node);
+    JsNode *(*parseEmptyStatement)(JsParser *p, JsNode *node);
+    JsNode *(*parseLabeledStatement)(JsParser *p, JsNode *node, StrView maybeName, JsNode *expr, const char *context);
+    JsNode *(*parseExpressionStatement)(JsParser *p, JsNode *node, JsNode *expr);
+    JsNode *(*parseBlock)(JsParser *p, bool createNewLexicalScope, JsNode *node, bool exitStrict);
+    JsNode *(*parseFor)(JsParser *p, JsNode *node, JsNode *init);
+    JsNode *(*parseForIn)(JsParser *p, JsNode *node, JsNode *init);
+    JsNode *(*parseVar)(JsParser *p, JsNode *node, bool isFor, StrView kind, bool allowMissingInitializer);
+    void (*parseVarId)(JsParser *p, JsNode *decl, StrView kind);
+    JsNode *(*parseFunction)(JsParser *p, JsNode *node, int statement, bool allowExpressionBody, bool isAsync,
+                             JspForInit forInit);
+    void (*parseFunctionParams)(JsParser *p, JsNode *node);
+    JsNode *(*parseClass)(JsParser *p, JsNode *node, int isStatement);  // 0 false, 1 true, 2 "nullableID"
+    JsNode *(*parseClassElement)(JsParser *p, bool constructorAllowsSuper);
+    bool (*isClassElementNameStart)(JsParser *p);
+    void (*parseClassElementName)(JsParser *p, JsNode *element);
+    JsNode *(*parseClassMethod)(JsParser *p, JsNode *method, bool isGenerator, bool isAsync, bool allowsDirectSuper);
+    JsNode *(*parseClassField)(JsParser *p, JsNode *field);
+    JsNode *(*parseClassStaticBlock)(JsParser *p, JsNode *node);
+    void (*parseClassId)(JsParser *p, JsNode *node, int isStatement);
+    void (*parseClassSuper)(JsParser *p, JsNode *node);
+    JsNode *(*parseExportAllDeclaration)(JsParser *p, JsNode *node, JspSvVec *exports);
+    JsNode *(*parseExport)(JsParser *p, JsNode *node, JspSvVec *exports);
+    JsNode *(*parseExportDeclaration)(JsParser *p, JsNode *node);
+    JsNode *(*parseExportDefaultDeclaration)(JsParser *p);
+    bool (*shouldParseExportStatement)(JsParser *p);
+    JsNode *(*parseExportSpecifier)(JsParser *p, JspSvVec *exports);
+    JsNode *(*parseImport)(JsParser *p, JsNode *node);
+    JsNode *(*parseImportSpecifier)(JsParser *p);
+    JsNode *(*parseImportDefaultSpecifier)(JsParser *p);
+    JsNode *(*parseImportNamespaceSpecifier)(JsParser *p);
+    JsNode *(*parseImportAttribute)(JsParser *p);
+    JsNode *(*parseModuleExportName)(JsParser *p);
+    // lval
+    JsNode *(*toAssignable)(JsParser *p, JsNode *node, bool isBinding, JspDestructuringErrors *r);
+    void (*toAssignableList)(JsParser *p, JsNode **items, size_t n, bool isBinding);
+    JsNode *(*parseSpread)(JsParser *p, JspDestructuringErrors *r);
+    JsNode *(*parseRestBinding)(JsParser *p);
+    JsNode *(*parseBindingAtom)(JsParser *p);
+    JsNodeVec (*parseBindingList)(JsParser *p, const JsTokenType *close, bool allowEmpty, bool allowTrailingComma,
+                                  bool allowModifiers);
+    JsNode *(*parseAssignableListItem)(JsParser *p, bool allowModifiers);
+    JsNode *(*parseBindingListItem)(JsParser *p, JsNode *param);
+    JsNode *(*parseMaybeDefault)(JsParser *p, int startPos, JsPos startLoc, JsNode *left);
+    void (*checkLValSimple)(JsParser *p, JsNode *expr, int bindingType, JspSvVec *checkClashes);
+    void (*checkLValPattern)(JsParser *p, JsNode *expr, int bindingType, JspSvVec *checkClashes);
+    void (*checkLValInnerPattern)(JsParser *p, JsNode *expr, int bindingType, JspSvVec *checkClashes);
+    // expressions
+    JsNode *(*parseExpression)(JsParser *p, JspForInit forInit, JspDestructuringErrors *r);
+    // afterLeftParseParenItem: acorn's parseParenItem callback (the only one acorn passes)
+    JsNode *(*parseMaybeAssign)(JsParser *p, JspForInit forInit, JspDestructuringErrors *r,
+                                bool afterLeftParseParenItem);
+    JsNode *(*parseMaybeConditional)(JsParser *p, JspForInit forInit, JspDestructuringErrors *r);
+    JsNode *(*parseExprOps)(JsParser *p, JspForInit forInit, JspDestructuringErrors *r);
+    JsNode *(*parseExprOp)(JsParser *p, JsNode *left, int leftStartPos, JsPos leftStartLoc, int minPrec,
+                           JspForInit forInit);
+    JsNode *(*parseMaybeUnary)(JsParser *p, JspDestructuringErrors *r, bool sawUnary, bool incDec, JspForInit forInit);
+    JsNode *(*parseExprSubscripts)(JsParser *p, JspDestructuringErrors *r, JspForInit forInit);
+    JsNode *(*parseSubscripts)(JsParser *p, JsNode *base, int startPos, JsPos startLoc, bool noCalls,
+                               JspForInit forInit);
+    bool (*shouldParseAsyncArrow)(JsParser *p);
+    JsNode *(*parseSubscriptAsyncArrow)(JsParser *p, int startPos, JsPos startLoc, JsNodeVec *exprList,
+                                        JspForInit forInit);
+    JsNode *(*parseSubscript)(JsParser *p, JsNode *base, int startPos, JsPos startLoc, bool noCalls,
+                              bool maybeAsyncArrow, bool optionalChained, JspForInit forInit);
+    JsNode *(*parseExprAtom)(JsParser *p, JspDestructuringErrors *r, JspForInit forInit, bool forNew);
+    JsNode *(*parseExprAtomDefault)(JsParser *p);
+    JsNode *(*parseExprImport)(JsParser *p, bool forNew);
+    JsNode *(*parseDynamicImport)(JsParser *p, JsNode *node);
+    JsNode *(*parseImportMeta)(JsParser *p, JsNode *node);
+    JsNode *(*parseLiteral)(JsParser *p);
+    JsNode *(*parseParenExpression)(JsParser *p);
+    bool (*shouldParseArrow)(JsParser *p, JsNodeVec *exprList);
+    JsNode *(*parseParenAndDistinguishExpression)(JsParser *p, bool canBeArrow, JspForInit forInit);
+    JsNode *(*parseParenItem)(JsParser *p, JsNode *item);
+    JsNode *(*parseParenArrowList)(JsParser *p, int startPos, JsPos startLoc, JsNodeVec *exprList,
+                                   JspForInit forInit);
+    JsNode *(*parseNew)(JsParser *p);
+    JsNode *(*parseTemplateElement)(JsParser *p, bool isTagged);
+    JsNode *(*parseTemplate)(JsParser *p, bool isTagged);
+    JsNode *(*parseObj)(JsParser *p, bool isPattern, JspDestructuringErrors *r);
+    JsNode *(*parseProperty)(JsParser *p, bool isPattern, JspDestructuringErrors *r);
+    void (*parseGetterSetter)(JsParser *p, JsNode *prop);
+    void (*parsePropertyValue)(JsParser *p, JsNode *prop, bool isPattern, bool isGenerator, bool isAsync,
+                               int startPos, JsPos startLoc, JspDestructuringErrors *r, bool containsEsc);
+    JsNode *(*parsePropertyName)(JsParser *p, JsNode *prop);
+    JsNode *(*parseMethod)(JsParser *p, bool isGenerator, bool isAsync, bool allowDirectSuper);
+    JsNode *(*parseArrowExpression)(JsParser *p, JsNode *node, JsNodeVec *params, bool isAsync, JspForInit forInit);
+    void (*parseFunctionBody)(JsParser *p, JsNode *node, bool isArrowFunction, bool isMethod, JspForInit forInit);
+    JsNodeVec (*parseExprList)(JsParser *p, const JsTokenType *close, bool allowTrailingComma, bool allowEmpty,
+                               JspDestructuringErrors *r);
+    void (*checkUnreserved)(JsParser *p, JsNode *ref);
+    JsNode *(*parseIdent)(JsParser *p, bool liberal);
+    JsNode *(*parseIdentNode)(JsParser *p);
+    JsNode *(*parsePrivateIdent)(JsParser *p);
+    JsNode *(*parseYield)(JsParser *p, JspForInit forInit);
+    JsNode *(*parseAwait)(JsParser *p, JspForInit forInit);
+    // acorn-jsx (JsxParser's virtuals)
+    JsNode *(*jsx_parseAttributeValue)(JsParser *p);
+    JsNode *(*jsx_parseExpressionContainer)(JsParser *p);
+    JsNode *(*jsx_parseOpeningElementAt)(JsParser *p, int startPos, JsPos startLoc);
 };
 
-}  // namespace jsparse
+extern const JspVt jsp_vt_base, jsp_vt_jsx, jsp_vt_ts;
+
+/** @brief The Parser constructor (`vt` picks the dialect: &jsp_vt_base,
+ *  &jsp_vt_jsx; TypeScript uses tsp_init). */
+void jsp_init(JsParser *p, const JspVt *vt, const JsParseOptions *options, const uint16_t *input, int inputLen,
+              JsParseResult *out);
+/** @brief Frees everything the parser owns (not the result). */
+void jsp_destroy(JsParser *p);
+
+JsNode *jsp_parse(JsParser *p);
+// parse(), with an error that escapes the recovery recorded (the result is
+// then NULL).
+JsNode *jsp_parseRecording(JsParser *p);
+
+// ---- helpers ----
+int jsp_charAt(const JsParser *p, int i);  // -1 outside the input
+bool jsp_lineBreakIn(const JsParser *p, int a, int b);  // lineBreak.test(input.slice(a, b))
+int jsp_lineIndentAt(const JsParser *p, int pos);       // columns of leading space/tab on pos's line (recovery)
+int jsp_skipWhiteSpaceAt(const JsParser *p, int pos);   // skipWhiteSpace regex from pos, returns end
+bool jsp_isKeywordWord(const JsParser *p, StrView w);
+bool jsp_inList(const JspNameArray *l, StrView w);
+JsPos jsp_curPosition(const JsParser *p);
+JsPos jsp_lineInfo(const JsParser *p, int offset);
+/** @brief p->value == lit (the token value). */
+bool jsp_value_is(const JsParser *p, const char *lit);
+
+// DepthGuard: ++depth (raising "Too deeply nested" past maxDepth), and
+// --depth when it is left or thrown through.
+typedef struct JspDepthGuard {
+    JspUnwind u;
+} JspDepthGuard;
+void jsp_depth_enter(JsParser *p, JspDepthGuard *g);
+void jsp_depth_leave(JsParser *p, JspDepthGuard *g);
+
+// ---- state accessors (acorn's prototypeAccessors) ----
+bool jsp_inFunction(JsParser *p);
+bool jsp_inGenerator(JsParser *p);
+bool jsp_inAsync(JsParser *p);
+bool jsp_canAwait(JsParser *p);
+bool jsp_allowSuper(JsParser *p);
+bool jsp_allowDirectSuper(JsParser *p);
+bool jsp_treatFunctionsAsVar(JsParser *p);
+bool jsp_allowNewDotTarget(JsParser *p);
+bool jsp_inClassStaticBlock(JsParser *p);
+
+// ---- parseutil ----
+bool jsp_strictDirective(JsParser *p, int start);
+bool jsp_eat(JsParser *p, const JsTokenType *t);
+bool jsp_isContextual(const JsParser *p, const char *name);
+bool jsp_eatContextual(JsParser *p, const char *name);
+void jsp_expectContextual(JsParser *p, const char *name);
+bool jsp_canInsertSemicolon(const JsParser *p);
+bool jsp_insertSemicolon(JsParser *p);
+void jsp_semicolon(JsParser *p);
+bool jsp_afterTrailingComma(JsParser *p, const JsTokenType *tokType, bool notNext);
+void jsp_expect(JsParser *p, const JsTokenType *t);
+bool jsp_isSimpleAssignTarget(JsParser *p, JsNode *expr);
+
+// ---- node ----
+JsNode *jsp_newNode(JsParser *p);  // Arena::NewNode: zeroed, loc lines 1
+JsNode *jsp_startNode(JsParser *p);
+JsNode *jsp_startNodeAt(JsParser *p, int pos, JsPos loc);
+JsNode *jsp_finishNode(JsParser *p, JsNode *node, JsNodeType type);
+JsNode *jsp_finishNodeAt(JsParser *p, JsNode *node, JsNodeType type, int pos, JsPos loc);
+JsNode *jsp_copyNode(JsParser *p, JsNode *node);
+
+// ---- scope ----
+void jsp_enterScope(JsParser *p, int flags);
+void jsp_exitScope(JsParser *p);
+/** @brief Pops scopes (freeing them) down to `depth`. */
+void jsp_truncateScopes(JsParser *p, size_t depth);
+bool jsp_treatFunctionsAsVarInScope(const JsParser *p, const JspScope *scope);
+void jsp_declareName(JsParser *p, StrView name, int bindingType, int pos);
+void jsp_checkLocalExport(JsParser *p, JsNode *id);
+JspScope *jsp_currentScope(JsParser *p);
+JspScope *jsp_currentVarScope(JsParser *p);
+JspScope *jsp_currentThisScope(JsParser *p);
+void jsp_removeUndefinedExport(JsParser *p, StrView name);
+
+// ---- tokenizer (virtual ones: see JspVt) ----
+void jsp_next(JsParser *p, bool ignoreEscapeSequenceInKeyword);
+void jsp_nextToken(JsParser *p);
+void jsp_readToken(JsParser *p, int code);
+void jsp_getTokenFromCode(JsParser *p, int code);
+void jsp_updateContext(JsParser *p, const JsTokenType *prevType);
+void jsp_updateContextBase(JsParser *p, const JsTokenType *prevType);
+const JsTokContext *jsp_curContext(const JsParser *p);  // NULL when empty
+bool jsp_braceIsBlock(JsParser *p, const JsTokenType *prevType);
+bool jsp_inGeneratorContext(const JsParser *p);
+void jsp_overrideContext(JsParser *p, const JsTokContext *tokenCtx);
+int jsp_fullCharCodeAtPos(const JsParser *p);
+void jsp_skipBlockComment(JsParser *p);
+void jsp_skipLineComment(JsParser *p, int startSkip);
+void jsp_skipSpace(JsParser *p);
+void jsp_finishToken(JsParser *p, const JsTokenType *type);
+void jsp_finishToken_val(JsParser *p, const JsTokenType *type, JspU16View val);
+void jsp_finishOp(JsParser *p, const JsTokenType *type, int size);
+void jsp_readToken_dot(JsParser *p);
+void jsp_readToken_slash(JsParser *p);
+void jsp_readToken_mult_modulo_exp(JsParser *p, int code);
+void jsp_readToken_pipe_amp(JsParser *p, int code);
+void jsp_readToken_caret(JsParser *p);
+void jsp_readToken_plus_min(JsParser *p, int code);
+void jsp_readToken_lt_gt(JsParser *p, int code);
+void jsp_readToken_eq_excl(JsParser *p, int code);
+void jsp_readToken_question(JsParser *p);
+void jsp_readToken_numberSign(JsParser *p);
+void jsp_readRegexp(JsParser *p);
+bool jsp_readInt(JsParser *p, int radix, int len, bool maybeLegacyOctal, double *out);  // false: acorn's null
+void jsp_readRadixNumber(JsParser *p, int radix);
+void jsp_readNumber(JsParser *p, bool startsWithDot);
+int jsp_readCodePoint(JsParser *p);
+void jsp_readString(JsParser *p, int quote);
+void jsp_tryReadTemplateToken(JsParser *p);
+void jsp_invalidStringToken(JsParser *p, int position, StrView message);
+void jsp_readTmplToken(JsParser *p);
+void jsp_readInvalidTemplateToken(JsParser *p);
+void jsp_readEscapedChar(JsParser *p, bool inTemplate, JspU16Buf *out);
+int jsp_readHexChar(JsParser *p, int len);
+/** @brief readWord1; the view is valid until the next jsp_readWord1. */
+JspU16View jsp_readWord1(JsParser *p);
+void jsp_readWord(JsParser *p);
+
+// ---- statements ----
+JsNode *jsp_parseTopLevel(JsParser *p, JsNode *node);
+bool jsp_isLet(JsParser *p, const char *context);
+bool jsp_isAsyncFunction(JsParser *p);
+bool jsp_isUsingKeyword(JsParser *p, bool isAwaitUsing, bool isFor);
+bool jsp_isAwaitUsing(JsParser *p, bool isFor);
+bool jsp_isUsing(JsParser *p, bool isFor);
+JsNode *jsp_parseStatement(JsParser *p, const char *context, bool topLevel, JspSvVec *exports);
+JsNode *jsp_parseStatementRecovering(JsParser *p, const char *context, bool topLevel, JspSvVec *exports);
+JsNode *jsp_parseBreakContinueStatement(JsParser *p, JsNode *node, const char *keyword);
+JsNode *jsp_parseDebuggerStatement(JsParser *p, JsNode *node);
+JsNode *jsp_parseDoStatement(JsParser *p, JsNode *node);
+JsNode *jsp_parseForStatement(JsParser *p, JsNode *node);
+JsNode *jsp_parseForAfterInit(JsParser *p, JsNode *node, JsNode *init, int awaitAt);
+JsNode *jsp_parseFunctionStatement(JsParser *p, JsNode *node, bool isAsync, bool declarationPosition);
+JsNode *jsp_parseIfStatement(JsParser *p, JsNode *node);
+JsNode *jsp_parseReturnStatement(JsParser *p, JsNode *node);
+JsNode *jsp_parseSwitchStatement(JsParser *p, JsNode *node);
+JsNode *jsp_parseThrowStatement(JsParser *p, JsNode *node);
+JsNode *jsp_parseCatchClauseParam(JsParser *p);
+JsNode *jsp_parseTryStatement(JsParser *p, JsNode *node);
+JsNode *jsp_parseVarStatement(JsParser *p, JsNode *node, StrView kind, bool allowMissingInitializer);
+JsNode *jsp_parseWhileStatement(JsParser *p, JsNode *node);
+JsNode *jsp_parseWithStatement(JsParser *p, JsNode *node);
+JsNode *jsp_parseEmptyStatement(JsParser *p, JsNode *node);
+JsNode *jsp_parseLabeledStatement(JsParser *p, JsNode *node, StrView maybeName, JsNode *expr, const char *context);
+JsNode *jsp_parseExpressionStatement(JsParser *p, JsNode *node, JsNode *expr);
+JsNode *jsp_parseBlock(JsParser *p, bool createNewLexicalScope, JsNode *node, bool exitStrict);
+JsNode *jsp_parseFor(JsParser *p, JsNode *node, JsNode *init);
+JsNode *jsp_parseForIn(JsParser *p, JsNode *node, JsNode *init);
+JsNode *jsp_parseVar(JsParser *p, JsNode *node, bool isFor, StrView kind, bool allowMissingInitializer);
+void jsp_parseVarId(JsParser *p, JsNode *decl, StrView kind);
+JsNode *jsp_parseFunction(JsParser *p, JsNode *node, int statement, bool allowExpressionBody, bool isAsync,
+                          JspForInit forInit);
+void jsp_parseFunctionParams(JsParser *p, JsNode *node);
+JsNode *jsp_parseClass(JsParser *p, JsNode *node, int isStatement);
+JsNode *jsp_parseClassElement(JsParser *p, bool constructorAllowsSuper);
+bool jsp_isClassElementNameStart(JsParser *p);
+void jsp_parseClassElementName(JsParser *p, JsNode *element);
+JsNode *jsp_parseClassMethod(JsParser *p, JsNode *method, bool isGenerator, bool isAsync, bool allowsDirectSuper);
+JsNode *jsp_parseClassField(JsParser *p, JsNode *field);
+JsNode *jsp_parseClassStaticBlock(JsParser *p, JsNode *node);
+void jsp_parseClassId(JsParser *p, JsNode *node, int isStatement);
+void jsp_parseClassSuper(JsParser *p, JsNode *node);
+JspPrivateNameScope *jsp_enterClassBody(JsParser *p);
+void jsp_exitClassBody(JsParser *p);
+/** @brief Pops privateNameStack entries (freeing them) down to `depth`. */
+void jsp_truncatePrivateNames(JsParser *p, size_t depth);
+JsNode *jsp_parseExportAllDeclaration(JsParser *p, JsNode *node, JspSvVec *exports);
+JsNode *jsp_parseExport(JsParser *p, JsNode *node, JspSvVec *exports);
+JsNode *jsp_parseExportDeclaration(JsParser *p, JsNode *node);
+JsNode *jsp_parseExportDefaultDeclaration(JsParser *p);
+void jsp_checkExport(JsParser *p, JspSvVec *exports, StrView name, int pos);
+void jsp_checkExportNode(JsParser *p, JspSvVec *exports, JsNode *name, int pos);
+void jsp_checkPatternExport(JsParser *p, JspSvVec *exports, JsNode *pat);
+void jsp_checkVariableExport(JsParser *p, JspSvVec *exports, const JsNodeList *decls);
+bool jsp_shouldParseExportStatement(JsParser *p);
+JsNode *jsp_parseExportSpecifier(JsParser *p, JspSvVec *exports);
+JsNodeList jsp_parseExportSpecifiers(JsParser *p, JspSvVec *exports);
+JsNode *jsp_parseImport(JsParser *p, JsNode *node);
+JsNode *jsp_parseImportSpecifier(JsParser *p);
+JsNode *jsp_parseImportDefaultSpecifier(JsParser *p);
+JsNode *jsp_parseImportNamespaceSpecifier(JsParser *p);
+JsNodeList jsp_parseImportSpecifiers(JsParser *p);
+JsNodeList jsp_parseWithClause(JsParser *p);
+JsNode *jsp_parseImportAttribute(JsParser *p);
+JsNode *jsp_parseModuleExportName(JsParser *p);
+void jsp_adaptDirectivePrologue(JsParser *p, const JsNodeList *statements);
+bool jsp_isDirectiveCandidate(JsParser *p, JsNode *statement);
+
+// ---- lval ----
+JsNode *jsp_toAssignable(JsParser *p, JsNode *node, bool isBinding, JspDestructuringErrors *r);
+void jsp_toAssignableList(JsParser *p, JsNode **items, size_t n, bool isBinding);
+JsNode *jsp_parseSpread(JsParser *p, JspDestructuringErrors *r);
+JsNode *jsp_parseRestBinding(JsParser *p);
+JsNode *jsp_parseBindingAtom(JsParser *p);
+JsNodeVec jsp_parseBindingList(JsParser *p, const JsTokenType *close, bool allowEmpty, bool allowTrailingComma,
+                               bool allowModifiers);
+JsNode *jsp_parseAssignableListItem(JsParser *p, bool allowModifiers);
+JsNode *jsp_parseBindingListItem(JsParser *p, JsNode *param);  // returns param
+JsNode *jsp_parseMaybeDefault(JsParser *p, int startPos, JsPos startLoc, JsNode *left);
+void jsp_checkLValSimple(JsParser *p, JsNode *expr, int bindingType, JspSvVec *checkClashes);
+void jsp_checkLValPattern(JsParser *p, JsNode *expr, int bindingType, JspSvVec *checkClashes);
+void jsp_checkLValInnerPattern(JsParser *p, JsNode *expr, int bindingType, JspSvVec *checkClashes);
+
+// ---- expressions ----
+void jsp_checkPropClash(JsParser *p, JsNode *prop, JspPropHash *propHash, JspDestructuringErrors *r);
+JsNode *jsp_parseExpression(JsParser *p, JspForInit forInit, JspDestructuringErrors *r);
+JsNode *jsp_parseMaybeAssign(JsParser *p, JspForInit forInit, JspDestructuringErrors *r, bool afterLeftParseParenItem);
+JsNode *jsp_parseMaybeConditional(JsParser *p, JspForInit forInit, JspDestructuringErrors *r);
+JsNode *jsp_parseExprOps(JsParser *p, JspForInit forInit, JspDestructuringErrors *r);
+JsNode *jsp_parseExprOp(JsParser *p, JsNode *left, int leftStartPos, JsPos leftStartLoc, int minPrec,
+                        JspForInit forInit);
+JsNode *jsp_buildBinary(JsParser *p, int startPos, JsPos startLoc, JsNode *left, JsNode *right, StrView op,
+                        bool logical);
+JsNode *jsp_parseMaybeUnary(JsParser *p, JspDestructuringErrors *r, bool sawUnary, bool incDec, JspForInit forInit);
+JsNode *jsp_parseExprSubscripts(JsParser *p, JspDestructuringErrors *r, JspForInit forInit);
+JsNode *jsp_parseSubscripts(JsParser *p, JsNode *base, int startPos, JsPos startLoc, bool noCalls,
+                            JspForInit forInit);
+bool jsp_shouldParseAsyncArrow(JsParser *p);
+JsNode *jsp_parseSubscriptAsyncArrow(JsParser *p, int startPos, JsPos startLoc, JsNodeVec *exprList,
+                                     JspForInit forInit);
+JsNode *jsp_parseSubscript(JsParser *p, JsNode *base, int startPos, JsPos startLoc, bool noCalls,
+                           bool maybeAsyncArrow, bool optionalChained, JspForInit forInit);
+JsNode *jsp_parseExprAtom(JsParser *p, JspDestructuringErrors *r, JspForInit forInit, bool forNew);
+JsNode *jsp_parseExprAtomBase(JsParser *p, JspDestructuringErrors *r, JspForInit forInit, bool forNew);
+JsNode *jsp_parseExprAtomDefault(JsParser *p);
+JsNode *jsp_parseExprImport(JsParser *p, bool forNew);
+JsNode *jsp_parseDynamicImport(JsParser *p, JsNode *node);
+JsNode *jsp_parseImportMeta(JsParser *p, JsNode *node);
+JsNode *jsp_parseLiteral(JsParser *p);
+JsNode *jsp_parseParenExpression(JsParser *p);
+bool jsp_shouldParseArrow(JsParser *p, JsNodeVec *exprList);
+JsNode *jsp_parseParenAndDistinguishExpression(JsParser *p, bool canBeArrow, JspForInit forInit);
+JsNode *jsp_parseParenItem(JsParser *p, JsNode *item);  // returns item
+JsNode *jsp_parseParenArrowList(JsParser *p, int startPos, JsPos startLoc, JsNodeVec *exprList, JspForInit forInit);
+JsNode *jsp_parseNew(JsParser *p);
+JsNode *jsp_parseTemplateElement(JsParser *p, bool isTagged);
+JsNode *jsp_parseTemplate(JsParser *p, bool isTagged);
+bool jsp_isAsyncProp(JsParser *p, JsNode *prop);
+JsNode *jsp_parseObj(JsParser *p, bool isPattern, JspDestructuringErrors *r);
+JsNode *jsp_parseProperty(JsParser *p, bool isPattern, JspDestructuringErrors *r);
+void jsp_parseGetterSetter(JsParser *p, JsNode *prop);
+void jsp_parsePropertyValue(JsParser *p, JsNode *prop, bool isPattern, bool isGenerator, bool isAsync, int startPos,
+                            JsPos startLoc, JspDestructuringErrors *r, bool containsEsc);
+JsNode *jsp_parsePropertyName(JsParser *p, JsNode *prop);
+void jsp_initFunction(JsParser *p, JsNode *node);
+JsNode *jsp_parseMethod(JsParser *p, bool isGenerator, bool isAsync, bool allowDirectSuper);
+JsNode *jsp_parseArrowExpression(JsParser *p, JsNode *node, JsNodeVec *params, bool isAsync, JspForInit forInit);
+void jsp_parseFunctionBody(JsParser *p, JsNode *node, bool isArrowFunction, bool isMethod, JspForInit forInit);
+bool jsp_isSimpleParamList(JsParser *p, const JsNodeList *params);
+void jsp_checkParams(JsParser *p, JsNode *node, bool allowDuplicates);
+JsNodeVec jsp_parseExprList(JsParser *p, const JsTokenType *close, bool allowTrailingComma, bool allowEmpty,
+                            JspDestructuringErrors *r);
+void jsp_checkUnreserved(JsParser *p, JsNode *ref);
+JsNode *jsp_parseIdent(JsParser *p, bool liberal);
+JsNode *jsp_parseIdentNode(JsParser *p);
+JsNode *jsp_parsePrivateIdent(JsParser *p);
+JsNode *jsp_parseYield(JsParser *p, JspForInit forInit);
+JsNode *jsp_parseAwait(JsParser *p, JspForInit forInit);
+
+// ---- errors (virtual ones: see JspVt) ----
+void jsp_raiseRecoverable(JsParser *p, int at, StrView message);
+void jsp_checkPatternErrors(JsParser *p, JspDestructuringErrors *r, bool isAssign);
+bool jsp_checkExpressionErrors(JsParser *p, JspDestructuringErrors *r, bool andThrow);
+void jsp_checkYieldAwaitInDefaultParams(JsParser *p);
+
+// ---- regexp (js_parse_regexp.c) ----
+// validateRegExpFlags + validateRegExpPattern
+void jsp_validateRegExpFlagsAndPattern(JsParser *p, int start, JspU16View pattern, JspU16View flags);
+
+// ---- recovery ----
+void jsp_takeSnapshot(JsParser *p, JspSnapshot *s);
+void jsp_restoreSnapshot(JsParser *p, const JspSnapshot *s);
+/** @brief Pops `s`'s copies off the snapshot stacks (the C++ Snapshot's destructor). */
+void jsp_releaseSnapshot(JsParser *p, const JspSnapshot *s);
+// After an error in a statement (or class member) that began at the
+// snapshot: skip to where parsing can resume.
+void jsp_resync(JsParser *p, const JspSnapshot *s, int errorPos, bool inClassBody, bool topLevel);
+
+// ---------------------------------------------------------------- JSX (js_parse_jsx.c)
+
+void jsxp_jsx_readToken(JsParser *p);
+/** @brief Appends jsx_readNewLine's text to `out`. */
+void jsxp_jsx_readNewLine(JsParser *p, bool normalizeCRLF, JspU16Buf *out);
+void jsxp_jsx_readString(JsParser *p, int quote);
+/** @brief Appends jsx_readEntity's text to `out`. */
+void jsxp_jsx_readEntity(JsParser *p, JspU16Buf *out);
+void jsxp_jsx_readWord(JsParser *p);
+JsNode *jsxp_jsx_parseIdentifier(JsParser *p);
+JsNode *jsxp_jsx_parseNamespacedName(JsParser *p);
+JsNode *jsxp_jsx_parseElementName(JsParser *p);  // NULL: acorn's ''
+JsNode *jsxp_jsx_parseAttributeValue(JsParser *p);
+JsNode *jsxp_jsx_parseEmptyExpression(JsParser *p);
+JsNode *jsxp_jsx_parseExpressionContainer(JsParser *p);
+JsNode *jsxp_jsx_parseAttribute(JsParser *p);
+JsNode *jsxp_jsx_parseOpeningElementAt(JsParser *p, int startPos, JsPos startLoc);
+JsNode *jsxp_jsx_parseClosingElementAt(JsParser *p, int startPos, JsPos startLoc);
+JsNode *jsxp_jsx_parseElementAt(JsParser *p, int startPos, JsPos startLoc);
+JsNode *jsxp_jsx_parseText(JsParser *p);
+JsNode *jsxp_jsx_parseElement(JsParser *p);
+JsNode *jsxp_parseExprAtom(JsParser *p, JspDestructuringErrors *r, JspForInit forInit, bool forNew);
+void jsxp_readToken(JsParser *p, int code);
+void jsxp_updateContext(JsParser *p, const JsTokenType *prevType);
+
+MEP_END_C_STRUCT_RETURNS
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif  // MEP_JS_PARSE_PARSER_H

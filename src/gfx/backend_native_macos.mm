@@ -57,6 +57,9 @@
 #include <sys/select.h>
 
 #include "gfx/backend_native.h"
+#include <memory>
+
+#include "gfx/backend_native_audio.h"
 #include "gfx/backend_native_internal.h"
 #include "gfx/gl_loader.h"
 #include "gfx/native_window_handle.h"
@@ -996,28 +999,51 @@ private:
     NativeContext *ctx_;
 };
 
-struct NativeBackendSet {
-    NativeContext context;
-    NativePlatformBackend platform{&context};
-    NativeInputBackend input{&context};
-    NativeAudioBackend audio;
-    // Same declaration-order requirement as the X11 backend's set.
-    NativeRenderer2DBackend renderer2d{&context};
-    NativeTextBackend text{&renderer2d};
-    NativeRenderer3DBackend renderer3d{&context};
+}  // namespace gfx
+
+struct GfxNativeBackendSet {
+    gfx::NativeContext context;
+    gfx::NativePlatformBackend platform{&context};
+    gfx::NativeInputBackend input{&context};
+    GfxAudioBackend *audio = gfx_native_audio_new();  // the set lives for the process
+    GfxNativeRenderer2D *renderer2d = gfx_native_renderer2d_new(reinterpret_cast<GfxNativeContext *>(&context), nullptr);
+    // Glyphs draw through the 2D renderer (see backend_native_renderer2d.c).
+    GfxTextBackend *text = gfx_native_text_new(renderer2d);
+    GfxNativeRenderer3D *renderer3d = gfx_native_renderer3d_new(reinterpret_cast<GfxNativeContext *>(&context), nullptr);
 };
 
-NativeBackendSet *CreateNativeBackendSet() { return new NativeBackendSet(); }
+extern "C" GfxNativeBackendSet *gfx_native_backend_set_new(void) { return new GfxNativeBackendSet(); }
 
-Backends ToBackends(NativeBackendSet *set) {
-    Backends b;
-    b.platform = &set->platform;
-    b.input = &set->input;
-    b.audio = &set->audio;
-    b.text = &set->text;
-    b.renderer2d = &set->renderer2d;
-    b.renderer3d = &set->renderer3d;
+extern "C" GfxBackends gfx_native_backend_set_backends(const GfxNativeBackendSet *set) {
+    GfxBackends b;
+    b.platform = gfx::ToC(const_cast<gfx::NativePlatformBackend *>(&set->platform));
+    b.input = gfx::ToC(const_cast<gfx::NativeInputBackend *>(&set->input));
+    b.audio = set->audio;
+    b.text = set->text;
+    b.renderer2d = &set->renderer2d->base;
+    b.renderer3d = &set->renderer3d->base;
     return b;
 }
 
+namespace gfx {
 }  // namespace gfx
+
+// The C context API (gfx/backend_native_internal.h) over this platform's
+// own NativeContext, for the renderers that are C (backend_native_
+// renderer2d.c draws through these). C++ shim (C_MIGRATION_PLAN.md):
+// goes when this file is C.
+extern "C" {
+void gfx_native_context_framebuffer_size(GfxNativeContext *c, int *w, int *h) {
+    gfx::NativeContextFramebufferSize(reinterpret_cast<gfx::NativeContext *>(c), w, h);
+}
+void gfx_native_context_swap_buffers(GfxNativeContext *c) {
+    gfx::NativeContextSwapBuffers(reinterpret_cast<gfx::NativeContext *>(c));
+}
+void gfx_native_context_flush_2d(GfxNativeContext *c) { gfx::NativeContextFlush2D(reinterpret_cast<gfx::NativeContext *>(c)); }
+void gfx_native_context_set_flush_2d(GfxNativeContext *c, void (*fn)(void *user), void *user, void (*free_user)(void *user)) {
+    std::shared_ptr<void> hold(user, [free_user](void *u) {
+        if (free_user) free_user(u);
+    });
+    gfx::NativeContextSetFlush2D(reinterpret_cast<gfx::NativeContext *>(c), [fn, hold] { fn(hold.get()); });
+}
+}

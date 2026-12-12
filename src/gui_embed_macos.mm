@@ -894,8 +894,6 @@ std::unique_ptr<EmbeddedWindow> MacBackend::AdoptWhere(const std::function<bool(
     return nullptr;
 }
 
-}  // namespace
-
 std::unique_ptr<Backend> CreateMacOSBackend(void *native_window_handle, std::string *why) {
     const auto *handle = static_cast<const gfx::NativeWindowHandle *>(native_window_handle);
     NSWindow *host = handle ? (__bridge NSWindow *)handle->display : nil;
@@ -906,6 +904,21 @@ std::unique_ptr<Backend> CreateMacOSBackend(void *native_window_handle, std::str
     return std::make_unique<MacBackend>(host);
 }
 
+}  // namespace
+
 }  // namespace mep::gui_embed
+
+// gui_embed.h's C entry point: the C++ backend above, in an ops table
+// (gui_embed_cxx.cpp's ToC). Still Objective-C++ on the header's C++ shim
+// -- C_MIGRATION_PLAN.md: not converted to C yet (no macOS toolchain here).
+GuiEmbedBackend *gui_embed_create_macos_backend(void *native_window_handle, Str *why) {
+    std::string w;
+    std::unique_ptr<mep::gui_embed::Backend> be = mep::gui_embed::CreateMacOSBackend(native_window_handle, &w);
+    if (!be) {
+        if (why) str_set(why, sv_make(w.data(), w.size()));
+        return nullptr;
+    }
+    return mep::gui_embed::ToC(std::move(be));
+}
 
 #endif  // MEP_GUI_EMBED_MACOS

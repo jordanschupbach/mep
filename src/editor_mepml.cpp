@@ -4243,7 +4243,7 @@ std::vector<std::string> ScreenText(const VTerm &vt) {
         for (int c = 0; c < vt.Cols(); ++c) {
             const VTermCell &cell = vt.At(r, c);
             if (cell.width == 0) continue;
-            line += cell.ch.empty() ? std::string(" ") : cell.ch;
+            line += cell.ch[0] ? cell.ch : " ";
         }
         while (!line.empty() && line.back() == ' ') line.pop_back();
         screen.push_back(line);

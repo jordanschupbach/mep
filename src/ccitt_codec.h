@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MEP_CCITT_CODEC_H
+#define MEP_CCITT_CODEC_H
 
 // mep's own in-house CCITT Group 3/4 fax decoder -- the codec behind
 // PDF's own CCITTFaxDecode filter (spec 7.4.6), which
@@ -15,7 +16,7 @@
 // T.6 (Group 4, pure two-dimensional) -- i.e. every value PDF's own
 // `/K` parameter selects between. Deliberately dependency-free, same
 // as deflate.h/jpeg_codec.h/png_codec.h, and takes/returns plain
-// std::string buffers so pdf_filters.cpp can drop it straight into
+// byte buffers so pdf_filters.cpp can drop it straight into
 // DecodeStream's own filter chain.
 //
 // Does NOT implement: uncompressed mode (T.4 Annex / the `0000001111`
@@ -26,28 +27,35 @@
 // skip what you can't" convention rather than failing a whole page
 // over one bad figure.
 
-#include <cstddef>
-#include <string>
+#include <stdbool.h>
+#include <stddef.h>
 
-namespace ccitt {
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // The subset of PDF's own CCITTFaxDecode /DecodeParms this decoder
 // needs (spec 7.4.6, Table 11). Defaults match the spec's own.
-struct Params {
+typedef struct CcittParams {
     // < 0: pure two-dimensional (Group 4, T.6).
     //   0: pure one-dimensional (Group 3, T.4 Modified Huffman).
     // > 0: mixed -- each line carries a tag bit after its EOL saying
     //      whether it is coded one- or two-dimensionally.
-    int k = 0;
-    int columns = 1728;
+    int k;
+    int columns;
     // Expected row count. 0 means "not stated": decode until the data
     // runs out. A stated value also bounds a damaged stream.
-    int rows = 0;
+    int rows;
     // false (the spec's default): 0 bits are black in the decoded data.
-    bool black_is_1 = false;
+    bool black_is_1;
     // Each row's encoding begins on a byte boundary.
-    bool byte_align = false;
-};
+    bool byte_align;
+} CcittParams;
+
+/** @brief The spec's defaults: k 0, columns 1728, rows 0 (unstated), black_is_1 and byte_align false. */
+#define CCITT_PARAMS_INIT {0, 1728, 0, false, false}
 
 // Decodes `raw` into packed 1-bit-per-pixel samples, MSB first, with
 // every row starting on a byte boundary ((columns + 7) / 8 bytes per
@@ -56,13 +64,40 @@ struct Params {
 // pdf_content.cpp's own UnpackSamples.
 //
 // `*out_rows` receives the number of rows actually decoded. When
-// `p.rows` was stated, `*out` is always that many rows tall (any row
+// `p->rows` was stated, `*out` is always that many rows tall (any row
 // the data didn't reach is left white), so the caller's own
 // /Width x /Height expectation always holds.
 //
 // Returns false only when nothing at all could be decoded (no columns,
 // or not one readable row); a stream that dies partway through still
 // returns true with the rows it managed.
-bool Decode(const std::string &raw, const Params &p, std::string *out, int *out_rows);
+bool ccitt_decode(StrView raw, const CcittParams *p, Str *out, int *out_rows);
 
+#ifdef __cplusplus
+}
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+#include <cstddef>
+#include <string>
+
+#include "base/cxx_shim.h"
+
+namespace ccitt {
+struct Params {
+    int k = 0;
+    int columns = 1728;
+    int rows = 0;
+    bool black_is_1 = false;
+    bool byte_align = false;
+};
+inline bool Decode(const std::string &raw, const Params &p, std::string *out, int *out_rows) {
+    const CcittParams c = {p.k, p.columns, p.rows, p.black_is_1, p.byte_align};
+    Str s = STR_INIT;
+    const bool ok = ccitt_decode(mepc::sv(raw), &c, &s, out_rows);
+    *out = mepc::take_std(s);
+    return ok;
+}
 }  // namespace ccitt
+#endif
+
+#endif  // MEP_CCITT_CODEC_H

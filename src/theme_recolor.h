@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MEP_THEME_RECOLOR_H
+#define MEP_THEME_RECOLOR_H
 
 // Recolouring a rendered page (or image) onto the editor's own two
 // colours -- the "night mode" a PDF pane applies when
@@ -29,32 +30,11 @@
 // colours are interpolated in linear light, and the result is re-encoded
 // to sRGB.
 
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <cstddef>
+#include <stddef.h>
 
-namespace theme {
-
-// sRGB transfer function and its inverse (IEC 61966-2-1).
-inline const std::array<float, 256> &SrgbToLinearTable() {
-    static const std::array<float, 256> table = [] {
-        std::array<float, 256> t{};
-        for (int i = 0; i < 256; ++i) {
-            const double c = static_cast<double>(i) / 255.0;
-            t[static_cast<size_t>(i)] =
-                static_cast<float>(c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4));
-        }
-        return t;
-    }();
-    return table;
-}
-
-inline unsigned char LinearToSrgbByte(float lin) {
-    const double c = std::clamp(static_cast<double>(lin), 0.0, 1.0);
-    const double enc = c <= 0.0031308 ? c * 12.92 : 1.055 * std::pow(c, 1.0 / 2.4) - 0.055;
-    return static_cast<unsigned char>(std::lround(enc * 255.0));
-}
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // Ramp resolution, deliberately far finer than the 8 bits of the pixels
 // it maps: the quantization happens in *linear* light while the output
@@ -62,28 +42,14 @@ inline unsigned char LinearToSrgbByte(float lin) {
 // one step of a 256-entry linear ramp is about 13 output levels there.
 // At 256 entries property (1) above failed by up to 6 levels in the
 // shadows. 4096 makes it exact for all 256 greys, for 12KB of tables.
-constexpr int kRampSize = 4096;
-
-// How dark a pixel is, in linear light, as a ramp index: 0 = the page's
-// own paper, kRampSize-1 = fully inked.
-//
-// Rec.709's coefficients, which are the ones defined for linear-light
-// luminance. (Rec.601's 0.299/0.587/0.114 are a luma of gamma-encoded
-// values -- a different quantity, which this used as though it were this
-// one.)
-inline int CoverageIndex(unsigned char r, unsigned char g, unsigned char b) {
-    const std::array<float, 256> &lut = SrgbToLinearTable();
-    const float lin = 0.2126f * lut[r] + 0.7152f * lut[g] + 0.0722f * lut[b];
-    const int idx = static_cast<int>(std::lround((1.0f - lin) * (kRampSize - 1)));
-    return std::clamp(idx, 0, kRampSize - 1);
-}
+#define THEME_RAMP_SIZE 4096
 
 // The whole coverage-to-colour mapping for one (fg, bg) pair, built once
 // per image rather than per pixel: a page raster can be 16 megapixels at
 // the scales rendered_scale now reaches, so the per-pixel work has to
 // stay a few table lookups rather than a few pow() calls.
-struct Ramp {
-    std::array<unsigned char, kRampSize> r{}, g{}, b{};
+typedef struct ThemeRamp {
+    unsigned char r[THEME_RAMP_SIZE], g[THEME_RAMP_SIZE], b[THEME_RAMP_SIZE];
     // Fast path for a grey pixel, as one 256-entry table of RGB triples.
     //
     // Worth having because a rendered page is essentially all grey:
@@ -101,56 +67,67 @@ struct Ramp {
     // Accepted: +1.5 ms/Mpx is ~3ms for a page at the normal reading
     // scale, it happens once per page per upload rather than per frame,
     // and it buys back the 31.7% ink error described above.
-    std::array<unsigned char, 256 * 3> grey{};
+    unsigned char grey[256 * 3];
+} ThemeRamp;
 
-    // `fg` is the colour fully-inked pixels become, `bg` the colour the
-    // page's own paper becomes.
-    static Ramp Make(unsigned char fr8, unsigned char fg8, unsigned char fb8, unsigned char br8, unsigned char bg8,
-                     unsigned char bb8) {
-        const std::array<float, 256> &lut = SrgbToLinearTable();
-        Ramp ramp;
-        const float fr = lut[fr8], fg = lut[fg8], fb = lut[fb8];
-        const float br = lut[br8], bg = lut[bg8], bb = lut[bb8];
-        for (int i = 0; i < kRampSize; ++i) {
-            const float a = static_cast<float>(i) / static_cast<float>(kRampSize - 1);
-            const size_t k = static_cast<size_t>(i);
-            ramp.r[k] = LinearToSrgbByte(br + (fr - br) * a);
-            ramp.g[k] = LinearToSrgbByte(bg + (fg - bg) * a);
-            ramp.b[k] = LinearToSrgbByte(bb + (fb - bb) * a);
-        }
-        for (int v = 0; v < 256; ++v) {
-            const size_t k = static_cast<size_t>(CoverageIndex(static_cast<unsigned char>(v),
-                                                               static_cast<unsigned char>(v),
-                                                               static_cast<unsigned char>(v)));
-            ramp.grey[static_cast<size_t>(v) * 3 + 0] = ramp.r[k];
-            ramp.grey[static_cast<size_t>(v) * 3 + 1] = ramp.g[k];
-            ramp.grey[static_cast<size_t>(v) * 3 + 2] = ramp.b[k];
-        }
-        return ramp;
-    }
+/** @brief The sRGB transfer function's inverse, as a 256-entry table (IEC 61966-2-1). */
+const float *theme_srgb_to_linear_table(void);
+/** @brief A linear-light value in [0,1] re-encoded to an sRGB byte. */
+unsigned char theme_linear_to_srgb_byte(float lin);
+// How dark a pixel is, in linear light, as a ramp index: 0 = the page's
+// own paper, kRampSize-1 = fully inked.
+//
+// Rec.709's coefficients, which are the ones defined for linear-light
+// luminance. (Rec.601's 0.299/0.587/0.114 are a luma of gamma-encoded
+// values -- a different quantity, which this used as though it were this
+// one.)
+int theme_coverage_index(unsigned char r, unsigned char g, unsigned char b);
+/** @brief Builds the ramp: `fg` is the colour fully-inked pixels become, `bg` the colour the page's own paper becomes. */
+void theme_ramp_make(ThemeRamp *ramp, unsigned char fr, unsigned char fg, unsigned char fb, unsigned char br,
+                     unsigned char bg, unsigned char bb);
+/** @brief One pixel's recoloured RGB, taking the grey path when it can (on a page of text, nearly always). */
+void theme_ramp_apply(const ThemeRamp *ramp, const unsigned char *src, unsigned char *dst);
+/** @brief Recolours `count` RGBA pixels from `src` into `dst`, alpha carried through unchanged. */
+void theme_ramp_apply_rgba(const ThemeRamp *ramp, const unsigned char *src, unsigned char *dst, size_t count);
+/**
+ * @brief Relative luminance of an already-encoded colour, in linear light --
+ * exposed for the tests, which measure "how heavy does this look".
+ */
+float theme_relative_luminance(unsigned char r, unsigned char g, unsigned char b);
 
-    // One pixel's recoloured RGB. Takes the grey path when it can, which
-    // on a page of text is nearly always.
-    void Apply(const unsigned char *src, unsigned char *dst) const {
-        if (src[0] == src[1] && src[1] == src[2]) {
-            const unsigned char *e = &grey[static_cast<size_t>(src[0]) * 3];
-            dst[0] = e[0];
-            dst[1] = e[1];
-            dst[2] = e[2];
-            return;
-        }
-        const size_t k = static_cast<size_t>(CoverageIndex(src[0], src[1], src[2]));
-        dst[0] = r[k];
-        dst[1] = g[k];
-        dst[2] = b[k];
-    }
-};
-
-// Relative luminance of an already-encoded colour, in linear light --
-// exposed for the tests, which measure "how heavy does this look".
-inline float RelativeLuminance(unsigned char r, unsigned char g, unsigned char b) {
-    const std::array<float, 256> &lut = SrgbToLinearTable();
-    return 0.2126f * lut[r] + 0.7152f * lut[g] + 0.0722f * lut[b];
+#ifdef __cplusplus
 }
 
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+#include <algorithm>
+#include <array>
+
+namespace theme {
+constexpr int kRampSize = THEME_RAMP_SIZE;
+inline const std::array<float, 256> &SrgbToLinearTable() {
+    static const std::array<float, 256> table = [] {
+        std::array<float, 256> t{};
+        const float *c = theme_srgb_to_linear_table();
+        std::copy(c, c + 256, t.begin());
+        return t;
+    }();
+    return table;
+}
+inline unsigned char LinearToSrgbByte(float lin) { return theme_linear_to_srgb_byte(lin); }
+inline int CoverageIndex(unsigned char r, unsigned char g, unsigned char b) { return theme_coverage_index(r, g, b); }
+struct Ramp : ThemeRamp {
+    static Ramp Make(unsigned char fr, unsigned char fg, unsigned char fb, unsigned char br, unsigned char bg,
+                     unsigned char bb) {
+        Ramp ramp;
+        theme_ramp_make(&ramp, fr, fg, fb, br, bg, bb);
+        return ramp;
+    }
+    void Apply(const unsigned char *src, unsigned char *dst) const { theme_ramp_apply(this, src, dst); }
+};
+inline float RelativeLuminance(unsigned char r, unsigned char g, unsigned char b) {
+    return theme_relative_luminance(r, g, b);
+}
 }  // namespace theme
+#endif
+
+#endif  // MEP_THEME_RECOLOR_H

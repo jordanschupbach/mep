@@ -85,7 +85,7 @@ void Selection(const Editor &ed, int first, int last, const std::string &text, c
 int main() {
     auto backends = gfx::ToBackends(gfx::CreateNativeBackendSet());
     Keyboard keyboard;
-    backends.input = &keyboard;
+    backends.input = gfx::ToC(&keyboard);
     gfx::SetBackends(backends);
     const std::string scratch = (std::filesystem::temp_directory_path() / "mep-text-object-test").string();
     std::filesystem::create_directories(scratch);

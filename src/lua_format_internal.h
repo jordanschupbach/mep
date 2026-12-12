@@ -1,463 +1,244 @@
-#pragma once
+#ifndef MEP_LUA_FORMAT_INTERNAL_H
+#define MEP_LUA_FORMAT_INTERNAL_H
 
 // Internals shared by the Lua formatter's translation units
-// (lua_format.cpp: statements, blocks, assignments, trivia; lua_format_expr.cpp:
+// (lua_format.c: statements, blocks, assignments, trivia; lua_format_expr.c:
 // expressions, calls, functions, tables). The layout rules follow StyLua
 // 2.3.1's formatters module; names mirror its functions so the two can be
 // read side by side.
+//
+// Nodes are immutable and shared (lua_format_cst.h); every formatter
+// returns a new node built in the format call's arena. The C++ original's
+// templates over node types are functions taking an LfNodeKind.
 
-#include <cstddef>
-#include <limits>
-#include <optional>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
+#include <stdbool.h>
+#include <stddef.h>
 
 #include "lua_format_cst.h"
 #include "lua_format_walk.h"
 
-namespace luafmt::detail {
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-using namespace cst;  // NOLINT
+typedef struct LfConfig {
+    size_t column_width;
+    size_t indent_width;
+    bool tabs;
+} LfConfig;
 
-struct Config {
-    size_t column_width = 120;
-    size_t indent_width = 4;
-    bool tabs = true;
-};
+/** @brief One format call's arena, work budget and scratch buffer (lua_format.c). */
+typedef struct LfState LfState;
 
-struct Ctx {
-    Config cfg;
-    bool formatting_disabled = false;
-};
+typedef struct LfCtx {
+    LfConfig cfg;
+    bool formatting_disabled;
+    LfState *st;
+} LfCtx;
+
+Arena *lf_arena(const LfCtx *ctx);
 
 // StyLua's tactics re-format sub-expressions to compare layouts, which goes
 // exponential on pathological nesting (f(f(f(...))) hundreds deep). Every
 // formatting step spends from a budget proportional to the input's size; an
-// exhausted budget abandons the format (the input comes back unchanged).
-struct WorkExhausted {};
-void SpendWork();
+// exhausted budget abandons the format (the input comes back unchanged):
+// lf_spend_work longjmps out of the whole format.
+void lf_spend_work(const LfCtx *ctx);
 
-struct Indent {
-    size_t width = 4;
-    size_t block = 0;
-    size_t additional = 0;
-    size_t IndentWidth() const { return (block + additional) * width; }
-};
+typedef struct LfIndent {
+    size_t width;
+    size_t block;
+    size_t additional;
+} LfIndent;
 
-std::vector<std::string_view> Lines(std::string_view s);
+typedef struct LfShape {
+    LfIndent indent;
+    size_t offset;
+    size_t column_width;
+    bool simple_heuristics;
+} LfShape;
 
-struct Shape {
-    Indent indent;
-    size_t offset = 0;
-    size_t column_width = 120;
-    bool simple_heuristics = false;
+/** @brief Lines(s): the count and the first / last line lengths (a line's `\r` before `\n` dropped). */
+typedef struct LfLines {
+    size_t count;
+    size_t first_len;
+    size_t last_len;
+} LfLines;
+LfLines lf_lines(StrView s);
 
-    static Shape New(const Ctx &ctx) {
-        Shape s;
-        s.indent.width = ctx.cfg.indent_width;
-        s.column_width = ctx.cfg.column_width;
-        return s;
-    }
-    Shape WithInfiniteWidth() const {
-        Shape s = *this;
-        s.column_width = std::numeric_limits<size_t>::max();
-        return s;
-    }
-    Shape WithIndent(Indent i) const {
-        Shape s = *this;
-        s.indent = i;
-        return s;
-    }
-    Shape IncrementBlockIndent() const {
-        Shape s = *this;
-        s.indent.block++;
-        return s;
-    }
-    Shape IncrementAdditionalIndent() const {
-        Shape s = *this;
-        s.indent.additional++;
-        return s;
-    }
-    Shape AddIndentLevel(size_t n) const {
-        Shape s = *this;
-        s.indent.additional += n;
-        return s;
-    }
-    Shape WithAdditionalIndent(size_t n) const {
-        Shape s = *this;
-        s.indent.additional = n;
-        return s;
-    }
-    size_t UsedWidth() const { return indent.IndentWidth() + offset; }
-    bool OverBudget() const { return UsedWidth() > column_width; }
-    Shape Add(size_t w) const {
-        Shape s = *this;
-        s.offset += w;
-        return s;
-    }
-    Shape operator+(size_t w) const { return Add(w); }
-    Shape WithSimpleHeuristics() const {
-        Shape s = *this;
-        s.simple_heuristics = true;
-        return s;
-    }
-    Shape Reset() const {
-        Shape s = *this;
-        s.offset = 0;
-        return s;
-    }
-    Shape TakeFirstLine(std::string_view str) const {
-        const auto ls = Lines(str);
-        return Add(ls.empty() ? 0 : ls.front().size());
-    }
-    Shape TakeLastLine(std::string_view str) const {
-        const auto ls = Lines(str);
-        if (ls.empty()) return Add(0);
-        if (ls.size() > 1) return Reset().Add(ls.back().size());
-        return Add(ls.back().size());
-    }
-};
+LfShape shape_new(const LfCtx *ctx);
+LfShape shape_infinite(LfShape s);
+LfShape shape_with_indent(LfShape s, LfIndent i);
+LfShape shape_inc_block(LfShape s);
+LfShape shape_inc_additional(LfShape s);
+LfShape shape_add_indent_level(LfShape s, size_t n);
+LfShape shape_with_additional(LfShape s, size_t n);
+size_t shape_used(LfShape s);
+bool shape_over(LfShape s);
+LfShape shape_add(LfShape s, size_t w);
+LfShape shape_simple(LfShape s);
+LfShape shape_reset(LfShape s);
+LfShape shape_take_first(LfShape s, LfLines l);
+LfShape shape_take_last(LfShape s, LfLines l);
+
+// ---- printing (into the format call's scratch buffer) -----------------------
+
+/** @brief Print(node) with the first token's leading / last token's trailing trivia left out when asked. */
+size_t lf_len(LfNodeKind kind, const void *node, bool strip_lead, bool strip_trail);
+/** @brief Lines(Print(...)) of the same. */
+LfLines lf_node_lines(const LfCtx *ctx, LfNodeKind kind, const void *node, bool strip_lead, bool strip_trail);
+/** @brief The printed text in the scratch buffer: valid until the next print. */
+StrView lf_scratch_print(const LfCtx *ctx, LfNodeKind kind, const void *node, bool strip_lead, bool strip_trail);
+
+// ---- token arrays -----------------------------------------------------------------
+
+typedef struct LfTokBuf {
+    LfToken *items;
+    size_t len;
+    size_t cap;
+} LfTokBuf;
+
+void tb_push(const LfCtx *ctx, LfTokBuf *b, LfToken t);
+void tb_append(const LfCtx *ctx, LfTokBuf *b, LfTokens v);
+LfTokens tb_done(LfTokBuf *b);
+/** @brief A fresh copy of `v` with `t` appended (the array is never written in place). */
+void toks_push(const LfCtx *ctx, LfTokens *v, LfToken t);
+void toks_append(const LfCtx *ctx, LfTokens *v, LfTokens more);
+LfTokens toks1(const LfCtx *ctx, LfToken t);
+LfTokens toks2(const LfCtx *ctx, LfToken a, LfToken b);
+extern const LfTokens kNoToks;
+
+/** @brief A shallow arena copy of a node. */
+void *lf_clone(const LfCtx *ctx, LfNodeKind kind, const void *node);
+void *lf_new(const LfCtx *ctx, size_t size);
+void list_push(const LfCtx *ctx, LfList *l, const void *v, const LfTokenRef *punct);
 
 // ---- trivia updates -----------------------------------------------------------
 
-inline const std::optional<size_t> kHang1{size_t{1}};
+typedef enum LfFTMode { LF_FT_APPEND, LF_FT_REPLACE, LF_FT_NO_CHANGE } LfFTMode;
+typedef struct LfFT {
+    LfFTMode mode;
+    LfTokens v;
+} LfFT;
+LfFT ft_append(LfTokens t);
+LfFT ft_replace(LfTokens t);
+LfFT ft_no_change(void);
+void apply_ft(const LfCtx *ctx, LfTokens *dst, LfFT ft);
 
-enum class FTMode { Append, Replace, NoChange };
-struct FT {
-    FTMode mode = FTMode::NoChange;
-    std::vector<Token> v;
-    static FT Append(std::vector<Token> t) { return FT{FTMode::Append, std::move(t)}; }
-    static FT Replace(std::vector<Token> t) { return FT{FTMode::Replace, std::move(t)}; }
-    static FT NoChange() { return FT{}; }
-};
+const void *upd_lead(const LfCtx *ctx, LfNodeKind kind, const void *n, LfFT ft);
+const void *upd_trail(const LfCtx *ctx, LfNodeKind kind, const void *n, LfFT ft);
+const void *upd_trivia(const LfCtx *ctx, LfNodeKind kind, const void *n, LfFT lead, LfFT trail);
+LfTokens lead_trivia(LfNodeKind kind, const void *n);
+LfTokens trail_trivia(LfNodeKind kind, const void *n);
 
-inline void ApplyFT(std::vector<Token> &dst, const FT &ft) {
-    if (ft.mode == FTMode::Append) {
-        dst.insert(dst.end(), ft.v.begin(), ft.v.end());
-    } else if (ft.mode == FTMode::Replace) {
-        dst = ft.v;
-    }
-}
+typedef enum LfCS { LF_CS_SINGLE, LF_CS_MULTILINE, LF_CS_ALL } LfCS;
 
-template <class T>
-T UpdLead(const T &n, const FT &ft) {
-    T c = n;
-    if (TokenRef *t = FirstTok(c)) ApplyFT(t->leading, ft);
-    return c;
-}
-template <class T>
-T UpdTrail(const T &n, const FT &ft) {
-    T c = n;
-    if (TokenRef *t = LastTok(c)) ApplyFT(t->trailing, ft);
-    return c;
-}
-template <class T>
-T UpdTrivia(const T &n, const FT &lead, const FT &trail) {
-    T c = n;
-    if (TokenRef *t = FirstTok(c)) ApplyFT(t->leading, lead);
-    if (TokenRef *t = LastTok(c)) ApplyFT(t->trailing, trail);
-    return c;
-}
-template <class T>
-std::vector<Token> LeadTrivia(const T &n) {
-    TokenRef *t = FirstTok(const_cast<T &>(n));
-    return t ? t->leading : std::vector<Token>{};
-}
-template <class T>
-std::vector<Token> TrailTrivia(const T &n) {
-    TokenRef *t = LastTok(const_cast<T &>(n));
-    return t ? t->trailing : std::vector<Token>{};
-}
+bool is_comment_search(const LfToken *t, LfCS s);
+bool any_comment(LfTokens v, LfCS s);
+bool trivia_is_newline(const LfToken *t);
+bool trivia_is_whitespace(const LfToken *t);
+bool has_leading_comments(LfNodeKind kind, const void *n, LfCS s);
+bool has_trailing_comments(LfNodeKind kind, const void *n, LfCS s);
+LfTokens leading_comments(const LfCtx *ctx, LfNodeKind kind, const void *n);
+LfToken lf_spaces(const LfCtx *ctx, size_t n);
+LfTokens trailing_comments_search(const LfCtx *ctx, LfNodeKind kind, const void *n, LfCS s);
+LfTokens trailing_comments(const LfCtx *ctx, LfNodeKind kind, const void *n);
+/** @brief TakeLeadingComments: the node without leading trivia; its comments in *comments. */
+const void *take_leading_comments(const LfCtx *ctx, LfNodeKind kind, const void *n, LfTokens *comments);
+const void *take_trailing_comments(const LfCtx *ctx, LfNodeKind kind, const void *n, LfTokens *comments);
+const void *take_trailing_trivia(const LfCtx *ctx, LfNodeKind kind, const void *n, LfTokens *trivia);
 
-template <class T>
-T StripTrivia(const T &n) {
-    return UpdTrivia(n, FT::Replace({}), FT::Replace({}));
-}
-template <class T>
-T StripLead(const T &n) {
-    return UpdLead(n, FT::Replace({}));
-}
-template <class T>
-T StripTrail(const T &n) {
-    return UpdTrail(n, FT::Replace({}));
-}
+bool token_contains_comments(const LfTokenRef *t);
+bool contains_comments(LfNodeKind kind, const void *n);
+/** @brief HasInlineComments: false for a token or Var, the expression rule otherwise. */
+bool has_inline_comments(LfNodeKind kind, const void *n);
+bool expr_has_inline_comments(const LfExpr *e);
+bool punctuated_inline_comments(const LfCtx *ctx, const LfList *p, LfNodeKind elem, bool include_leading);
+bool spans_multiple_lines(const LfCtx *ctx, LfNodeKind kind, const void *n);
 
-enum class CS { Single, Multiline, All };
+typedef struct LfRange {
+    size_t first;
+    size_t second;
+} LfRange;
+LfRange lf_range(LfNodeKind kind, const void *n);
 
-inline bool IsCommentSearch(const Token &t, CS s) {
-    switch (s) {
-    case CS::Single:
-        return t.type == TT::SingleLineComment;
-    case CS::Multiline:
-        return t.type == TT::MultiLineComment;
-    case CS::All:
-        return t.IsComment();
-    }
-    return false;
-}
-inline bool AnyComment(const std::vector<Token> &v, CS s) {
-    for (const auto &t : v)
-        if (IsCommentSearch(t, s)) return true;
-    return false;
-}
-inline bool TriviaIsNewline(const Token &t) {
-    return t.type == TT::Whitespace && t.text.find('\n') != std::string::npos;
-}
-inline bool TriviaIsWhitespace(const Token &t) { return t.type == TT::Whitespace; }
-
-template <class T>
-bool HasLeadingComments(const T &n, CS s) {
-    return AnyComment(LeadTrivia(n), s);
-}
-template <class T>
-bool HasTrailingComments(const T &n, CS s) {
-    return AnyComment(TrailTrivia(n), s);
-}
-template <class T>
-std::vector<Token> LeadingComments(const T &n) {
-    std::vector<Token> out;
-    for (auto &t : LeadTrivia(n))
-        if (t.IsComment()) out.push_back(t);
-    return out;
-}
-Token Spaces(size_t n);
-template <class T>
-std::vector<Token> TrailingCommentsSearch(const T &n, CS s) {
-    std::vector<Token> out;
-    for (auto &t : TrailTrivia(n))
-        if (IsCommentSearch(t, s)) {
-            out.push_back(Spaces(1));
-            out.push_back(t);
-        }
-    return out;
-}
-template <class T>
-std::vector<Token> TrailingComments(const T &n) {
-    return TrailingCommentsSearch(n, CS::All);
-}
-template <class T>
-std::pair<T, std::vector<Token>> TakeLeadingComments(const T &n) {
-    return {UpdLead(n, FT::Replace({})), LeadingComments(n)};
-}
-template <class T>
-std::pair<T, std::vector<Token>> TakeTrailingComments(const T &n) {
-    return {UpdTrail(n, FT::Replace({})), TrailingComments(n)};
-}
-template <class T>
-std::pair<T, std::vector<Token>> TakeTrailingTrivia(const T &n) {
-    return {UpdTrail(n, FT::Replace({})), TrailTrivia(n)};
-}
-
-inline bool TokenContainsComments(const TokenRef &t) {
-    return AnyComment(t.leading, CS::All) || AnyComment(t.trailing, CS::All);
-}
-template <class T>
-bool ContainsComments(const T &n) {
-    auto f = [](const TokenRef &t) { return TokenContainsComments(t); };
-    return Walk(n, f, true);
-}
-
-inline bool HasInlineComments(const TokenRef &) { return false; }
-inline bool HasInlineComments(const Var &) { return false; }
-bool HasInlineComments(const Expr &e);
-
-template <class T>
-bool PunctuatedInlineComments(const Punctuated<T> &p, bool include_leading) {
-    for (size_t i = 0; i < p.pairs.size(); i++) {
-        const auto &pr = p.pairs[i];
-        if (i + 1 < p.pairs.size() && !TrailingComments(pr.value).empty()) return true;
-        if ((pr.punct && TokenContainsComments(*pr.punct)) || (include_leading && !LeadingComments(pr.value).empty()) ||
-            HasInlineComments(pr.value))
-            return true;
-    }
-    return false;
-}
-
-template <class T>
-bool SpansMultipleLines(const T &n) {
-    return Lines(Print(n)).size() > 1;
-}
-inline bool SpansMultipleLines(const std::string &s) { return Lines(s).size() > 1; }
-
-template <class T>
-std::pair<size_t, size_t> Range(const T &n) {
-    TokenRef *a = FirstTok(const_cast<T &>(n));
-    TokenRef *b = LastTok(const_cast<T &>(n));
-    return {a ? a->tok.start : 0, b ? b->tok.end : 0};
-}
-
-// test_over_budget: the node's tokens in node order with comments dropped.
-template <class T>
-bool TestOverBudget(Shape shape, const T &n) {
-    std::string s;
-    auto f = [&s](const TokenRef &t) {
-        for (const auto &x : t.leading)
-            if (!x.IsComment()) AppendTokenText(s, x);
-        AppendTokenText(s, t.tok);
-        for (const auto &x : t.trailing)
-            if (!x.IsComment()) AppendTokenText(s, x);
-        return false;
-    };
-    Walk(n, f, true);
-    const auto ls = Lines(s);
-    for (size_t i = 0; i < ls.size(); i++) {
-        const Shape sh = i == 0 ? shape : shape.Reset();
-        if (sh.Add(ls[i].size()).OverBudget()) return true;
-    }
-    return false;
-}
+/** @brief test_over_budget: the node's tokens in node order with comments dropped. */
+bool test_over_budget(const LfCtx *ctx, LfShape shape, LfNodeKind kind, const void *n);
 
 // ---- tokens the formatter makes ----------------------------------------------------
 
-Token Tabs(size_t n);
-Token NewlineTok(const Ctx &ctx);
-Token IndentTrivia(const Ctx &ctx, Shape shape);
-TokenRef Sym(std::string_view text);  // TokenReference::symbol: "  x " with spaces kept as trivia
+LfToken lf_tabs(const LfCtx *ctx, size_t n);
+LfToken newline_tok(void);
+LfToken indent_trivia(const LfCtx *ctx, LfShape shape);
+/** @brief TokenReference::symbol: "  x " with the spaces kept as trivia. */
+LfTokenRef lf_sym(const LfCtx *ctx, const char *text);
 
 // ---- general.rs ---------------------------------------------------------------------
 
-enum class FTT { Token, Leading, Trailing };
-enum class EndTokenType { IndentComments, InlineComments };
+typedef enum LfFTT { LF_FTT_TOKEN, LF_FTT_LEADING, LF_FTT_TRAILING } LfFTT;
+typedef enum LfEndTokenType { LF_END_INDENT_COMMENTS, LF_END_INLINE_COMMENTS } LfEndTokenType;
 
-struct FormattedToken {
-    Token tok;
-    std::vector<Token> leading, trailing;
-    bool has_leading = false, has_trailing = false;
-};
-FormattedToken FormatToken(const Ctx &ctx, const Token &t, FTT type, Shape shape);
-std::vector<Token> TriviaToVec(const FormattedToken &ft);
-std::vector<Token> LoadTokenTrivia(const Ctx &ctx, const std::vector<Token> &trivia, FTT type, Shape shape);
-TokenRef FormatTokenRef(const Ctx &ctx, const TokenRef &t, Shape shape);
-TokenRef FormatSymbol(const Ctx &ctx, const TokenRef &cur, const TokenRef &wanted, Shape shape);
-inline TokenRef FmtSymbol(const Ctx &ctx, const TokenRef &cur, std::string_view text, Shape shape) {
-    return FormatSymbol(ctx, cur, Sym(text), shape);
+typedef struct LfFormattedToken {
+    LfToken tok;
+    LfTokens leading, trailing;
+    bool has_leading, has_trailing;
+} LfFormattedToken;
+LfFormattedToken format_token(const LfCtx *ctx, const LfToken *t, LfFTT type, LfShape shape);
+LfTokens trivia_to_vec(const LfCtx *ctx, const LfFormattedToken *ft);
+LfTokens load_token_trivia(const LfCtx *ctx, LfTokens trivia, LfFTT type, LfShape shape);
+LfTokenRef format_token_ref(const LfCtx *ctx, const LfTokenRef *t, LfShape shape);
+LfTokenRef format_symbol(const LfCtx *ctx, const LfTokenRef *cur, const LfTokenRef *wanted, LfShape shape);
+LfTokenRef fmt_symbol(const LfCtx *ctx, const LfTokenRef *cur, const char *text, LfShape shape);
+LfTokenRef format_end_token(const LfCtx *ctx, const LfTokenRef *t, LfEndTokenType type, LfShape shape);
+LfSpan format_contained_span(const LfCtx *ctx, const LfSpan *c, LfShape shape);
+LfTokenRef format_eof(const LfCtx *ctx, const LfTokenRef *eof, LfShape shape);
+LfTokenRef prepend_newline_indent_tok(const LfCtx *ctx, const LfTokenRef *t, LfShape shape);
+
+LfTokens prepend_newline_indent_trivia(const LfCtx *ctx, LfTokens leading, LfShape shape);
+const void *prepend_newline_indent(const LfCtx *ctx, LfNodeKind kind, const void *n, LfShape shape);
+
+/** @brief A formatter for one list element (a node of the list's element kind). */
+typedef const void *(*LfFmtFn)(const LfCtx *ctx, const void *value, LfShape shape);
+
+/** @brief hang_level: SIZE_MAX for none. */
+#define LF_NO_HANG ((size_t)-1)
+
+LfList format_punctuated(const LfCtx *ctx, const LfList *old, LfNodeKind elem, LfShape shape, LfFmtFn fmt);
+LfList format_punctuated_multiline(const LfCtx *ctx, const LfList *old, LfNodeKind elem, LfShape shape, LfFmtFn fmt,
+                                   size_t hang_level);
+LfList try_format_punctuated(const LfCtx *ctx, const LfList *old, LfNodeKind elem, LfShape shape, LfFmtFn fmt,
+                             size_t hang_level);
+void format_contained_punctuated_multiline(const LfCtx *ctx, const LfSpan *parens, const LfList *args,
+                                           LfNodeKind elem, LfFmtFn fmt, LfShape shape, LfSpan *out_parens,
+                                           LfList *out_list);
+
+// ---- formatters (lua_format.c) ----------------------------------------------------------
+
+LfBlock format_block(const LfCtx *ctx, const LfBlock *b, LfShape shape);
+LfTokenRef hang_equal_token(const LfCtx *ctx, const LfTokenRef *eq, LfShape shape, bool indent_first_item);
+void hang_at_equals_due_to_comments(const LfCtx *ctx, const LfTokenRef *eq, const LfExpr *e, LfShape shape,
+                                    LfTokenRef *out_eq, const LfExpr **out_e);
+LfList hang_punctuated_list(const LfCtx *ctx, const LfList *p, LfShape shape);
+size_t calculate_hang_level(const LfExpr *e);
+const LfExpr *remove_condition_parentheses(const LfCtx *ctx, const LfExpr *e);
+
+// ---- formatters (lua_format_expr.c) -------------------------------------------------------
+
+const LfExpr *format_expression(const LfCtx *ctx, const LfExpr *e, LfShape shape);
+const LfExpr *hang_expression(const LfCtx *ctx, const LfExpr *e, LfShape shape, size_t hang_level);
+const LfExpr *hang_expression_trailing_newline(const LfCtx *ctx, const LfExpr *e, LfShape shape, size_t hang_level);
+const LfVar *format_var(const LfCtx *ctx, const LfVar *v, LfShape shape);
+const LfFunctionCall *format_function_call(const LfCtx *ctx, const LfFunctionCall *c, LfShape shape);
+const LfTable *format_table_constructor(const LfCtx *ctx, const LfTable *t, LfShape shape);
+const LfFunctionBody *format_function_body(const LfCtx *ctx, const LfFunctionBody *b, LfShape shape);
+bool can_hang_expression(const LfExpr *e);
+bool is_block_empty(const LfBlock *b);
+bool should_format_node_skip(const LfCtx *ctx, LfTokens leading);
+LfCtx check_toggle_formatting(const LfCtx *ctx, LfTokens leading);
+LfTokens indented_comments(const LfCtx *ctx, LfTokens comments, LfShape shape);
+
+#ifdef __cplusplus
 }
-TokenRef FormatEndToken(const Ctx &ctx, const TokenRef &t, EndTokenType type, Shape shape);
-ContainedSpan FormatContainedSpan(const Ctx &ctx, const ContainedSpan &c, Shape shape);
-TokenRef FormatEof(const Ctx &ctx, const TokenRef &eof, Shape shape);
-TokenRef PrependNewlineIndentTok(const Ctx &ctx, const TokenRef &t, Shape shape);
+#endif
 
-std::vector<Token> PrependNewlineIndentTrivia(const Ctx &ctx, const std::vector<Token> &leading, Shape shape);
-template <class T>
-T PrependNewlineIndent(const Ctx &ctx, const T &n, Shape shape) {
-    return UpdLead(n, FT::Replace(PrependNewlineIndentTrivia(ctx, LeadTrivia(n), shape)));
-}
-
-template <class T, class F>
-Punctuated<T> FormatPunctuated(const Ctx &ctx, const Punctuated<T> &old, Shape shape, F fmt) {
-    Punctuated<T> list;
-    for (const auto &pr : old.pairs) {
-        if (pr.punct) {
-            T v = fmt(ctx, pr.value, shape);
-            TokenRef p = FmtSymbol(ctx, *pr.punct, ",", shape);
-            p.trailing.push_back(Spaces(1));
-            shape = shape.TakeLastLine(Print(v)) + 2;
-            list.push(std::move(v), std::move(p));
-        } else {
-            list.push(fmt(ctx, pr.value, shape));
-        }
-    }
-    return list;
-}
-
-template <class T, class F>
-Punctuated<T> FormatPunctuatedMultiline(const Ctx &ctx, const Punctuated<T> &old, Shape shape, F fmt,
-                                        std::optional<size_t> hang_level) {
-    Punctuated<T> out;
-    const Shape hanging = hang_level ? shape.WithIndent(shape.AddIndentLevel(*hang_level).indent) : shape;
-    for (size_t idx = 0; idx < old.pairs.size(); idx++) {
-        const auto &pr = old.pairs[idx];
-        const Shape sh = idx == 0 ? shape : hanging.Reset();
-        T v = fmt(ctx, pr.value, sh);
-        if (idx != 0) v = PrependNewlineIndent(ctx, v, hanging);
-        if (pr.punct) {
-            std::vector<Token> tc = TrailingComments(v);
-            v = UpdTrail(v, FT::Replace({}));
-            TokenRef p = FmtSymbol(ctx, *pr.punct, ",", sh);
-            tc.insert(tc.end(), p.trailing.begin(), p.trailing.end());
-            p.trailing = std::move(tc);
-            out.push(std::move(v), std::move(p));
-        } else {
-            out.push(std::move(v));
-        }
-    }
-    return out;
-}
-
-template <class T, class F>
-Punctuated<T> TryFormatPunctuated(const Ctx &ctx, const Punctuated<T> &old, Shape shape, F fmt,
-                                  std::optional<size_t> hang_level) {
-    if (PunctuatedInlineComments(old, false)) return FormatPunctuatedMultiline(ctx, old, shape, fmt, hang_level);
-    return FormatPunctuated(ctx, old, shape, fmt);
-}
-
-template <class T, class F>
-std::pair<ContainedSpan, Punctuated<T>> FormatContainedPunctuatedMultiline(const Ctx &ctx, const ContainedSpan &parens,
-                                                                         const Punctuated<T> &args, F fmt,
-                                                                         Shape shape) {
-    TokenRef open = FormatTokenRef(ctx, parens.open, shape);
-    open.trailing.push_back(NewlineTok(ctx));
-    TokenRef close = FormatEndToken(ctx, parens.close, EndTokenType::IndentComments, shape);
-    close.leading.push_back(IndentTrivia(ctx, shape));
-    Punctuated<T> out;
-    const Shape inner = shape.IncrementAdditionalIndent();
-    for (const auto &pr : args.pairs) {
-        const Shape sh = inner.Reset();
-        T a = UpdLead(fmt(ctx, pr.value, sh), FT::Append({IndentTrivia(ctx, sh)}));
-        std::vector<Token> multi = TrailingCommentsSearch(a, CS::Multiline);
-        std::vector<Token> single = TrailingCommentsSearch(a, CS::Single);
-        a = UpdTrail(a, FT::Replace(multi));
-        TokenRef p;
-        if (pr.punct) {
-            TokenRef sym = FmtSymbol(ctx, *pr.punct, ",", sh);
-            std::vector<Token> tt;
-            for (const auto &x : sym.leading)
-                if (x.IsComment()) {
-                    tt.push_back(NewlineTok(ctx));
-                    tt.push_back(IndentTrivia(ctx, sh));
-                    tt.push_back(x);
-                }
-            tt.insert(tt.end(), single.begin(), single.end());
-            tt.push_back(NewlineTok(ctx));
-            sym.leading.clear();
-            sym.trailing.insert(sym.trailing.end(), tt.begin(), tt.end());
-            p = std::move(sym);
-        } else {
-            // StyLua's phantom comma: just the newline (with any moved comments before it).
-            p.leading = single;
-            p.tok = NewlineTok(ctx);
-        }
-        out.push(std::move(a), std::move(p));
-    }
-    return {ContainedSpan{std::move(open), std::move(close)}, std::move(out)};
-}
-
-// ---- formatters (lua_format.cpp) ----------------------------------------------------------
-
-Block FormatBlock(const Ctx &ctx, const Block &b, Shape shape);
-LastStmt FormatLastStmtNoTrivia(const Ctx &ctx, const LastStmt &s, Shape shape);
-Stmt FormatStmtNoTrivia(const Ctx &ctx, const Stmt &s, Shape shape);
-TokenRef HangEqualToken(const Ctx &ctx, const TokenRef &eq, Shape shape, bool indent_first_item);
-std::pair<TokenRef, Expr> HangAtEqualsDueToComments(const Ctx &ctx, const TokenRef &eq, const Expr &e, Shape shape);
-Punctuated<Expr> HangPunctuatedList(const Ctx &ctx, const Punctuated<Expr> &p, Shape shape);
-std::optional<size_t> CalculateHangLevel(const Expr &e);
-Expr RemoveConditionParentheses(const Expr &e);
-
-// ---- formatters (lua_format_expr.cpp) -------------------------------------------------------
-
-Expr FormatExpression(const Ctx &ctx, const Expr &e, Shape shape);
-Expr HangExpression(const Ctx &ctx, const Expr &e, Shape shape, std::optional<size_t> hang_level);
-Expr HangExpressionTrailingNewline(const Ctx &ctx, const Expr &e, Shape shape, std::optional<size_t> hang_level);
-Var FormatVar(const Ctx &ctx, const Var &v, Shape shape);
-FunctionCall FormatFunctionCall(const Ctx &ctx, const FunctionCall &c, Shape shape);
-TableConstructor FormatTableConstructor(const Ctx &ctx, const TableConstructor &t, Shape shape);
-FunctionBody FormatFunctionBody(const Ctx &ctx, const FunctionBody &b, Shape shape);
-bool CanHangExpression(const Expr &e);
-bool IsBlockEmpty(const Block &b);
-bool IsBlockSimple(const Block &b);
-bool ShouldFormatNodeSkip(const Ctx &ctx, const std::vector<Token> &leading);
-Ctx CheckToggleFormatting(const Ctx &ctx, const std::vector<Token> &leading);
-
-}  // namespace luafmt::detail
+#endif  // MEP_LUA_FORMAT_INTERNAL_H

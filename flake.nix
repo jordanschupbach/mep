@@ -202,7 +202,7 @@
             # input/context implementation (GLFW_REMOVAL_PLAN.md) --
             # libGL provides both OpenGL and GLX (Mesa exports both from
             # the same shared object), libx11 is core Xlib, libxtst is
-            # XTest (agent_ui_input.cpp's synthetic input). libxi is a
+            # XTest (agent_ui_input.c's synthetic input). libxi is a
             # real transitive dependency of libxtst (libXtst.so links
             # libXi.so.6 on this distro), not something mep calls
             # directly -- agent_ui_input.h's own comment explains why
@@ -220,7 +220,7 @@
             # see MINIAUDIO_REMOVAL_PLAN.md) -- PulseAudio/PipeWire users
             # are covered transparently via their ALSA compatibility shim.
             pkgs.alsa-lib
-            # mep-webview (src/webview_gtk_main.cpp): the WebKitGTK program
+            # mep-webview (src/webview_gtk_main.c): the WebKitGTK program
             # behind a :Browser pane, built alongside mep when CMake's
             # pkg-config probe finds webkitgtk-6.0 and gtk4.
             pkgs.webkitgtk_6_0
@@ -297,7 +297,7 @@
                         mep-cpp-lsp mep-c-lsp mep-maxima-lsp mep-lisp-lsp mep-bash-lsp mep-clojure-lsp mep-sql-lsp mep-nix-lsp mep-lua-lsp mep-js-lsp mep-scheme-lsp mep-fish-lsp mep-fortran-lsp mep-tcl-lsp mep-octave-lsp mep-julia-lsp mep-go-lsp mep-gap-lsp mep-rust-lsp mep-zig-lsp mep-kotlin-lsp mep-java-lsp mep-nim-lsp mep-cobol-lsp mep-ruby-lsp mep-apl-lsp mep-ocaml-lsp mep-vb-lsp mep-php-lsp mep-perl-lsp mep-swift-lsp mep-pascal-lsp mep-haskell-lsp mep-dart-lsp mep-ada-lsp mep-objc-lsp mep-prolog-lsp mep-csharp-lsp mep-crystal-lsp mep-mepml mep-tex; do
               install -Dm755 "$tool" "$out/bin/$tool"
             done
-            # :Browser's web view on Linux (gui_embed_webview_x11.cpp finds
+            # :Browser's web view on Linux (gui_embed_webview_x11.c finds
             # it beside mep, like the tools above). Linux-only: on Darwin
             # the view is a WKWebView inside mep itself.
             [ -f mep-webview ] && install -Dm755 mep-webview "$out/bin/mep-webview"
@@ -658,7 +658,7 @@
             pkgs.alsa-lib
             # Runtime dep of webview_deno, used by the launcher to open a
             # native window around the wasm build, and what mep-webview
-            # (src/webview_gtk_main.cpp, :Browser's web view) is built
+            # (src/webview_gtk_main.c, :Browser's web view) is built
             # against. Linux-only in nixpkgs.
             pkgs.webkitgtk_6_0
             # GIO's TLS backend. Nothing in webkitgtk's closure brings it

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MEP_JS_FORMAT_DOC_H
+#define MEP_JS_FORMAT_DOC_H
 
 // The document IR and line printer behind mep's JavaScript formatter: a
 // port of Prettier 3.6.2's src/document (builders.js, utils.js, printer.js;
@@ -6,157 +7,166 @@
 // same fits()/printDocToString decisions, so a doc built the way Prettier's
 // estree printer builds it prints to the same bytes.
 //
-// Representation. A Doc is an arena node; the JavaScript "" doc is nullptr
+// Representation. A JsfDoc is an arena node; the JavaScript "" doc is NULL
 // (so `!doc` means what it means in Prettier), and the shared singletons
 // (line, softline, hardline, ...) are compared by address the way Prettier
-// compares them with ===. Arrays are DocKind::Array nodes; code that needs
-// to edit a parts list before it becomes a doc uses a std::vector<Doc*>.
+// compares them with ===. Arrays are JSF_DOC_ARRAY nodes; code that needs
+// to edit a parts list before it becomes a doc uses a JsfParts.
+//
+// Budget. Every allocation counts; past the limit the arena sets
+// `exceeded` (Prettier's port threw BudgetExceeded) and keeps allocating,
+// so the caller can finish its frame safely; the printer stops printing
+// once it sees the flag and the formatter refuses the input.
 
-#include <cstdint>
-#include <deque>
-#include <initializer_list>
-#include <memory>
-#include <stdexcept>
-#include <string>
-#include <string_view>
-#include <vector>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
-namespace jsfmt {
+#include "base/mem.h"
+#include "base/str.h"
 
-enum class DocKind : uint8_t {
-    String,
-    Array,
-    Indent,
-    Align,
-    Group,
-    Fill,
-    IfBreak,
-    IndentIfBreak,
-    LineSuffix,
-    LineSuffixBoundary,
-    Line,
-    BreakParent,
-    Trim,
-    Label,
-};
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-enum class AlignKind : uint8_t { Width, Text, DedentToRoot, Root, Dedent };
+typedef enum JsfDocKind {
+    JSF_DOC_STRING,
+    JSF_DOC_ARRAY,
+    JSF_DOC_INDENT,
+    JSF_DOC_ALIGN,
+    JSF_DOC_GROUP,
+    JSF_DOC_FILL,
+    JSF_DOC_IF_BREAK,
+    JSF_DOC_INDENT_IF_BREAK,
+    JSF_DOC_LINE_SUFFIX,
+    JSF_DOC_LINE_SUFFIX_BOUNDARY,
+    JSF_DOC_LINE,
+    JSF_DOC_BREAK_PARENT,
+    JSF_DOC_TRIM,
+    JSF_DOC_LABEL,
+} JsfDocKind;
+
+typedef enum JsfAlignKind {
+    JSF_ALIGN_WIDTH,
+    JSF_ALIGN_TEXT,
+    JSF_ALIGN_DEDENT_TO_ROOT,
+    JSF_ALIGN_ROOT,
+    JSF_ALIGN_DEDENT
+} JsfAlignKind;
 
 // Label bits (Prettier's label objects: {memberChain: true}, {embed, hug}, ...).
-enum : uint32_t { kLabelMemberChain = 1u << 0, kLabelTagged = 1u << 1 };
+enum { JSF_LABEL_MEMBER_CHAIN = 1u << 0, JSF_LABEL_TAGGED = 1u << 1 };
 
-using GroupId = uint32_t;  // 0 = none
+typedef uint32_t JsfGroupId;  // 0 = none
 
-struct Doc {
-    DocKind kind = DocKind::String;
-    bool hard = false, soft = false, literal = false;  // Line
-    uint8_t brk = 0;                                     // Group: 0 no, 1 yes, 2 propagated
-    bool negate = false;                                 // IndentIfBreak
-    bool expanded = false;                               // Group: parts are expandedStates
-    AlignKind align_kind = AlignKind::Width;
-    int align_n = 0;
-    uint32_t label = 0;
-    GroupId id = 0;          // Group id, or IfBreak/IndentIfBreak groupId
-    std::string_view str;    // String text, Align text
-    Doc* contents = nullptr; // Indent Align Group IndentIfBreak LineSuffix Label; IfBreak: breakContents
-    Doc* flat = nullptr;     // IfBreak flatContents
-    Doc** parts = nullptr;   // Array, Fill; Group expandedStates
-    uint32_t n = 0;
+typedef struct JsfDoc JsfDoc;
+struct JsfDoc {
+    uint8_t kind;  // JsfDocKind
+    bool hard, soft, literal;  // Line
+    uint8_t brk;               // Group: 0 no, 1 yes, 2 propagated
+    bool negate;               // IndentIfBreak
+    bool expanded;             // Group: parts are expandedStates
+    uint8_t align_kind;        // JsfAlignKind
+    int align_n;
+    uint32_t label;
+    JsfGroupId id;     // Group id, or IfBreak/IndentIfBreak groupId
+    StrView str;       // String text, Align text
+    JsfDoc *contents;  // Indent Align Group IndentIfBreak LineSuffix Label; IfBreak: breakContents
+    JsfDoc *flat;      // IfBreak flatContents
+    JsfDoc **parts;    // Array, Fill; Group expandedStates
+    uint32_t n;
 };
 
-using Parts = std::vector<Doc*>;
+// A parts list being built (std::vector<Doc*>): grows in the arena.
+typedef struct JsfParts {
+    JsfDoc **items;
+    size_t len, cap;
+} JsfParts;
 
-// Thrown when a formatting budget runs out (the caller refuses the input).
-struct BudgetExceeded : std::runtime_error {
-    BudgetExceeded() : std::runtime_error("formatting budget exceeded") {}
-};
-
-class DocArena {
-public:
-    DocArena();
-    DocArena(const DocArena&) = delete;
-    DocArena& operator=(const DocArena&) = delete;
-
-    // Builders (document/builders.js).
-    Doc* Str(std::string_view s);    // s must outlive the arena; "" -> nullptr
-    Doc* Own(std::string s);         // copied into the arena
-    Doc* Cat(std::initializer_list<Doc*> parts);
-    Doc* Cat(const Parts& parts);
-    Doc* Indent(Doc* contents);
-    Doc* Align(int n, Doc* contents);
-    Doc* AlignText(std::string_view s, Doc* contents);
-    Doc* DedentToRoot(Doc* contents);
-    Doc* MarkAsRoot(Doc* contents);
-    Doc* Dedent(Doc* contents);
-    Doc* Group(Doc* contents, bool should_break = false, GroupId id = 0);
-    Doc* ConditionalGroup(const Parts& states, bool should_break = false);
-    Doc* Fill(const Parts& parts);
-    Doc* IfBreak(Doc* break_contents, Doc* flat_contents = nullptr, GroupId group_id = 0);
-    Doc* IndentIfBreak(Doc* contents, GroupId group_id, bool negate = false);
-    Doc* LineSuffix(Doc* contents);
-    Doc* Label(uint32_t label, Doc* contents);  // label 0 -> contents
-    Doc* Join(Doc* sep, const Parts& docs);
-    Parts JoinParts(Doc* sep, const Parts& docs);
-    Doc* AddAlignmentToDoc(Doc* doc, int size, int tab_width);
-    GroupId NewId() { return ++next_id_; }
-
+typedef struct JsfDocArena {
+    Arena mem;  // docs, parts, strings
+    size_t count;      // docs allocated
+    size_t max_docs;   // budget (SIZE_MAX: none)
+    bool exceeded;     // the budget ran out (BudgetExceeded)
+    JsfGroupId next_id;
     // Shared singletons.
-    Doc* line;
-    Doc* softline;
-    Doc* hardline;             // [hardlineWithoutBreakParent, breakParent]
-    Doc* literalline;          // [literallineWithoutBreakParent, breakParent]
-    Doc* hardline_nobreak;
-    Doc* literalline_nobreak;
-    Doc* break_parent;
-    Doc* line_suffix_boundary;
-    Doc* trim;
+    JsfDoc *line;
+    JsfDoc *softline;
+    JsfDoc *hardline;     // [hardlineWithoutBreakParent, breakParent]
+    JsfDoc *literalline;  // [literallineWithoutBreakParent, breakParent]
+    JsfDoc *hardline_nobreak;
+    JsfDoc *literalline_nobreak;
+    JsfDoc *break_parent;
+    JsfDoc *line_suffix_boundary;
+    JsfDoc *trim;
+} JsfDocArena;
 
-    // Utilities (document/utils.js).
-    bool WillBreak(Doc* doc);
-    bool CanBreak(Doc* doc);
-    bool IsEmptyDoc(Doc* doc);
-    void PropagateBreaks(Doc* doc);
-    Doc* RemoveLines(Doc* doc);
-    Doc* CleanDoc(Doc* doc);
-    Doc* StripTrailingHardline(Doc* doc);
-    Doc* ReplaceEndOfLine(std::string_view text);  // join(literalline, text.split("\n"))
-    Doc* ReplaceEndOfLineDoc(Doc* doc);            // mapDoc over strings
+void jdoc_arena_init(JsfDocArena *a);
+void jdoc_arena_free(JsfDocArena *a);
+JsfGroupId jdoc_new_id(JsfDocArena *a);  // NewId
 
-    // Budget: every allocation counts; Throws BudgetExceeded past the limit.
-    void SetBudget(size_t max_docs) { max_docs_ = max_docs; }
-    size_t Count() const { return docs_.size(); }
+// Parts lists.
+void jdoc_push(JsfDocArena *a, JsfParts *p, JsfDoc *d);
+void jdoc_push_all(JsfDocArena *a, JsfParts *p, const JsfParts *more);
+/** @brief A copy of `n` docs (a std::vector built from a range). */
+JsfParts jdoc_parts_of(JsfDocArena *a, JsfDoc *const *docs, size_t n);
 
-private:
-    Doc* New(DocKind k);
-    Doc** AllocParts(size_t n);
-    template <class Fn>
-    Doc* MapDoc(Doc* doc, Fn&& fn);
-    Doc* StripTrailingHardlineFromDoc(Doc* doc);
-    Parts StripTrailingHardlineFromParts(Doc** parts, uint32_t n);
+// Builders (document/builders.js).
+JsfDoc *jdoc_str(JsfDocArena *a, StrView s);  // s must outlive the arena; "" -> NULL
+JsfDoc *jdoc_own(JsfDocArena *a, StrView s);  // copied into the arena
+JsfDoc *jdoc_cstr(JsfDocArena *a, const char *s);  // a string literal
+/** @brief Cat({...}): an Array of the `n` docs that follow. */
+JsfDoc *jdoc_cat(JsfDocArena *a, int n, ...);
+JsfDoc *jdoc_cat_parts(JsfDocArena *a, const JsfParts *parts);
+JsfDoc *jdoc_indent(JsfDocArena *a, JsfDoc *contents);
+JsfDoc *jdoc_align(JsfDocArena *a, int n, JsfDoc *contents);
+JsfDoc *jdoc_align_text(JsfDocArena *a, StrView s, JsfDoc *contents);
+JsfDoc *jdoc_dedent_to_root(JsfDocArena *a, JsfDoc *contents);
+JsfDoc *jdoc_mark_as_root(JsfDocArena *a, JsfDoc *contents);
+JsfDoc *jdoc_dedent(JsfDocArena *a, JsfDoc *contents);
+JsfDoc *jdoc_group(JsfDocArena *a, JsfDoc *contents, bool should_break, JsfGroupId id);
+JsfDoc *jdoc_conditional_group(JsfDocArena *a, const JsfParts *states, bool should_break);
+JsfDoc *jdoc_fill(JsfDocArena *a, const JsfParts *parts);
+JsfDoc *jdoc_if_break(JsfDocArena *a, JsfDoc *break_contents, JsfDoc *flat_contents, JsfGroupId group_id);
+JsfDoc *jdoc_indent_if_break(JsfDocArena *a, JsfDoc *contents, JsfGroupId group_id, bool negate);
+JsfDoc *jdoc_line_suffix(JsfDocArena *a, JsfDoc *contents);
+JsfDoc *jdoc_label(JsfDocArena *a, uint32_t label, JsfDoc *contents);  // label 0 -> contents
+JsfDoc *jdoc_join(JsfDocArena *a, JsfDoc *sep, const JsfParts *docs);
+JsfParts jdoc_join_parts(JsfDocArena *a, JsfDoc *sep, const JsfParts *docs);
+JsfDoc *jdoc_add_alignment_to_doc(JsfDocArena *a, JsfDoc *doc, int size, int tab_width);
 
-    std::deque<Doc> docs_;
-    std::deque<std::string> strings_;
-    std::vector<std::unique_ptr<Doc*[]>> chunks_;
-    size_t chunk_left_ = 0;
-    Doc** chunk_pos_ = nullptr;
-    GroupId next_id_ = 0;
-    size_t max_docs_ = SIZE_MAX;
-};
+// Utilities (document/utils.js).
+bool jdoc_will_break(JsfDocArena *a, JsfDoc *doc);
+bool jdoc_can_break(JsfDocArena *a, JsfDoc *doc);
+bool jdoc_is_empty_doc(JsfDocArena *a, JsfDoc *doc);
+void jdoc_propagate_breaks(JsfDocArena *a, JsfDoc *doc);
+JsfDoc *jdoc_remove_lines(JsfDocArena *a, JsfDoc *doc);
+JsfDoc *jdoc_clean_doc(JsfDocArena *a, JsfDoc *doc);
+JsfDoc *jdoc_strip_trailing_hardline(JsfDocArena *a, JsfDoc *doc);
+JsfDoc *jdoc_replace_end_of_line(JsfDocArena *a, StrView text);  // join(literalline, text.split("\n"))
+JsfDoc *jdoc_replace_end_of_line_doc(JsfDocArena *a, JsfDoc *doc);  // mapDoc over strings
 
-struct PrintOptions {
-    int width = 80;           // < 0: infinite (Number.POSITIVE_INFINITY)
-    int tab_width = 2;
-    bool use_tabs = false;
-    uint64_t* work = nullptr; // optional step counter (budget)
-    uint64_t work_limit = UINT64_MAX;
-};
+typedef struct JsfPrintOptions {
+    int width;         // < 0: infinite (Number.POSITIVE_INFINITY); default 80
+    int tab_width;     // default 2
+    bool use_tabs;
+    uint64_t *work;    // optional step counter (budget)
+    uint64_t work_limit;  // default UINT64_MAX
+} JsfPrintOptions;
+void jdoc_print_options_init(JsfPrintOptions *o);
 
-// printDocToString: lf line endings, no cursor.
-std::string PrintDocToString(DocArena& arena, Doc* doc, const PrintOptions& opts);
+/** @brief printDocToString: lf line endings, no cursor. Appends to `out`.
+ *  False when the work budget ran out (Prettier's port threw BudgetExceeded;
+ *  `out` is then incomplete). */
+bool jdoc_print_doc_to_string(JsfDocArena *a, JsfDoc *doc, const JsfPrintOptions *opts, Str *out);
 
 // utils/get-string-width.js over UTF-8 text.
-int StringWidth(std::string_view s);
+int jdoc_string_width(StrView s);
 // JavaScript's String.prototype.length over UTF-8 text.
-size_t Utf16Length(std::string_view s);
+size_t jdoc_utf16_length(StrView s);
 
-}  // namespace jsfmt
+#ifdef __cplusplus
+}
+#endif
+
+#endif  // MEP_JS_FORMAT_DOC_H

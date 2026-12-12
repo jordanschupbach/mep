@@ -12,7 +12,7 @@ when working on mep's own agent-integration code.
 
 `mep` (native build only) binds a Unix-domain socket per running instance
 (`~/.local/share/mep/agent-sockets/<pid>.sock`), speaking Content-Length-
-framed JSON-RPC 2.0 (`src/agent_rpc.h`/`.cpp`). `src/mcp_bridge.cpp`
+framed JSON-RPC 2.0 (`src/agent_rpc.h`/`.cpp`). `src/mcp_bridge.c`
 (built as `mep-mcp`) is a small, dependency-free C++ program that speaks
 the Model Context Protocol over stdio and relays every tool call onto
 that socket -- register it once with:
@@ -22,7 +22,7 @@ claude mcp add mep-agent -- /path/to/mep/build/native/mep-mcp
 ```
 
 Every `mep_*` tool is a thin wrapper around one JSON-RPC method
-(`src/mcp_bridge.cpp`'s `kTools` table, buffer_ids visible in the payload
+(`src/mcp_bridge.c`'s `kTools` table, buffer_ids visible in the payload
 below match that table's `rpc_method` field) -- this is a second way to
 reach the same primitives, not new editor behavior. A handful of newer
 methods (the 3D modeler's `model.*` and the image editor's `image.*`,

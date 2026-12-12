@@ -165,7 +165,7 @@ const unsigned char *B(const std::string &s) { return reinterpret_cast<const uns
 
 void CheckCommonStructure(const gfx::t1::FontInfo &fi) {
     CHECK(fi.num_glyphs == 6);
-    CHECK(fi.subrs.size() == 4);
+    CHECK(fi.subrs.len == 4);
     CHECK(fi.font_matrix[0] == 0.001);
     CHECK(!fi.encoding_standard);
     CHECK(gfx::t1::GidForName(&fi, "A") == 1);
@@ -245,7 +245,8 @@ void TestPfbContainerAndHexEexec() {
     gfx::t1::FontInfo fh;
     CHECK(gfx::t1::InitFont(&fh, B(hex), static_cast<int>(hex.size())));
     CheckCommonStructure(fh);
-    CHECK(fh.charstrings[1] == fi.charstrings[1]);
+    CHECK(fh.charstrings.items[1].len == fi.charstrings.items[1].len &&
+          std::memcmp(fh.charstrings.items[1].data, fi.charstrings.items[1].data, fi.charstrings.items[1].len) == 0);
 }
 
 void TestRotationMatrix() {

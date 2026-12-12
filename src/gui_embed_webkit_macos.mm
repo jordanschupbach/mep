@@ -625,8 +625,8 @@ private:
     std::shared_ptr<SnapState> snap_ = std::make_shared<SnapState>();
 };
 
-std::unique_ptr<WebView> CreateWebView(Backend &, void *native_window_handle, std::function<bool(const std::string &, unsigned)> reserved,
-                                       std::string *why) {
+static std::unique_ptr<WebView> CreateMacWebView(void *native_window_handle, std::function<bool(const std::string &, unsigned)> reserved,
+                                                 std::string *why) {
     const auto *handle = static_cast<const gfx::NativeWindowHandle *>(native_window_handle);
     NSWindow *host = handle ? (__bridge NSWindow *)handle->display : nil;
     if (!host || !host.contentView) {
@@ -637,6 +637,24 @@ std::unique_ptr<WebView> CreateWebView(Backend &, void *native_window_handle, st
 }
 
 }  // namespace mep::gui_embed
+
+// gui_embed.h's C entry point: the C++ view above, in an ops table
+// (gui_embed_cxx.cpp's ToC). Still Objective-C++ on the header's C++ shim
+// -- C_MIGRATION_PLAN.md: not converted to C yet (no macOS toolchain here).
+// The backend is not needed: the view is mep's own.
+GuiEmbedWindow *gui_embed_create_web_view(GuiEmbedBackend *backend, void *native_window_handle, GuiEmbedChordFn reserved,
+                                          void *ctx, Str *why) {
+    (void)backend;
+    std::string w;
+    std::unique_ptr<mep::gui_embed::WebView> view = mep::gui_embed::CreateMacWebView(
+        native_window_handle, [reserved, ctx](const std::string &key, unsigned mods) { return reserved && reserved(ctx, key.c_str(), mods); },
+        &w);
+    if (!view) {
+        if (why) str_set(why, sv_make(w.data(), w.size()));
+        return nullptr;
+    }
+    return mep::gui_embed::ToC(std::unique_ptr<mep::gui_embed::EmbeddedWindow>(std::move(view)));
+}
 
 @implementation MepWebDelegate
 

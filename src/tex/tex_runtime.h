@@ -2,28 +2,30 @@
 #define MEP_TEX_RUNTIME_H
 
 // The hand-written ground the generated engine (src/tex/gen/, made from
-// tex.web by tools/web2cpp) stands on: what tex.web's Pascal took from its
+// tex.web by tools/web2c) stands on: what tex.web's Pascal took from its
 // compiler and operating system. The memory word and its parts, arrays
 // with Pascal bounds, Pascal's three kinds of file, and the handful of
 // Pascal built-ins the translation maps to functions.
 //
 // Everything here is shaped by what the translated code does with it, so
-// each piece keeps Pascal's meaning rather than C++'s: a file's buffer
-// variable (`f^`) holds the element at the current position, `round`
-// rounds halves away from zero, an array is indexed from its own lower
-// bound.
+// each piece keeps Pascal's meaning rather than C's: a file's buffer
+// variable (`f^`, the field `cur`) holds the element at the current
+// position, `round` rounds halves away from zero, an array is indexed
+// from its own lower bound.
 
-#include <cmath>
-#include <cstdint>
-#include <cstdio>
-#include <initializer_list>
-#include <memory>
-#include <string>
-#include <vector>
+#include <math.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
 
+#include "base/array.h"
+#include "base/str.h"
 #include "tex/tex_pdf_state.h"
 
-namespace meptex {
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // --- The memory word ---------------------------------------------------------------
 //
@@ -32,11 +34,13 @@ namespace meptex {
 // quarterwords `b0`/`b1`; four quarterwords; one integer; one glue ratio
 // (a double, as in TeX Live, so glue is set to the same rounding).
 
-#if defined(__GNUC__) || defined(__clang__)
+// The anonymous struct is C11; in C++ (a header check compiling this as
+// C++) it is an extension.
+#if defined(__cplusplus) && (defined(__GNUC__) || defined(__clang__))
 #pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wpedantic"  // anonymous structs, as in C11
+#pragma GCC diagnostic ignored "-Wpedantic"
 #endif
-struct two_halves {
+typedef struct TexTwoHalves {
     int32_t rh;
     union {
         int32_t lh;
@@ -45,231 +49,178 @@ struct two_halves {
             uint16_t b1;
         };
     };
-};
-#if defined(__GNUC__) || defined(__clang__)
+} TexTwoHalves;
+#if defined(__cplusplus) && (defined(__GNUC__) || defined(__clang__))
 #pragma GCC diagnostic pop
 #endif
 
-struct four_quarters {
+typedef struct TexFourQuarters {
     uint16_t b0;
     uint16_t b1;
     uint16_t b2;
     uint16_t b3;
-};
+} TexFourQuarters;
 
-union memory_word {
+typedef union TexMemoryWord {
     int32_t int_;  // Pascal's `int` field (also `sc`, a scaled value)
     double gr;
-    two_halves hh;
-    four_quarters qqqq;
-};
+    TexTwoHalves hh;
+    TexFourQuarters qqqq;
+} TexMemoryWord;
 
-static_assert(sizeof(memory_word) == 8, "a memory word is eight bytes");
+#ifndef __cplusplus
+_Static_assert(sizeof(TexMemoryWord) == 8, "a memory word is eight bytes");
+#endif
 
 // --- Arrays ----------------------------------------------------------------------------
+//
+// A Pascal array is a pointer to its first element; `a[lo..hi]` is
+// a[(i) - lo]. The generated code spells that out; hand-written code
+// writes TEX_AT(E, mem, p), which finds the array's lower bound in the
+// TEX_LO_<name> macro tex_gen.h defines for each.
 
-/**
- * @brief A Pascal array: indexed from its declared lower bound, sized when the engine starts.
- */
-template <class T>
-class PArray {
-public:
-    /** @brief Gives the array the index range lo..hi (inclusive), zero-filled. */
-    void alloc(int64_t lo, int64_t hi) {
-        lo_ = lo;
-        n_ = hi >= lo ? static_cast<size_t>(hi - lo + 1) : 0;
-        data_.reset(new T[n_ > 0 ? n_ : 1]());
-    }
-    T &operator[](int64_t i) { return data_[static_cast<size_t>(i - lo_)]; }
-    const T &operator[](int64_t i) const { return data_[static_cast<size_t>(i - lo_)]; }
-    int64_t lo() const { return lo_; }
-    size_t size() const { return n_; }
-    T *data() { return data_.get(); }
+#define TEX_AT(E, a, i) ((E)->a[(i) - TEX_LO_##a(E)])
 
-private:
-    std::unique_ptr<T[]> data_;
-    int64_t lo_ = 0;
-    size_t n_ = 0;
-};
+/** @brief Room for the index range lo..hi (inclusive) of `elem`-byte elements, zero-filled. */
+void *tex_array_alloc(int64_t lo, int64_t hi, size_t elem);
+
+/** @brief Pascal's assignment of a string constant to a `packed array of char` of `n` elements. */
+void tex_pset(uint8_t *a, int64_t n, const char *s);
 
 // --- Files -------------------------------------------------------------------------------
 
 /**
  * @brief A Pascal text file: the terminal, the log, \input and \openin files, \write streams.
+ * A zeroed one is closed.
  */
-class AlphaFile {
-public:
-    AlphaFile() = default;
-    AlphaFile(const AlphaFile &) = delete;
-    AlphaFile &operator=(const AlphaFile &) = delete;
-    ~AlphaFile();
+typedef struct TexAlphaFile {
+    FILE *f;
+    bool owns;
+    bool from_lines;  // a \scantokens pseudo-file: `lines`, each exactly as given
+    StrList lines;
+    size_t line;
+    size_t pos;
+} TexAlphaFile;
 
-    bool open_read(const std::string &path);
-    bool open_write(const std::string &path);
-    /** @brief Reads from a string instead of a file (tests). */
-    void open_string(std::string text);
-    /** @brief Reads the given lines, each exactly as given (a \scantokens pseudo-file). */
-    void open_lines(std::vector<std::string> lines);
-    void open_stdin();
-    void open_stdout();
-    void close();
-    bool is_open() const { return f_ != nullptr || from_string_ || from_lines_; }
-
-    /** @brief Whether nothing at all is left to read. */
-    bool at_eof();
-    /**
-     * @brief The next character of the current line, or -1 at its end (the line
-     * terminator -- LF, CR LF or CR -- is consumed; end of file also ends a line).
-     */
-    int next_char();
-
-    void write(const char *s);
-    void write(const std::string &s) { write(s.c_str()); }
-    void write(uint8_t c);
-    void write(int32_t n);
-    void write(double d);
-    void write_ln();
-    void flush();
-    /** @brief Mirror everything written to this file into `sink` too (an in-process log). */
-    void set_sink(std::string *sink) { sink_ = sink; }
-
-private:
-    int getc_();
-    void ungetc_(int c);
-    FILE *f_ = nullptr;
-    bool owns_ = false;
-    bool from_string_ = false;
-    std::string text_;
-    size_t pos_ = 0;
-    bool from_lines_ = false;
-    std::vector<std::string> lines_;
-    size_t line_ = 0;
-    std::string *sink_ = nullptr;
-};
+bool tex_alpha_open_read(TexAlphaFile *f, const char *path);
+bool tex_alpha_open_write(TexAlphaFile *f, const char *path);
+/** @brief Reads the given lines (taken over: `lines` is left empty). */
+void tex_alpha_open_lines(TexAlphaFile *f, StrList *lines);
+void tex_alpha_open_stdin(TexAlphaFile *f);
+void tex_alpha_open_stdout(TexAlphaFile *f);
+void tex_alpha_close(TexAlphaFile *f);
+bool tex_alpha_is_open(const TexAlphaFile *f);
+/** @brief Whether nothing at all is left to read. */
+bool tex_alpha_at_eof(TexAlphaFile *f);
+/**
+ * @brief The next character of the current line, or -1 at its end (the line
+ * terminator -- LF, CR LF or CR -- is consumed; end of file also ends a line).
+ */
+int tex_alpha_next_char(TexAlphaFile *f);
+void tex_alpha_write_str(TexAlphaFile *f, const char *s);
+void tex_alpha_write_char(TexAlphaFile *f, uint8_t c);
+void tex_alpha_write_int(TexAlphaFile *f, int32_t n);
+void tex_alpha_write_real(TexAlphaFile *f, double d);
+void tex_alpha_write_ln(TexAlphaFile *f);
+void tex_alpha_flush(TexAlphaFile *f);
 
 /**
  * @brief A Pascal file of bytes: font metric files (read) and the DVI file (written).
  */
-class ByteFile {
-public:
-    ByteFile() = default;
-    ByteFile(const ByteFile &) = delete;
-    ByteFile &operator=(const ByteFile &) = delete;
-    ~ByteFile();
+typedef struct TexByteFile {
+    uint8_t *data;
+    size_t len;
+    size_t pos;
+    uint8_t cur;  // Pascal's `f^`: the byte at the current position (0 at the end)
+    FILE *out;
+} TexByteFile;
 
-    bool open_read(const std::string &path);
-    bool open_write(const std::string &path);
-    void close();
-    /** @brief Pascal's `f^`: the byte at the current position (0 at the end). */
-    uint8_t &buf() { return cur_; }
-    void get();
-    bool eof() const { return pos_ >= data_.size(); }
-    void write(int32_t byte);
-    void write(uint8_t byte) { write(static_cast<int32_t>(byte)); }
+bool tex_byte_open_read(TexByteFile *f, const char *path);
+bool tex_byte_open_write(TexByteFile *f, const char *path);
+void tex_byte_close(TexByteFile *f);
+void tex_byte_get(TexByteFile *f);
+bool tex_byte_eof(const TexByteFile *f);
+void tex_byte_write(TexByteFile *f, int32_t byte);
 
-private:
-    std::vector<uint8_t> data_;
-    size_t pos_ = 0;
-    uint8_t cur_ = 0;
-    FILE *out_ = nullptr;
-};
+typedef ARRAY(TexMemoryWord) TexWordArray;
 
 /**
  * @brief A Pascal file of memory words: the format file, dumped and undumped.
  */
-class WordFile {
-public:
-    WordFile() = default;
-    WordFile(const WordFile &) = delete;
-    WordFile &operator=(const WordFile &) = delete;
-    ~WordFile();
+typedef struct TexWordFile {
+    TexMemoryWord *words;
+    size_t len;
+    size_t pos;
+    TexMemoryWord cur;  // Pascal's `f^`: on input the current word, on output the word `put` writes next
+    TexWordArray pending;
+    FILE *out;
+} TexWordFile;
 
-    bool open_read(const std::string &path);
-    bool open_write(const std::string &path);
-    void close();
-    /** @brief Pascal's `f^`: on input the current word, on output the word `put` writes next. */
-    memory_word &buf() { return cur_; }
-    void get();
-    void put();
-    bool eof() const { return pos_ >= words_.size(); }
-
-private:
-    std::vector<memory_word> words_;
-    size_t pos_ = 0;
-    memory_word cur_{};
-    std::vector<memory_word> pending_;
-    FILE *out_ = nullptr;
-};
-
-/** @brief Pascal's assignment of a string constant to a `packed array of char`. */
-template <class T>
-void pset(PArray<T> &a, const char *s) {
-    for (size_t i = 0; s[i] != 0 && i < a.size(); i++) a[a.lo() + static_cast<int64_t>(i)] = static_cast<T>(s[i]);
-}
-
-template <class F, class... A>
-void rt_write(F &f, A... a) {
-    (f.write(a), ...);
-}
-template <class F, class... A>
-void rt_write_ln(F &f, A... a) {
-    (f.write(a), ...);
-    f.write_ln();
-}
+bool tex_word_open_read(TexWordFile *f, const char *path);
+bool tex_word_open_write(TexWordFile *f, const char *path);
+void tex_word_close(TexWordFile *f);
+void tex_word_get(TexWordFile *f);
+void tex_word_put(TexWordFile *f);
+bool tex_word_eof(const TexWordFile *f);
 
 // --- Pascal built-ins ------------------------------------------------------------------
 
-inline int32_t pabs(int32_t x) { return x < 0 ? -x : x; }
-inline double pabs(double x) { return std::fabs(x); }
-inline bool podd(int32_t x) { return (x & 1) != 0; }
+int32_t tex_iabs(int32_t x);
+/** @brief Pascal's abs: an integer's or a real's, as the argument is. */
+#define tex_pabs(x) _Generic((x), double: fabs, default: tex_iabs)(x)
+bool tex_podd(int32_t x);
 /** @brief Pascal's round: halves away from zero. */
-inline int32_t pround(double x) { return static_cast<int32_t>(std::lround(x)); }
+int32_t tex_pround(double x);
 
-/** @brief A goto to a label of the main program from inside a routine (`goto final_end`). */
-struct TexJump {
-    int32_t label;
-};
+// The pool strings the translation collected (tex_pool.c), numbered from 256.
+extern const int tex_pool_string_count;
+extern const char *const tex_pool_strings[];
 
-// The pool strings the translation collected (tex_pool.cpp), numbered from 256.
-extern const int kPoolStringCount;
-extern const char *const kPoolStrings[];
-
-class Resolver;
+typedef struct TexResolver TexResolver;
 
 /**
- * @brief What the engine is asked to do: set by the caller before Engine::run.
+ * @brief What the engine is asked to do: set by the caller before tex_run.
+ * tex_engine_options_init gives the defaults; tex_engine_options_free frees.
  */
-struct EngineOptions {
-    bool ini = false;                 // INITEX: build tables (and \dump a format) from scratch
-    std::string first_line;           // the command line: TeX's first line of input
-    std::string output_dir;           // where the log, DVI/PDF and \openout files go ("" = cwd)
-    std::vector<std::string> format_dirs;  // where .fmt files are looked for and dumped
-    std::string format;               // the format to load (as `&name` on the first line would), "" = none
-    bool printable_8bit = true;       // cp227.tcx: 128-255 and HT/LF/VT print as themselves
-    bool quiet = false;               // print nothing on the terminal (the log still has it all)
-    int interaction = -1;             // -1: as the format says; else batch(0)..errorstop(3)
+typedef struct TexEngineOptions {
+    bool ini;                 // INITEX: build tables (and \dump a format) from scratch
+    Str first_line;           // the command line: TeX's first line of input
+    Str output_dir;           // where the log, DVI/PDF and \openout files go ("" = cwd)
+    StrList format_dirs;      // where .fmt files are looked for and dumped
+    Str format;               // the format to load (as `&name` on the first line would), "" = none
+    bool printable_8bit;      // cp227.tcx: 128-255 and HT/LF/VT print as themselves (default true)
+    bool quiet;               // print nothing on the terminal (the log still has it all)
+    int interaction;          // -1: as the format says; else batch(0)..errorstop(3)
     // Capacities (0 = default).
-    int64_t main_memory = 0;
-    int64_t pool_size = 0;
-    int64_t max_strings = 0;
-    int64_t font_mem_size = 0;
-    int64_t buf_size = 0;
-    int64_t save_size = 0;
-    int64_t stack_size = 0;
-    int64_t trie_size = 0;
-    int64_t error_line = 0, half_error_line = 0, max_print_line = 0;
-    int64_t source_date_epoch = -1;   // fixed date and time, as SOURCE_DATE_EPOCH (-1 = now)
-};
+    int64_t main_memory;
+    int64_t pool_size;
+    int64_t max_strings;
+    int64_t font_mem_size;
+    int64_t buf_size;
+    int64_t save_size;
+    int64_t stack_size;
+    int64_t trie_size;
+    int64_t error_line, half_error_line, max_print_line;
+    int64_t source_date_epoch;  // fixed date and time, as SOURCE_DATE_EPOCH (-1 = now)
+} TexEngineOptions;
 
-/**
- * @brief The state the generated Engine inherits: options and the file resolver.
- */
-struct EngineBase {
-    EngineOptions opt;
-    Resolver *resolver = nullptr;     // not owned
-    std::string terminal_log;         // everything printed on the terminal, when captured
-};
+void tex_engine_options_init(TexEngineOptions *o);
+void tex_engine_options_free(TexEngineOptions *o);
 
-}  // namespace meptex
+/** @brief The engine: tex.web's globals (tex/gen/tex_gen.h) and the hand-written state beside them. */
+typedef struct TexEngine TexEngine;
+
+/** @brief A new engine with default options, its resolver unset. */
+TexEngine *tex_engine_new(void);
+void tex_engine_free(TexEngine *E);
+TexEngineOptions *tex_engine_options(TexEngine *E);
+/** @brief The resolver the engine finds files with (not owned; NULL: names are paths). */
+void tex_engine_set_resolver(TexEngine *E, TexResolver *r);
+/** @brief Runs the job: capacities, arrays, then tex.web's main program. Returns an exit status. */
+int tex_run(TexEngine *E);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

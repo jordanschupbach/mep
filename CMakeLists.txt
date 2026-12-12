@@ -4327,6 +4327,27 @@ endif()
 # lived in the interaction between Buffer, SaveBuffer and the git panel,
 # not in anything that could be re-extracted and tested in isolation.
 if(NOT EMSCRIPTEN)
+    # Annotate mode's keyboard caret on real PDFs: in view on entry, on
+    # screen after every key, every row visited in reading order, plus a
+    # printed smoothness report. Takes PDF paths; defaults to the local
+    # twocolumn_header.pdf fixture (`just pdf-fixtures`), skipped if absent.
+    add_executable(mep-pdf-caret-test EXCLUDE_FROM_ALL src/pdf_caret_test.cpp
+        src/collab_crdt.cpp src/collab_session.cpp ${MEP_COLLAB_WEBSOCKET_SOURCE})
+    target_link_libraries(mep-pdf-caret-test PRIVATE mep_core)
+    target_include_directories(mep-pdf-caret-test PRIVATE src)
+    target_compile_options(mep-pdf-caret-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+    target_link_options(mep-pdf-caret-test PRIVATE ${MEP_SANITIZE_FLAGS})
+    target_precompile_headers(mep-pdf-caret-test PRIVATE ${MEP_PCH_HEADERS})
+    if(OpenSSL_FOUND)
+        target_link_libraries(mep-pdf-caret-test PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+    endif()
+    if(NOT WIN32)
+        target_link_libraries(mep-pdf-caret-test PRIVATE Threads::Threads)
+    else()
+        target_link_libraries(mep-pdf-caret-test PRIVATE ws2_32)
+    endif()
+    add_dependencies(tests mep-pdf-caret-test)
+
     add_executable(mep-editor-reload-test EXCLUDE_FROM_ALL src/editor_reload_test.cpp
         src/collab_crdt.cpp src/collab_session.cpp ${MEP_COLLAB_WEBSOCKET_SOURCE})
     target_link_libraries(mep-editor-reload-test PRIVATE mep_core)

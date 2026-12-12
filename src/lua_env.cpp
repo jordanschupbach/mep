@@ -15666,6 +15666,58 @@ int l_pdf_selection(lua_State *L) {
     return 1;
 }
 
+// mep.pdf_caret() -> {page=, row=, col=, rows=, left=, top=, right=,
+// bottom=, screen_top=, screen_bottom=, viewport_h=, text=} for the
+// focused PDF pane's annotate-mode caret, or nil when there is none.
+// `page`, `row` and `col` are 1-based; left..bottom are the glyph's box
+// in PDF points (y up); screen_top/screen_bottom are pixels below the
+// viewport's top edge, so the caret is in view when both lie within
+// [0, viewport_h].
+int l_pdf_caret(lua_State *L) {
+    Editor::PdfCaretReport r;
+    if (!GetEditor(L)->PdfCaretState(&r)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_newtable(L);
+    auto set_int = [&](const char *k, int v) {
+        lua_pushinteger(L, v);
+        lua_setfield(L, -2, k);
+    };
+    auto set_num = [&](const char *k, double v) {
+        lua_pushnumber(L, v);
+        lua_setfield(L, -2, k);
+    };
+    set_int("page", r.page + 1);
+    set_int("row", r.row + 1);
+    set_int("col", r.col + 1);
+    set_int("rows", r.rows);
+    set_num("left", r.left);
+    set_num("top", r.top);
+    set_num("right", r.right);
+    set_num("bottom", r.bottom);
+    set_num("screen_top", r.screen_top);
+    set_num("screen_bottom", r.screen_bottom);
+    set_int("viewport_h", r.viewport_h);
+    lua_pushlstring(L, r.text.data(), r.text.size());
+    lua_setfield(L, -2, "text");
+    return 1;
+}
+
+// mep.pdf_caret_keys(keys) -> n: types each character of `keys` as an
+// annotate-mode caret key (h/l/j/k/w/b/e/0/$, g for gg, G, v) on the
+// focused PDF pane, as the keyboard would; returns how many applied.
+int l_pdf_caret_keys(lua_State *L) {
+    size_t len = 0;
+    const char *keys = luaL_checklstring(L, 1, &len);
+    Editor *ed = GetEditor(L);
+    int applied = 0;
+    for (size_t i = 0; i < len; ++i)
+        if (ed->PdfCaretKey(static_cast<unsigned char>(keys[i]))) ++applied;
+    lua_pushinteger(L, applied);
+    return 1;
+}
+
 // mep.pdf_yank(): copies the focused PDF pane's selection to the unnamed
 // register and the system clipboard -- what `y` does in annotate mode.
 int l_pdf_yank(lua_State *L) {
@@ -19447,6 +19499,8 @@ const luaL_Reg kMepFuncs[] = {
     {"pdf_fit_page", l_pdf_fit_page},
     {"pdf_current_page", l_pdf_current_page},
     {"pdf_selection", l_pdf_selection},
+    {"pdf_caret", l_pdf_caret},
+    {"pdf_caret_keys", l_pdf_caret_keys},
     {"pdf_page_text", l_pdf_page_text},
     {"pdf_page_png", l_pdf_page_png},
     {"pdf_page_text_quality", l_pdf_page_text_quality},

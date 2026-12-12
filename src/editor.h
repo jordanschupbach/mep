@@ -3010,7 +3010,9 @@ struct PdfSession {
     // drawing). -1 = no caret.
     //
     // The caret moves over `caret_rows` -- the page's glyphs grouped into
-    // VISUAL lines, top to bottom (PdfDoc::PageTextRows) -- not over the
+    // VISUAL lines in reading order (PdfDoc::PageTextRows: top to bottom,
+    // and on a two-column page down the left column, then down the
+    // right; see pdftext::GlyphRow) -- not over the
     // raw reading order in caret_glyphs, which a typesetter's content
     // stream orders however it likes and which interleaves a line with
     // its own subscripts and big operators. caret_row/caret_col is the
@@ -6738,6 +6740,25 @@ public:
     // don't name a specific pane.
     PdfSession *AnyPdfSessionForBuffer(int buffer_id);
     void PdfCaretPlaceAtDevice(int pane_id, int page, double dx, double dy);  // click-to-place the caret (called from main.cpp)
+    // Where the annotate-mode caret is, for scripts and tests: the page,
+    // its row and column in reading order, the glyph's point-space box,
+    // and where that box sits on screen relative to the viewport's top
+    // (so 0 <= screen_top and screen_bottom <= viewport_h means in view).
+    struct PdfCaretReport {
+        int page = -1, row = -1, col = -1, rows = 0;
+        double left = 0, top = 0, right = 0, bottom = 0;  // point space, y up
+        double screen_top = 0, screen_bottom = 0;         // px below the viewport's top edge
+        double scroll_y = 0;                               // the anchor page's own scroll offset, px
+        int viewport_h = 0;
+        std::string text;  // the glyph under the caret
+    };
+    // The focused PDF pane's caret, or false when it has none (not a PDF
+    // pane, not in annotate mode, or a page with no text).
+    bool PdfCaretState(PdfCaretReport *out);
+    // Applies one annotate-mode caret key to the focused PDF pane exactly
+    // as typing it would: h/l/j/k/w/b/e/0/$ motions, g (gg) and G, and v.
+    // False (and nothing done) outside annotate mode or for any other key.
+    bool PdfCaretKey(int cp);
     // Highlight-colour palette accessors + setters (used by annotate mode,
     // the leader menu, `:pdfcolor`, and main.cpp's status label). The
     // active colour is per-session.
@@ -14653,6 +14674,12 @@ private:
     void PdfAnnotLeaderAction(PdfSession &sess, int cp); // dispatch an annotate <space>-leader action key
     void PdfCaretUpdateVisual(PdfSession &sess);         // recompute sel_quads from anchor..caret
     void PdfCaretEnsureVisible(PdfSession &sess);        // auto-scroll so the caret stays in view
+    // Puts the caret on the first row, in reading order, that is on screen
+    // (loading the anchor page's rows if needed) without moving the view.
+    // Returns false when the anchor page has no text to stand on.
+    bool PdfCaretPlaceInView(PdfSession &sess);
+    // Whether any of the caret's glyph is inside the viewport.
+    bool PdfCaretOnScreen(PdfSession &sess);
     void PdfYankSelection(PdfSession &sess);             // `y`: copy the selection, leaving it selected
     /** @brief Returns the text a highlight annotation covers, by hit-testing the page's glyphs against its quads.
      *  @param sess The PDF pane.

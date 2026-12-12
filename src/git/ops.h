@@ -1,52 +1,62 @@
-#pragma once
+#ifndef MEP_GIT_OPS_H
+#define MEP_GIT_OPS_H
 
 // Internal: the write-side commands (add/reset/rm/commit/branch/checkout/
 // clean/stash/worktree/merge --ff). Each returns git's exit code and
-// writes git-shaped stdout/stderr text.
+// appends git-shaped stdout/stderr text to `o`.
 
-#include <string>
-#include <vector>
+#include <stdbool.h>
 
+#include "base/str.h"
 #include "git/git.h"
 
-namespace mep::git {
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-struct Out {
-    std::string out, err;
-};
+typedef struct GitOut {
+    Str out, err;
+} GitOut;
 
-int OpAdd(Repo &repo, bool all, const std::vector<std::string> &paths, bool force, Out &o);
-int OpRm(Repo &repo, bool cached, bool recursive, bool force, const std::vector<std::string> &paths, Out &o);
-int OpReset(Repo &repo, const std::string &rev, const std::vector<std::string> &paths, bool hard, Out &o);
-struct CommitOptions {
-    std::string message;
-    bool have_message = false;
-    std::string message_file;
-    std::string cleanup = "default";  // strip | whitespace | verbatim | default
-    bool amend = false, allow_empty = false, no_verify = false, all = false;
-};
-int OpCommit(Repo &repo, const CommitOptions &co, Out &o);
-int OpBranchCreate(Repo &repo, const std::string &name, const std::string &start, bool force, Out &o);
-int OpBranchDelete(Repo &repo, const std::vector<std::string> &names, bool force, Out &o);
-int OpCheckout(Repo &repo, const std::string &target, bool detach, Out &o);
-int OpCheckoutNewBranch(Repo &repo, const std::string &name, const std::string &start, Out &o);
-int OpCheckoutPaths(Repo &repo, const std::string &tree_ish, const std::vector<std::string> &paths, Out &o);
-int OpClean(Repo &repo, bool force, bool dirs, bool dry_run, int force_count, const std::vector<std::string> &paths,
-            Out &o);
-int OpStashPush(Repo &repo, bool include_untracked, const std::string &message, Out &o);
-int OpStashApply(Repo &repo, const std::string &ref, bool pop, Out &o, bool *need_cli);
-int OpStashDrop(Repo &repo, const std::string &ref, Out &o);
-int OpStashShow(Repo &repo, const std::string &ref, bool patch, bool stat, Out &o);
-int OpStashList(Repo &repo, const std::string &format, Out &o);
-int OpWorktreeAdd(Repo &repo, const std::string &path, const std::string &commitish, const std::string &new_branch,
-                  bool detach, bool force, Out &o);
-int OpWorktreeList(Repo &repo, bool porcelain, Out &o);
-int OpWorktreeRemove(Repo &repo, const std::string &path, int force, Out &o);
-int OpWorktreePrune(Repo &repo, Out &o);
+int git_op_add(GitRepo *repo, bool all, const StrList *paths, bool force, GitOut *o);
+int git_op_rm(GitRepo *repo, bool cached, bool recursive, bool force, const StrList *paths, GitOut *o);
+int git_op_reset(GitRepo *repo, StrView rev, const StrList *paths, bool hard, GitOut *o);
+
+typedef struct GitCommitOptions {
+    Str message;
+    bool have_message;
+    Str message_file;
+    Str cleanup;  // strip | whitespace | verbatim | default
+    bool amend, allow_empty, no_verify, all;
+} GitCommitOptions;
+void git_commit_options_init(GitCommitOptions *co);  // cleanup "default"
+void git_commit_options_free(GitCommitOptions *co);
+int git_op_commit(GitRepo *repo, const GitCommitOptions *co, GitOut *o);
+
+int git_op_branch_create(GitRepo *repo, StrView name, StrView start, bool force, GitOut *o);
+int git_op_branch_delete(GitRepo *repo, const StrList *names, bool force, GitOut *o);
+int git_op_checkout(GitRepo *repo, StrView target, bool detach, GitOut *o);
+int git_op_checkout_new_branch(GitRepo *repo, StrView name, StrView start, GitOut *o);
+int git_op_checkout_paths(GitRepo *repo, StrView tree_ish, const StrList *paths, GitOut *o);
+int git_op_clean(GitRepo *repo, bool force, bool dirs, bool dry_run, int force_count, const StrList *paths, GitOut *o);
+int git_op_stash_push(GitRepo *repo, bool include_untracked, StrView message, GitOut *o);
+int git_op_stash_apply(GitRepo *repo, StrView ref, bool pop, GitOut *o, bool *need_cli);
+int git_op_stash_drop(GitRepo *repo, StrView ref, GitOut *o);
+int git_op_stash_show(GitRepo *repo, StrView ref, bool patch, bool stat, GitOut *o);
+int git_op_stash_list(GitRepo *repo, StrView format, GitOut *o);
+int git_op_worktree_add(GitRepo *repo, StrView path, StrView commitish, StrView new_branch, bool detach, bool force,
+                        GitOut *o);
+int git_op_worktree_list(GitRepo *repo, bool porcelain, GitOut *o);
+int git_op_worktree_remove(GitRepo *repo, StrView path, int force, GitOut *o);
+int git_op_worktree_prune(GitRepo *repo, GitOut *o);
 // Fast-forward (or already-up-to-date) merge; sets *need_cli for anything else.
-int OpMergeFastForward(Repo &repo, const std::string &target, bool ff_only, Out &o, bool *need_cli);
+int git_op_merge_fast_forward(GitRepo *repo, StrView target, bool ff_only, GitOut *o, bool *need_cli);
 
-// Long-format `git status` (what `git status` prints with no options).
-std::string LongStatus(Repo &repo, const StatusResult &st);
+// Long-format `git status` (what `git status` prints with no options); appends.
+void git_long_status(GitRepo *repo, const GitStatusResult *st, Str *out);
 
-}  // namespace mep::git
+#ifdef __cplusplus
+}
+#endif
+
+#endif

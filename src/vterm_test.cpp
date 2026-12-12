@@ -56,10 +56,10 @@ int main() {
     {
         VTerm t(4, 20);
         t.Feed(kSnowflake + kVs16 + " x");
-        CHECK(t.At(0, 0).ch == kSnowflake);
+        CHECK(std::string(t.At(0, 0).ch) == kSnowflake);
         CHECK(t.At(0, 0).width == 1);
-        CHECK(t.At(0, 1).ch == " ");
-        CHECK(t.At(0, 2).ch == "x");
+        CHECK(std::string(t.At(0, 1).ch) == " ");
+        CHECK(std::string(t.At(0, 2).ch) == "x");
         CHECK(t.CursorCol() == 3);
     }
 
@@ -67,8 +67,8 @@ int main() {
     {
         VTerm t(4, 20);
         t.Feed("e" + kAcute + "f");
-        CHECK(t.At(0, 0).ch == "e");
-        CHECK(t.At(0, 1).ch == "f");
+        CHECK(std::string(t.At(0, 0).ch) == "e");
+        CHECK(std::string(t.At(0, 1).ch) == "f");
         CHECK(t.CursorCol() == 2);
     }
 
@@ -76,13 +76,13 @@ int main() {
     {
         VTerm t(4, 20);
         t.Feed(kSauropod);
-        CHECK(t.At(0, 0).ch == kSauropod);
+        CHECK(std::string(t.At(0, 0).ch) == kSauropod);
         CHECK(t.At(0, 0).width == 2);
-        CHECK(t.At(0, 1).ch.empty());
+        CHECK(t.At(0, 1).ch[0] == '\0');
         CHECK(t.At(0, 1).width == 0);
         CHECK(t.CursorCol() == 2);
         t.Feed("x");
-        CHECK(t.At(0, 2).ch == "x");
+        CHECK(std::string(t.At(0, 2).ch) == "x");
     }
 
     // --- Overwriting the lead blanks the orphaned continuation.
@@ -91,10 +91,10 @@ int main() {
         t.Feed(kHan);
         t.Feed("\x1b[1;1H");  // CUP to (0,0)
         t.Feed("x");
-        CHECK(t.At(0, 0).ch == "x");
+        CHECK(std::string(t.At(0, 0).ch) == "x");
         CHECK(t.At(0, 0).width == 1);
         CHECK(t.At(0, 1).width == 1);  // continuation reset to a normal blank
-        CHECK(t.At(0, 1).ch == " ");
+        CHECK(std::string(t.At(0, 1).ch) == " ");
     }
 
     // --- Overwriting the continuation blanks the orphaned lead.
@@ -103,9 +103,9 @@ int main() {
         t.Feed(kHan);
         t.Feed("\x1b[1;2H");  // CUP to (0,1) -- the continuation cell
         t.Feed("y");
-        CHECK(t.At(0, 0).ch == " ");  // torn lead blanked
+        CHECK(std::string(t.At(0, 0).ch) == " ");  // torn lead blanked
         CHECK(t.At(0, 0).width == 1);
-        CHECK(t.At(0, 1).ch == "y");
+        CHECK(std::string(t.At(0, 1).ch) == "y");
     }
 
     // --- A wide char in the last column wraps xterm-style: orphan column
@@ -114,9 +114,9 @@ int main() {
         VTerm t(4, 10);
         t.Feed("\x1b[1;10H");  // CUP to last column of row 0
         t.Feed(kSauropod);
-        CHECK(t.At(0, 9).ch == " ");
+        CHECK(std::string(t.At(0, 9).ch) == " ");
         CHECK(t.At(0, 9).width == 1);
-        CHECK(t.At(1, 0).ch == kSauropod);
+        CHECK(std::string(t.At(1, 0).ch) == kSauropod);
         CHECK(t.At(1, 0).width == 2);
         CHECK(t.At(1, 1).width == 0);
         CHECK(t.CursorRow() == 1);
@@ -129,12 +129,12 @@ int main() {
         VTerm t(4, 10);
         t.Feed("\x1b[1;9H");  // CUP to col 8 (0-indexed): pair fills cols 8-9
         t.Feed(kHan);
-        CHECK(t.At(0, 8).ch == kHan);
+        CHECK(std::string(t.At(0, 8).ch) == kHan);
         CHECK(t.At(0, 9).width == 0);
         CHECK(t.CursorRow() == 0);  // pending wrap, not yet taken
         t.Feed("z");
         CHECK(t.CursorRow() == 1);
-        CHECK(t.At(1, 0).ch == "z");
+        CHECK(std::string(t.At(1, 0).ch) == "z");
     }
 
     // --- EL erasing from the cursor leaves no orphan when the range edge
@@ -146,9 +146,9 @@ int main() {
         t.Feed("abc");
         t.Feed("\x1b[1;2H");  // cursor onto the continuation cell
         t.Feed("\x1b[K");     // EL 0: erase cursor..end
-        CHECK(t.At(0, 0).ch == " ");  // torn lead blanked
+        CHECK(std::string(t.At(0, 0).ch) == " ");  // torn lead blanked
         CHECK(t.At(0, 0).width == 1);
-        CHECK(t.At(0, 2).ch == " ");
+        CHECK(std::string(t.At(0, 2).ch) == " ");
     }
 
     // --- ECH across a pair's lead blanks the continuation outside the range.
@@ -157,9 +157,9 @@ int main() {
         t.Feed("ab" + kHan + "cd");
         t.Feed("\x1b[1;3H");  // cursor on the pair's lead (col 2)
         t.Feed("\x1b[1X");    // ECH 1: blank just the lead
-        CHECK(t.At(0, 2).ch == " ");
+        CHECK(std::string(t.At(0, 2).ch) == " ");
         CHECK(t.At(0, 3).width == 1);  // continuation reset, no orphan
-        CHECK(t.At(0, 4).ch == "c");
+        CHECK(std::string(t.At(0, 4).ch) == "c");
     }
 
     // --- DCH pulling a torn continuation to the cursor blanks it.
@@ -169,7 +169,7 @@ int main() {
         t.Feed("\x1b[1;2H");  // cursor on the pair's lead (col 1)
         t.Feed("\x1b[1P");    // DCH 1: delete the lead; continuation shifts into its place
         CHECK(t.At(0, 1).width != 0);  // no orphan continuation at the seam
-        CHECK(t.At(0, 2).ch == "b" || t.At(0, 1).ch == "b");  // row content shifted left
+        CHECK(std::string(t.At(0, 2).ch) == "b" || std::string(t.At(0, 1).ch) == "b");  // row content shifted left
     }
 
     // --- ICH shifting a pair's lead into the last column blanks it.
@@ -189,7 +189,7 @@ int main() {
         t.Feed(kHan);
         t.Resize(4, 9);       // new last column is 8 -- the lead, now cut
         CHECK(t.At(0, 8).width != 2);
-        CHECK(t.At(0, 8).ch == " ");
+        CHECK(std::string(t.At(0, 8).ch) == " ");
     }
 
     // --- UTF-8 sequence split across two Feed calls still classifies width.
@@ -198,7 +198,7 @@ int main() {
         std::string bytes = kSauropod;  // 4 bytes
         t.Feed(bytes.substr(0, 2));
         t.Feed(bytes.substr(2));
-        CHECK(t.At(0, 0).ch == kSauropod);
+        CHECK(std::string(t.At(0, 0).ch) == kSauropod);
         CHECK(t.At(0, 0).width == 2);
         CHECK(t.CursorCol() == 2);
     }
@@ -211,7 +211,7 @@ int main() {
         t.Feed(bytes.substr(0, 1));
         t.Feed(bytes.substr(1));
         t.Feed("b");
-        CHECK(t.At(0, 1).ch == "b");
+        CHECK(std::string(t.At(0, 1).ch) == "b");
         CHECK(t.CursorCol() == 2);
     }
 

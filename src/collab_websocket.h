@@ -1,148 +1,132 @@
-#pragma once
+#ifndef MEP_COLLAB_WEBSOCKET_H
+#define MEP_COLLAB_WEBSOCKET_H
 
-// Small synchronous RFC 6455 WebSocket implementation used by mep-collabd.
-// It intentionally has no HTTP/WebSocket dependency; OpenSSL is used only for
-// SHA-1 during the WebSocket upgrade handshake.
+// Small synchronous RFC 6455 WebSocket implementation used by mep-collabd
+// and the collaboration session. It intentionally has no HTTP/WebSocket
+// dependency; OpenSSL is used only for SHA-1 during the WebSocket upgrade
+// handshake (and TLS for wss://). collab_websocket_stub.c stands in for
+// collab_websocket.c in a build without OpenSSL.
 
+#include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct ssl_st SSL;
+typedef struct ssl_ctx_st SSL_CTX;
+
+typedef struct WebSock {
+    int fd;  // -1: not connected
+    SSL *ssl;
+    SSL_CTX *ssl_ctx;
+    bool peer_frames_masked;  // a server receives masked frames; a client unmasked ones
+    Str receive_buffer;       // bytes already read past a handshake
+} WebSock;
+
+/** @brief Wraps an already-connected socket (or -1 for an invalid one). */
+void websock_init(WebSock *ws, int fd);
+/** @brief Closes and releases everything. */
+void websock_free(WebSock *ws);
+static inline bool websock_valid(const WebSock *ws) { return ws->fd >= 0; }
+/**
+ * @brief Shuts the socket down (unblocking a thread waiting in recv) and closes it. Deliberately no TLS
+ * close-notify: SSL_shutdown may wait for the peer and would make :CollabLeave hang on a broken network.
+ */
+void websock_close(WebSock *ws);
+// Performs a server-side HTTP Upgrade. `request_path` receives the target
+// (including query string) after a successful handshake.
+bool websock_accept(WebSock *ws, Str *request_path, Str *error);
+// Connects to ws:// or wss:// (replacing `*out`, invalid on failure). TLS
+// certificate and hostname verification are enabled for wss:// connections.
+bool websock_connect(WebSock *out, const char *url, Str *error);
+// Reads one complete text message into `*text`. Ping/Pong frames are
+// handled here. Returns false on close, malformed input, or an I/O error.
+bool websock_receive_text(WebSock *ws, Str *text, Str *error);
+bool websock_send_text(WebSock *ws, StrView text);
+bool websock_send_close(WebSock *ws, uint16_t code, StrView reason);
+
+// A percent-decoding query helper: the value of `key` in the query string
+// of `path` into `*out`. Absent keys and malformed percent escapes give an
+// empty string rather than an attempt to repair the input.
+void collab_query_value(StrView path, StrView key, Str *out);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
 #include <cstdint>
 #include <string>
 
-using SSL = struct ssl_st;
-using SSL_CTX = struct ssl_ctx_st;
+#include "base/cxx_shim.h"
 
 namespace mep::collab {
 
 class WebSocket {
 public:
-    /**
-     * @brief Constructs an invalid (unconnected) WebSocket.
-     */
-    WebSocket() = default;
-    /**
-     * @brief Wraps an already-connected socket file descriptor.
-     * @param fd An open, connected socket file descriptor.
-     */
-    explicit WebSocket(int fd) : fd_(fd) {}
-    /**
-     * @brief Disabled: a WebSocket owns a socket and TLS state and cannot be copy-constructed.
-     */
+    WebSocket() { websock_init(&ws_, -1); }
+    explicit WebSocket(int fd) { websock_init(&ws_, fd); }
     WebSocket(const WebSocket &) = delete;
-    /**
-     * @brief Disabled: a WebSocket owns a socket and TLS state and cannot be copy-assigned.
-     */
     WebSocket &operator=(const WebSocket &) = delete;
-    /**
-     * @brief Transfers ownership of the socket, TLS state, and buffered bytes from `other`, leaving it invalid.
-     * @param other The WebSocket to move from.
-     */
-    WebSocket(WebSocket &&other) noexcept;
-    /**
-     * @brief Closes this socket (if any), then transfers ownership of `other`'s socket, TLS state, and buffered bytes, leaving `other` invalid.
-     * @param other The WebSocket to move from.
-     * @return A reference to this WebSocket.
-     */
-    WebSocket &operator=(WebSocket &&other) noexcept;
-    /**
-     * @brief Closes the socket and releases TLS resources, if any.
-     */
-    ~WebSocket();
-
-    /**
-     * @brief Reports whether this object holds an open socket.
-     * @return True if the underlying file descriptor is valid, false otherwise.
-     */
-    bool valid() const { return fd_ >= 0; }
-    /**
-     * @brief Returns the underlying socket file descriptor.
-     * @return The socket file descriptor, or a negative value if invalid.
-     */
-    int fd() const { return fd_; }
-    /**
-     * @brief Shuts down and closes the socket and frees any TLS state, making the object invalid.
-     */
-    void Close();
-
-    // Performs a server-side HTTP Upgrade. `request_path` receives the target
-    // (including query string) after a successful handshake.
-    /**
-     * @brief Reads and validates an HTTP Upgrade request on this socket and replies with the WebSocket handshake response.
-     * @param request_path Out parameter set to the request target (including query string) on success.
-     * @param error Out parameter set to a description of the failure on error.
-     * @return True if the upgrade handshake completed successfully, false otherwise.
-     */
-    bool Accept(std::string *request_path, std::string *error);
-    // Connects to ws:// or wss://. TLS certificate and hostname verification
-    // are enabled for wss:// connections.
-    /**
-     * @brief Resolves and connects to a ws:// or wss:// URL and performs the client-side WebSocket handshake.
-     * @param url The target URL; must start with "ws://" or "wss://".
-     * @param error Out parameter set to a description of the failure on error.
-     * @return A connected, valid WebSocket on success, or an invalid WebSocket on failure.
-     */
-    static WebSocket Connect(const std::string &url, std::string *error);
-
-    // Reads one complete text message. Ping/Pong frames are handled here.
-    // Returns false on close, malformed input, or an I/O error.
-    /**
-     * @brief Reads frames until one complete text message has been assembled, transparently answering Ping frames and skipping Pong frames.
-     * @param text Out parameter set to the received message text on success.
-     * @param error Out parameter set to a description of the failure when the read ends without a complete message.
-     * @return True if a complete text message was received, false on close, malformed input, or an I/O error.
-     */
-    bool ReceiveText(std::string *text, std::string *error);
-    /**
-     * @brief Sends `text` as a single WebSocket text frame.
-     * @param text The message text to send.
-     * @return True if the frame was sent successfully, false otherwise.
-     */
-    bool SendText(const std::string &text);
-    /**
-     * @brief Sends a WebSocket Close frame with the given status code and reason.
-     * @param code The WebSocket close status code.
-     * @param reason Optional human-readable close reason.
-     * @return True if the frame was sent successfully, false otherwise.
-     */
-    bool SendClose(uint16_t code = 1000, const std::string &reason = "");
+    WebSocket(WebSocket &&other) noexcept : ws_(other.ws_) { websock_init(&other.ws_, -1); }
+    WebSocket &operator=(WebSocket &&other) noexcept {
+        if (this != &other) {
+            websock_free(&ws_);
+            ws_ = other.ws_;
+            websock_init(&other.ws_, -1);
+        }
+        return *this;
+    }
+    ~WebSocket() { websock_free(&ws_); }
+    bool valid() const { return websock_valid(&ws_); }
+    int fd() const { return ws_.fd; }
+    void Close() { websock_close(&ws_); }
+    bool Accept(std::string *request_path, std::string *error) {
+        Str p = STR_INIT, e = STR_INIT;
+        const bool ok = websock_accept(&ws_, &p, &e);
+        if (ok && request_path) *request_path = mepc::to_std(p);
+        if (!ok && error) *error = mepc::to_std(e);
+        str_free(&p);
+        str_free(&e);
+        return ok;
+    }
+    static WebSocket Connect(const std::string &url, std::string *error) {
+        WebSocket s;
+        Str e = STR_INIT;
+        if (!websock_connect(&s.ws_, url.c_str(), &e) && error) *error = mepc::to_std(e);
+        str_free(&e);
+        return s;
+    }
+    bool ReceiveText(std::string *text, std::string *error) {
+        Str t = STR_INIT, e = STR_INIT;
+        const bool ok = websock_receive_text(&ws_, &t, &e);
+        if (text) *text = mepc::to_std(t);
+        if (!ok && error && e.len) *error = mepc::to_std(e);
+        str_free(&t);
+        str_free(&e);
+        return ok;
+    }
+    bool SendText(const std::string &text) { return websock_send_text(&ws_, mepc::sv(text)); }
+    bool SendClose(uint16_t code = 1000, const std::string &reason = "") {
+        return websock_send_close(&ws_, code, mepc::sv(reason));
+    }
+    WebSock *c() { return &ws_; }
 
 private:
-    int fd_ = -1;
-    SSL *ssl_ = nullptr;
-    SSL_CTX *ssl_ctx_ = nullptr;
-    bool peer_frames_masked_ = true;
-    std::string receive_buffer_;
-    /**
-     * @brief Encodes and sends one WebSocket frame, masking the payload when this side must mask outgoing frames.
-     * @param opcode The WebSocket frame opcode.
-     * @param data Pointer to the payload bytes.
-     * @param size Number of payload bytes.
-     * @return True if the frame was sent successfully, false if invalid or the payload exceeds the maximum message size.
-     */
-    bool SendFrame(uint8_t opcode, const uint8_t *data, size_t size);
-    /**
-     * @brief Fills `data` with exactly `size` bytes, first draining any buffered bytes left over from a previous read, then reading from the socket/TLS layer.
-     * @param data Destination buffer.
-     * @param size Number of bytes to read.
-     * @return True if exactly `size` bytes were read, false on I/O error or closed connection.
-     */
-    bool ReceiveExact(void *data, size_t size);
-    /**
-     * @brief Writes exactly `size` bytes to the socket or TLS layer, looping until all bytes are sent.
-     * @param data Pointer to the bytes to send.
-     * @param size Number of bytes to send.
-     * @return True if all bytes were sent successfully, false on I/O error.
-     */
-    bool SendAll(const void *data, size_t size);
+    WebSock ws_;
 };
 
-// A percent-decoding query helper. It accepts absent keys and malformed
-// percent escapes as empty strings rather than attempting to repair input.
-/**
- * @brief Extracts and percent-decodes the value of one key from a URL's query string.
- * @param path A URL or request path, optionally including a "?"-prefixed query string.
- * @param key The query parameter name to look up.
- * @return The decoded value, or an empty string if the key is absent or a percent escape is malformed.
- */
-std::string QueryValue(const std::string &path, const std::string &key);
+inline std::string QueryValue(const std::string &path, const std::string &key) {
+    Str s = STR_INIT;
+    collab_query_value(mepc::sv(path), mepc::sv(key), &s);
+    return mepc::take_std(s);
+}
 
 }  // namespace mep::collab
+#endif
+
+#endif  // MEP_COLLAB_WEBSOCKET_H

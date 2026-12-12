@@ -1368,14 +1368,14 @@ void OpenSheetColumnMenu(int buffer_id, int col) {
     sess->menu_values_truncated = truncated;
     // Pre-tick to match whatever filter is already on the column, so
     // opening the menu shows the current state rather than resetting it.
-    const std::vector<std::string> *picked = nullptr;
+    const sheet_cxx::StrListField *picked = nullptr;
     for (const SheetFilter &f : view->filters) {
         if (f.col == col && f.op == SheetFilterOp::OneOf) picked = &f.values;
     }
     sess->menu_checked.assign(sess->menu_values.size(), picked ? char{0} : char{1});
     if (picked) {
         for (size_t i = 0; i < sess->menu_values.size(); i++) {
-            for (const std::string &v : *picked) {
+            for (const auto &v : *picked) {
                 if (v == sess->menu_values[i].value) sess->menu_checked[i] = 1;
             }
         }
@@ -20065,7 +20065,7 @@ const char *kBuiltinFormat =
     "  sld = {builtin = 'format_scheme', name = \"mep's Scheme formatter\"},\n"
     "  sls = {builtin = 'format_scheme', name = \"mep's Scheme formatter\"},\n"
     "  sps = {builtin = 'format_scheme', name = \"mep's Scheme formatter\"},\n"
-    // Lua: mep's own (src/lua_format*.cpp), a port of StyLua 2.3.1 with its
+    // Lua: mep's own (src/lua_format*.c), a port of StyLua 2.3.1 with its
     // default config -- byte-identical to `stylua -` on the corpus it was
     // checked against. `indent` (columns per level) and `tabs` (false for
     // spaces) are StyLua's indent_width/indent_type;
@@ -47901,19 +47901,19 @@ void DrawTerminalGrid(const TerminalSession &sess, float x, float y, [[maybe_unu
                 gfx::DrawRectangle(static_cast<int>(cx), static_cast<int>(ry), static_cast<int>(cell_w) + 1,
                               static_cast<int>(lh), bg);
             }
-            if (cell->ch != " " && !cell->ch.empty()) {
+            if (std::strcmp(cell->ch, " ") != 0 && cell->ch[0]) {
                 // g_terminal_font (or g_icon_font for a PUA codepoint --
                 // see TerminalCellFont's own comment), not g_font: box-
                 // drawing/block-element/arrow/punctuation/Nerd-Font-icon
                 // glyphs a real shell prompt or full-screen TUI leans on
                 // aren't in g_font's ASCII-only bake.
                 const gfx::Font &cell_font = TerminalCellFont(cell->ch);
-                gfx::DrawTextEx(cell_font, cell->ch.c_str(), gfx::Vector2{cx, ry}, g_font_size, 0, fg);
+                gfx::DrawTextEx(cell_font, cell->ch, gfx::Vector2{cx, ry}, g_font_size, 0, fg);
                 // Bold approximated by a 1px-offset second draw (no bold
                 // glyph variant of the loaded font is guaranteed to
                 // exist) rather than a brighter color -- keeps bold
                 // readable even for colors already at full brightness.
-                if (cell->bold) gfx::DrawTextEx(cell_font, cell->ch.c_str(), gfx::Vector2{cx + 1, ry}, g_font_size, 0, fg);
+                if (cell->bold) gfx::DrawTextEx(cell_font, cell->ch, gfx::Vector2{cx + 1, ry}, g_font_size, 0, fg);
             }
             if (cell->underline) {
                 gfx::DrawRectangle(static_cast<int>(cx), static_cast<int>(ry + lh - 2), static_cast<int>(cell_w), 1, fg);
@@ -47933,8 +47933,8 @@ void DrawTerminalGrid(const TerminalSession &sess, float x, float y, [[maybe_unu
         gfx::Color cursor_bg = ResolveHlGroup("Normal");
         gfx::DrawRectangle(static_cast<int>(cx), static_cast<int>(cy), static_cast<int>(cursor_w), static_cast<int>(lh),
                       gfx::Color{cursor_bg.r, cursor_bg.g, cursor_bg.b, 180});
-        if (under.ch != " " && !under.ch.empty()) {
-            gfx::DrawTextEx(TerminalCellFont(under.ch), under.ch.c_str(), gfx::Vector2{cx, cy}, g_font_size, 0, ResolveHlGroup("NormalBg"));
+        if (std::strcmp(under.ch, " ") != 0 && under.ch[0]) {
+            gfx::DrawTextEx(TerminalCellFont(under.ch), under.ch, gfx::Vector2{cx, cy}, g_font_size, 0, ResolveHlGroup("NormalBg"));
         }
     }
 }
@@ -47970,13 +47970,7 @@ gfx::Texture2D GetOrLoadImageTexture(int buffer_id, const ImageSession &sess) {
         const ThemedPdfRamp ramp = MakeThemedPdfRamp(fg, bg);
         int iw = sess.doc->Width(), ih = sess.doc->Height();
         themed.resize(static_cast<size_t>(iw) * static_cast<size_t>(ih) * 4);
-        size_t n = static_cast<size_t>(iw) * static_cast<size_t>(ih);
-        for (size_t i = 0; i < n; i++) {
-            const unsigned char *src = &pixels[i * 4];
-            unsigned char *dst = &themed[i * 4];
-            ramp.Apply(src, dst);
-            dst[3] = src[3];
-        }
+        theme_ramp_apply_rgba(&ramp, pixels, themed.data(), static_cast<size_t>(iw) * static_cast<size_t>(ih));
         pixels = themed.data();
     }
     gfx::Image img{};
@@ -48278,13 +48272,8 @@ gfx::Texture2D *GetOrLoadThemedDataUriImageTexture(const std::string &uri) {
     const ThemedPdfRamp ramp = MakeThemedPdfRamp(fg, bg);
     std::vector<unsigned char> themed(static_cast<size_t>(iw) * static_cast<size_t>(ih) * 4);
     const unsigned char *src_pixels = doc.Pixels();
-    size_t n = static_cast<size_t>(iw) * static_cast<size_t>(ih);
-    for (size_t i = 0; i < n; i++) {
-        const unsigned char *src = &src_pixels[i * 4];
-        unsigned char *dst = &themed[i * 4];
-        ramp.Apply(src, dst);
-        dst[3] = src[3];  // alpha untouched -- only color channels ride the theme gradient
-    }
+    // Alpha untouched -- only color channels ride the theme gradient.
+    theme_ramp_apply_rgba(&ramp, src_pixels, themed.data(), static_cast<size_t>(iw) * static_cast<size_t>(ih));
 
     gfx::Image img{};
     img.data = themed.data();
@@ -48396,13 +48385,8 @@ gfx::Texture2D *GetOrLoadThemedHtmlImageTexture(const std::string &path) {
     const ThemedPdfRamp ramp = MakeThemedPdfRamp(fg, bg);
     std::vector<unsigned char> themed(static_cast<size_t>(iw) * static_cast<size_t>(ih) * 4);
     const unsigned char *src_pixels = doc.Pixels();
-    size_t n = static_cast<size_t>(iw) * static_cast<size_t>(ih);
-    for (size_t i = 0; i < n; i++) {
-        const unsigned char *src = &src_pixels[i * 4];
-        unsigned char *dst = &themed[i * 4];
-        ramp.Apply(src, dst);
-        dst[3] = src[3];  // alpha untouched -- only color channels ride the theme gradient
-    }
+    // Alpha untouched -- only color channels ride the theme gradient.
+    theme_ramp_apply_rgba(&ramp, src_pixels, themed.data(), static_cast<size_t>(iw) * static_cast<size_t>(ih));
 
     gfx::Image img{};
     img.data = themed.data();
@@ -63959,7 +63943,7 @@ void DrawPane(const Pane &pane, float x, float y, float w, float h, bool is_acti
             bar_text = sheet_sess->edit_buffer;
         } else {
             const Cell *cur = sh.FindCell(sheet_sess->cursor_row, sheet_sess->cursor_col);
-            bar_text = cur ? cur->raw : "";
+            bar_text = cur ? cur->raw.str() : "";
         }
         // The cell's own address, so the formula bar says *which* cell it is
         // showing -- which matters far more once a sort means the cursor's

@@ -165,9 +165,9 @@ Tests: =mep-cad-math-test=, =mep-cad-predicates-test=,
   (=~/.local/share/mep/agent-sockets/<pid>.sock=), a Content-Length-framed
   JSON-RPC surface covering buffers, panes, workspaces, the image editor
   and the 3D modeler. Full reference: =MEP_AGENT_API.md=.
-- =src/agent_ui_input.cpp= — synthetic mouse/keyboard input (XTest)
+- =src/agent_ui_input.c= — synthetic mouse/keyboard input (XTest)
   behind the socket's =ui.*= methods.
-- =src/mcp_bridge.cpp= — the =mep-mcp= binary: a dependency-free MCP
+- =src/mcp_bridge.c= — the =mep-mcp= binary: a dependency-free MCP
   server that is just another client of that socket.
 - =src/collab_crdt.cpp=, =collab_session.cpp=, =collab_websocket.cpp=,
   =collab_relay.cpp= — CRDT-based shared editing and the =mep-collabd=

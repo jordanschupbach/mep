@@ -18,65 +18,45 @@
 // Editor::ShiftDecorationsForLineEdit), because a stale highlight over
 // surviving text is worse than no highlight.
 
-#include <algorithm>
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * @brief Where `row` lands after `count` lines are inserted (count > 0) or
+ * removed (count < 0) at `at_row`, clamped to the `line_count` rows there
+ * are afterwards. A row inside a removed range collapses to `at_row`, or to
+ * the row before it when `inclusive_end` (a range's end should not slide
+ * down onto the text after the deletion).
+ */
+int line_edit_shift_row(int row, int at_row, int count, int line_count, bool inclusive_end);
+
+/** @brief The first row at which `before` and `after` differ (the shorter length if one is a prefix). */
+int line_edit_first_differing_row(const StrView *before, size_t before_len, const StrView *after,
+                                                size_t after_len);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
 #include <string>
 #include <vector>
 
-/**
- * @brief Moves one row to account for whole lines inserted or removed at `at_row`.
- * @param row The row to move.
- * @param at_row The row lines were inserted at / removed from.
- * @param count Lines inserted (positive) or removed (negative).
- * @param line_count The buffer's line count *after* the edit; the result is clamped into it.
- * @param inclusive_end True when `row` is a range's own last row (a fold's
- *        end_row), false for a plain position or a range's start.
- * @return Where that row now is.
- *
- * A row strictly inside a deleted run collapses to `at_row` -- the text
- * it named is gone, and the deletion point is the nearest thing to where
- * it was. Call this *after* the insert/erase, so `line_count` is the new
- * count.
- *
- * `inclusive_end` is what keeps a *range* from growing when a deletion
- * eats its tail. `at_row` now holds the first line that came *after* the
- * deleted run, which is outside the range -- so a range's last row has to
- * stop one earlier. Collapsing both ends of a fold to `at_row` alike is
- * what silently pulled the line below a deletion into the fold, every
- * time a delete overlapped a fold's end.
- */
+#include "base/cxx_shim.h"
+
 inline int ShiftRowForLineEdit(int row, int at_row, int count, int line_count, bool inclusive_end = false) {
-    if (count > 0) {
-        if (row >= at_row) row += count;
-    } else {
-        const int removed = -count;
-        if (row >= at_row + removed) {
-            row += count;  // count already negative
-        } else if (row >= at_row) {
-            row = inclusive_end ? at_row - 1 : at_row;
-        }
-    }
-    return std::max(0, std::min(row, line_count - 1));
+    return line_edit_shift_row(row, at_row, count, line_count, inclusive_end);
 }
 
-/**
- * @brief The first row at which two versions of a buffer's text disagree.
- * @param before The earlier line vector.
- * @param after The later one.
- * @return The index of the first differing line, or the length of the shorter vector if one is a prefix of the other.
- *
- * Undo, redo and a reload replace the text outright rather than
- * reporting an (at_row, count), so this is how that edit is recovered:
- * everything above the first disagreement is untouched, so nothing
- * anchored above it moves, and the line-count difference is what
- * everything below it moves by.
- */
 inline int FirstDifferingRow(const std::vector<std::string> &before, const std::vector<std::string> &after) {
-    const size_t common = std::min(before.size(), after.size());
-    int row = 0;
-    while (row < static_cast<int>(common) && before[static_cast<size_t>(row)] == after[static_cast<size_t>(row)]) {
-        row++;
-    }
-    return row;
+    const std::vector<StrView> b = mepc::views(before), a = mepc::views(after);
+    return line_edit_first_differing_row(b.data(), b.size(), a.data(), a.size());
 }
+#endif
 
 #endif  // MEP_LINE_EDIT_H

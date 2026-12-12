@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MEP_AAC_DECODER_H
+#define MEP_AAC_DECODER_H
 
 // In-house AAC-LC decoder (ISO/IEC 14496-3 GA, low-complexity profile) for
 // the YouTube player's audio track -- the AAC half of what used to be an
@@ -19,96 +20,98 @@
 // No dependencies beyond the standard library, so it is unit-testable
 // without a device (src/aac_decoder_test.cpp).
 
-#include <array>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** @brief The most samples one access unit decodes to: 1024 frames of 2 channels. */
+#define AAC_MAX_FRAME_SAMPLES 2048
+
+typedef struct AacDecoder AacDecoder;
+
+AacDecoder *aac_decoder_new(void);
+void aac_decoder_free(AacDecoder *d);
+/**
+ * @brief Reads an AudioSpecificConfig (the DecoderSpecificInfo inside an MP4 esds box) and prepares to decode.
+ * @return True when the decoder is ready; false with `*error` set when the stream is not AAC-LC mono/stereo with
+ * 1024-sample frames.
+ */
+bool aac_decoder_configure(AacDecoder *d, const uint8_t *asc, size_t len, Str *error);
+/** @brief The output sample rate (the LC core's, for an HE-AAC stream); 0 before configuring. */
+int aac_decoder_sample_rate(const AacDecoder *d);
+/** @brief The number of output channels (1 or 2); 0 before configuring. */
+int aac_decoder_channels(const AacDecoder *d);
+/**
+ * @brief Decodes one raw access unit (one MP4 sample, no ADTS header).
+ * @param out Receives 1024 * channels interleaved samples on success (room for AAC_MAX_FRAME_SAMPLES suffices).
+ * @param error Set to why on a bitstream error; the caller may skip the unit and carry on.
+ */
+bool aac_decoder_decode(AacDecoder *d, const uint8_t *data, size_t len, int16_t *out, Str *error);
+/** @brief Drops the overlap-add state, for a discontinuity such as a seek. */
+void aac_decoder_reset(AacDecoder *d);
+/**
+ * @brief Self-check of the standard tables built into the decoder: every Huffman codebook (spectral 1-11 and the
+ * scalefactor book) is prefix-free and complete, and every scalefactor band table ends at its window length.
+ * @return True when all tables pass; false with `*error` set to the first problem. For the unit test.
+ */
+bool aac_check_tables(Str *error);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
+#include "base/cxx_shim.h"
+
 namespace aac {
-
-class BitReader;
-
 class Decoder {
 public:
-    Decoder();
-
-    /**
-     * @brief Reads an AudioSpecificConfig (the DecoderSpecificInfo inside an MP4 esds box) and prepares to decode.
-     * @param asc The config bytes.
-     * @param len Their length.
-     * @param error Set to why, when the stream is not AAC-LC mono/stereo with 1024-sample frames.
-     * @return True when the decoder is ready for Decode.
-     */
-    bool Configure(const uint8_t *asc, size_t len, std::string *error);
-    /** @brief The output sample rate (the LC core's, for an HE-AAC stream); 0 before Configure. */
-    int SampleRate() const { return sample_rate_; }
-    /** @brief The number of output channels (1 or 2); 0 before Configure. */
-    int Channels() const { return channels_; }
-
-    /**
-     * @brief Decodes one raw access unit into 1024 interleaved int16 frames appended to `out`.
-     * @param data The access unit (one MP4 sample, no ADTS header).
-     * @param len Its length in bytes.
-     * @param out Receives 1024 * Channels() samples on success; untouched on failure.
-     * @param error Set to why on a bitstream error; the caller may skip the unit and carry on.
-     * @return True on success.
-     */
-    bool Decode(const uint8_t *data, size_t len, std::vector<int16_t> *out, std::string *error);
-
-    /** @brief Drops the overlap-add state, for a discontinuity such as a seek. */
-    void Reset();
-
-    // One channel's decoded side information and spectrum for the frame
-    // being decoded (public only so the implementation's free functions
-    // can name it).
-    struct IcsInfo {
-        int window_sequence = 0;  // 0 long, 1 long start, 2 eight short, 3 long stop
-        int window_shape = 0;     // 0 sine, 1 KBD
-        int max_sfb = 0;
-        int num_windows = 1;
-        int num_window_groups = 1;
-        std::array<int, 8> window_group_length{};
-        int num_swb = 0;
-        const uint16_t *swb_offset = nullptr;  // num_swb + 1 entries
-    };
-    struct Channel {
-        IcsInfo ics;
-        int global_gain = 0;
-        std::array<uint8_t, 8 * 64> band_type{};  // [group * 64 + sfb]
-        std::array<int, 8 * 64> sf{};             // scalefactor / intensity position / noise energy
-        bool tns_present = false;
-        struct TnsFilter {
-            int length = 0, order = 0;
-            bool direction = false;
-            std::array<float, 32> lpc{};  // a[1..order]
-        };
-        std::array<int, 8> tns_n_filt{};
-        std::array<std::array<TnsFilter, 4>, 8> tns{};
-        std::array<float, 1024> spec{};  // window-major: [window * 128 + k] for short windows
-        // Filterbank state across frames.
-        std::array<float, 1024> overlap{};
-        int prev_window_shape = 0;
-    };
+    Decoder() : d_(aac_decoder_new()) {}
+    ~Decoder() { aac_decoder_free(d_); }
+    Decoder(const Decoder &) = delete;
+    Decoder &operator=(const Decoder &) = delete;
+    bool Configure(const uint8_t *asc, size_t len, std::string *error) {
+        Str e = STR_INIT;
+        const bool ok = aac_decoder_configure(d_, asc, len, &e);
+        if (!ok && error) *error = mepc::to_std(e);
+        str_free(&e);
+        return ok;
+    }
+    int SampleRate() const { return aac_decoder_sample_rate(d_); }
+    int Channels() const { return aac_decoder_channels(d_); }
+    bool Decode(const uint8_t *data, size_t len, std::vector<int16_t> *out, std::string *error) {
+        int16_t buf[AAC_MAX_FRAME_SAMPLES];
+        Str e = STR_INIT;
+        const bool ok = aac_decoder_decode(d_, data, len, buf, &e);
+        if (ok) out->insert(out->end(), buf, buf + 1024 * static_cast<size_t>(Channels()));
+        else if (error) *error = mepc::to_std(e);
+        str_free(&e);
+        return ok;
+    }
+    void Reset() { aac_decoder_reset(d_); }
 
 private:
-    bool DecodeIcs(BitReader &br, Channel &ch, bool common_window, std::string *error);
-    void Filterbank(Channel &ch, float *time_out);
-
-    int sample_rate_ = 0;
-    int sample_rate_index_ = -1;
-    int channels_ = 0;
-    std::array<Channel, 2> ch_{};
-    uint32_t noise_seed_ = 0x1f2e3d4cu;
-    std::vector<float> scratch_;
+    AacDecoder *d_;
 };
 
-/**
- * @brief Self-check of the standard tables built into the decoder: every Huffman codebook (spectral 1-11 and the
- * scalefactor book) is prefix-free and complete, and every scalefactor band table ends at its window length.
- * @param error Set to the first problem found.
- * @return True when all tables pass. For the unit test.
- */
-bool CheckTables(std::string *error);
-
+inline bool CheckTables(std::string *error) {
+    Str e = STR_INIT;
+    const bool ok = aac_check_tables(&e);
+    if (!ok && error) *error = mepc::to_std(e);
+    str_free(&e);
+    return ok;
+}
 }  // namespace aac
+#endif
+
+#endif  // MEP_AAC_DECODER_H

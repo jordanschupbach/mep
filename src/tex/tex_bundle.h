@@ -12,32 +12,53 @@
 // the cache (~/.cache/mep/tex/bundle-<hash>/, with an ls-R the resolver
 // reads) and used as an ordinary TeX tree from then on.
 
-#include <string>
+#include <stdbool.h>
+#include <stdint.h>
 
-namespace meptex {
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 /**
  * @brief The bundle file: $MEP_TEX_BUNDLE, else ../share/mep/tex/ beside
  * the running executable, else beside it (a build directory); "" if none.
  */
-std::string FindTexBundle();
+Str tex_find_bundle(void);
 
 /**
  * @brief The bundle unpacked under `cache_dir` (unpacking it the first
  * time, saying so on stderr when `verbose`): the tree's root, or "" with
  * `*err` set.
  */
-std::string UnpackTexBundle(const std::string &bundle, const std::string &cache_dir, bool verbose, std::string *err);
+Str tex_unpack_bundle(StrView bundle, StrView cache_dir, bool verbose, Str *err);
 
 /**
  * @brief The running executable's own path, or "" if the platform
  * cannot say (/proc/self/exe, _NSGetExecutablePath, GetModuleFileNameW).
  */
-std::string SelfExePath();
+Str tex_self_exe_path(void);
 
 /** @brief This process's id, for unique temporary names. */
-long ProcessId();
+long tex_process_id(void);
 
-}  // namespace meptex
+/**
+ * @brief "path:size:time" for a file (or directory), something that changes
+ * when it does -- or "path:?" if its time cannot be read. The numbers are
+ * the ones std::filesystem gave (file_size, last_write_time's count), so
+ * cache keys made from them stay the same.
+ */
+Str tex_file_stamp(StrView path);
+
+/** @brief `path` made absolute against the working directory, as std::filesystem::absolute (not normalised). */
+Str tex_absolute_path(StrView path);
+
+/** @brief Lower-case hex of `n` bytes. */
+Str tex_hex(const unsigned char *bytes, size_t n);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

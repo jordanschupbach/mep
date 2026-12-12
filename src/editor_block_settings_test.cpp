@@ -78,7 +78,7 @@ std::string Option(const Editor &ed, const std::string &key) {
 int main() {
     auto backends = gfx::ToBackends(gfx::CreateNativeBackendSet());
     Keyboard keyboard;
-    backends.input = &keyboard;
+    backends.input = gfx::ToC(&keyboard);
     gfx::SetBackends(backends);
     const std::string scratch = (std::filesystem::temp_directory_path() / "mep-block-settings-test").string();
     std::filesystem::create_directories(scratch);

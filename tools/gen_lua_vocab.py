@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/lua_lsp_vocab.cpp: the names mep-lua-lsp knows.
+"""Generate src/lua_lsp_vocab.c: the names mep-lua-lsp knows.
 
     just lua-lsp-vocab        (= python3 tools/gen_lua_vocab.py MANUAL.html)
 
@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-OUT = REPO / 'src' / 'lua_lsp_vocab.cpp'
+OUT = REPO / 'src' / 'lua_lsp_vocab.c'
 
 ENUM = r'''
 local out = {}
@@ -280,10 +280,10 @@ def main():
            f'// Lua standard library from {version} and its reference manual:',
            '// Copyright (c) 1994-2024 Lua.org, PUC-Rio. Licensed under the MIT license.',
            "// mep's API from src/lua_env.cpp (kMepFuncs) and src/main.cpp's builtin chunks.",
-           '#include "lua_lsp_vocab.h"', '', 'namespace {', '', 'const LuaLspApi kApi[] = {']
+           '#include "lua_lsp_vocab.h"', '', 'static const LuaLspApi kApi[] = {']
     for src, n, sig, k, doc in rows:
         out.append(f'    {{{cstr(src)}, {cstr(n)}, {cstr(sig)}, {cstr(k)}, {cstr(doc)}}},')
-    out += ['};', '', '}  // namespace', '',
+    out += ['};', '',
             'const LuaLspApi *LuaLspApiTable(size_t *count) {',
             '    *count = sizeof(kApi) / sizeof(*kApi);', '    return kApi;', '}', '']
     OUT.write_text('\n'.join(out))

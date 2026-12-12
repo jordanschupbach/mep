@@ -1,10 +1,6 @@
 #ifndef MEP_CAD_DUAL_H
 #define MEP_CAD_DUAL_H
 
-#include <array>
-#include <cmath>
-#include <cstddef>
-
 // Forward-mode dual numbers, and the bookkeeping that turns them into
 // rows of a Jacobian.
 //
@@ -24,76 +20,26 @@
 // needs. The widest in Part D.2 is an angle or a collinearity between two
 // lines, at eight; the widest in Part E.6 is a mate between two
 // instances, at fourteen.
-namespace cad {
 
-inline constexpr int kMaxLocal = 16;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-namespace dual_detail {
-inline std::size_t Idx(int i) { return static_cast<std::size_t>(i); }
-}  // namespace dual_detail
+#define CAD_DUAL_MAX_LOCAL 16
 
-struct Dual {
-    double v = 0.0;
-    std::array<double, kMaxLocal> d{};
+typedef struct CadDual {
+    double v;
+    double d[CAD_DUAL_MAX_LOCAL];
+} CadDual;
 
-    Dual() = default;
-    // Implicit, so a constant can be written as a plain number inside a
-    // residual and the formula reads the way it does on paper.
-    Dual(double value) : v(value) {}  // NOLINT(google-explicit-constructor)
-};
-
-inline Dual operator+(const Dual &a, const Dual &b) {
-    using dual_detail::Idx;
-    Dual r;
-    r.v = a.v + b.v;
-    for (int i = 0; i < kMaxLocal; ++i) r.d[Idx(i)] = a.d[Idx(i)] + b.d[Idx(i)];
-    return r;
-}
-inline Dual operator-(const Dual &a, const Dual &b) {
-    using dual_detail::Idx;
-    Dual r;
-    r.v = a.v - b.v;
-    for (int i = 0; i < kMaxLocal; ++i) r.d[Idx(i)] = a.d[Idx(i)] - b.d[Idx(i)];
-    return r;
-}
-inline Dual operator*(const Dual &a, const Dual &b) {
-    using dual_detail::Idx;
-    Dual r;
-    r.v = a.v * b.v;
-    for (int i = 0; i < kMaxLocal; ++i) r.d[Idx(i)] = a.d[Idx(i)] * b.v + a.v * b.d[Idx(i)];
-    return r;
-}
-inline Dual operator/(const Dual &a, const Dual &b) {
-    using dual_detail::Idx;
-    Dual r;
-    r.v = a.v / b.v;
-    const double inv = 1.0 / (b.v * b.v);
-    for (int i = 0; i < kMaxLocal; ++i) r.d[Idx(i)] = (a.d[Idx(i)] * b.v - a.v * b.d[Idx(i)]) * inv;
-    return r;
-}
-inline Dual Sqrt(const Dual &a) {
-    using dual_detail::Idx;
-    Dual r;
-    r.v = std::sqrt(a.v);
-    // At zero the derivative is infinite. Every use goes through a
-    // softened length or absolute value, which adds a positive term
-    // precisely so this cannot be reached; the guard is for the case a
-    // caller adds a new residual and forgets.
-    const double scale = (r.v > 0.0) ? 0.5 / r.v : 0.0;
-    for (int i = 0; i < kMaxLocal; ++i) r.d[Idx(i)] = a.d[Idx(i)] * scale;
-    return r;
-}
-inline Dual Atan2(const Dual &y, const Dual &x) {
-    using dual_detail::Idx;
-    Dual r;
-    r.v = std::atan2(y.v, x.v);
-    const double denominator = x.v * x.v + y.v * y.v;
-    const double scale = (denominator > 0.0) ? 1.0 / denominator : 0.0;
-    for (int i = 0; i < kMaxLocal; ++i) {
-        r.d[Idx(i)] = (x.v * y.d[Idx(i)] - y.v * x.d[Idx(i)]) * scale;
-    }
-    return r;
-}
+/** @brief A constant: `value` with every derivative zero. */
+CadDual cad_dual_const(double value);
+CadDual cad_dual_add(CadDual a, CadDual b);
+CadDual cad_dual_sub(CadDual a, CadDual b);
+CadDual cad_dual_mul(CadDual a, CadDual b);
+CadDual cad_dual_div(CadDual a, CadDual b);
+CadDual cad_dual_sqrt(CadDual a);
+CadDual cad_dual_atan2(CadDual y, CadDual x);
 
 // Lengths and absolute values are softened by a term that is negligible
 // against the model but keeps the square root away from zero, where its
@@ -101,33 +47,70 @@ inline Dual Atan2(const Dual &y, const Dual &x) {
 // make two points coincide -- which is exactly what a coincidence
 // constraint is trying to do -- produces an infinite Jacobian entry and
 // the solve ends in NaNs rather than in an answer.
-struct Softening {
-    double squared = 1e-24;
-};
+typedef struct CadSoftening {
+    double squared;
+} CadSoftening;
 
-inline Dual SmoothAbs(const Dual &a, const Softening &soft) {
-    return Sqrt(a * a + Dual(soft.squared));
-}
+#define CAD_SOFTENING_INIT {1e-24}
+
+CadDual cad_dual_smooth_abs(CadDual a, CadSoftening soft);
 
 // Maps each dual slot to the column of the Jacobian it belongs in. A
 // parameter that does not exist -- a fixed point's coordinate, a
 // grounded instance's position -- gets no slot and enters the arithmetic
 // as a constant, which is exactly right: its derivative is zero and there
 // is no column to put it in.
-struct LocalVars {
-    std::array<int, kMaxLocal> column{};
-    int count = 0;
+typedef struct CadLocalVars {
+    int column[CAD_DUAL_MAX_LOCAL];
+    int count;
+} CadLocalVars;
 
-    Dual Variable(double value, int global_column) {
-        Dual d(value);
-        if (global_column < 0 || count >= kMaxLocal) return d;
-        d.d[dual_detail::Idx(count)] = 1.0;
-        column[dual_detail::Idx(count)] = global_column;
-        ++count;
-        return d;
-    }
+#define CAD_LOCAL_VARS_INIT {{0}, 0}
+
+/** @brief `value` as a variable in the next free slot, mapped to `global_column` (a constant when that is < 0 or the slots are full). */
+CadDual cad_local_vars_variable(CadLocalVars *vars, double value, int global_column);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+#include <cstddef>
+
+namespace cad {
+
+inline constexpr int kMaxLocal = CAD_DUAL_MAX_LOCAL;
+
+namespace dual_detail {
+inline std::size_t Idx(int i) { return static_cast<std::size_t>(i); }
+}  // namespace dual_detail
+
+struct Dual : CadDual {
+    Dual() : CadDual{} {}
+    // Implicit, so a constant can be written as a plain number inside a
+    // residual and the formula reads the way it does on paper.
+    Dual(double value) : CadDual(cad_dual_const(value)) {}  // NOLINT(google-explicit-constructor)
+    Dual(const CadDual &c) : CadDual(c) {}                   // NOLINT(google-explicit-constructor)
+};
+
+inline Dual operator+(const Dual &a, const Dual &b) { return cad_dual_add(a, b); }
+inline Dual operator-(const Dual &a, const Dual &b) { return cad_dual_sub(a, b); }
+inline Dual operator*(const Dual &a, const Dual &b) { return cad_dual_mul(a, b); }
+inline Dual operator/(const Dual &a, const Dual &b) { return cad_dual_div(a, b); }
+inline Dual Sqrt(const Dual &a) { return cad_dual_sqrt(a); }
+inline Dual Atan2(const Dual &y, const Dual &x) { return cad_dual_atan2(y, x); }
+
+struct Softening {
+    double squared = 1e-24;
+};
+
+inline Dual SmoothAbs(const Dual &a, const Softening &soft) { return cad_dual_smooth_abs(a, CadSoftening{soft.squared}); }
+
+struct LocalVars : CadLocalVars {
+    LocalVars() : CadLocalVars{} {}
+    Dual Variable(double value, int global_column) { return cad_local_vars_variable(this, value, global_column); }
 };
 
 }  // namespace cad
-
 #endif
+
+#endif  // MEP_CAD_DUAL_H

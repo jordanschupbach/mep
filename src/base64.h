@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MEP_BASE64_H
+#define MEP_BASE64_H
 
 // Standard base64 encoding.
 //
@@ -12,48 +13,32 @@
 // The inverse, Base64Decode, stays in image_doc.h where its own caller
 // (the wasm read-binary bridge) already lives.
 
-#include <cstddef>
-#include <string>
+#include <stddef.h>
 
-namespace base64 {
+#include "base/str.h"
 
-/**
- * @brief Encodes raw bytes as standard base64 with '=' padding.
- * @param data The bytes to encode.
- * @param len How many bytes to read from `data`.
- * @return The base64 text, unwrapped (no line breaks), as the `data:`
- *         URI and JSON payload forms both want it.
- */
-inline std::string Encode(const unsigned char *data, size_t len) {
-    static const char kTable[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    out.reserve((len + 2) / 3 * 4);
-    size_t i = 0;
-    for (; i + 2 < len; i += 3) {
-        const unsigned int n = (static_cast<unsigned int>(data[i]) << 16) |
-                               (static_cast<unsigned int>(data[i + 1]) << 8) |
-                               static_cast<unsigned int>(data[i + 2]);
-        out.push_back(kTable[(n >> 18) & 0x3F]);
-        out.push_back(kTable[(n >> 12) & 0x3F]);
-        out.push_back(kTable[(n >> 6) & 0x3F]);
-        out.push_back(kTable[n & 0x3F]);
-    }
-    const size_t rem = len - i;
-    if (rem == 1) {
-        const unsigned int n = static_cast<unsigned int>(data[i]) << 16;
-        out.push_back(kTable[(n >> 18) & 0x3F]);
-        out.push_back(kTable[(n >> 12) & 0x3F]);
-        out.push_back('=');
-        out.push_back('=');
-    } else if (rem == 2) {
-        const unsigned int n =
-            (static_cast<unsigned int>(data[i]) << 16) | (static_cast<unsigned int>(data[i + 1]) << 8);
-        out.push_back(kTable[(n >> 18) & 0x3F]);
-        out.push_back(kTable[(n >> 12) & 0x3F]);
-        out.push_back(kTable[(n >> 6) & 0x3F]);
-        out.push_back('=');
-    }
-    return out;
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** @brief Appends the standard (padded, `+/`) base64 encoding of `len` bytes at `data` to `out`. */
+void base64_encode(Str *out, const unsigned char *data, size_t len);
+
+#ifdef __cplusplus
 }
 
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+#include <string>
+
+#include "base/cxx_shim.h"
+
+namespace base64 {
+inline std::string Encode(const unsigned char *data, size_t len) {
+    Str s = STR_INIT;
+    base64_encode(&s, data, len);
+    return mepc::take_std(s);
+}
 }  // namespace base64
+#endif
+
+#endif  // MEP_BASE64_H

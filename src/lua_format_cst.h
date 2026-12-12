@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MEP_LUA_FORMAT_CST_H
+#define MEP_LUA_FORMAT_CST_H
 
 // The concrete syntax tree behind mep's Lua formatter (lua_format.h): every
 // token keeps its leading and trailing trivia (whitespace and comments), the
@@ -8,288 +9,348 @@
 // The node shapes follow full-moon's AST too (Var / FunctionCall with
 // prefix + suffixes, Punctuated lists, ContainedSpan brackets) because
 // StyLua's layout rules are written against them.
+//
+// Every node, token array and token text lives in one Arena (one per
+// format call) and is immutable once built: the formatter shares subtrees
+// freely and "changes" a node by copying it shallowly and copying the path
+// down to the token it edits (lf_first_tok_mut / lf_last_tok_mut), which is
+// what the C++ original's deep copies amounted to.
 
-#include <cstddef>
-#include <memory>
-#include <optional>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
+#include <stdbool.h>
+#include <stddef.h>
 
-namespace luafmt::cst {
+#include "base/mem.h"
+#include "base/str.h"
 
-enum class TT { Whitespace, SingleLineComment, MultiLineComment, Shebang, Number, String, Identifier, Symbol, Eof };
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-struct Token {
-    TT type = TT::Whitespace;
-    std::string text;   // whitespace chars, comment body, number text, string body, name, symbol
-    int blocks = 0;     // `=` count of a long comment / long string
-    char quote = 0;     // '"', '\'', or '[' for a long string
-    size_t start = 0;   // byte offsets in the source (0 for tokens the formatter made)
-    size_t end = 0;
+typedef enum LfTT {
+    LF_TT_WHITESPACE,
+    LF_TT_SINGLE_LINE_COMMENT,
+    LF_TT_MULTI_LINE_COMMENT,
+    LF_TT_SHEBANG,
+    LF_TT_NUMBER,
+    LF_TT_STRING,
+    LF_TT_IDENTIFIER,
+    LF_TT_SYMBOL,
+    LF_TT_EOF
+} LfTT;
 
-    bool IsTrivia() const {
-        return type == TT::Whitespace || type == TT::SingleLineComment || type == TT::MultiLineComment ||
-               type == TT::Shebang;
-    }
-    bool IsComment() const { return type == TT::SingleLineComment || type == TT::MultiLineComment; }
-    bool IsSymbol(std::string_view s) const { return type == TT::Symbol && text == s; }
-};
+typedef struct LfToken {
+    LfTT type;
+    int blocks;    // `=` count of a long comment / long string
+    char quote;    // '"', '\'', or '[' for a long string
+    StrView text;  // whitespace chars, comment body, number text, string body, name, symbol
+    size_t start;  // byte offsets in the source (0 for tokens the formatter made)
+    size_t end;
+} LfToken;
 
-std::string TokenText(const Token &t);
-void AppendTokenText(std::string &out, const Token &t);
+/** @brief A token array; never written to once another node can see it. */
+typedef struct LfTokens {
+    LfToken *items;
+    size_t len;
+} LfTokens;
 
-struct TokenRef {
-    std::vector<Token> leading;
-    Token tok;
-    std::vector<Token> trailing;
-};
+bool lf_token_is_trivia(const LfToken *t);
+bool lf_token_is_comment(const LfToken *t);
+bool lf_token_is_symbol(const LfToken *t, const char *s);
+void lf_append_token_text(Str *out, const LfToken *t);
+/** @brief The length lf_append_token_text would append. */
+size_t lf_token_text_len(const LfToken *t);
 
-/** @brief A copyable owning pointer (Rust's Box): copies deep-copy the pointee. */
-template <class T>
-class Box {
-  public:
-    Box() = default;
-    Box(T v) : p_(std::make_unique<T>(std::move(v))) {}  // NOLINT: implicit like Box::new
-    Box(const Box &o) : p_(o.p_ ? std::make_unique<T>(*o.p_) : nullptr) {}
-    Box(Box &&o) noexcept = default;
-    Box &operator=(const Box &o) {
-        if (this != &o) p_ = o.p_ ? std::make_unique<T>(*o.p_) : nullptr;
-        return *this;
-    }
-    Box &operator=(Box &&o) noexcept = default;
-    ~Box() = default;
-    T &operator*() { return *p_; }
-    const T &operator*() const { return *p_; }
-    T *operator->() { return p_.get(); }
-    const T *operator->() const { return p_.get(); }
-    explicit operator bool() const { return p_ != nullptr; }
+typedef struct LfTokenRef {
+    LfTokens leading;
+    LfToken tok;
+    LfTokens trailing;
+} LfTokenRef;
 
-  private:
-    std::unique_ptr<T> p_;
-};
+/** @brief One Punctuated element: a node pointer (its kind fixed by the list) and its separator. */
+typedef struct LfPair {
+    const void *value;
+    bool has_punct;
+    LfTokenRef punct;
+} LfPair;
 
-template <class T>
-struct Pair {
-    T value;
-    std::optional<TokenRef> punct;
-};
+typedef struct LfList {
+    LfPair *pairs;
+    size_t len;
+    size_t cap;  // for the function building it; a list others can see is never pushed to
+} LfList;
 
-template <class T>
-struct Punctuated {
-    std::vector<Pair<T>> pairs;
-    size_t size() const { return pairs.size(); }
-    bool empty() const { return pairs.empty(); }
-    void push(T v, std::optional<TokenRef> p = std::nullopt) { pairs.push_back(Pair<T>{std::move(v), std::move(p)}); }
-};
+typedef struct LfSpan {
+    LfTokenRef open;
+    LfTokenRef close;
+} LfSpan;
 
-struct ContainedSpan {
-    TokenRef open;
-    TokenRef close;
-};
+typedef struct LfExpr LfExpr;
+typedef struct LfBlock LfBlock;
+typedef struct LfFunctionCall LfFunctionCall;
+typedef struct LfTable LfTable;
+typedef struct LfFunctionBody LfFunctionBody;
+typedef struct LfStmt LfStmt;
 
-struct Expr;
-struct Block;
-struct FunctionCall;
-struct TableConstructor;
-struct FunctionBody;
-struct Stmt;
+typedef enum LfEK {
+    LF_EK_BINARY,
+    LF_EK_PAREN,
+    LF_EK_UNARY,
+    LF_EK_FUNCTION,
+    LF_EK_CALL,
+    LF_EK_TABLE,
+    LF_EK_NUMBER,
+    LF_EK_STRING,
+    LF_EK_SYMBOL,
+    LF_EK_VAR
+} LfEK;
 
-enum class EK { Binary, Paren, Unary, Function, Call, Table, Number, String, Symbol, Var };
+typedef struct LfAnonFn {
+    LfTokenRef function_token;
+    const LfFunctionBody *body;
+} LfAnonFn;
 
-struct AnonFn {
-    TokenRef function_token;
-    Box<FunctionBody> body;
-};
+typedef struct LfPrefix {
+    bool is_name;
+    LfTokenRef name;
+    const LfExpr *expr;  // a Parentheses expression
+} LfPrefix;
 
-struct Prefix {
-    bool is_name = true;
-    TokenRef name;
-    Box<Expr> expr;  // a Parentheses expression
-};
+typedef enum LfArgsKind { LF_ARGS_PARENS, LF_ARGS_STRING, LF_ARGS_TABLE } LfArgsKind;
 
-struct FunctionArgs {
-    enum Kind { Parens, String, Table } kind = Parens;
-    ContainedSpan parens;
-    Box<Punctuated<Expr>> args;
-    TokenRef str;
-    Box<TableConstructor> table;
-};
+typedef struct LfFunctionArgs {
+    LfArgsKind kind;
+    LfSpan parens;
+    LfList args;  // of LfExpr
+    LfTokenRef str;
+    const LfTable *table;
+} LfFunctionArgs;
 
-struct Index {
-    bool is_dot = true;
-    TokenRef dot, name;      // Dot
-    ContainedSpan brackets;  // Brackets
-    Box<Expr> expr;
-};
+typedef struct LfIndex {
+    bool is_dot;
+    LfTokenRef dot, name;  // Dot
+    LfSpan brackets;       // Brackets
+    const LfExpr *expr;
+} LfIndex;
 
-struct Suffix {
-    enum Kind { kAnon, kMethod, kIndex } kind = kAnon;
-    FunctionArgs args;              // kAnon, kMethod
-    TokenRef colon, method_name;    // kMethod
-    Index index;                    // kIndex
-    bool IsCall() const { return kind != kIndex; }
-};
+typedef enum LfSuffixKind { LF_SUFFIX_ANON, LF_SUFFIX_METHOD, LF_SUFFIX_INDEX } LfSuffixKind;
+
+typedef struct LfSuffix {
+    LfSuffixKind kind;
+    LfFunctionArgs args;              // ANON, METHOD
+    LfTokenRef colon, method_name;    // METHOD
+    LfIndex index;                    // INDEX
+} LfSuffix;
+
+bool lf_suffix_is_call(const LfSuffix *s);
 
 // A FunctionCall or VarExpression: prefix then suffixes.
-struct FunctionCall {
-    Prefix prefix;
-    std::vector<Suffix> suffixes;
+struct LfFunctionCall {
+    LfPrefix prefix;
+    LfSuffix *suffixes;
+    size_t nsuffixes;
 };
 
-struct Var {
-    bool is_name = true;
-    TokenRef name;
-    Box<FunctionCall> expr;  // VarExpression
+typedef struct LfVar {
+    bool is_name;
+    LfTokenRef name;
+    const LfFunctionCall *expr;  // VarExpression
+} LfVar;
+
+struct LfExpr {
+    LfEK kind;
+    LfTokenRef tok;           // Number/String/Symbol token, the operator of Binary/Unary
+    const LfExpr *lhs, *rhs;  // Binary lhs/rhs; Unary and Paren keep their operand in rhs
+    LfSpan contained;         // Paren
+    const LfAnonFn *func;
+    const LfFunctionCall *call;
+    const LfTable *table;
+    const LfVar *var;
 };
 
-struct Expr {
-    EK kind = EK::Symbol;
-    TokenRef tok;            // Number/String/Symbol token, the operator of Binary/Unary
-    Box<Expr> lhs, rhs;      // Binary lhs/rhs; Unary and Paren keep their operand in rhs
-    ContainedSpan contained; // Paren
-    Box<AnonFn> func;
-    Box<FunctionCall> call;
-    Box<TableConstructor> table;
-    Box<Var> var;
+typedef enum LfFieldKind { LF_FIELD_EXPR_KEY, LF_FIELD_NAME_KEY, LF_FIELD_NO_KEY } LfFieldKind;
+
+typedef struct LfField {
+    LfFieldKind kind;
+    LfSpan brackets;      // EXPR_KEY
+    const LfExpr *key;    // EXPR_KEY
+    LfTokenRef name;      // NAME_KEY
+    LfTokenRef equal;
+    const LfExpr *value;  // value (NO_KEY: the expression)
+} LfField;
+
+struct LfTable {
+    LfSpan braces;
+    LfList fields;  // of LfField
 };
 
-struct Field {
-    enum Kind { ExprKey, NameKey, NoKey } kind = NoKey;
-    ContainedSpan brackets;  // ExprKey
-    Box<Expr> key;           // ExprKey
-    TokenRef name;           // NameKey
-    TokenRef equal;
-    Box<Expr> value;         // value (NoKey: the expression)
+typedef struct LfLastStmt {
+    bool is_break;
+    LfTokenRef token;  // `break` / `return`
+    LfList returns;    // of LfExpr
+} LfLastStmt;
+
+typedef struct LfStmtSemi {
+    const LfStmt *stmt;
+    bool has_semi;
+    LfTokenRef semi;
+} LfStmtSemi;
+
+typedef struct LfLastPair {
+    LfLastStmt stmt;
+    bool has_semi;
+    LfTokenRef semi;
+} LfLastPair;
+
+struct LfBlock {
+    LfStmtSemi *stmts;
+    size_t nstmts;
+    size_t cap;
+    const LfLastPair *last;  // NULL when the block has no last statement
 };
 
-struct TableConstructor {
-    ContainedSpan braces;
-    Punctuated<Field> fields;
+struct LfFunctionBody {
+    LfSpan parens;
+    LfList params;  // of LfTokenRef
+    LfBlock block;
+    LfTokenRef end_token;
 };
 
-struct StmtSemi;
+typedef struct LfAttribute {
+    LfSpan brackets;
+    LfTokenRef name;
+} LfAttribute;
 
-struct LastStmt {
-    bool is_break = false;
-    TokenRef token;              // `break` / `return`
-    Punctuated<Expr> returns;
-};
+typedef struct LfElseIf {
+    LfTokenRef elseif_token;
+    const LfExpr *cond;
+    LfTokenRef then_token;
+    LfBlock block;
+} LfElseIf;
 
-struct Block {
-    std::vector<StmtSemi> stmts;
-    Box<std::pair<LastStmt, std::optional<TokenRef>>> last;
-};
+typedef struct LfFunctionName {
+    LfList names;  // of LfTokenRef
+    bool has_method;
+    LfTokenRef method_colon, method_name;
+} LfFunctionName;
 
-struct FunctionBody {
-    ContainedSpan parens;
-    Punctuated<TokenRef> params;
-    Block block;
-    TokenRef end_token;
-};
+typedef enum LfSK {
+    LF_SK_ASSIGNMENT,
+    LF_SK_DO,
+    LF_SK_CALL,
+    LF_SK_FUNCTION_DECL,
+    LF_SK_GENERIC_FOR,
+    LF_SK_IF,
+    LF_SK_LOCAL,
+    LF_SK_LOCAL_FUNCTION,
+    LF_SK_NUMERIC_FOR,
+    LF_SK_REPEAT,
+    LF_SK_WHILE,
+    LF_SK_GOTO,
+    LF_SK_LABEL
+} LfSK;
 
-struct Attribute {
-    ContainedSpan brackets;
-    TokenRef name;
-};
-
-struct ElseIf {
-    TokenRef elseif_token;
-    Expr cond;
-    TokenRef then_token;
-    Block block;
-};
-
-struct FunctionName {
-    Punctuated<TokenRef> names;
-    std::optional<std::pair<TokenRef, TokenRef>> method;  // colon, name
-};
-
-enum class SK { Assignment, Do, Call, FunctionDecl, GenericFor, If, Local, LocalFunction, NumericFor, Repeat, While, Goto, Label };
-
-struct Stmt {
-    SK kind = SK::Call;
+struct LfStmt {
+    LfSK kind;
     // Assignment
-    Punctuated<Var> vars;
+    LfList vars;  // of LfVar
     // Assignment, Local, NumericFor `=`
-    std::optional<TokenRef> equal;
+    bool has_equal;
+    LfTokenRef equal;
     // Assignment, Local, GenericFor expressions
-    Punctuated<Expr> exprs;
+    LfList exprs;  // of LfExpr
     // Local / LocalFunction `local`
-    TokenRef local_token;
+    LfTokenRef local_token;
     // Local names, GenericFor names
-    Punctuated<TokenRef> names;
-    std::vector<std::optional<Attribute>> attributes;
+    LfList names;  // of LfTokenRef
+    const LfAttribute **attributes;  // NULL entries: no attribute
+    size_t nattributes;
+    size_t attributes_cap;
     // Call
-    Box<FunctionCall> call;
+    const LfFunctionCall *call;
     // Do, While, NumericFor, GenericFor, If, Repeat bodies
-    Box<Block> block;
+    const LfBlock *block;
     // first keyword: do / for / if / repeat / while / function / goto / `::`
-    TokenRef first;
-    TokenRef end_token;  // end / `::` (Label right colons) / until (Repeat)
+    LfTokenRef first;
+    LfTokenRef end_token;  // end / `::` (Label right colons) / until (Repeat)
     // While / If / Repeat condition, NumericFor start
-    Box<Expr> cond;
-    TokenRef do_token;   // do / then / in (GenericFor in) ; NumericFor `do`
-    TokenRef in_token;
+    const LfExpr *cond;
+    LfTokenRef do_token;  // do / then / in (GenericFor in) ; NumericFor `do`
+    LfTokenRef in_token;
     // NumericFor
-    TokenRef index_var;
-    TokenRef comma1;
-    Box<Expr> limit;
-    std::optional<TokenRef> comma2;
-    Box<Expr> step;
+    LfTokenRef index_var;
+    LfTokenRef comma1;
+    const LfExpr *limit;
+    bool has_comma2;
+    LfTokenRef comma2;
+    const LfExpr *step;
     // If
-    std::vector<ElseIf> elseifs;
-    std::optional<TokenRef> else_token;
-    Box<Block> else_block;
+    LfElseIf *elseifs;
+    size_t nelseifs;
+    size_t elseifs_cap;
+    bool has_else;
+    LfTokenRef else_token;
+    const LfBlock *else_block;
     // FunctionDecl / LocalFunction
-    FunctionName fname;
-    TokenRef name;       // LocalFunction name, Goto/Label name
-    TokenRef function_token;  // LocalFunction `function`
-    Box<FunctionBody> body;
+    LfFunctionName fname;
+    LfTokenRef name;            // LocalFunction name, Goto/Label name
+    LfTokenRef function_token;  // LocalFunction `function`
+    const LfFunctionBody *body;
 };
 
-struct StmtSemi {
-    Stmt stmt;
-    std::optional<TokenRef> semi;
-};
+typedef struct LfAst {
+    LfBlock block;
+    LfTokenRef eof;
+} LfAst;
 
-struct Ast {
-    Block block;
-    TokenRef eof;
-};
+typedef struct LfParseError {
+    StrView message;  // in the arena
+    int line;
+} LfParseError;
 
-struct ParseError {
-    std::string message;
-    int line = 0;
-};
-
-/** @brief Lexes and parses Lua (5.1-5.4 plus the shared extensions StyLua accepts). */
-bool Parse(std::string_view src, Ast &out, ParseError &err);
+/** @brief Lexes and parses Lua (5.1-5.4 plus the shared extensions StyLua accepts); the tree lives in `arena`. */
+bool lf_parse(Arena *arena, StrView src, LfAst *out, LfParseError *err);
 
 /** @brief Lexes `src` into tokens (trivia included); false on a lexing error. */
-bool Lex(std::string_view src, std::vector<Token> &out, ParseError &err);
+bool lf_lex(Arena *arena, StrView src, LfTokens *out, LfParseError *err);
+
+// ---- node kinds: what the generic walks, prints and token lookups take -------
+
+typedef enum LfNodeKind {
+    LF_N_TOKREF,
+    LF_N_EXPR,
+    LF_N_VAR,
+    LF_N_PREFIX,
+    LF_N_SUFFIX,
+    LF_N_ARGS,
+    LF_N_INDEX,
+    LF_N_CALL,
+    LF_N_FIELD,
+    LF_N_TABLE,
+    LF_N_BODY,
+    LF_N_ATTR,
+    LF_N_FNAME,
+    LF_N_STMT,
+    LF_N_LAST,
+    LF_N_BLOCK,
+    LF_N_SPAN,
+    LF_N_LIST_EXPR,  // LfList of LfExpr
+    LF_N_LIST_VAR,
+    LF_N_LIST_TOKREF,
+    LF_N_LIST_FIELD
+} LfNodeKind;
+
+/** @brief The element kind of a list kind. */
+LfNodeKind lf_list_elem_kind(LfNodeKind list_kind);
 
 // ---- printing -------------------------------------------------------------
-std::string Print(const TokenRef &t);
-std::string Print(const Expr &e);
-std::string Print(const Block &b);
-std::string Print(const Stmt &s);
-std::string Print(const LastStmt &s);
-std::string Print(const Suffix &s);
-std::string Print(const Prefix &p);
-std::string Print(const Var &v);
-std::string Print(const FunctionCall &c);
-std::string Print(const Field &f);
-std::string Print(const TableConstructor &t);
-std::string Print(const FunctionArgs &a);
-std::string Print(const FunctionBody &b);
-std::string Print(const Attribute &a);
-std::string Print(const FunctionName &n);
-std::string Print(const Punctuated<Expr> &p);
-std::string Print(const Punctuated<Var> &p);
-std::string Print(const Punctuated<TokenRef> &p);
-std::string Print(const ContainedSpan &c);
-std::string Print(const Ast &a);
 
-}  // namespace luafmt::cst
+/** @brief Appends the node's text (Print in the C++ original). */
+void lf_print(Str *out, LfNodeKind kind, const void *node);
+/** @brief Appends the whole tree's text. */
+void lf_print_ast(Str *out, const LfAst *ast);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif  // MEP_LUA_FORMAT_CST_H

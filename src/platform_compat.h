@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MEP_PLATFORM_COMPAT_H
+#define MEP_PLATFORM_COMPAT_H
 
 // Small POSIX-shaped shims for the Windows build, plus the handful of
 // genuinely cross-platform helpers that exist because no single spelling
@@ -18,18 +19,18 @@
 // non-Windows platform the whole file is nearly empty, so an unconditional
 // include costs nothing.
 
-#include <ctime>
-#include <string>
+#include <stdbool.h>
+#include <time.h>
+
+#include "base/str.h"
 
 #if defined(_WIN32)
-
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-
 #include <direct.h>
 #include <stdlib.h>
 #include <windows.h>
@@ -54,6 +55,13 @@
 #undef near
 #undef far
 
+#endif  // _WIN32
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#if defined(_WIN32)
 // --- Reentrant time conversion ------------------------------------------
 //
 // MSVC has the same two functions under the _s names, with the arguments
@@ -61,17 +69,12 @@
 // (null on failure); these preserve that, so a call site reads the same on
 // both platforms.
 
-inline std::tm *localtime_r(const std::time_t *time, std::tm *result) {
-    return ::localtime_s(result, time) == 0 ? result : nullptr;
-}
-
-inline std::tm *gmtime_r(const std::time_t *time, std::tm *result) {
-    return ::gmtime_s(result, time) == 0 ? result : nullptr;
-}
+struct tm *localtime_r(const time_t *time, struct tm *result);
+struct tm *gmtime_r(const time_t *time, struct tm *result);
 
 // mktime's UTC counterpart. _mkgmtime is exactly that, under Microsoft's
 // own name for it.
-inline std::time_t timegm(std::tm *tm) { return ::_mkgmtime(tm); }
+time_t timegm(struct tm *tm);
 
 // --- Environment --------------------------------------------------------
 //
@@ -79,12 +82,8 @@ inline std::time_t timegm(std::tm *tm) { return ::_mkgmtime(tm); }
 // variable. The `overwrite` parameter is accepted so the signature matches
 // POSIX's, and honoured rather than ignored.
 
-inline int setenv(const char *name, const char *value, int overwrite) {
-    if (!overwrite && std::getenv(name) != nullptr) return 0;
-    return ::_putenv_s(name, value) == 0 ? 0 : -1;
-}
-
-inline int unsetenv(const char *name) { return ::_putenv_s(name, "") == 0 ? 0 : -1; }
+int setenv(const char *name, const char *value, int overwrite);
+int unsetenv(const char *name);
 
 // --- Processes and directories ------------------------------------------
 //
@@ -97,15 +96,7 @@ inline int unsetenv(const char *name) { return ::_putenv_s(name, "") == 0 ? 0 : 
 #define pclose _pclose
 #endif
 
-// Windows has no POSIX mode bits, so the mode argument is accepted and
-// dropped: permissions on a created directory come from the parent's ACL.
-// Every caller in this tree passes 0700 purely to keep a private directory
-// private, which on Windows a per-user directory already is.
-inline int mkdir(const char *path, int /*mode*/) { return ::_mkdir(path); }
-
 #endif  // _WIN32
-
-namespace mep::compat {
 
 // Seconds east of UTC for the local time `tm` represents -- POSIX's
 // non-standard `tm_gmtoff` field, which MSVC's struct tm does not have.
@@ -115,21 +106,7 @@ namespace mep::compat {
 // gives the offset actually in force at that instant, which is what the
 // caller wants and what a fixed _timezone would get wrong for any date on
 // the other side of a daylight-saving boundary.
-inline long GmtOffsetSeconds(const std::tm &tm) {
-#if defined(_WIN32)
-    std::tm local = tm;
-    local.tm_isdst = -1;
-    const std::time_t as_local = std::mktime(&local);
-    if (as_local == static_cast<std::time_t>(-1)) return 0;
-    std::tm utc = tm;
-    utc.tm_isdst = 0;
-    const std::time_t as_utc = ::_mkgmtime(&utc);
-    if (as_utc == static_cast<std::time_t>(-1)) return 0;
-    return static_cast<long>(as_utc - as_local);
-#else
-    return static_cast<long>(tm.tm_gmtoff);
-#endif
-}
+long platform_gmt_offset_seconds(const struct tm *tm);
 
 // Whether `program` resolves to an executable on PATH.
 //
@@ -141,16 +118,41 @@ inline long GmtOffsetSeconds(const std::tm &tm) {
 // "yt-dlp.exe" on disk here. _access() cannot even express the POSIX
 // query -- its mode argument has no execute bit, and passing one is an
 // invalid-parameter error rather than a false answer.
-bool ProgramOnPath(const char *program);
+bool platform_program_on_path(const char *program);
 
 // Whether `path` names a file that can be run, for a caller that already
 // has a path and so has nothing to search for.
 //
-// Same platform split as ProgramOnPath: on POSIX this is the execute
+// Same platform split as platform_program_on_path: on POSIX this is the execute
 // permission bit (access(X_OK)), which is the only thing that makes a
 // file runnable there. Windows has no such bit -- what it has instead is
 // the PATHEXT convention, which applies to resolving a bare name and not
 // to a path the caller spelled out -- so existence is the whole question.
-bool IsExecutableFile(const std::string &path);
+bool platform_is_executable_file(StrView path);
 
+#ifdef __cplusplus
+}
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+#include <ctime>
+#include <string>
+
+#include "base/cxx_shim.h"
+
+#if defined(_WIN32)
+// (C++ only: an overload of MSVC's one-argument mkdir, which C cannot
+// express -- C code uses fs_mkdir_p or _mkdir.) Windows has no POSIX mode bits, so the mode argument is accepted and
+// dropped: permissions on a created directory come from the parent's ACL.
+// Every caller in this tree passes 0700 purely to keep a private directory
+// private, which on Windows a per-user directory already is.
+inline int mkdir(const char *path, int /*mode*/) { return ::_mkdir(path); }
+#endif
+
+namespace mep::compat {
+inline long GmtOffsetSeconds(const std::tm &tm) { return platform_gmt_offset_seconds(&tm); }
+inline bool ProgramOnPath(const char *program) { return platform_program_on_path(program); }
+inline bool IsExecutableFile(const std::string &path) { return platform_is_executable_file(mepc::sv(path)); }
 }  // namespace mep::compat
+#endif
+
+#endif  // MEP_PLATFORM_COMPAT_H

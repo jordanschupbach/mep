@@ -1,11 +1,11 @@
 % mep-tex.ch -- the system-dependent parts of tex.web, for mep's TeX engine.
 %
 % A WEB change file in the usual @x/@y/@z form, applied to Knuth's tex.web
-% (third_party/tex/tex.web) by tools/web2cpp before it translates the
-% program to C++ (src/tex/gen/). Like web2c's tex.ch, it replaces what the
+% (third_party/tex/tex.web) by tools/web2c before it translates the
+% program to C (src/tex/gen/). Like web2c's tex.ch, it replaces what the
 % \ph\ Pascal dialect of tex.web assumed about files, the terminal, the
-% character set and memory with what mep provides; the C++ it calls is
-% hand-written in src/tex/tex_system.cpp, reached either as routines this
+% character set and memory with what mep provides; the C it calls is
+% hand-written in src/tex/tex_system.c, reached either as routines this
 % file names or as verbatim `@=...@>' text.
 %
 % Written for mep (MIT licence). TeX itself is copyright D. E. Knuth; a
@@ -85,7 +85,7 @@ if ini_version then
 
 @ The rest of \TeX's capacity is set when the program starts, not when it
 is compiled: these are variables, which the hand-written start-up code
-(|set_capacities|, in \.{tex\_system.cpp}) fills in before |alloc_arrays|
+(|set_capacities|, in \.{tex\_system.c}) fills in before |alloc_arrays|
 gives the arrays their sizes.
 
 @<Glob...@>=
@@ -182,32 +182,32 @@ end;
 
 @p function a_open_in(var f:alpha_file; @!kind:integer):boolean;
   {open a text file for input, searched for as a file of |kind|}
-begin a_open_in:=open_in_file(f,kind);
+begin a_open_in:=open_alpha_in(f,kind);
 end;
 @#
 function a_open_out(var f:alpha_file):boolean;
   {open a text file for output}
-begin a_open_out:=open_out_file(f);
+begin a_open_out:=open_alpha_out(f);
 end;
 @#
 function b_open_in(var f:byte_file; @!kind:integer):boolean;
   {open a binary file for input}
-begin b_open_in:=open_in_file(f,kind);
+begin b_open_in:=open_byte_in(f,kind);
 end;
 @#
 function b_open_out(var f:byte_file):boolean;
   {open a binary file for output}
-begin b_open_out:=open_out_file(f);
+begin b_open_out:=open_byte_out(f);
 end;
 @#
 function w_open_in(var f:word_file):boolean;
   {open a word file for input}
-begin w_open_in:=open_in_file(f,fmt_kind);
+begin w_open_in:=open_word_in(f,fmt_kind);
 end;
 @#
 function w_open_out(var f:word_file):boolean;
   {open a word file for output}
-begin w_open_out:=open_out_file(f);
+begin w_open_out:=open_word_out(f);
 end;
 @z
 
@@ -239,9 +239,9 @@ label done;
 var last_nonblank:0..buf_size; {|last| with trailing blanks removed}
 @!c:integer; {the next character of the line, or $-1$ at its end}
 begin last:=first; {cf.\ Matthew 19\thinspace:\thinspace30}
-if @=f.at_eof()@> then input_ln:=false
+if @=tex_alpha_at_eof(f)@> then input_ln:=false
 else  begin last_nonblank:=first;
-  loop@+begin c:=@=f.next_char()@>;
+  loop@+begin c:=@=tex_alpha_next_char(f)@>;
     if c<0 then goto done;
     if last>=max_buf_stack then
       begin max_buf_stack:=last+1;
@@ -261,7 +261,7 @@ end;
 @d t_open_in==reset(term_in,'TTY:','/O/I') {open the terminal for text input}
 @d t_open_out==rewrite(term_out,'TTY:','/O') {open the terminal for text output}
 @y
-@d t_open_in==@=term_in.open_stdin(); load_command_line();@>
+@d t_open_in==@=tex_alpha_open_stdin(&E->term_in);@> load_command_line
   {open the terminal for text input; the command line is its first line}
 @d t_open_out==open_terminal {open the terminal for text output}
 @z
@@ -270,7 +270,7 @@ end;
 @d update_terminal == break(term_out) {empty the terminal output buffer}
 @d clear_terminal == break_in(term_in,true) {clear the terminal input buffer}
 @y
-@d update_terminal == @=term_out.flush();@> {empty the terminal output buffer}
+@d update_terminal == @=tex_alpha_flush(&E->term_out);@> {empty the terminal output buffer}
 @d clear_terminal == do_nothing {clear the terminal input buffer}
 @z
 
@@ -349,7 +349,7 @@ begin sys_time:=12*60;
 sys_day:=4; sys_month:=7; sys_year:=1776;  {self-evident truths}
 @y
 @p procedure fix_date_and_time;
-begin @=system_date_and_time();@>
+begin system_date_and_time;
 @z
 
 @x [29.513] l.10069 - Unix file names

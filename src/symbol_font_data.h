@@ -1,6 +1,10 @@
 #ifndef MEP_SYMBOL_FONT_DATA_H
 #define MEP_SYMBOL_FONT_DATA_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Noto Sans Symbols 2, subsetted (fonttools pyftsubset) to the Miscellaneous
 // Symbols/Dingbats/media-control-symbols ranges main.cpp's
 // kSymbolCodepointRanges lists, plus the full Braille Patterns block
@@ -8454,5 +8458,9 @@ static const unsigned char kSymbolFontTtf[] = {
 };
 
 static const unsigned int kSymbolFontTtfLen = 100956;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif  // MEP_SYMBOL_FONT_DATA_H

@@ -14,6 +14,87 @@
 // (callers pass exactly one document, e.g. one file's contents or one
 // Content-Length-framed message body).
 
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum JsonType { JSON_NULL, JSON_BOOL, JSON_NUMBER, JSON_STRING, JSON_ARRAY, JSON_OBJECT } JsonType;
+
+typedef struct JsonMember JsonMember;
+
+/**
+ * @brief A JSON value. A zeroed one (json_init) is null; json_free releases
+ * everything it owns and leaves it null. Objects keep their members in
+ * insertion order (and keep duplicate keys a parse met), so dumping is
+ * deterministic.
+ */
+typedef struct JsonValue {
+    JsonType type;
+    bool boolean;  // JSON_BOOL
+    double number; // JSON_NUMBER
+    Str string;    // JSON_STRING
+    struct JsonValue *items;  // JSON_ARRAY
+    size_t len, cap;
+    JsonMember *members;      // JSON_OBJECT
+    size_t nmembers, members_cap;
+} JsonValue;
+
+struct JsonMember {
+    Str key;
+    JsonValue value;
+};
+
+void json_init(JsonValue *v);
+void json_free(JsonValue *v);
+void json_set_null(JsonValue *v);
+/** @brief Replaces `*dst` (freeing what it held) with a deep copy of `*src`. */
+void json_copy(JsonValue *dst, const JsonValue *src);
+void json_set_bool(JsonValue *v, bool b);
+void json_set_number(JsonValue *v, double n);
+void json_set_string(JsonValue *v, StrView s);
+/** @brief Makes `v` an empty array / object. */
+void json_set_array(JsonValue *v);
+void json_set_object(JsonValue *v);
+/** @brief Appends a null element and returns it (making `arr` an array first if it is not one). */
+JsonValue *json_array_push(JsonValue *arr);
+/** @brief The member `key`, appended as null if absent (making `obj` an object first if it is not one). */
+JsonValue *json_object_set(JsonValue *obj, StrView key);
+/** @brief Appends a member, even if `key` is already present, moving `*value` in (it is left null). */
+void json_object_append(JsonValue *obj, StrView key, JsonValue *value);
+/** @brief The member `key`, or NULL (also when `obj` is not an object). */
+const JsonValue *json_object_get(const JsonValue *obj, StrView key);
+/** @brief Elements of an array, members of an object, 0 otherwise. */
+size_t json_size(const JsonValue *v);
+
+/**
+ * @brief Parses one JSON document. Trailing text after the value is
+ * ignored (see the note above). On success replaces `*out` (freeing what it
+ * held); on failure leaves it untouched.
+ */
+bool json_parse(StrView text, JsonValue *out);
+/** @brief Appends `v`'s compact JSON text to `out`. */
+void json_dump(Str *out, const JsonValue *v);
+/**
+ * @brief Appends a number as json_dump writes it: an integer below 1e15
+ * plainly, a non-finite value as null, anything else in the shortest form
+ * that reads back exactly (std::to_chars's choice of fixed or scientific).
+ */
+void json_format_number(Str *out, double x);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+// The C++ value type stays (its accessors and implicit conversions are
+// what the 69 including units are written against); its parse and dump
+// go through the C ones above.
+// <cctype>/<charconv>/<cmath>/<cstdlib> are no longer needed here, but the
+// C++ json.h included them and some includers use them through it.
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -21,6 +102,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "base/cxx_shim.h"
 
 class Json {
 public:
@@ -200,9 +283,11 @@ public:
     /** @brief Serializes this value to compact JSON text.
      *  @return the serialized JSON document, with no pretty-printing. */
     std::string dump() const {
-        std::string out;
-        DumpTo(out);
-        return out;
+        JsonValue c = ToC();
+        Str out = STR_INIT;
+        json_dump(&out, &c);
+        json_free(&c);
+        return mepc::take_std(out);
     }
 
     // Parses `text` into `out`. Returns false (leaving `out` untouched) on
@@ -214,12 +299,66 @@ public:
      *  @param out receives the parsed value on success; left untouched on failure.
      *  @return true if `text` parsed as a valid JSON value, false otherwise. */
     static bool Parse(const std::string &text, Json *out) {
-        size_t pos = 0;
-        SkipWs(text, pos);
-        Json result;
-        if (!ParseValue(text, pos, &result)) return false;
-        *out = std::move(result);
+        JsonValue c;
+        json_init(&c);
+        if (!json_parse(mepc::sv(text), &c)) return false;
+        *out = FromC(c);
+        json_free(&c);
         return true;
+    }
+
+    // The C tree <-> this C++ value (C_MIGRATION_PLAN.md shim plumbing;
+    // public so other units' shims can hand a Json to C and back).
+    JsonValue ToC() const {
+        JsonValue v;
+        json_init(&v);
+        FillC(&v);
+        return v;
+    }
+    void FillC(JsonValue *v) const {
+        switch (type_) {
+            case Type::Null: break;
+            case Type::Bool: json_set_bool(v, bool_); break;
+            case Type::Number: json_set_number(v, num_); break;
+            case Type::String: json_set_string(v, mepc::sv(str_)); break;
+            case Type::Array:
+                json_set_array(v);
+                for (const Json &item : arr_) item.FillC(json_array_push(v));
+                break;
+            case Type::Object:
+                json_set_object(v);
+                // Appended, not json_object_set: a duplicate key (which
+                // parsing keeps) survives the round trip.
+                for (const auto &kv : obj_) {
+                    JsonValue member;
+                    json_init(&member);
+                    kv.second.FillC(&member);
+                    json_object_append(v, mepc::sv(kv.first), &member);
+                }
+                break;
+        }
+    }
+    static Json FromC(const JsonValue &v) {
+        switch (v.type) {
+            case JSON_NULL: return Json();
+            case JSON_BOOL: return Json(v.boolean);
+            case JSON_NUMBER: return Json(v.number);
+            case JSON_STRING: return Json(mepc::to_std(v.string));
+            case JSON_ARRAY: {
+                Json a = Json::Array();
+                a.arr_.reserve(v.len);
+                for (size_t i = 0; i < v.len; i++) a.arr_.push_back(FromC(v.items[i]));
+                return a;
+            }
+            case JSON_OBJECT: {
+                Json o = Json::Object();
+                o.obj_.reserve(v.nmembers);
+                for (size_t i = 0; i < v.nmembers; i++)
+                    o.obj_.emplace_back(mepc::to_std(v.members[i].key), FromC(v.members[i].value));
+                return o;
+            }
+        }
+        return Json();
     }
 
 private:
@@ -230,305 +369,7 @@ private:
     std::vector<Json> arr_;
     std::vector<std::pair<std::string, Json>> obj_;
 
-    /** @brief Recursively appends this value's compact JSON text to `out`.
-     *  @param out the string to append the serialized JSON to. */
-    void DumpTo(std::string &out) const {
-        switch (type_) {
-            case Type::Null:
-                out += "null";
-                break;
-            case Type::Bool:
-                out += bool_ ? "true" : "false";
-                break;
-            case Type::Number: {
-                if (num_ == static_cast<double>(static_cast<long long>(num_)) && std::fabs(num_) < 1e15) {
-                    out += std::to_string(static_cast<long long>(num_));
-                } else if (!std::isfinite(num_)) {
-                    // JSON has no NaN or infinity; "%g" used to write `nan`/`inf`, which no parser accepts.
-                    out += "null";
-                } else {
-                    // The shortest text that reads back as exactly this double.
-                    // "%g" kept 6 significant digits, so a saved coordinate or
-                    // FEM result came back changed (plans/PERFORMANCE_PLAN.md S11).
-                    char buf[64];
-                    const auto res = std::to_chars(buf, buf + sizeof(buf), num_);
-                    out.append(buf, res.ptr);
-                }
-                break;
-            }
-            case Type::String:
-                DumpString(str_, out);
-                break;
-            case Type::Array: {
-                out += '[';
-                for (size_t i = 0; i < arr_.size(); i++) {
-                    if (i > 0) out += ',';
-                    arr_[i].DumpTo(out);
-                }
-                out += ']';
-                break;
-            }
-            case Type::Object: {
-                out += '{';
-                for (size_t i = 0; i < obj_.size(); i++) {
-                    if (i > 0) out += ',';
-                    DumpString(obj_[i].first, out);
-                    out += ':';
-                    obj_[i].second.DumpTo(out);
-                }
-                out += '}';
-                break;
-            }
-        }
-    }
-
-    /** @brief Appends `s` to `out` as a quoted, escaped JSON string literal.
-     *  @param s the raw string to encode.
-     *  @param out the string to append the encoded literal to. */
-    static void DumpString(const std::string &s, std::string &out) {
-        out += '"';
-        for (char raw : s) {
-            unsigned char c = static_cast<unsigned char>(raw);
-            switch (c) {
-                case '"': out += "\\\""; break;
-                case '\\': out += "\\\\"; break;
-                case '\n': out += "\\n"; break;
-                case '\r': out += "\\r"; break;
-                case '\t': out += "\\t"; break;
-                default:
-                    if (c < 0x20) {
-                        char buf[8];
-                        std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-                        out += buf;
-                    } else {
-                        out += static_cast<char>(c);
-                    }
-            }
-        }
-        out += '"';
-    }
-
-    /** @brief Advances `pos` past any run of JSON whitespace characters (space, tab, LF, CR).
-     *  @param s the text being scanned.
-     *  @param pos the cursor to advance in place. */
-    static void SkipWs(const std::string &s, size_t &pos) {
-        while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\n' || s[pos] == '\r')) pos++;
-    }
-
-    /** @brief Parses one JSON value (object, array, string, true/false/null, or number) starting at `pos`.
-     *  @param s the text being parsed.
-     *  @param pos the cursor, advanced past the parsed value on success.
-     *  @param out receives the parsed value on success.
-     *  @return true on success, false if the input at `pos` is not a valid JSON value. */
-    static bool ParseValue(const std::string &s, size_t &pos, Json *out) {
-        SkipWs(s, pos);
-        if (pos >= s.size()) return false;
-        char c = s[pos];
-        if (c == '{') return ParseObject(s, pos, out);
-        if (c == '[') return ParseArray(s, pos, out);
-        if (c == '"') {
-            std::string str;
-            if (!ParseString(s, pos, &str)) return false;
-            *out = Json(std::move(str));
-            return true;
-        }
-        if (s.compare(pos, 4, "true") == 0) {
-            pos += 4;
-            *out = Json(true);
-            return true;
-        }
-        if (s.compare(pos, 5, "false") == 0) {
-            pos += 5;
-            *out = Json(false);
-            return true;
-        }
-        if (s.compare(pos, 4, "null") == 0) {
-            pos += 4;
-            *out = Json();
-            return true;
-        }
-        return ParseNumber(s, pos, out);
-    }
-
-    /** @brief Parses a JSON object starting at `pos` (which must point at the opening '{').
-     *  @param s the text being parsed.
-     *  @param pos the cursor, advanced past the closing '}' on success.
-     *  @param out receives the parsed object on success.
-     *  @return true on success, false on malformed object syntax. */
-    static bool ParseObject(const std::string &s, size_t &pos, Json *out) {
-        pos++;  // consume '{'
-        Json obj = Json::Object();
-        SkipWs(s, pos);
-        if (pos < s.size() && s[pos] == '}') {
-            pos++;
-            *out = std::move(obj);
-            return true;
-        }
-        while (true) {
-            SkipWs(s, pos);
-            if (pos >= s.size() || s[pos] != '"') return false;
-            std::string key;
-            if (!ParseString(s, pos, &key)) return false;
-            SkipWs(s, pos);
-            if (pos >= s.size() || s[pos] != ':') return false;
-            pos++;
-            Json val;
-            if (!ParseValue(s, pos, &val)) return false;
-            obj.obj_.emplace_back(std::move(key), std::move(val));
-            SkipWs(s, pos);
-            if (pos >= s.size()) return false;
-            if (s[pos] == ',') {
-                pos++;
-                continue;
-            }
-            if (s[pos] == '}') {
-                pos++;
-                break;
-            }
-            return false;
-        }
-        *out = std::move(obj);
-        return true;
-    }
-
-    /** @brief Parses a JSON array starting at `pos` (which must point at the opening '[').
-     *  @param s the text being parsed.
-     *  @param pos the cursor, advanced past the closing ']' on success.
-     *  @param out receives the parsed array on success.
-     *  @return true on success, false on malformed array syntax. */
-    static bool ParseArray(const std::string &s, size_t &pos, Json *out) {
-        pos++;  // consume '['
-        Json arr = Json::Array();
-        SkipWs(s, pos);
-        if (pos < s.size() && s[pos] == ']') {
-            pos++;
-            *out = std::move(arr);
-            return true;
-        }
-        while (true) {
-            Json val;
-            if (!ParseValue(s, pos, &val)) return false;
-            arr.arr_.push_back(std::move(val));
-            SkipWs(s, pos);
-            if (pos >= s.size()) return false;
-            if (s[pos] == ',') {
-                pos++;
-                continue;
-            }
-            if (s[pos] == ']') {
-                pos++;
-                break;
-            }
-            return false;
-        }
-        *out = std::move(arr);
-        return true;
-    }
-
-    /** @brief Parses a JSON string literal starting at `pos` (which must point at the opening quote), decoding escapes (including \uXXXX surrogate pairs) to UTF-8.
-     *  @param s the text being parsed.
-     *  @param pos the cursor, advanced past the closing quote on success.
-     *  @param out receives the decoded string on success.
-     *  @return true on success, false on malformed string syntax. */
-    static bool ParseString(const std::string &s, size_t &pos, std::string *out) {
-        if (pos >= s.size() || s[pos] != '"') return false;
-        pos++;
-        std::string result;
-        while (pos < s.size() && s[pos] != '"') {
-            char c = s[pos];
-            if (c == '\\') {
-                pos++;
-                if (pos >= s.size()) return false;
-                switch (s[pos]) {
-                    case '"': result += '"'; break;
-                    case '\\': result += '\\'; break;
-                    case '/': result += '/'; break;
-                    case 'n': result += '\n'; break;
-                    case 't': result += '\t'; break;
-                    case 'r': result += '\r'; break;
-                    case 'b': result += '\b'; break;
-                    case 'f': result += '\f'; break;
-                    case 'u': {
-                        if (pos + 4 >= s.size()) return false;
-                        unsigned int cp = static_cast<unsigned int>(std::strtoul(s.substr(pos + 1, 4).c_str(), nullptr, 16));
-                        // A high surrogate (0xD800-0xDBFF) must be combined
-                        // with an immediately-following low surrogate
-                        // (\uDC00-\uDFFF) into one real codepoint before
-                        // UTF-8 encoding it -- JSON (like JS) represents
-                        // astral characters (e.g. emoji) as a surrogate
-                        // *pair* of two \u escapes, neither independently a
-                        // valid standalone codepoint. Decoding each half on
-                        // its own would corrupt any such character. An
-                        // unpaired surrogate (malformed input, or a lone
-                        // high surrogate at end of string) falls through to
-                        // the plain 3-byte encode below unchanged, same as
-                        // before this fix -- only the common well-formed-
-                        // pair case actually changes behavior.
-                        size_t next_pos = pos + 5;
-                        if (cp >= 0xD800 && cp <= 0xDBFF && next_pos + 5 < s.size() && s[next_pos] == '\\' &&
-                            s[next_pos + 1] == 'u') {
-                            unsigned int lo =
-                                static_cast<unsigned int>(std::strtoul(s.substr(next_pos + 2, 4).c_str(), nullptr, 16));
-                            if (lo >= 0xDC00 && lo <= 0xDFFF) {
-                                cp = 0x10000 + (cp - 0xD800) * 0x400 + (lo - 0xDC00);
-                                next_pos += 6;
-                            }
-                        }
-                        pos = next_pos - 1;  // the pos++ right after this switch brings it to next_pos
-                        if (cp < 0x80) {
-                            result += static_cast<char>(cp);
-                        } else if (cp < 0x800) {
-                            result += static_cast<char>(0xC0 | (cp >> 6));
-                            result += static_cast<char>(0x80 | (cp & 0x3F));
-                        } else if (cp < 0x10000) {
-                            result += static_cast<char>(0xE0 | (cp >> 12));
-                            result += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-                            result += static_cast<char>(0x80 | (cp & 0x3F));
-                        } else {
-                            result += static_cast<char>(0xF0 | (cp >> 18));
-                            result += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-                            result += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-                            result += static_cast<char>(0x80 | (cp & 0x3F));
-                        }
-                        break;
-                    }
-                    default: return false;
-                }
-                pos++;
-            } else {
-                result += c;
-                pos++;
-            }
-        }
-        if (pos >= s.size()) return false;
-        pos++;  // consume closing '"'
-        *out = std::move(result);
-        return true;
-    }
-
-    /** @brief Parses a JSON number literal starting at `pos`.
-     *  @param s the text being parsed.
-     *  @param pos the cursor, advanced past the parsed number on success.
-     *  @param out receives the parsed number on success.
-     *  @return true on success; always true if the leading digit check passed, since strtod tolerates the rest. */
-    static bool ParseNumber(const std::string &s, size_t &pos, Json *out) {
-        size_t start = pos;
-        if (pos < s.size() && s[pos] == '-') pos++;
-        if (pos >= s.size() || !std::isdigit(static_cast<unsigned char>(s[pos]))) return false;
-        while (pos < s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) pos++;
-        if (pos < s.size() && s[pos] == '.') {
-            pos++;
-            while (pos < s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) pos++;
-        }
-        if (pos < s.size() && (s[pos] == 'e' || s[pos] == 'E')) {
-            pos++;
-            if (pos < s.size() && (s[pos] == '+' || s[pos] == '-')) pos++;
-            while (pos < s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) pos++;
-        }
-        double val = std::strtod(s.substr(start, pos - start).c_str(), nullptr);
-        *out = Json(val);
-        return true;
-    }
 };
+#endif
 
 #endif  // MEP_JSON_H

@@ -1,72 +1,96 @@
-// tex.web's field macros as inline members of meptex::Engine, for the
-// hand-written parts of the engine (tex_etex.cpp, tex_pdf.cpp ...): the
-// generated code has the macros expanded, the C++ written by hand uses
-// these. #included inside the class body by tex_engine_members.h; same
-// names and meanings as the WEB macros they mirror (\S numbers given).
+#ifndef MEP_TEX_ACCESSORS_H
+#define MEP_TEX_ACCESSORS_H
+
+// tex.web's field macros, for the hand-written parts of the engine
+// (tex_etex.c, tex_pdf.c ...): the generated code has the macros expanded,
+// the C written by hand uses these. Same names and meanings as the WEB
+// macros they mirror (\S numbers given), and like them each is an lvalue
+// where the WEB macro is one.
+//
+// They are spelled as tex.web spells them -- link(p), info(p), loc() --
+// so they read as the algorithms they come from, and they refer to the
+// engine as `E`, the name every engine function gives its TexEngine
+// pointer. Names this short are only safe where nothing else is: include
+// this header last, in the engine's own .c files, and in no header.
+
+#include "tex/gen/tex_gen.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define TEX_MEM(p) TEX_AT(E, mem, p)
+#define TEX_EQTB(p) TEX_AT(E, eqtb, p)
 
 // \S118, \S133: one-word fields
-int32_t &link(int32_t p) { return mem[p].hh.rh; }
-int32_t &info(int32_t p) { return mem[p].hh.lh; }
-uint16_t &type(int32_t p) { return mem[p].hh.b0; }
-uint16_t &subtype(int32_t p) { return mem[p].hh.b1; }
-bool is_char_node(int32_t p) const { return p >= hi_mem_min; }
+#define link(p) (TEX_MEM(p).hh.rh)
+#define info(p) (TEX_MEM(p).hh.lh)
+#define type(p) (TEX_MEM(p).hh.b0)
+#define subtype(p) (TEX_MEM(p).hh.b1)
+#define is_char_node(p) ((p) >= E->hi_mem_min)
 // \S135: boxes
-int32_t &width(int32_t p) { return mem[p + 1].int_; }
-int32_t &depth(int32_t p) { return mem[p + 2].int_; }
-int32_t &height(int32_t p) { return mem[p + 3].int_; }
-int32_t &shift_amount(int32_t p) { return mem[p + 4].int_; }
-int32_t &list_ptr(int32_t p) { return mem[p + 5].hh.rh; }
-uint16_t &glue_order(int32_t p) { return mem[p + 5].hh.b1; }
-uint16_t &glue_sign(int32_t p) { return mem[p + 5].hh.b0; }
-double &glue_set(int32_t p) { return mem[p + 6].gr; }
+#define width(p) (TEX_MEM((p) + 1).int_)
+#define depth(p) (TEX_MEM((p) + 2).int_)
+#define height(p) (TEX_MEM((p) + 3).int_)
+#define shift_amount(p) (TEX_MEM((p) + 4).int_)
+#define list_ptr(p) (TEX_MEM((p) + 5).hh.rh)
+#define glue_order(p) (TEX_MEM((p) + 5).hh.b1)
+#define glue_sign(p) (TEX_MEM((p) + 5).hh.b0)
+#define glue_set(p) (TEX_MEM((p) + 6).gr)
 // \S150: glue specifications
-int32_t &glue_ref_count(int32_t p) { return mem[p].hh.rh; }
-int32_t &stretch(int32_t p) { return mem[p + 2].int_; }
-int32_t &shrink(int32_t p) { return mem[p + 3].int_; }
-uint16_t &stretch_order(int32_t p) { return mem[p].hh.b0; }
-uint16_t &shrink_order(int32_t p) { return mem[p].hh.b1; }
+#define glue_ref_count(p) (TEX_MEM(p).hh.rh)
+#define stretch(p) (TEX_MEM((p) + 2).int_)
+#define shrink(p) (TEX_MEM((p) + 3).int_)
+#define stretch_order(p) (TEX_MEM(p).hh.b0)
+#define shrink_order(p) (TEX_MEM(p).hh.b1)
 // \S149, \S157
-int32_t &glue_ptr(int32_t p) { return mem[p + 1].hh.lh; }
-int32_t &leader_ptr(int32_t p) { return mem[p + 1].hh.rh; }
-int32_t &penalty(int32_t p) { return mem[p + 1].int_; }
+#define glue_ptr(p) (TEX_MEM((p) + 1).hh.lh)
+#define leader_ptr(p) (TEX_MEM((p) + 1).hh.rh)
+#define penalty(p) (TEX_MEM((p) + 1).int_)
 // \S200
-int32_t &token_ref_count(int32_t p) { return mem[p].hh.lh; }
+#define token_ref_count(p) (TEX_MEM(p).hh.lh)
 // \S221: eqtb
-uint16_t &eq_level(int32_t p) { return eqtb[p].hh.b1; }
-uint16_t &eq_type(int32_t p) { return eqtb[p].hh.b0; }
-int32_t &equiv(int32_t p) { return eqtb[p].hh.rh; }
-int32_t &int_par(int32_t code) { return eqtb[tc::int_base + code].int_; }
-int32_t &dimen_par(int32_t code) { return eqtb[tc::dimen_base + code].int_; }
-int32_t &glue_par(int32_t code) { return eqtb[tc::glue_base + code].hh.rh; }
+#define eq_level(p) (TEX_EQTB(p).hh.b1)
+#define eq_type(p) (TEX_EQTB(p).hh.b0)
+#define equiv(p) (TEX_EQTB(p).hh.rh)
+#define int_par(code) (TEX_EQTB(tc_int_base + (code)).int_)
+#define dimen_par(code) (TEX_EQTB(tc_dimen_base + (code)).int_)
+#define glue_par(code) (TEX_EQTB(tc_glue_base + (code)).hh.rh)
 // \S256: the hash
-int32_t &text(int32_t p) { return hash[p].rh; }
+#define text(p) (TEX_AT(E, hash, p).rh)
 // \S302: the current input state
-int32_t &state_() { return cur_input.state_field; }
-int32_t &index_() { return cur_input.index_field; }
-int32_t &start() { return cur_input.start_field; }
-int32_t &loc() { return cur_input.loc_field; }
-int32_t &limit() { return cur_input.limit_field; }
-int32_t &name() { return cur_input.name_field; }
+#define state_() (E->cur_input.state_field)
+#define index_() (E->cur_input.index_field)
+#define start() (E->cur_input.start_field)
+#define loc() (E->cur_input.loc_field)
+#define limit() (E->cur_input.limit_field)
+#define name() (E->cur_input.name_field)
 // \S213: the semantic nest
-int32_t &mode() { return cur_list.mode_field; }
-int32_t &head() { return cur_list.head_field; }
-int32_t &tail() { return cur_list.tail_field; }
+#define mode() (E->cur_list.mode_field)
+#define head() (E->cur_list.head_field)
+#define tail() (E->cur_list.tail_field)
 // \S554: font metrics
-four_quarters char_info(int32_t fnt, int32_t chr) { return font_info[char_base[fnt] + chr].qqqq; }
-int32_t char_width(int32_t fnt, four_quarters ci) { return font_info[width_base[fnt] + ci.b0].int_; }
-int32_t char_height(int32_t fnt, four_quarters ci) { return font_info[height_base[fnt] + ci.b1 / 16].int_; }
-int32_t char_depth(int32_t fnt, four_quarters ci) { return font_info[depth_base[fnt] + ci.b1 % 16].int_; }
-int32_t char_italic(int32_t fnt, four_quarters ci) { return font_info[italic_base[fnt] + ci.b2 / 4].int_; }
-bool char_exists(four_quarters ci) const { return ci.b0 > 0; }
+#define char_info(fnt, chr) (TEX_AT(E, font_info, TEX_AT(E, char_base, fnt) + (chr)).qqqq)
+#define char_width(fnt, ci) (TEX_AT(E, font_info, TEX_AT(E, width_base, fnt) + (ci).b0).int_)
+#define char_height(fnt, ci) (TEX_AT(E, font_info, TEX_AT(E, height_base, fnt) + (ci).b1 / 16).int_)
+#define char_depth(fnt, ci) (TEX_AT(E, font_info, TEX_AT(E, depth_base, fnt) + (ci).b1 % 16).int_)
+#define char_italic(fnt, ci) (TEX_AT(E, font_info, TEX_AT(E, italic_base, fnt) + (ci).b2 / 4).int_)
+#define char_exists(ci) ((ci).b0 > 0)
 // \S162: the list heads at the top of mem (mem_top is set at run time)
-int32_t page_ins_head() const { return mem_top; }
-int32_t contrib_head() const { return mem_top - 1; }
-int32_t page_head() const { return mem_top - 2; }
-int32_t temp_head() const { return mem_top - 3; }
-int32_t hold_head() const { return mem_top - 4; }
-int32_t adjust_head() const { return mem_top - 5; }
-int32_t garbage() const { return mem_top - 12; }
-int32_t backup_head() const { return mem_top - 13; }
+#define page_ins_head() (E->mem_top)
+#define contrib_head() (E->mem_top - 1)
+#define page_head() (E->mem_top - 2)
+#define temp_head() (E->mem_top - 3)
+#define hold_head() (E->mem_top - 4)
+#define adjust_head() (E->mem_top - 5)
+#define garbage() (E->mem_top - 12)
+#define backup_head() (E->mem_top - 13)
 // \S141, mep-etex.ch: marks
-int32_t &mark_ptr(int32_t p) { return mem[p + 1].hh.rh; }
-int32_t &mark_class(int32_t p) { return mem[p + 1].hh.lh; }
+#define mark_ptr(p) (TEX_MEM((p) + 1).hh.rh)
+#define mark_class(p) (TEX_MEM((p) + 1).hh.lh)
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

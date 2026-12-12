@@ -1,6 +1,10 @@
 #ifndef MEP_EMOJI_FONT_DATA_H
 #define MEP_EMOJI_FONT_DATA_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Noto Emoji (the MONOCHROME family -- deliberately not NotoColorEmoji:
 // its glyphs live in color tables (CBDT/COLR) that gfx/truetype.cpp's
 // glyf-only rasterizer can't read at all, and single-color outline emoji
@@ -61963,5 +61967,9 @@ static const unsigned char kEmojiFontTtf[] = {
 };
 
 static const unsigned int kEmojiFontTtfLen = 743172;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif  // MEP_EMOJI_FONT_DATA_H

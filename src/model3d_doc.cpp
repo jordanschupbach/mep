@@ -1,5 +1,7 @@
 #include "model3d_doc.h"
 
+#include "base/mem.h"
+
 #include "base64.h"
 
 #include <algorithm>
@@ -124,9 +126,9 @@ gfx::Mesh GenMeshWedge(float width, float height, float length) {
     gfx::Vector3 ramp_n = ramp_len > 1e-6f ? gfx::Vector3{0.0f, length / ramp_len, height / ramp_len} : gfx::Vector3{0.0f, 1.0f, 0.0f};
 
     const int kVertexCount = 24;  // 8 triangles * 3 corners, non-indexed
-    mesh.vertices = new float[static_cast<size_t>(kVertexCount) * 3];
-    mesh.normals = new float[static_cast<size_t>(kVertexCount) * 3];
-    mesh.texcoords = new float[static_cast<size_t>(kVertexCount) * 2];
+    mesh.vertices = static_cast<float *>(xmalloc(sizeof(float) * static_cast<size_t>(kVertexCount) * 3));
+    mesh.normals = static_cast<float *>(xmalloc(sizeof(float) * static_cast<size_t>(kVertexCount) * 3));
+    mesh.texcoords = static_cast<float *>(xmalloc(sizeof(float) * static_cast<size_t>(kVertexCount) * 2));
     int vi = 0;
     for (int t = 0; t < 8; t++) {
         gfx::Vector3 n = (t == 4 || t == 5) ? ramp_n : tris[t].n;

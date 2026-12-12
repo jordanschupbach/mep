@@ -8,23 +8,35 @@
 // described on NormalizeFoldList, and those are worth covering without a
 // GL context and a real window in the way.
 
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "base/str.h"
 #include "line_edit.h"
 
-#include <algorithm>
-#include <cstdlib>
-#include <string>
-#include <tuple>
-#include <vector>
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // A fold range. `provider` is a free-form tag (e.g. "manual", "org",
 // "markdown", "treesitter") so a provider can find-and-replace just its
 // own folds without disturbing another's.
-struct Fold {
-    int start_row = 0;
-    int end_row = 0;  // inclusive
-    bool closed = true;
-    std::string provider = "manual";
-};
+typedef struct FoldSpan {
+    int start_row;
+    int end_row;  // inclusive
+    bool closed;
+    Str provider;
+} FoldSpan;
+
+/** @brief A list of folds (same layout as ARRAY(FoldSpan)); folds_list_free frees each provider too. */
+typedef struct FoldList {
+    FoldSpan *items;
+    size_t len, cap;
+} FoldList;
+
+void folds_list_free(FoldList *l);
+/** @brief Appends a fold (copying `provider`). */
+void folds_list_push(FoldList *l, int start_row, int end_row, bool closed, StrView provider);
 
 /**
  * @brief Restores a fold list to the invariants every fold consumer assumes.
@@ -62,65 +74,7 @@ struct Fold {
  * rebuilding the same ranges in a different order must not read as a
  * change worth writing a session file for.
  */
-inline void NormalizeFoldList(std::vector<Fold> &folds, int line_count) {
-    if (folds.empty()) return;
-    const int last = std::max(0, line_count - 1);
-
-    // (1) Inside the file, and still worth at least two lines.
-    for (Fold &f : folds) {
-        if (f.start_row > f.end_row) std::swap(f.start_row, f.end_row);
-        f.start_row = std::clamp(f.start_row, 0, last);
-        f.end_row = std::clamp(f.end_row, 0, last);
-    }
-    folds.erase(std::remove_if(folds.begin(), folds.end(), [](const Fold &f) { return f.start_row >= f.end_row; }),
-                folds.end());
-    if (folds.empty()) return;
-
-    auto by_outer_first = [](const Fold &a, const Fold &b) {
-        if (a.start_row != b.start_row) return a.start_row < b.start_row;
-        return a.end_row > b.end_row;
-    };
-
-    // (3) Nest, never cross. Widening is monotone (an end only ever grows,
-    // and never past the last line), so this converges; the pass cap is a
-    // backstop, not a budget -- one pass settles anything short of a
-    // deliberately pathological chain.
-    std::sort(folds.begin(), folds.end(), by_outer_first);
-    for (int pass = 0; pass < 4; pass++) {
-        bool changed = false;
-        for (size_t i = 0; i < folds.size(); i++) {
-            for (size_t j = i + 1; j < folds.size(); j++) {
-                // Sorted by start, so folds[j].start_row >= folds[i].start_row:
-                // they cross exactly when the later one opens inside the
-                // earlier and closes after it.
-                if (folds[j].start_row <= folds[i].end_row && folds[j].end_row > folds[i].end_row) {
-                    folds[i].end_row = folds[j].end_row;
-                    changed = true;
-                }
-            }
-        }
-        if (!changed) break;
-        std::sort(folds.begin(), folds.end(), by_outer_first);
-    }
-
-    // (2) One fold per range. Widening above can have made two of them
-    // identical, so this runs after it rather than before. The survivor
-    // keeps the collapsed state if *either* had it (losing a collapse is
-    // the visible half of a merge) and the hand-made provider tag if
-    // either was hand-made, so Editor::WorkspaceFoldsJson still saves it
-    // whole rather than treating it as a rebuildable provider fold.
-    std::vector<Fold> unique;
-    unique.reserve(folds.size());
-    for (const Fold &f : folds) {
-        if (!unique.empty() && unique.back().start_row == f.start_row && unique.back().end_row == f.end_row) {
-            unique.back().closed = unique.back().closed || f.closed;
-            if (f.provider == "manual") unique.back().provider = "manual";
-            continue;
-        }
-        unique.push_back(f);
-    }
-    folds.swap(unique);
-}
+void folds_normalize(FoldList *folds, int line_count);
 
 /**
  * @brief Moves every fold boundary to account for lines inserted or removed at `at_row`.
@@ -137,28 +91,7 @@ inline void NormalizeFoldList(std::vector<Fold> &folds, int line_count) {
  * end_row stops at `at_row - 1`, since `at_row` itself is the first line
  * *after* the deleted run and so outside the fold.
  */
-inline void ShiftFoldList(std::vector<Fold> &folds, int at_row, int count, int line_count) {
-    if (count == 0 || folds.empty()) return;
-    for (Fold &f : folds) {
-        f.start_row = ShiftRowForLineEdit(f.start_row, at_row, count, line_count);
-        // The fold's own last row, so a deletion eating its tail shrinks it
-        // to what survived instead of annexing the line below -- see
-        // ShiftRowForLineEdit's `inclusive_end`.
-        f.end_row = ShiftRowForLineEdit(f.end_row, at_row, count, line_count, /*inclusive_end=*/true);
-    }
-    // A deletion that ate a fold's tail can leave end_row *below*
-    // start_row, which is this shift's way of saying "there is nothing of
-    // this fold left". Drop those here rather than letting them reach
-    // NormalizeFoldList, whose first repair step swaps an inverted range
-    // the right way round -- turning a fold that should be gone into a
-    // plausible-looking two-line one over text it never covered.
-    folds.erase(std::remove_if(folds.begin(), folds.end(), [](const Fold &f) { return f.start_row >= f.end_row; }),
-                folds.end());
-    // A deletion landing across two overlapping ranges can also leave them
-    // crossing, which NormalizeFoldList settles (along with re-clamping
-    // and the <2-line rule).
-    NormalizeFoldList(folds, line_count);
-}
+void folds_shift(FoldList *folds, int at_row, int count, int line_count);
 
 /**
  * @brief The text a fold was made over: its first and last line, verbatim.
@@ -172,34 +105,17 @@ inline void ShiftFoldList(std::vector<Fold> &folds, int at_row, int count, int l
  * the "I open a file with folds in it and everything is offset" report.
  *
  * The two lines are what lets the fold be *found* again instead
- * (RefindFoldByAnchor), so it either lands back on its own text or is
+ * (folds_refind_by_anchor), so it either lands back on its own text or is
  * dropped -- never left pointing at somebody else's.
  */
-struct FoldAnchor {
-    std::string head;  // the fold's start row as it read when the fold was made
-    std::string tail;  // its end row
-    // The lines immediately outside it, which is what tells two identical
-    // folds apart. Real Python repeats itself exactly -- a dozen classes
-    // whose `    def __init__(self):` ... `        return None` are
-    // byte-for-byte the same -- and for those the only distinguishing text
-    // is the `class Thing7:` directly above. Empty when the fold sat at
-    // the very top or bottom of the file, or when an older session file
-    // recorded no context at all.
-    std::string before;
-    std::string after;
-};
+typedef struct FoldAnchorC {
+    Str head;    // the fold's start row as it read when the fold was made
+    Str tail;    // its end row
+    Str before;
+    Str after;
+} FoldAnchorC;
 
-/**
- * @brief A fold plus the text it was made over, as a session file holds it.
- *
- * The pair is the unit the session save writes and the restore reads: the
- * range is what gets applied when the file is unchanged (the usual case,
- * and free), and the anchor is what re-derives the range when it isn't.
- */
-struct AnchoredFold {
-    Fold fold;
-    FoldAnchor anchor;
-};
+void fold_anchor_free(FoldAnchorC *a);
 
 /**
  * @brief Whether a line says enough about itself to find it by.
@@ -210,9 +126,7 @@ struct AnchoredFold {
  * a Python file, so matching one proves nothing -- those are the lines
  * the callers below fall back to arithmetic for.
  */
-inline bool FoldAnchorUsable(const std::string &line) {
-    return line.find_first_not_of(" \t\r\n") != std::string::npos;
-}
+bool fold_anchor_usable(StrView line);
 
 /**
  * @brief Finds the rows a fold's own text occupies in a (possibly changed) line vector.
@@ -250,80 +164,8 @@ inline bool FoldAnchorUsable(const std::string &line) {
  * and the caller is told so (false), to fall back on whatever arithmetic
  * it has.
  */
-inline bool RefindFoldByAnchor(const FoldAnchor &anchor, int want_start, int want_span,
-                               const std::vector<std::string> &lines, int *start, int *end, int window_lo = 0,
-                               int window_hi = -1) {
-    if (lines.empty() || want_span <= 0 || !FoldAnchorUsable(anchor.head)) return false;
-    // The window a nested fold is confined to: its parent's own new range
-    // (RefindFoldsByAnchors). Outside one, the whole file.
-    const int file_last = static_cast<int>(lines.size()) - 1;
-    const int last = (window_hi < 0 || window_hi > file_last) ? file_last : window_hi;
-    const int first = std::clamp(window_lo, 0, last);
-    const bool tail_usable = FoldAnchorUsable(anchor.tail);
-    /**
-     * @brief How many of this candidate's context lines fail to match (0 when it has none to match).
-     */
-    auto missed_context = [&](int r, int e) {
-        int missed = 0;
-        if (FoldAnchorUsable(anchor.before) && !(r > 0 && lines[static_cast<size_t>(r - 1)] == anchor.before)) {
-            missed++;
-        }
-        if (FoldAnchorUsable(anchor.after) && !(e < file_last && lines[static_cast<size_t>(e + 1)] == anchor.after)) {
-            missed++;
-        }
-        return missed;
-    };
-    // Nothing moved this fold: its two lines, and the context either side,
-    // are all still exactly where they were. That is the usual answer --
-    // an unchanged file on reopen, or an edit somewhere else in the buffer
-    // -- and taking it here keeps the usual answer free instead of
-    // scanning the file for every fold. The context has to match too, or
-    // this would quietly undo what the ranking below is for: in a file of
-    // identical blocks, an insert the size of one block leaves the *next*
-    // block's text sitting at the fold's old rows, and that is a different
-    // block, not this fold.
-    if (want_start >= first && want_start + want_span <= last &&
-        lines[static_cast<size_t>(want_start)] == anchor.head &&
-        (!tail_usable || lines[static_cast<size_t>(want_start + want_span)] == anchor.tail) &&
-        missed_context(want_start, want_start + want_span) == 0) {
-        *start = want_start;
-        *end = want_start + want_span;
-        return true;
-    }
-    int best_start = -1, best_end = -1;
-    // (missed context lines, distance from where it was, span error) --
-    // compared in that order, so a worse rank on an earlier term is never
-    // bought back by a better one on a later term.
-    std::tuple<int, int, int> best_cost{0, 0, 0};
-    for (int r = first; r <= last; r++) {
-        if (lines[static_cast<size_t>(r)] != anchor.head) continue;
-        int e = -1;
-        if (tail_usable) {
-            // The end match closest to the span the fold used to have:
-            // a line added inside the fold moves its end down by one, and
-            // that is still the same fold.
-            for (int c = r + 1; c <= last; c++) {
-                if (lines[static_cast<size_t>(c)] != anchor.tail) continue;
-                if (e < 0 || std::abs((c - r) - want_span) < std::abs((e - r) - want_span)) e = c;
-            }
-            if (e < 0) continue;  // its last line is gone: this candidate is not the fold
-        } else {
-            e = r + want_span;
-            if (e > last) continue;
-        }
-        const std::tuple<int, int, int> cost{missed_context(r, e), std::abs(r - want_start),
-                                             std::abs((e - r) - want_span)};
-        if (best_start < 0 || cost < best_cost) {
-            best_start = r;
-            best_end = e;
-            best_cost = cost;
-        }
-    }
-    if (best_start < 0) return false;
-    *start = best_start;
-    *end = best_end;
-    return true;
-}
+bool folds_refind_by_anchor(const FoldAnchorC *anchor, int want_start, int want_span, const StrView *lines,
+                            size_t nlines, int *start, int *end, int window_lo, int window_hi);
 
 /**
  * @brief Reads a fold's anchor -- its own two lines plus the context either side -- out of a line vector.
@@ -336,16 +178,7 @@ inline bool RefindFoldByAnchor(const FoldAnchor &anchor, int want_start, int wan
  * save, the buffer-swap shift), so a fold is always looked for by the
  * same text it was filed under.
  */
-inline FoldAnchor FoldAnchorFor(const std::vector<std::string> &lines, int start_row, int end_row) {
-    FoldAnchor a;
-    const int last = static_cast<int>(lines.size()) - 1;
-    if (start_row < 0 || end_row > last || start_row > end_row) return a;
-    a.head = lines[static_cast<size_t>(start_row)];
-    a.tail = lines[static_cast<size_t>(end_row)];
-    if (start_row > 0) a.before = lines[static_cast<size_t>(start_row - 1)];
-    if (end_row < last) a.after = lines[static_cast<size_t>(end_row + 1)];
-    return a;
-}
+FoldAnchorC fold_anchor_for(const StrView *lines, size_t nlines, int start_row, int end_row);
 
 /**
  * @brief The outermost closed fold hiding a row, if any.
@@ -361,30 +194,21 @@ inline FoldAnchor FoldAnchorFor(const std::vector<std::string> &lines, int start
  * for the active buffer through this; the pane fixups need it for a
  * buffer that isn't active.
  */
-inline bool RowHiddenByFoldIn(const std::vector<Fold> &folds, int row, int *fold_start_row) {
-    const Fold *outermost = nullptr;
-    for (const Fold &f : folds) {
-        if (!f.closed || row <= f.start_row || row > f.end_row) continue;
-        if (outermost == nullptr || f.start_row < outermost->start_row) outermost = &f;
-    }
-    if (outermost == nullptr) return false;
-    if (fold_start_row != nullptr) *fold_start_row = outermost->start_row;
-    return true;
-}
+bool folds_row_hidden(const FoldSpan *folds, size_t nfolds, int row, int *fold_start_row);
 
 /**
  * @brief One fold's re-found position, or the news that its text is gone.
  */
-struct RefoundFold {
-    bool found = false;
-    int start_row = 0;
-    int end_row = 0;
-};
+typedef struct RefoundFoldC {
+    bool found;
+    int start_row;
+    int end_row;
+} RefoundFoldC;
 
 /**
  * @brief Re-finds a whole fold list by its anchors, keeping folds that were nested nested.
  * @param folds The folds as they were before the text changed.
- * @param anchors One anchor per fold, taken from that same text (FoldAnchorsFor).
+ * @param anchors One anchor per fold, taken from that same text (fold_anchors_for).
  * @param lines The text to find them in.
  * @return One result per input fold, in the input's order.
  *
@@ -392,7 +216,7 @@ struct RefoundFold {
  * lookup is independent, so an inner fold whose own last line was
  * rewritten can match a copy of that line *below* its parent and come
  * back as a range that starts inside the parent and ends after it. That
- * is a crossing pair, and NormalizeFoldList resolves crossings by
+ * is a crossing pair, and folds_normalize resolves crossings by
  * widening the outer fold -- so the class the user folded silently grows
  * to cover whatever followed it. "The fold swallowed lines I never
  * selected", arrived at from a new direction.
@@ -405,82 +229,21 @@ struct RefoundFold {
  * the caller to drop it (or fall back to arithmetic) rather than to place
  * it somewhere it cannot belong.
  */
-inline std::vector<RefoundFold> RefindFoldsByAnchors(const std::vector<Fold> &folds,
-                                                     const std::vector<FoldAnchor> &anchors,
-                                                     const std::vector<std::string> &lines) {
-    std::vector<RefoundFold> out(folds.size());
-    if (folds.empty()) return out;
-    // Outer before inner, so a parent is always resolved before its
-    // children -- NormalizeFoldList's own canonical order, recomputed
-    // here rather than assumed, since a caller may hand over a list that
-    // has not been through it yet.
-    std::vector<size_t> order(folds.size());
-    for (size_t i = 0; i < order.size(); i++) order[i] = i;
-    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-        if (folds[a].start_row != folds[b].start_row) return folds[a].start_row < folds[b].start_row;
-        return folds[a].end_row > folds[b].end_row;
-    });
-    // Each fold's innermost enclosing fold in the *old* text, or none.
-    std::vector<size_t> parent(folds.size(), folds.size());
-    for (size_t i = 0; i < folds.size(); i++) {
-        for (size_t j = 0; j < folds.size(); j++) {
-            if (i == j) continue;
-            const bool contains = folds[j].start_row <= folds[i].start_row && folds[j].end_row >= folds[i].end_row &&
-                                  (folds[j].start_row < folds[i].start_row || folds[j].end_row > folds[i].end_row);
-            if (!contains) continue;
-            if (parent[i] == folds.size() || folds[j].start_row > folds[parent[i]].start_row ||
-                folds[j].end_row < folds[parent[i]].end_row) {
-                parent[i] = j;
-            }
-        }
-    }
-    for (size_t idx : order) {
-        if (idx >= anchors.size()) continue;
-        int lo = 0, hi = -1;  // the whole file, unless a parent narrows it
-        const size_t p = parent[idx];
-        if (p < folds.size() && out[p].found) {
-            lo = out[p].start_row;
-            hi = out[p].end_row;
-        }
-        int start = 0, end = 0;
-        if (RefindFoldByAnchor(anchors[idx], folds[idx].start_row, folds[idx].end_row - folds[idx].start_row, lines,
-                               &start, &end, lo, hi)) {
-            out[idx] = {true, start, end};
-        }
-    }
-    return out;
-}
-
-/**
- * @brief Takes an anchor for every fold in a list, from the text the folds' rows are true of.
- * @param folds The folds to anchor.
- * @param lines The buffer's lines *before* whatever is about to change them.
- * @return One anchor per fold, in the same order.
- *
- * Four strings per fold and nothing else: this is what lets a caller
- * record where its folds are without copying the whole line vector, which
- * for a ten-thousand-line buffer is the difference between a free call
- * and one worth avoiding.
- */
-inline std::vector<FoldAnchor> FoldAnchorsFor(const std::vector<Fold> &folds,
-                                              const std::vector<std::string> &lines) {
-    std::vector<FoldAnchor> out;
-    out.reserve(folds.size());
-    for (const Fold &f : folds) out.push_back(FoldAnchorFor(lines, f.start_row, f.end_row));
-    return out;
-}
+/* Returns nfolds entries (malloc'd; caller frees). */
+RefoundFoldC *folds_refind_by_anchors(const FoldSpan *folds, size_t nfolds, const FoldAnchorC *anchors, size_t nanchors,
+                                      const StrView *lines, size_t nlines);
 
 /**
  * @brief Moves folds across a replaced run of lines, preferring each fold's own text to arithmetic.
  * @param folds The list to move, in place.
- * @param anchors One anchor per fold, taken before the edit (FoldAnchorsFor).
+ * @param anchors One anchor per fold, taken before the edit (fold_anchors_for).
  * @param at_row The first row of the replaced run.
  * @param removed How many lines the run had.
  * @param inserted How many lines replaced them.
  * @param lines The buffer's lines *after* the replacement.
  *
  * The arithmetic -- the delete, then the insert, the same two steps
- * ShiftFoldList does -- is right whenever the replacement leaves a fold's
+ * folds_shift does -- is right whenever the replacement leaves a fold's
  * text where the row maths says it is, and it is all there is to go on
  * when a fold's own lines were part of what got rewritten. What it cannot
  * do is survive a replacement that *covers* a fold: `:Format` rewrites
@@ -492,37 +255,8 @@ inline std::vector<FoldAnchor> FoldAnchorsFor(const std::vector<Fold> &folds,
  * restore looks for it, and only falls back to the arithmetic when that
  * text is gone.
  */
-inline void ShiftFoldListForReplace(std::vector<Fold> &folds, const std::vector<FoldAnchor> &anchors, int at_row,
-                                    int removed, int inserted, const std::vector<std::string> &lines) {
-    if (folds.empty()) return;
-    const int line_count = static_cast<int>(lines.size());
-    // As a set, for the nesting reason RefindFoldsByAnchors explains.
-    const std::vector<RefoundFold> refound = RefindFoldsByAnchors(folds, anchors, lines);
-    std::vector<Fold> out;
-    out.reserve(folds.size());
-    for (size_t i = 0; i < folds.size(); i++) {
-        Fold moved = folds[i];
-        if (refound[i].found) {
-            moved.start_row = refound[i].start_row;
-            moved.end_row = refound[i].end_row;
-        } else {
-            // The delete and then the insert, in that order and against
-            // the post-edit line count -- the same sequence (and the same
-            // `inclusive_end` rule for the fold's own last row) the two
-            // ShiftFoldList calls this replaces used to perform.
-            moved.start_row = ShiftRowForLineEdit(moved.start_row, at_row, -removed, line_count);
-            moved.end_row = ShiftRowForLineEdit(moved.end_row, at_row, -removed, line_count, /*inclusive_end=*/true);
-            moved.start_row = ShiftRowForLineEdit(moved.start_row, at_row, inserted, line_count);
-            moved.end_row = ShiftRowForLineEdit(moved.end_row, at_row, inserted, line_count, /*inclusive_end=*/true);
-        }
-        // Nothing left of it (see ShiftFoldList's own note: dropped here
-        // rather than left for NormalizeFoldList to straighten out into a
-        // plausible-looking fold over text it never covered).
-        if (moved.start_row < moved.end_row) out.push_back(moved);
-    }
-    folds.swap(out);
-    NormalizeFoldList(folds, line_count);
-}
+void folds_shift_for_replace(FoldList *folds, const FoldAnchorC *anchors, size_t nanchors, int at_row, int removed,
+                             int inserted, const StrView *lines, size_t nlines);
 
 /**
  * @brief Shifts folds after a buffer's whole line vector was swapped for another.
@@ -532,7 +266,7 @@ inline void ShiftFoldListForReplace(std::vector<Fold> &folds, const std::vector<
  *
  * Undo and redo don't present as an (at_row, count) edit -- they replace
  * the text outright -- so each fold's own first and last line are looked
- * for in the new text (RefindFoldByAnchor) and the fold moves to where
+ * for in the new text (folds_refind_by_anchor) and the fold moves to where
  * they are now. That handles the scattered, many-places-at-once rewrite a
  * `:e!` of a reformatted file is, which no single (at_row, count) can
  * describe at all.
@@ -550,36 +284,159 @@ inline void ShiftFoldListForReplace(std::vector<Fold> &folds, const std::vector<
  * above its own text from then on -- and the drift compounded with each
  * further undo until the fold set was worth nothing but deleting.
  */
+void folds_shift_for_text_swap(FoldList *folds, const StrView *before, size_t nbefore, const StrView *after,
+                               size_t nafter);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+// The C++ value types stay (the editor keeps std::vector<Fold> per buffer);
+// every operation converts them to the C ones above and back.
+#include <algorithm>
+#include <cstdlib>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#include "base/cxx_shim.h"
+
+struct Fold {
+    int start_row = 0;
+    int end_row = 0;  // inclusive
+    bool closed = true;
+    std::string provider = "manual";
+};
+
+struct FoldAnchor {
+    std::string head;  // the fold's start row as it read when the fold was made
+    std::string tail;  // its end row
+    // The lines immediately outside it, which is what tells two identical
+    // folds apart. Real Python repeats itself exactly -- a dozen classes
+    // whose `    def __init__(self):` ... `        return None` are
+    // byte-for-byte the same -- and for those the only distinguishing text
+    // is the `class Thing7:` directly above. Empty when the fold sat at
+    // the very top or bottom of the file, or when an older session file
+    // recorded no context at all.
+    std::string before;
+    std::string after;
+};
+
+struct AnchoredFold {
+    Fold fold;
+    FoldAnchor anchor;
+};
+
+struct RefoundFold {
+    bool found = false;
+    int start_row = 0;
+    int end_row = 0;
+};
+
+namespace folds_shim {
+inline FoldList ToC(const std::vector<Fold> &folds) {
+    FoldList l = {nullptr, 0, 0};
+    for (const Fold &f : folds) folds_list_push(&l, f.start_row, f.end_row, f.closed, mepc::sv(f.provider));
+    return l;
+}
+inline void FromC(FoldList &l, std::vector<Fold> &folds) {
+    folds.clear();
+    folds.reserve(l.len);
+    for (size_t i = 0; i < l.len; i++)
+        folds.push_back(Fold{l.items[i].start_row, l.items[i].end_row, l.items[i].closed, mepc::to_std(l.items[i].provider)});
+    folds_list_free(&l);
+}
+inline FoldAnchorC AnchorToC(const FoldAnchor &a) {
+    return FoldAnchorC{str_from(mepc::sv(a.head)), str_from(mepc::sv(a.tail)), str_from(mepc::sv(a.before)),
+                       str_from(mepc::sv(a.after))};
+}
+inline FoldAnchor AnchorFromC(FoldAnchorC &c) {
+    FoldAnchor a;
+    a.head = mepc::to_std(c.head);
+    a.tail = mepc::to_std(c.tail);
+    a.before = mepc::to_std(c.before);
+    a.after = mepc::to_std(c.after);
+    fold_anchor_free(&c);
+    return a;
+}
+struct Anchors {
+    std::vector<FoldAnchorC> v;
+    explicit Anchors(const std::vector<FoldAnchor> &anchors) {
+        for (const FoldAnchor &a : anchors) v.push_back(AnchorToC(a));
+    }
+    ~Anchors() {
+        for (FoldAnchorC &a : v) fold_anchor_free(&a);
+    }
+    Anchors(const Anchors &) = delete;
+    Anchors &operator=(const Anchors &) = delete;
+};
+}  // namespace folds_shim
+
+inline void NormalizeFoldList(std::vector<Fold> &folds, int line_count) {
+    FoldList l = folds_shim::ToC(folds);
+    folds_normalize(&l, line_count);
+    folds_shim::FromC(l, folds);
+}
+inline void ShiftFoldList(std::vector<Fold> &folds, int at_row, int count, int line_count) {
+    FoldList l = folds_shim::ToC(folds);
+    folds_shift(&l, at_row, count, line_count);
+    folds_shim::FromC(l, folds);
+}
+inline bool FoldAnchorUsable(const std::string &line) { return fold_anchor_usable(mepc::sv(line)); }
+inline bool RefindFoldByAnchor(const FoldAnchor &anchor, int want_start, int want_span,
+                               const std::vector<std::string> &lines, int *start, int *end, int window_lo = 0,
+                               int window_hi = -1) {
+    FoldAnchorC a = folds_shim::AnchorToC(anchor);
+    const std::vector<StrView> v = mepc::views(lines);
+    const bool found = folds_refind_by_anchor(&a, want_start, want_span, v.data(), v.size(), start, end, window_lo, window_hi);
+    fold_anchor_free(&a);
+    return found;
+}
+inline FoldAnchor FoldAnchorFor(const std::vector<std::string> &lines, int start_row, int end_row) {
+    const std::vector<StrView> v = mepc::views(lines);
+    FoldAnchorC c = fold_anchor_for(v.data(), v.size(), start_row, end_row);
+    return folds_shim::AnchorFromC(c);
+}
+inline bool RowHiddenByFoldIn(const std::vector<Fold> &folds, int row, int *fold_start_row) {
+    FoldList l = folds_shim::ToC(folds);
+    const bool hidden = folds_row_hidden(l.items, l.len, row, fold_start_row);
+    folds_list_free(&l);
+    return hidden;
+}
+inline std::vector<RefoundFold> RefindFoldsByAnchors(const std::vector<Fold> &folds,
+                                                     const std::vector<FoldAnchor> &anchors,
+                                                     const std::vector<std::string> &lines) {
+    FoldList l = folds_shim::ToC(folds);
+    folds_shim::Anchors a(anchors);
+    const std::vector<StrView> v = mepc::views(lines);
+    RefoundFoldC *r = folds_refind_by_anchors(l.items, l.len, a.v.data(), a.v.size(), v.data(), v.size());
+    std::vector<RefoundFold> out(folds.size());
+    for (size_t i = 0; i < folds.size(); i++) out[i] = RefoundFold{r[i].found, r[i].start_row, r[i].end_row};
+    std::free(r);
+    folds_list_free(&l);
+    return out;
+}
+inline std::vector<FoldAnchor> FoldAnchorsFor(const std::vector<Fold> &folds, const std::vector<std::string> &lines) {
+    std::vector<FoldAnchor> out;
+    out.reserve(folds.size());
+    for (const Fold &f : folds) out.push_back(FoldAnchorFor(lines, f.start_row, f.end_row));
+    return out;
+}
+inline void ShiftFoldListForReplace(std::vector<Fold> &folds, const std::vector<FoldAnchor> &anchors, int at_row,
+                                    int removed, int inserted, const std::vector<std::string> &lines) {
+    FoldList l = folds_shim::ToC(folds);
+    folds_shim::Anchors a(anchors);
+    const std::vector<StrView> v = mepc::views(lines);
+    folds_shift_for_replace(&l, a.v.data(), a.v.size(), at_row, removed, inserted, v.data(), v.size());
+    folds_shim::FromC(l, folds);
+}
 inline void ShiftFoldListForTextSwap(std::vector<Fold> &folds, const std::vector<std::string> &before,
                                      const std::vector<std::string> &after) {
-    if (folds.empty()) return;
-    const int delta = static_cast<int>(after.size()) - static_cast<int>(before.size());
-    if (delta == 0) return;  // same line count: no row moved, whatever the text now says
-    // Resolved as a set rather than one at a time, so a fold that was
-    // nested inside another is looked for inside its parent's new range
-    // (RefindFoldsByAnchors) instead of escaping it.
-    const std::vector<RefoundFold> refound = RefindFoldsByAnchors(folds, FoldAnchorsFor(folds, before), after);
-    std::vector<Fold> anchored;
-    std::vector<Fold> unanchored;
-    for (size_t i = 0; i < folds.size(); i++) {
-        if (refound[i].found) {
-            Fold moved = folds[i];
-            moved.start_row = refound[i].start_row;
-            moved.end_row = refound[i].end_row;
-            anchored.push_back(moved);
-            continue;
-        }
-        unanchored.push_back(folds[i]);
-    }
-    // The arithmetic fallback, applied only to the folds that needed it --
-    // it is the thing that drops a fold whose text the swap deleted
-    // outright (the shift leaves it inverted, which ShiftFoldList erases).
-    if (!unanchored.empty()) {
-        ShiftFoldList(unanchored, FirstDifferingRow(before, after), delta, static_cast<int>(after.size()));
-        anchored.insert(anchored.end(), unanchored.begin(), unanchored.end());
-    }
-    folds.swap(anchored);
-    NormalizeFoldList(folds, static_cast<int>(after.size()));
+    FoldList l = folds_shim::ToC(folds);
+    const std::vector<StrView> vb = mepc::views(before), va = mepc::views(after);
+    folds_shift_for_text_swap(&l, vb.data(), vb.size(), va.data(), va.size());
+    folds_shim::FromC(l, folds);
 }
+#endif
 
 #endif  // MEP_FOLDS_H

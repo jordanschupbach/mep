@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MEP_INDENT_H
+#define MEP_INDENT_H
 
 // Indent helpers for text entering a buffer -- the leading whitespace mep gives
 // a line the moment you press Enter (or open one with o/O), the re-alignment of
@@ -7,8 +8,7 @@
 // Backspace/Delete press eats when the cursor is in an indent.
 //
 // These are deliberately pure string->string functions with no dependency on
-// the editor, buffer or Lua (this file includes <string>, <optional> and
-// <vector> and nothing else), the same "keep dependencies to an absolute
+// the editor, buffer or Lua (nothing but base/str.h), the same "keep dependencies to an absolute
 // minimum" ethos as
 // python_format.h and spell.cpp -- so the whole indent policy is unit-testable
 // in isolation (see indent_test.cpp) and the editor call sites stay a couple of
@@ -22,15 +22,19 @@
 // language-agnostic behaviour: a new line simply inherits the current line's
 // leading whitespace.
 
-#include <optional>
-#include <string>
-#include <vector>
+#include <stdbool.h>
+#include <stddef.h>
 
-namespace mepindent {
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // Columns per indent level. Matches editor.cpp's kShift (the >/< shiftwidth and
 // the insert-mode Tab expansion), so auto-indent lines up with everything else.
-inline constexpr const char *kShift = "    ";
+#define INDENT_SHIFT "    "
+#define INDENT_SHIFT_WIDTH 4
 
 // The leading whitespace for the line created by pressing Enter, given the text
 // of the current line up to the cursor (`line_before_cursor`) and the buffer's
@@ -43,15 +47,14 @@ inline constexpr const char *kShift = "    ";
 //     shallower (floored at column 0) if the statement is a flow keyword that
 //     ends the block -- return/pass/break/continue/raise. The two are mutually
 //     exclusive.
-std::string ComputeNewlineIndent(const std::string &line_before_cursor,
-                                 const std::string &filetype);
+Str indent_newline(StrView line_before_cursor, StrView filetype);
 
 // Re-alignment for a Python clause that belongs to a block opened further up --
 // else/finally, an elif/except with a condition, or a match statement's case --
 // as it is completed (mep calls this after a ':' is typed in a py/pyi buffer).
 // `lines[row]` is the line being typed on; the lines above it are the context.
-// Returns the new leading whitespace for that line, or nullopt to leave it
-// untouched -- which is the answer for any non-clause line, a clause already at
+// Returns true with the new leading whitespace for that line in `*out`, or
+// false to leave it untouched -- which is the answer for any non-clause line, a clause already at
 // the right column, and every non-Python filetype.
 //
 // The clause is aligned with the statement it actually pairs with: the nearest
@@ -83,20 +86,19 @@ std::string ComputeNewlineIndent(const std::string &line_before_cursor,
 // pushed back in. When no matching opener can be found at all -- an unfinished
 // buffer, a clause with nothing above it -- every hard-keyword clause falls back
 // to one level out, which is the old behaviour and never over-dedents.
-std::optional<std::string> ReindentDedentKeyword(const std::vector<std::string> &lines, int row,
-                                                 const std::string &filetype);
+bool indent_reindent_dedent_keyword(const StrView *lines, size_t nlines, int row, StrView filetype, Str *out);
 
 // --- Pasting -------------------------------------------------------------
 
 // The leading run of spaces/tabs of `line`. Exposed because the editor's paste
 // path needs exactly the same notion of "this line's indent" that the helpers
 // here use internally.
-std::string LeadingWhitespace(const std::string &line);
+StrView indent_leading_whitespace(StrView line);
 
 // The display width of a leading-whitespace run, tabs advanced to the next
-// multiple of kShift's width -- so a tab-indented source and a space-indented
+// multiple of INDENT_SHIFT_WIDTH -- so a tab-indented source and a space-indented
 // one can be compared level for level.
-int IndentWidth(const std::string &whitespace);
+int indent_width(StrView whitespace);
 
 // Re-indents a block of text on its way into the buffer (a paste) so it keeps
 // its own internal shape but sits at `target_indent` instead of wherever it was
@@ -117,8 +119,7 @@ int IndentWidth(const std::string &whitespace);
 //     the two. Blank lines are emitted empty rather than padded with the
 //     target indent -- except a trailing partial line, which keeps the indent
 //     so typing continues where the block left off.
-std::string ReindentPastedText(const std::string &text, const std::string &target_indent,
-                               bool indent_first_line);
+Str indent_reindent_pasted_text(StrView text, StrView target_indent, bool indent_first_line);
 
 // Where a multi-line paste should actually be spliced into `line`, given the
 // byte column `col` the caller would otherwise have used (a charwise p/P's own
@@ -137,9 +138,9 @@ std::string ReindentPastedText(const std::string &text, const std::string &targe
 // the text, it is the indentation the block is being pasted at.
 //
 // Single-line pastes must not go through this: a word pasted at column 0 of an
-// indented line belongs at column 0 (ReindentPastedText leaves single-line text
+// indented line belongs at column 0 (indent_reindent_pasted_text leaves single-line text
 // alone for the same reason).
-int PasteSpliceCol(const std::string &line, int col);
+int indent_paste_splice_col(StrView line, int col);
 
 // --- Backspace/Delete over an indent -------------------------------------
 
@@ -155,11 +156,49 @@ int PasteSpliceCol(const std::string &line, int col);
 // it is left to the caller). Text anywhere before the cursor -- including a
 // single character -- means an ordinary Backspace: mid-line spaces between
 // words are not indentation.
-int IndentBackspaceWidth(const std::string &line, int col);
+int indent_backspace_width(StrView line, int col);
 
 // The forward counterpart, for Delete: the run of spaces from `col` up to the
 // next tab stop, when `col` is inside the line's leading whitespace and lands
 // on a space. Same 0 = "delete one character as usual" convention.
-int IndentDeleteWidth(const std::string &line, int col);
+int indent_delete_width(StrView line, int col);
 
+#ifdef __cplusplus
+}
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "base/cxx_shim.h"
+
+namespace mepindent {
+inline constexpr const char *kShift = INDENT_SHIFT;
+inline std::string ComputeNewlineIndent(const std::string &line_before_cursor, const std::string &filetype) {
+    Str s = indent_newline(mepc::sv(line_before_cursor), mepc::sv(filetype));
+    return mepc::take_std(s);
+}
+inline std::optional<std::string> ReindentDedentKeyword(const std::vector<std::string> &lines, int row,
+                                                        const std::string &filetype) {
+    const std::vector<StrView> v = mepc::views(lines);
+    Str out = STR_INIT;
+    if (!indent_reindent_dedent_keyword(v.data(), v.size(), row, mepc::sv(filetype), &out)) return std::nullopt;
+    return mepc::take_std(out);
+}
+inline std::string LeadingWhitespace(const std::string &line) {
+    return mepc::to_std(indent_leading_whitespace(mepc::sv(line)));
+}
+inline int IndentWidth(const std::string &whitespace) { return indent_width(mepc::sv(whitespace)); }
+inline std::string ReindentPastedText(const std::string &text, const std::string &target_indent,
+                                      bool indent_first_line) {
+    Str s = indent_reindent_pasted_text(mepc::sv(text), mepc::sv(target_indent), indent_first_line);
+    return mepc::take_std(s);
+}
+inline int PasteSpliceCol(const std::string &line, int col) { return indent_paste_splice_col(mepc::sv(line), col); }
+inline int IndentBackspaceWidth(const std::string &line, int col) { return indent_backspace_width(mepc::sv(line), col); }
+inline int IndentDeleteWidth(const std::string &line, int col) { return indent_delete_width(mepc::sv(line), col); }
 }  // namespace mepindent
+#endif
+
+#endif  // MEP_INDENT_H

@@ -1,6 +1,10 @@
 #ifndef MEP_OFFICE_FONT_DATA_H
 #define MEP_OFFICE_FONT_DATA_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Liberation Sans (Regular/Bold/Italic/BoldItalic) -- the WYSIWYG office-
 // document pane's (src/office_doc.cpp, Mode::OfficeNormal/Insert/Visual)
 // body-text font, embedded the same way src/font_data.h's JetBrains Mono
@@ -137552,5 +137556,9 @@ static const unsigned char kLiberationSansBoldItalicTtf[] = {
   0x00, 0x01, 0x00, 0x1e, 0x00, 0x00, 0x00, 0x00,
 };
 static const unsigned int kLiberationSansBoldItalicTtfLen = 409064;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -474,7 +474,7 @@ AI terminal: =<leader>a<CR>= (also =:aiterminal= / =:aiterm= /
 =:MepAiTerminal=, or =mep.ai_terminal_open()=) splits the current pane
 and runs Claude Code in a =:terminal= pane *below* it, focused, with an
 appended system prompt that explains it is inside this mep window and
-how to drive it through the =mep-agent= MCP server (=src/mcp_bridge.cpp=,
+how to drive it through the =mep-agent= MCP server (=src/mcp_bridge.c=,
 built as =mep-mcp= -- a dependency-free C++ binary, see =MEP_AGENT_API.md=
 for the full tool reference including UI automation and the image
 editor: tool names, 0-indexed/end-exclusive conventions, the virtual

@@ -1,6 +1,10 @@
 #ifndef MEP_FONT_DATA_H
 #define MEP_FONT_DATA_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // JetBrains Mono Regular, embedded so both the native and wasm builds load
 // a real monospace font with no external asset fetch/preload step.
 // SPDX-License-Identifier: OFL-1.1
@@ -22528,5 +22532,9 @@ static const unsigned char kJetBrainsMonoRegularTtf[] = {
   0x00, 0x01, 0x05, 0x26, 0x00, 0x00, 0x00, 0x00
 };
 static const unsigned int kJetBrainsMonoRegularTtfLen = 270224;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif  // MEP_FONT_DATA_H

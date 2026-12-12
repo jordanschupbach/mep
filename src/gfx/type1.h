@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MEP_GFX_TYPE1_H
+#define MEP_GFX_TYPE1_H
 
 // mep's own in-house Type 1 font program parser + charstring
 // interpreter -- the `/FontFile` sibling of gfx/cff.h (`/FontFile3`) and
@@ -24,58 +25,103 @@
 // bearings, div, and the flex/hint-replacement OtherSubrs protocol
 // (OtherSubrs 0-3 emulated natively; unknown OtherSubrs hand their
 // arguments back through `pop`, the standard tolerant treatment).
-// Outlines feed gfx::raster::RasterizeOutline (shared with gfx/cff.cpp).
+// Outlines feed raster_outline (shared with gfx/cff.c).
 //
 // Deliberately PDF-agnostic like its two siblings: code -> glyph-name
 // resolution through a PDF /Encoding + /Differences is pdf_font.cpp's job
-// (via GidForName below); this module only knows the font's OWN encoding.
+// (via t1_gid_for_name below); this module only knows the font's OWN encoding.
 
-#include <cstdint>
-#include <string>
-#include <vector>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
-namespace gfx {
-namespace t1 {
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-struct FontInfo {
-    std::vector<std::string> glyph_names;  // gid -> glyph name, CharStrings order (gid 0 is whatever came first, NOT necessarily .notdef)
-    std::vector<std::string> charstrings;  // gid -> decrypted charstring, lenIV bytes already stripped
-    std::vector<std::string> subrs;        // decrypted local subroutines
-    int num_glyphs = 0;
-    double font_matrix[6] = {0.001, 0, 0, 0.001, 0, 0};
+// A decrypted charstring (owned bytes).
+typedef struct T1Blob {
+    unsigned char *data;
+    size_t len;
+} T1Blob;
 
+// Its arrays are owned: start from t1_font_info_init and release with
+// t1_font_info_free.
+typedef struct T1FontInfo {
+    struct {
+        char **items;
+        size_t len, cap;
+    } glyph_names;  // gid -> glyph name, CharStrings order (gid 0 is whatever came first, NOT necessarily .notdef)
+    struct {
+        T1Blob *items;
+        size_t len, cap;
+    } charstrings;  // gid -> decrypted charstring, lenIV bytes already stripped
+    struct {
+        T1Blob *items;
+        size_t len, cap;
+    } subrs;  // decrypted local subroutines
+    int num_glyphs;
+    double font_matrix[6];
     // Built-in /Encoding: code -> gid (-1 = unencoded). A font declaring
     // `/Encoding StandardEncoding def` gets it resolved here through
     // this module's own StandardEncoding name table, so callers need
     // not care which form the font used.
     int builtin_encoding[256];
-    bool encoding_standard = false;
-};
+    bool encoding_standard;
+} T1FontInfo;
+
+void t1_font_info_init(T1FontInfo *info);
+void t1_font_info_free(T1FontInfo *info);
 
 // Parses a Type 1 font program (PFA/PFB/PDF-embedded). Returns false if
 // no eexec section or CharStrings could be found. Copies what it needs
-// out of `data`, which may be freed afterwards (unlike gfx::tt/gfx::cff).
-bool InitFont(FontInfo *info, const unsigned char *data, int data_size);
-
-// gid for `name`, or -1.
-int GidForName(const FontInfo *info, const std::string &name);
-
-// StandardEncoding glyph name for `code`, or nullptr (also what seac's
+// out of `data`, which may be freed afterwards (unlike tt_/cff_).
+bool t1_init_font(T1FontInfo *info, const unsigned char *data, int data_size);
+// gid for the `len`-byte glyph name `name`, or -1.
+int t1_gid_for_name(const T1FontInfo *info, const char *name, size_t len);
+// StandardEncoding glyph name for `code`, or NULL (also what seac's
 // bchar/achar codes resolve through).
-const char *StandardEncodingName(int code);
-
+const char *t1_standard_encoding_name(int code);
 // Advance width (hsbw/sbw's wx), in font units; 0 for an unknown gid.
-double GetGlyphAdvance(const FontInfo *info, int gid);
-
-// Same contract as gfx::cff::GetGlyphBitmapMatrix / GetGlyphBitmap
+double t1_get_glyph_advance(const T1FontInfo *info, int gid);
+// Same contract as cff_get_glyph_bitmap_matrix / cff_get_glyph_bitmap
 // (matrix = font units -> device pixels, rx = a*x + c*y, ry = b*x + d*y;
-// caller frees via FreeBitmap; nullptr for an empty outline).
-unsigned char *GetGlyphBitmapMatrix(const FontInfo *info, float a, float b, float c, float d, int gid, int *width,
-                                    int *height, int *xoff, int *yoff,
-                                    float dx = 0.0f, float dy = 0.0f);
-unsigned char *GetGlyphBitmap(const FontInfo *info, float scale_x, float scale_y, int gid, int *width, int *height,
-                               int *xoff, int *yoff);
-void FreeBitmap(unsigned char *bitmap);
+// caller frees via t1_free_bitmap; NULL for an empty outline).
+unsigned char *t1_get_glyph_bitmap_matrix(const T1FontInfo *info, float a, float b, float c, float d, int gid, int *width,
+                                          int *height, int *xoff, int *yoff, float dx, float dy);
+unsigned char *t1_get_glyph_bitmap(const T1FontInfo *info, float scale_x, float scale_y, int gid, int *width, int *height,
+                                   int *xoff, int *yoff);
+void t1_free_bitmap(unsigned char *bitmap);
 
+#ifdef __cplusplus
+}
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+#include <string>
+
+namespace gfx {
+namespace t1 {
+struct FontInfo : T1FontInfo {
+    FontInfo() : T1FontInfo() { t1_font_info_init(this); }
+    ~FontInfo() { t1_font_info_free(this); }
+    FontInfo(const FontInfo &) = delete;
+    FontInfo &operator=(const FontInfo &) = delete;
+};
+inline bool InitFont(FontInfo *info, const unsigned char *data, int data_size) { return t1_init_font(info, data, data_size); }
+inline int GidForName(const FontInfo *info, const std::string &name) { return t1_gid_for_name(info, name.data(), name.size()); }
+inline const char *StandardEncodingName(int code) { return t1_standard_encoding_name(code); }
+inline double GetGlyphAdvance(const FontInfo *info, int gid) { return t1_get_glyph_advance(info, gid); }
+inline unsigned char *GetGlyphBitmapMatrix(const FontInfo *info, float a, float b, float c, float d, int gid, int *width,
+                                           int *height, int *xoff, int *yoff, float dx = 0.0f, float dy = 0.0f) {
+    return t1_get_glyph_bitmap_matrix(info, a, b, c, d, gid, width, height, xoff, yoff, dx, dy);
+}
+inline unsigned char *GetGlyphBitmap(const FontInfo *info, float scale_x, float scale_y, int gid, int *width, int *height,
+                                     int *xoff, int *yoff) {
+    return t1_get_glyph_bitmap(info, scale_x, scale_y, gid, width, height, xoff, yoff);
+}
+inline void FreeBitmap(unsigned char *bitmap) { t1_free_bitmap(bitmap); }
 }  // namespace t1
 }  // namespace gfx
+#endif
+
+#endif  // MEP_GFX_TYPE1_H

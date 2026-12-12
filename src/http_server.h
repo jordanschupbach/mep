@@ -1,13 +1,6 @@
 #ifndef MEP_HTTP_SERVER_H
 #define MEP_HTTP_SERVER_H
 
-#include <atomic>
-#include <memory>
-#include <mutex>
-#include <string>
-#include <thread>
-#include <vector>
-
 // A minimal static-file HTTP server the editor can host in-process, so a
 // web project can be served to http://localhost and opened in the browser
 // pane (or any other browser) without leaving mep: `:Serve [dir] [port]`.
@@ -24,50 +17,76 @@
 // network service -- and runs its accept loop on a background thread,
 // handling each connection on a short-lived detached worker; nothing here
 // touches editor or Lua state, so no synchronisation with the UI thread is
-// needed beyond Stop().
+// needed beyond http_server_stop.
 //
 // Not available on the wasm/emscripten build or Windows (no POSIX
-// sockets): Start() returns false with an error there.
+// sockets): http_server_start returns false with an error there.
+
+#include <stdbool.h>
+
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct HttpServer HttpServer;
+
+HttpServer *http_server_new(void);
+/** @brief Stops (see http_server_stop) and releases. */
+void http_server_free(HttpServer *s);
+/**
+ * @brief Serves `root` on 127.0.0.1:`port` (0 picks a free port; see http_server_port), restarting if running.
+ * @return False with `*error` set when `root` is not a directory or the port cannot be bound.
+ */
+bool http_server_start(HttpServer *s, const char *root, int port, Str *error);
+/** @brief Stops accepting and joins the accept loop (connections already handed to workers finish on their own). */
+void http_server_stop(HttpServer *s);
+/** @brief The bound port; 0 when stopped. */
+int http_server_port(const HttpServer *s);
+/** @brief The canonical root being served. */
+const char *http_server_root(const HttpServer *s);
+bool http_server_running(const HttpServer *s);
+/** @brief Connections accepted so far. */
+long http_server_request_count(const HttpServer *s);
+
+/** @brief The Content-Type the server sends for a file, by its (case-insensitive) suffix. */
+const char *http_content_type_for_path(StrView path);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+#include <string>
+
+#include "base/cxx_shim.h"
+
 class HttpStaticServer {
 public:
-    HttpStaticServer() = default;
-    ~HttpStaticServer();
+    HttpStaticServer() : s_(http_server_new()) {}
+    ~HttpStaticServer() { http_server_free(s_); }
     HttpStaticServer(const HttpStaticServer &) = delete;
     HttpStaticServer &operator=(const HttpStaticServer &) = delete;
-
-    /**
-     * @brief Starts serving `root` on 127.0.0.1.
-     * @param root Directory to serve (made absolute/canonical).
-     * @param port TCP port, or 0 to let the OS pick a free one.
-     * @param error Filled with the reason on failure.
-     * @return True once the socket is listening; Port() is then valid.
-     */
-    bool Start(const std::string &root, int port, std::string *error);
-
-    /** @brief Stops accepting, closes the listener and joins the accept thread. Idempotent. */
-    void Stop();
-
-    /** @brief The bound port (the OS-assigned one when Start was given 0); 0 when not running. */
-    int Port() const { return port_; }
-    /** @brief The canonical directory being served. */
+    bool Start(const std::string &root, int port, std::string *error) {
+        Str e = STR_INIT;
+        const bool ok = http_server_start(s_, root.c_str(), port, &e);
+        if (!ok && error) *error = mepc::to_std(e);
+        str_free(&e);
+        root_ = http_server_root(s_);
+        return ok;
+    }
+    void Stop() { http_server_stop(s_); }
+    int Port() const { return http_server_port(s_); }
     const std::string &Root() const { return root_; }
-    /** @brief True between a successful Start() and Stop(). */
-    bool Running() const { return running_.load(); }
-    /** @brief Requests answered so far (any status). */
-    long RequestCount() const { return requests_.load(); }
+    bool Running() const { return http_server_running(s_); }
+    long RequestCount() const { return http_server_request_count(s_); }
 
 private:
-    void AcceptLoop();
-
+    HttpServer *s_;
     std::string root_;
-    int port_ = 0;
-    int listen_fd_ = -1;
-    std::atomic<bool> running_{false};
-    std::atomic<long> requests_{0};
-    std::thread thread_;
 };
 
-/** @brief The Content-Type for a path's suffix ("text/html; charset=utf-8" for .html, ...); application/octet-stream when unknown. */
-std::string HttpContentTypeForPath(const std::string &path);
+inline std::string HttpContentTypeForPath(const std::string &path) { return http_content_type_for_path(mepc::sv(path)); }
+#endif
 
 #endif  // MEP_HTTP_SERVER_H

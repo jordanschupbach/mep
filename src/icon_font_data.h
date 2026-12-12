@@ -1,6 +1,10 @@
 #ifndef MEP_ICON_FONT_DATA_H
 #define MEP_ICON_FONT_DATA_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Symbols Nerd Font Mono, subsetted (fonttools pyftsubset) down to the
 // Private-Use-Area glyph ranges main.cpp's kIconCodepointRanges lists (a
 // broad set covering Devicons, Font Awesome (+ Extension), Octicons,
@@ -90546,5 +90550,9 @@ static const unsigned char kIconFontTtf[] = {
 };
 
 static const unsigned int kIconFontTtfLen = 1086292;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif  // MEP_ICON_FONT_DATA_H

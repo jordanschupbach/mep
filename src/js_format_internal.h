@@ -1,560 +1,539 @@
-#pragma once
+#ifndef MEP_JS_FORMAT_INTERNAL_H
+#define MEP_JS_FORMAT_INTERNAL_H
 
 // Internals of mep's JavaScript formatter (js_format.h): Prettier 3.6.2's
-// estree printer, comment attachment and AstPath, ported over jsparse's
-// ESTree (js_parse.h). Each method carries the name of the Prettier
-// function it ports, so a difference from `prettier` can be chased by
-// reading the two side by side:
+// estree printer, comment attachment and AstPath, ported over js_parse's
+// ESTree (js_parse.h). Each function carries the name of the Prettier
+// function it ports (jsf_PrintArrowFunction is printArrowFunction), so a
+// difference from `prettier` can be chased by reading the two side by side:
 //
-//   js_format.cpp           core: parse, postprocess, print, self-check
-//   js_format_comments.cpp  main/comments/attach.js, print.js and
-//                           language-js/comments/handle-comments.js
-//   js_format_util.cpp      language-js/utils/index.js, needs-parens.js,
-//                           utils/{skip,has-newline,...}.js
-//   js_format_print.cpp     print/index.js, estree.js, statement, block,
-//                           class, module, literal, property, misc
-//   js_format_expr.cpp      member(-chain), call(-arguments), assignment,
-//                           binaryish, ternary, arrow, function(-params),
-//                           object, array, template-literal
-//   js_format_jsx.cpp       print/jsx.js
+//   js_format.c           core: parse, postprocess, print, self-check
+//   js_format_comments.c  main/comments/attach.js, print.js and
+//                         language-js/comments/handle-comments.js
+//   js_format_util.c      language-js/utils/index.js, needs-parens.js,
+//                         utils/{skip,has-newline,...}.js
+//   js_format_print.c     print/index.js, estree.js, statement, block,
+//                         class, module, literal, property, misc
+//   js_format_expr.c      member(-chain), call(-arguments), assignment,
+//                         binaryish, ternary, arrow, function(-params),
+//                         object, array, template-literal
+//   js_format_jsx.c       print/jsx.js
 //
-//   js_format_ts.cpp        print/typescript.js, type-annotation.js,
-//                           type-parameters.js, interface.js, enum.js,
-//                           mapped-type.js, cast-expression.js, decorators.js
+//   js_format_ts.c        print/typescript.js, type-annotation.js,
+//                         type-parameters.js, interface.js, enum.js,
+//                         mapped-type.js, cast-expression.js, decorators.js
 //
-// TypeScript: the printer dispatches on jsparse::NodeType; TS node kinds go
-// to PrintTypescript (print/typescript.js) from PrintEstree, the TS parts of
-// the shared printers (type annotations, type parameters, modifiers) sit in
-// the estree printers where Prettier has them, and NeedsParens has the TS
-// rules.
+// TypeScript: the printer dispatches on the JsNodeType; TS node kinds go to
+// jsf_PrintTypescript (print/typescript.js) from jsf_PrintEstree, the TS
+// parts of the shared printers (type annotations, type parameters,
+// modifiers) sit in the estree printers where Prettier has them, and
+// jsf_NeedsParens has the TS rules.
+//
+// Failure without exceptions. The C++ threw three exceptions; here they are
+// flags on the printer:
+//   - pr->abort (BudgetExceeded: the doc or print-call budget; and
+//     UnsupportedNode: a node kind the printer has no case for, with
+//     pr->unsupported the node): the first one set wins. Once set, jsf_Print*
+//     and jsf_MainPrint return NULL without printing, so every frame still
+//     running finishes quickly; the result is discarded and the formatter
+//     refuses the input, as the C++ did when the exception reached Format.
+//   - pr->bailout (ArgExpansionBailout, thrown by printArrowFunction /
+//     printFunctionParameters when an expanded argument would break): the
+//     frames between the throw and printCallArguments' catch return at
+//     once when it is set (`if (pr->bailout) return NULL;` after each call
+//     that can lead to a throw site), so nothing runs that the exception
+//     skipped; printCallArguments clears it and falls back, as the catch did.
 
-#include <cstdint>
-#include <deque>
-#include <functional>
-#include <string>
-#include <string_view>
-#include <unordered_map>
-#include <unordered_set>
-#include <vector>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
+#include "base/map.h"
+#include "base/str.h"
 #include "js_format.h"
 #include "js_format_doc.h"
 #include "js_parse.h"
 
-namespace jsfmt {
-
-using jsparse::Node;
-using jsparse::NodeList;
-using NT = jsparse::NodeType;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // ESTree field names (Prettier's path.call(print, "callee") keys).
-enum class Key : uint8_t {
-    None,
-    id, left, test, object, callee, key, block, discriminant, tag, label, argument, expression, meta,
-    openingElement, openingFragment, local, param, declaration, name,
-    init, right, consequent, property, value, handler, quasi, superClass, source, closingElement,
-    closingFragment, nspace,
-    update, alternate, finalizer, options, exported, imported,
-    body,
-    params, elements, properties, arguments, quasis, declarations, cases, specifiers, children,
-    expressions, attributes,
+typedef enum JsfKey {
+    K_None,
+    K_id, K_left, K_test, K_object, K_callee, K_key, K_block, K_discriminant, K_tag, K_label, K_argument,
+    K_expression, K_meta, K_openingElement, K_openingFragment, K_local, K_param, K_declaration, K_name,
+    K_init, K_right, K_consequent, K_property, K_value, K_handler, K_quasi, K_superClass, K_source,
+    K_closingElement, K_closingFragment, K_nspace,
+    K_update, K_alternate, K_finalizer, K_options, K_exported, K_imported,
+    K_body,
+    K_params, K_elements, K_properties, K_arguments, K_quasis, K_declarations, K_cases, K_specifiers, K_children,
+    K_expressions, K_attributes,
     // TypeScript (js_parse.h "TypeScript fields")
-    typeAnnotation, typeParameters, returnType, typeArguments,  // ts[0..3]
-    decorators, implements,                                     // tslist[0..1]
-    typeName, objectType, checkType, typeParameter, literal, exprName, parameterName, parameter, qualifier,  // kid[0]
-    elementType, indexType, extendsType, constraint, initializer, moduleReference,                       // kid[1]
-    trueType, defaultType, nameType,                                                                       // kid[2]
-    falseType,                                                                                             // kid[3]
-    types, elementTypes, members, parameters, extends_,  // list[0]
-    template_types,                                      // list[1] (TSTemplateLiteralType `types`)
-};
+    K_typeAnnotation, K_typeParameters, K_returnType, K_typeArguments,  // ts[0..3]
+    K_decorators, K_implements,                                         // tslist[0..1]
+    K_typeName, K_objectType, K_checkType, K_typeParameter, K_literal, K_exprName, K_parameterName, K_parameter,
+    K_qualifier,                                                                      // kid[0]
+    K_elementType, K_indexType, K_extendsType, K_constraint, K_initializer, K_moduleReference,  // kid[1]
+    K_trueType, K_defaultType, K_nameType,                                            // kid[2]
+    K_falseType,                                                                      // kid[3]
+    K_types, K_elementTypes, K_members, K_parameters, K_extends_,  // list[0]
+    K_template_types,                                              // list[1] (TSTemplateLiteralType `types`)
+} JsfKey;
 
-// The node in field `k` of `n` (nullptr when the field is a list or empty).
-Node* Child(const Node* n, Key k);
-// The list in field `k` of `n` (nullptr when it is not a list field there).
-const NodeList* ListOf(const Node* n, Key k);
+// The node in field `k` of `n` (NULL when the field is a list or empty).
+JsNode *jsf_Child(const JsNode *n, JsfKey k);
+// The list in field `k` of `n` (NULL when it is not a list field there).
+const JsNodeList *jsf_ListOf(const JsNode *n, JsfKey k);
 
-enum class Placement : uint8_t { None, OwnLine, EndOfLine, Remaining };
+typedef enum JsfPlacement { JSF_PLACE_NONE, JSF_PLACE_OWN_LINE, JSF_PLACE_END_OF_LINE, JSF_PLACE_REMAINING } JsfPlacement;
 
-struct CommentRec {
-    bool block = false;
-    std::string_view value;
-    uint32_t start = 0, end = 0;
-    bool leading = false, trailing = false, printed = false;
-    bool ignored = false;  // inside a prettier-ignore'd node (printedComments)
-    Placement placement = Placement::None;
-    Node* enclosing = nullptr;
-    Node* preceding = nullptr;
-    Node* following = nullptr;
-    Key marker = Key::None;  // addDanglingComment(node, comment, marker)
-    bool unignore = false;   // a prettier-ignore handled by handle-comments.js
-};
+typedef struct JsfComment {
+    bool block;
+    StrView value;
+    uint32_t start, end;
+    bool leading, trailing, printed;
+    bool ignored;  // inside a prettier-ignore'd node (printedComments)
+    uint8_t placement;  // JsfPlacement
+    JsNode *enclosing;
+    JsNode *preceding;
+    JsNode *following;
+    uint8_t marker;  // JsfKey: addDanglingComment(node, comment, marker)
+    bool unignore;   // a prettier-ignore handled by handle-comments.js
+} JsfComment;
+
+// A list of comments (std::vector<CommentRec*>), heap.
+typedef struct JsfComments {
+    JsfComment **items;
+    size_t len, cap;
+} JsfComments;
+
+// A node list (std::vector<Node*>), grown in the doc arena.
+typedef struct JsfNodes {
+    JsNode **items;
+    size_t len, cap;
+} JsfNodes;
 
 // CommentCheckFlags.
-enum : uint32_t {
-    kCLeading = 1u << 1,
-    kCTrailing = 1u << 2,
-    kCDangling = 1u << 3,
-    kCBlock = 1u << 4,
-    kCLine = 1u << 5,
-    kCPrettierIgnore = 1u << 6,
-    kCFirst = 1u << 7,
-    kCLast = 1u << 8,
+enum {
+    JSF_C_LEADING = 1u << 1,
+    JSF_C_TRAILING = 1u << 2,
+    JSF_C_DANGLING = 1u << 3,
+    JSF_C_BLOCK = 1u << 4,
+    JSF_C_LINE = 1u << 5,
+    JSF_C_PRETTIER_IGNORE = 1u << 6,
+    JSF_C_FIRST = 1u << 7,
+    JSF_C_LAST = 1u << 8,
 };
 
-enum class Layout : uint8_t {
-    None,
-    BreakAfterOperator,
-    NeverBreakAfterOperator,
-    Fluid,
-    BreakLhs,
-    Chain,
-    ChainTail,
-    ChainTailArrowChain,
-    OnlyLeft,
-};
+typedef enum JsfLayout {
+    JSF_LAYOUT_NONE,
+    JSF_LAYOUT_BREAK_AFTER_OPERATOR,
+    JSF_LAYOUT_NEVER_BREAK_AFTER_OPERATOR,
+    JSF_LAYOUT_FLUID,
+    JSF_LAYOUT_BREAK_LHS,
+    JSF_LAYOUT_CHAIN,
+    JSF_LAYOUT_CHAIN_TAIL,
+    JSF_LAYOUT_CHAIN_TAIL_ARROW_CHAIN,
+    JSF_LAYOUT_ONLY_LEFT,
+} JsfLayout;
 
 // The `args` of print(selector, args).
-struct Args {
-    bool expand_first = false;
-    bool expand_last = false;
-    Layout layout = Layout::None;
-};
+typedef struct JsfArgs {
+    bool expand_first;
+    bool expand_last;
+    uint8_t layout;  // JsfLayout
+} JsfArgs;
 
-struct Frame {
-    Node* node;
-    Key key;
-    int index;  // -1 when not in a list
-    const NodeList* list;
-};
+typedef struct JsfFrame {
+    JsNode *node;
+    uint8_t key;  // JsfKey
+    int index;    // -1 when not in a list
+    const JsNodeList *list;
+} JsfFrame;
 
-// Thrown by printArrowFunction/printFunctionParameters (ArgExpansionBailout).
-struct ArgExpansionBailout {};
-// Thrown for a node kind the printer has no case for (Prettier's UnexpectedNodeError).
-struct UnsupportedNode {
-    const Node* node;
-};
+typedef enum JsfAbort { JSF_ABORT_NONE, JSF_ABORT_BUDGET, JSF_ABORT_UNSUPPORTED } JsfAbort;
 
-class Printer {
-public:
-    Printer(std::string_view text, const Options& opts, DocArena& arena);
+// Callbacks (the C++ lambdas / std::function parameters): a function
+// pointer plus a context pointer for what the lambda captured.
+typedef bool (*JsfCommentPred)(JsfComment *c, void *ctx);
+typedef bool (*JsfNodePred)(const JsNode *n, void *ctx);
+typedef bool (*JsfPathPred)(JsNode *n, JsfKey k, void *ctx);  // Printer::Pred (path.match)
+typedef struct JsfPathPredFn {
+    JsfPathPred fn;  // NULL matches anything (a JS `undefined` predicate)
+    void *ctx;
+} JsfPathPredFn;
 
-    // attachComments + printAstToDoc.
-    void Attach(Node* program, std::vector<CommentRec*> comments);
-    Doc* PrintProgram(Node* program);
-    // ensureAllCommentsPrinted: the first comment never printed, or null.
-    const CommentRec* UnprintedComment() const;
+typedef struct JsfTrailingPrinted {
+    JsfDoc *doc;
+    bool is_block;
+    bool has_line_suffix;
+} JsfTrailingPrinted;
 
-    // Node side data.
-    std::vector<CommentRec*>* CommentsOf(const Node* n);
-    bool Parenthesized(const Node* n) const;
-    void SetParenthesized(const Node* n);
+typedef struct JsfSeparate {
+    JsfDoc *leading;
+    JsfDoc *trailing;
+    bool any;
+} JsfSeparate;
 
-    size_t print_calls = 0;
-    size_t print_limit = SIZE_MAX;
+// Printer. The node side tables (C++ unordered_maps keyed by node) are
+// IntMaps keyed by the node's address; their values are what the comments
+// say. A value pointer from intmap_get/put is valid only until the next put
+// into the same map, so values that are lists are pointers to lists that
+// live elsewhere.
+typedef struct JsfPrinter {
+    const JsFormatOptions *opts;
+    JsfDocArena *a;
+    StrView text;
 
-    // ---- AstPath
-    std::vector<Frame> stack_;
-    Node* node() const { return stack_.back().node; }
-    Node* parent() const { return stack_.size() >= 2 ? stack_[stack_.size() - 2].node : nullptr; }
-    Node* grandparent() const { return stack_.size() >= 3 ? stack_[stack_.size() - 3].node : nullptr; }
-    Node* GetParentNode(size_t count) const {
-        return stack_.size() >= count + 2 ? stack_[stack_.size() - 2 - count].node : nullptr;
-    }
-    Key key() const { return stack_.back().key; }
-    int index() const { return stack_.back().index; }
-    bool IsRoot() const { return stack_.size() == 1; }
-    bool IsLast() const {
-        const Frame& f = stack_.back();
-        return f.list && f.index == static_cast<int>(f.list->size()) - 1;
-    }
-    Node* Next() const {
-        const Frame& f = stack_.back();
-        return f.list && f.index + 1 < static_cast<int>(f.list->size()) ? (*f.list)[static_cast<size_t>(f.index) + 1]
-                                                                       : nullptr;
-    }
-    using Pred = std::function<bool(Node*, Key)>;
-    bool Match(std::initializer_list<Pred> preds) const;
-    Node* FindAncestor(const std::function<bool(Node*)>& pred) const;
+    size_t print_calls;
+    size_t print_limit;  // SIZE_MAX: none
 
-    template <class Fn>
-    auto Call(Key k, Fn&& fn) {
-        Node* child = Child(node(), k);
-        stack_.push_back(Frame{child, k, -1, nullptr});
-        struct Pop {
-            std::vector<Frame>& s;
-            ~Pop() { s.pop_back(); }
-        } pop{stack_};
-        return fn();
-    }
-    template <class Fn>
-    void Each(Key k, Fn&& fn) {
-        const NodeList* list = ListOf(node(), k);
-        if (!list) return;
-        for (uint32_t i = 0; i < list->size(); i++) {
-            stack_.push_back(Frame{(*list)[i], k, static_cast<int>(i), list});
-            struct Pop {
-                std::vector<Frame>& s;
-                ~Pop() { s.pop_back(); }
-            } pop{stack_};
-            fn(static_cast<int>(i));
-        }
-    }
-    template <class Fn>
-    auto CallAt(Key k, int i, Fn&& fn) {
-        const NodeList* list = ListOf(node(), k);
-        stack_.push_back(Frame{(*list)[static_cast<size_t>(i)], k, i, list});
-        struct Pop {
-            std::vector<Frame>& s;
-            ~Pop() { s.pop_back(); }
-        } pop{stack_};
-        return fn();
-    }
+    // failure flags (see the top of this file)
+    uint8_t abort;  // JsfAbort
+    const JsNode *unsupported;
+    bool bailout;
 
-    // ---- printing (ast-to-doc.js mainPrint)
-    Doc* Print();                         // print() on the current path
-    Doc* Print(Key k);                    // print("k")
-    Doc* PrintArgs(Key k, const Args& a); // print("k", args) -- never cached
-    Doc* PrintAt(Key k, int i);           // print(["k", i])
-    Parts PrintAll(Key k);                // path.map(print, "k")
-    Doc* MainPrint(const Args* a);
-    Doc* CallPluginPrint(const Args* a);
+    // AstPath
+    ARRAY(JsfFrame) stack;
 
-    // ---- print/index.js, estree.js
-    Doc* PrintNode(const Args* a);
-    Doc* PrintWithoutParens(const Args* a);
-    Doc* PrintEstree(const Args* a);
-    Doc* PrintIgnored();
-    Doc* InheritLabel(Doc* doc, const std::function<Doc*(Doc*)>& fn);
-    bool ShouldPrintLeadingSemicolon();
-    bool ExpressionNeedsAsiProtection();
-    bool IsDirectiveLiteral() const;
-    Doc* PrintCallee();
+    IntMap comments_of;      // node -> JsfComments * (heap; freed with the printer)
+    IntMap parenthesized;    // node -> bool
+    IntMap cache;            // node -> JsfDoc *
+    IntMap heritage_ids;     // node -> JsfGroupId
+    IntMap type_params_ids;  // node -> JsfGroupId
+    IntMap prettier_ignore;  // node -> bool (node.prettierIgnore; a set)
+    IntMap child_cache;      // node -> JsfNodes * (in the doc arena)
+    JsfComments all_comments;
+    Arena synthetic;         // synthetic nodes, node lists and their items
+    bool in_jest_each;
+} JsfPrinter;
 
-    // ---- main/comments/print.js
-    Doc* PrintComment(CommentRec* c);
-    Doc* PrintLeadingComment(CommentRec* c);
-    struct TrailingPrinted {
-        Doc* doc;
-        bool is_block;
-        bool has_line_suffix;
-    };
-    TrailingPrinted PrintTrailingComment(CommentRec* c, const TrailingPrinted* prev);
-    Doc* PrintDanglingComments(bool indent = false, const std::function<bool(CommentRec*)>& filter = nullptr,
-                               Key marker = Key::None);
-    struct Separate {
-        Doc* leading;
-        Doc* trailing;
-        bool any;
-    };
-    Separate PrintCommentsSeparately();
-    Doc* PrintComments(Doc* doc);  // printComments(path, doc)
+void jsf_printer_init(JsfPrinter *pr, StrView text, const JsFormatOptions *opts, JsfDocArena *a);
+void jsf_printer_free(JsfPrinter *pr);
 
-    // ---- comment queries (utils/index.js)
-    bool HasComment(const Node* n, uint32_t flags = 0, const std::function<bool(CommentRec*)>& fn = nullptr);
-    std::vector<CommentRec*> GetComments(const Node* n, uint32_t flags = 0,
-                                         const std::function<bool(CommentRec*)>& fn = nullptr);
-    bool HasNodeIgnoreComment(const Node* n);
-    bool HasLeadingOwnLineComment(const Node* n);
-    bool NeedsHardlineAfterDanglingComment(const Node* n);
-    bool IsIgnored();
-    bool HasJsxIgnoreComment();
-    bool WillPrintOwnComments();
+/** @brief A node the printer makes (std::deque<Node> synthetic_): zeroed, loc lines 1, freed with the printer. */
+JsNode *jsf_synthetic_node(JsfPrinter *pr);
+/** @brief A node list in the printer's synthetic storage, copied from `items`. */
+JsNodeList *jsf_synthetic_list(JsfPrinter *pr, JsNode *const *items, size_t n);
 
-    // ---- text helpers (utils/*.js); kNoIndex is Prettier's `false`
-    static constexpr int64_t kNoIndex = INT64_MIN;
-    std::string_view text_;
-    int CharAt(int64_t i) const {
-        return i >= 0 && i < static_cast<int64_t>(text_.size()) ? static_cast<unsigned char>(text_[static_cast<size_t>(i)])
-                                                                 : -1;
-    }
-    int64_t SkipSpaces(int64_t i, bool backwards = false) const;
-    int64_t SkipToLineEnd(int64_t i) const;
-    int64_t SkipEverythingButNewLine(int64_t i) const;
-    int64_t SkipNewline(int64_t i, bool backwards = false) const;
-    int64_t SkipInlineComment(int64_t i) const;
-    int64_t SkipTrailingComment(int64_t i) const;
-    bool HasNewline(int64_t i, bool backwards = false) const;
-    bool HasNewlineInRange(int64_t start, int64_t end) const;
-    bool IsNextLineEmptyAfterIndex(int64_t i) const;
-    bool IsNextLineEmpty(const Node* n) const { return IsNextLineEmptyAfterIndex(n->end); }
-    bool IsPreviousLineEmpty(int64_t i) const;
-    int64_t GetNextNonSpaceNonCommentCharacterIndex(int64_t i) const;
-    int GetNextNonSpaceNonCommentCharacter(int64_t i) const { return CharAt(GetNextNonSpaceNonCommentCharacterIndex(i)); }
-    std::string GetTextWithoutComments(uint32_t start, uint32_t end) const;
-    bool IsLineAfterElementEmpty(const Node* n) const;
+void jsf_nodes_push(JsfPrinter *pr, JsfNodes *v, JsNode *n);
+void jsf_comments_push(JsfComments *v, JsfComment *c);  // heap (comments_of, all_comments)
+void jsf_comments_push_tmp(JsfPrinter *pr, JsfComments *v, JsfComment *c);  // grows in the doc arena
+/** @brief A printf-formatted string in the doc arena. */
+StrView jsf_printf(JsfPrinter *pr, const char *fmt, ...) MEP_PRINTF(2, 3);
+/** @brief A copy of `s` in the doc arena. */
+StrView jsf_strdup(JsfPrinter *pr, StrView s);
+/** @brief The concatenation of `n` StrView arguments, in the doc arena. */
+StrView jsf_cat(JsfPrinter *pr, int n, ...);
 
-    // ---- language-js/utils/index.js
-    bool IsCallExpression(const Node* n) const;
-    bool IsMemberExpression(const Node* n) const;
-    bool IsCallLikeExpression(const Node* n) const;
-    bool IsMemberish(const Node* n) const { return IsMemberExpression(n); }
-    std::vector<Node*> GetCallArguments(const Node* n) const;
-    template <class Fn>
-    void IterateCallArgumentsPath(Fn&& fn);
-    Doc* PrintCallArgument(int index, const Args* a);  // print(getCallArgumentSelector(node, i), args)
-    std::vector<Node*> GetFunctionParameters(const Node* n) const;
-    bool HasRestParameter(const Node* n) const;
-    bool IsSimpleCallArgument(const Node* n, int depth = 2);
-    bool IsLoneShortArgument(const Node* n);
-    bool IsTestCall(const Node* n, const Node* parent = nullptr);
-    bool IsFunctionCompositionArgs(const std::vector<Node*>& args) const;
-    bool IsLongCurriedCallExpression() const;
-    bool IsTemplateOnItsOwnLine(const Node* n) const;
-    bool IsSimpleExpressionByNodeCount(const Node* n, int max = 5) const;
-    bool StartsWithNoLookaheadToken(const Node* n, const std::function<bool(const Node*)>& pred) const;
-    bool HasNakedLeftSide(const Node* n) const;
-    Node* GetLeftSide(const Node* n) const;
-    Key GetLeftSideKey(const Node* n, int* index) const;
-    bool IsJsxWhitespaceExpression(const Node* n);
-    bool IsMeaningfulJsxText(const Node* n) const;
+// attachComments + printAstToDoc. jsf_Attach copies `comments` (the
+// pointers) into pr->all_comments; the caller keeps and frees its list.
+void jsf_Attach(JsfPrinter *pr, JsNode *program, JsfComments *comments);
+JsfDoc *jsf_PrintProgram(JsfPrinter *pr, JsNode *program);
+// ensureAllCommentsPrinted: the first comment never printed, or NULL.
+const JsfComment *jsf_UnprintedComment(const JsfPrinter *pr);
 
-    // ---- needs-parens.js, semicolon.js
-    bool NeedsParens();
-    bool ShouldWrapFunctionForExportDefault();
-    bool ShouldAddParenthesesToChainElement() const;
-    bool IsPathInForStatementInitializer() const;
+// Node side data.
+JsfComments *jsf_CommentsOf(JsfPrinter *pr, const JsNode *n);  // NULL when none
+bool jsf_Parenthesized(const JsfPrinter *pr, const JsNode *n);
+void jsf_SetParenthesized(JsfPrinter *pr, const JsNode *n);
 
-    // ---- printers (one per Prettier function)
-    Doc* PrintStatementSequence(Key k);
-    Doc* PrintBlock();
-    Doc* PrintBlockBody();
-    Doc* PrintExpressionStatement();
-    Doc* PrintVariableDeclaration();
-    Doc* PrintIf();
-    Doc* PrintFor();
-    Doc* PrintTry();
-    Doc* PrintCatch();
-    Doc* PrintSwitch();
-    Doc* PrintSwitchCase();
-    Doc* PrintReturnOrThrow(std::string_view keyword);
-    bool ReturnArgumentHasLeadingComment(const Node* arg);
-    Doc* AdjustClause(const Node* n, Doc* clause, bool force_space = false);
-    Doc* PrintLiteral();
-    Doc* PrintStringLiteralRaw(std::string_view raw);
-    std::string PrintString(std::string_view raw) const;
-    Doc* PrintClass();
-    Doc* PrintClassBody();
-    Doc* PrintClassMethod();
-    Doc* PrintClassProperty();
-    Doc* PrintMethod();
-    Doc* PrintMethodValue();
-    Doc* PrintPropertyKey();
-    Doc* PrintProperty();
-    bool IsStringKeySafeToUnquote(const Node* prop) const;
-    Doc* PrintImportDeclaration();
-    Doc* PrintExportDeclaration();
-    Doc* PrintModuleSpecifiers();
-    Doc* PrintModuleSource();
-    Doc* PrintImportAttributes();
-    Doc* PrintModuleSpecifier();
-    bool ShouldPrintSpecifiers(const Node* n) const;
+// ---- AstPath
+JsNode *jsf_node(const JsfPrinter *pr);
+JsNode *jsf_parent(const JsfPrinter *pr);
+JsNode *jsf_grandparent(const JsfPrinter *pr);
+JsNode *jsf_GetParentNode(const JsfPrinter *pr, size_t count);
+JsfKey jsf_key(const JsfPrinter *pr);
+int jsf_index(const JsfPrinter *pr);
+bool jsf_IsRoot(const JsfPrinter *pr);
+bool jsf_IsLast(const JsfPrinter *pr);
+JsNode *jsf_Next(const JsfPrinter *pr);
+bool jsf_Match(const JsfPrinter *pr, const JsfPathPredFn *preds, size_t n);
+JsNode *jsf_FindAncestor(const JsfPrinter *pr, JsfNodePred pred, void *ctx);
+// path.call(fn, k) / path.each / call at index: push the child's frame, run
+// the code, pop it (Call: jsf_push; ...; jsf_pop). CallAt / Each frames
+// carry the list and index.
+void jsf_push(JsfPrinter *pr, JsfKey k);
+void jsf_push_at(JsfPrinter *pr, JsfKey k, int i);
+void jsf_pop(JsfPrinter *pr);
 
-    Doc* PrintMemberExpression();
-    Doc* PrintMemberLookup();
-    Doc* PrintOptionalToken();
-    Doc* PrintCallExpression();
-    bool IsCommonsJsOrAmdModuleDefinition();
-    Doc* PrintMemberChain();
-    Doc* PrintCallArguments();
-    bool CouldExpandArg(const Node* arg, bool arrow_chain_recursion = false);
-    bool ShouldExpandLastArg(const std::vector<Node*>& args, const Parts& arg_docs);
-    bool ShouldExpandFirstArg(const std::vector<Node*>& args);
-    bool IsHopefullyShortCallArgument(const Node* n);
-    bool IsReactHookCallWithDepsArray(const std::vector<Node*>& args);
-    bool IsConciselyPrintedArray(const Node* n);
+// ---- printing (ast-to-doc.js mainPrint)
+JsfDoc *jsf_Print(JsfPrinter *pr);                                   // print() on the current path
+JsfDoc *jsf_PrintKey(JsfPrinter *pr, JsfKey k);                      // print("k")
+JsfDoc *jsf_PrintArgs(JsfPrinter *pr, JsfKey k, const JsfArgs *a);  // print("k", args) -- never cached
+JsfDoc *jsf_PrintAt(JsfPrinter *pr, JsfKey k, int i);               // print(["k", i])
+JsfParts jsf_PrintAll(JsfPrinter *pr, JsfKey k);                     // path.map(print, "k")
+JsfDoc *jsf_MainPrint(JsfPrinter *pr, const JsfArgs *a);
+JsfDoc *jsf_CallPluginPrint(JsfPrinter *pr, const JsfArgs *a);
 
-    Doc* PrintAssignment(Doc* left, Doc* op, Key right_key);
-    Layout ChooseLayout(Doc* left, Key right_key);
-    bool ShouldBreakAfterOperator(bool has_short_key);
-    bool IsPoorlyBreakableMemberOrCallChain(bool deep = false);
-    bool IsComplexDestructuring(const Node* n) const;
-    bool IsObjectPropertyWithShortKey(const Node* n, Doc* key_doc);
-    Doc* PrintAssignmentExpression();
-    Doc* PrintVariableDeclarator();
+// ---- print/index.js, estree.js
+JsfDoc *jsf_PrintNode(JsfPrinter *pr, const JsfArgs *a);
+JsfDoc *jsf_PrintWithoutParens(JsfPrinter *pr, const JsfArgs *a);
+JsfDoc *jsf_PrintEstree(JsfPrinter *pr, const JsfArgs *a);
+JsfDoc *jsf_PrintIgnored(JsfPrinter *pr);
+typedef JsfDoc *(*JsfDocFn)(JsfPrinter *pr, JsfDoc *d, void *ctx);
+JsfDoc *jsf_InheritLabel(JsfPrinter *pr, JsfDoc *doc, JsfDocFn fn, void *ctx);
+bool jsf_ShouldPrintLeadingSemicolon(JsfPrinter *pr);
+bool jsf_ExpressionNeedsAsiProtection(JsfPrinter *pr);
+bool jsf_IsDirectiveLiteral(const JsfPrinter *pr);
+JsfDoc *jsf_PrintCallee(JsfPrinter *pr);
 
-    Doc* PrintBinaryish();
-    Parts PrintBinaryishExpressions(bool is_nested, bool is_inside_parens);
-    bool ShouldInlineLogicalExpression(const Node* n) const;
+// ---- main/comments/print.js
+JsfDoc *jsf_PrintComment(JsfPrinter *pr, JsfComment *c);
+JsfDoc *jsf_PrintLeadingComment(JsfPrinter *pr, JsfComment *c);
+JsfTrailingPrinted jsf_PrintTrailingComment(JsfPrinter *pr, JsfComment *c, const JsfTrailingPrinted *prev);
+// filter NULL: every comment; marker K_None: any.
+JsfDoc *jsf_PrintDanglingComments(JsfPrinter *pr, bool indent, JsfCommentPred filter, void *ctx, JsfKey marker);
+JsfSeparate jsf_PrintCommentsSeparately(JsfPrinter *pr);
+JsfDoc *jsf_PrintComments(JsfPrinter *pr, JsfDoc *doc);  // printComments(path, doc)
 
-    Doc* PrintTernary();
-    bool ShouldExtraIndentForConditionalExpression();
+// ---- comment queries (utils/index.js); fn NULL: no extra test
+bool jsf_HasComment(JsfPrinter *pr, const JsNode *n, uint32_t flags, JsfCommentPred fn, void *ctx);
+JsfComments jsf_GetComments(JsfPrinter *pr, const JsNode *n, uint32_t flags, JsfCommentPred fn, void *ctx);  // doc arena
+bool jsf_HasNodeIgnoreComment(JsfPrinter *pr, const JsNode *n);
+bool jsf_HasLeadingOwnLineComment(JsfPrinter *pr, const JsNode *n);
+bool jsf_NeedsHardlineAfterDanglingComment(JsfPrinter *pr, const JsNode *n);
+bool jsf_IsIgnored(JsfPrinter *pr);
+bool jsf_HasJsxIgnoreComment(JsfPrinter *pr);
+bool jsf_WillPrintOwnComments(JsfPrinter *pr);
 
-    Doc* PrintArrowFunction(const Args* a);
-    Doc* PrintArrowFunctionSignature(const Args* a);
-    bool MayBreakAfterShortPrefix(const Node* body, Doc* body_doc);
-    bool ShouldAddParensIfNotBreak(const Node* n);
-    Doc* PrintFunction(const Args* a);
-    Doc* PrintFunctionParameters(bool expand_arg, bool print_type_params);
-    bool ShouldHugTheOnlyFunctionParameter(const Node* n);
-    bool IsDecoratedFunction() const;
-    bool CanPrintParamsWithoutParens(const Node* n);
+// ---- text helpers (utils/*.js); JSF_NO_INDEX is Prettier's `false`
+#define JSF_NO_INDEX INT64_MIN
+int jsf_CharAt(const JsfPrinter *pr, int64_t i);  // -1 outside the text
+int64_t jsf_SkipSpaces(const JsfPrinter *pr, int64_t i, bool backwards);
+int64_t jsf_SkipToLineEnd(const JsfPrinter *pr, int64_t i);
+int64_t jsf_SkipEverythingButNewLine(const JsfPrinter *pr, int64_t i);
+int64_t jsf_SkipNewline(const JsfPrinter *pr, int64_t i, bool backwards);
+int64_t jsf_SkipInlineComment(const JsfPrinter *pr, int64_t i);
+int64_t jsf_SkipTrailingComment(const JsfPrinter *pr, int64_t i);
+bool jsf_HasNewline(const JsfPrinter *pr, int64_t i, bool backwards);
+bool jsf_HasNewlineInRange(const JsfPrinter *pr, int64_t start, int64_t end);
+bool jsf_IsNextLineEmptyAfterIndex(const JsfPrinter *pr, int64_t i);
+bool jsf_IsNextLineEmpty(const JsfPrinter *pr, const JsNode *n);  // ...AfterIndex(n->end)
+bool jsf_IsPreviousLineEmpty(const JsfPrinter *pr, int64_t i);
+int64_t jsf_GetNextNonSpaceNonCommentCharacterIndex(const JsfPrinter *pr, int64_t i);
+int jsf_GetNextNonSpaceNonCommentCharacter(const JsfPrinter *pr, int64_t i);
+StrView jsf_GetTextWithoutComments(JsfPrinter *pr, uint32_t start, uint32_t end);  // in the doc arena
+bool jsf_IsLineAfterElementEmpty(const JsfPrinter *pr, const JsNode *n);
 
-    Doc* PrintObject();
-    Doc* PrintArray();
-    Doc* PrintArrayElements();
-    Doc* PrintArrayElementsConcisely(Doc* trailing_comma);
-    Doc* PrintTemplateLiteral();
-    Doc* PrintTaggedTemplateLiteral();
-    bool IsJestEachTemplateLiteral();
-    Doc* PrintJestEachTemplateLiteral();
-    Doc* PrintSequence();
-    Doc* PrintAwait();
-    Doc* PrintUnary();
+// ---- language-js/utils/index.js
+bool jsf_IsCallExpression(const JsNode *n);
+bool jsf_IsMemberExpression(const JsNode *n);
+bool jsf_IsCallLikeExpression(const JsNode *n);
+bool jsf_IsMemberish(const JsNode *n);
+JsfNodes jsf_GetCallArguments(JsfPrinter *pr, const JsNode *n);
+typedef void (*JsfIndexFn)(JsfPrinter *pr, int i, void *ctx);
+void jsf_IterateCallArgumentsPath(JsfPrinter *pr, JsfIndexFn fn, void *ctx);
+JsfDoc *jsf_PrintCallArgument(JsfPrinter *pr, int index, const JsfArgs *a);  // print(getCallArgumentSelector(node, i), args)
+JsfNodes jsf_GetFunctionParameters(JsfPrinter *pr, const JsNode *n);
+bool jsf_HasRestParameter(const JsNode *n);
+bool jsf_IsSimpleCallArgument(JsfPrinter *pr, const JsNode *n, int depth);  // depth default 2
+bool jsf_IsLoneShortArgument(JsfPrinter *pr, const JsNode *n);
+bool jsf_IsTestCall(JsfPrinter *pr, const JsNode *n, const JsNode *parent);  // parent default NULL
+bool jsf_IsFunctionCompositionArgs(JsfPrinter *pr, const JsfNodes *args);
+bool jsf_IsLongCurriedCallExpression(const JsfPrinter *pr);
+bool jsf_IsTemplateOnItsOwnLine(const JsfPrinter *pr, const JsNode *n);
+bool jsf_IsSimpleExpressionByNodeCount(const JsNode *n, int max);  // max default 5
+bool jsf_StartsWithNoLookaheadToken(const JsNode *n, JsfNodePred pred, void *ctx);
+bool jsf_HasNakedLeftSide(const JsNode *n);
+JsNode *jsf_GetLeftSide(const JsNode *n);
+JsfKey jsf_GetLeftSideKey(const JsNode *n, int *index);
+bool jsf_IsJsxWhitespaceExpression(JsfPrinter *pr, const JsNode *n);
+bool jsf_IsMeaningfulJsxText(const JsNode *n);
 
-    // jsx.js
-    Doc* PrintJsx();
-    Doc* PrintJsxElement();
-    Doc* PrintJsxElementInternal();
-    Parts PrintJsxChildren(Doc* jsx_whitespace, bool is_fbt);
-    Doc* MaybeWrapJsxElementInParens(Doc* elem);
-    Doc* PrintJsxAttribute();
-    Doc* PrintJsxExpressionContainer();
-    Doc* PrintJsxOpeningElement();
-    Doc* PrintJsxClosingElement();
-    Doc* PrintJsxOpeningClosingFragment();
-    Doc* PrintJsxEmptyExpression();
-    Doc* PrintJsxSpreadAttribute();
+// ---- needs-parens.js, semicolon.js
+bool jsf_NeedsParens(JsfPrinter *pr);
+bool jsf_ShouldWrapFunctionForExportDefault(JsfPrinter *pr);
+bool jsf_ShouldAddParenthesesToChainElement(const JsfPrinter *pr);
+bool jsf_IsPathInForStatementInitializer(const JsfPrinter *pr);
 
-    // TypeScript and decorators (js_format_ts.cpp; tokens/heritage in print, params in expr)
-    Doc* PrintTypescript(const Args* a);
-    bool ShouldHugType(const Node* n);
-    std::string_view TypeAnnotationFirstToken();
-    Doc* PrintTypeAnnotationProperty(Key k = Key::typeAnnotation);
-    Doc* PrintTypeAnnotation();
-    Doc* PrintTypeAlias();
-    Doc* PrintIntersectionType();
-    Doc* PrintUnionType();
-    Doc* PrintFunctionType();
-    Doc* PrintTypePredicate();
-    Doc* PrintDanglingCommentsForInline();
-    Doc* PrintTypeParameters(Key params_key);
-    Doc* PrintTypeParameter();
-    Doc* PrintInterface();
-    Doc* PrintMappedType();
-    Doc* PrintBinaryCastExpression();
-    bool HasNewlineBetweenOrAfterDecorators(const Node* n);
-    Doc* PrintClassMemberDecorators();
-    Doc* PrintDecoratorsBeforeExport();
-    Doc* PrintDecorators();
-    Doc* PrintReturnType();
-    Doc* PrintDefiniteToken();
-    Doc* PrintDeclareToken();
-    Doc* PrintAbstractToken();
-    Doc* PrintAccessibilityToken();
-    Doc* PrintFunctionTypeParameters();
-    bool ShouldGroupFunctionParameters(const Node* fn, Doc* return_type_doc);
-    bool ShouldBreakFunctionParameters(const Node* fn) const;
-    bool ShouldIndentOnlyHeritageClauses(const Node* n);
-    Doc* PrintHeritageClauses(Key list_key, std::string_view list_name);
-    GroupId HeritageGroupId(const Node* n);
-    GroupId TypeParametersGroupId(const Node* n);
-    bool IsCallExpressionWithComplexTypeArguments(const Node* n);
-    std::unordered_map<const Node*, GroupId> type_params_ids_;
-    std::unordered_set<const Node*> prettier_ignore_;  // node.prettierIgnore
+// ---- printers (one per Prettier function)
+JsfDoc *jsf_PrintStatementSequence(JsfPrinter *pr, JsfKey k);
+JsfDoc *jsf_PrintBlock(JsfPrinter *pr);
+JsfDoc *jsf_PrintBlockBody(JsfPrinter *pr);
+JsfDoc *jsf_PrintExpressionStatement(JsfPrinter *pr);
+JsfDoc *jsf_PrintVariableDeclaration(JsfPrinter *pr);
+JsfDoc *jsf_PrintIf(JsfPrinter *pr);
+JsfDoc *jsf_PrintFor(JsfPrinter *pr);
+JsfDoc *jsf_PrintTry(JsfPrinter *pr);
+JsfDoc *jsf_PrintCatch(JsfPrinter *pr);
+JsfDoc *jsf_PrintSwitch(JsfPrinter *pr);
+JsfDoc *jsf_PrintSwitchCase(JsfPrinter *pr);
+JsfDoc *jsf_PrintReturnOrThrow(JsfPrinter *pr, StrView keyword);
+bool jsf_ReturnArgumentHasLeadingComment(JsfPrinter *pr, const JsNode *arg);
+JsfDoc *jsf_AdjustClause(JsfPrinter *pr, const JsNode *n, JsfDoc *clause, bool force_space);
+JsfDoc *jsf_PrintLiteral(JsfPrinter *pr);
+JsfDoc *jsf_PrintStringLiteralRaw(JsfPrinter *pr, StrView raw);
+StrView jsf_PrintString(JsfPrinter *pr, StrView raw);  // in the doc arena
+JsfDoc *jsf_PrintClass(JsfPrinter *pr);
+JsfDoc *jsf_PrintClassBody(JsfPrinter *pr);
+JsfDoc *jsf_PrintClassMethod(JsfPrinter *pr);
+JsfDoc *jsf_PrintClassProperty(JsfPrinter *pr);
+JsfDoc *jsf_PrintMethod(JsfPrinter *pr);
+JsfDoc *jsf_PrintMethodValue(JsfPrinter *pr);
+JsfDoc *jsf_PrintPropertyKey(JsfPrinter *pr);
+JsfDoc *jsf_PrintProperty(JsfPrinter *pr);
+bool jsf_IsStringKeySafeToUnquote(const JsfPrinter *pr, const JsNode *prop);
+JsfDoc *jsf_PrintImportDeclaration(JsfPrinter *pr);
+JsfDoc *jsf_PrintExportDeclaration(JsfPrinter *pr);
+JsfDoc *jsf_PrintModuleSpecifiers(JsfPrinter *pr);
+JsfDoc *jsf_PrintModuleSource(JsfPrinter *pr);
+JsfDoc *jsf_PrintImportAttributes(JsfPrinter *pr);
+JsfDoc *jsf_PrintModuleSpecifier(JsfPrinter *pr);
+bool jsf_ShouldPrintSpecifiers(const JsfPrinter *pr, const JsNode *n);
 
-    // builders shortcuts
-    DocArena& a_;
-    Doc* S(std::string_view s) { return a_.Str(s); }
-    Doc* Cat(std::initializer_list<Doc*> p) { return a_.Cat(p); }
-    Doc* Cat(const Parts& p) { return a_.Cat(p); }
-    Doc* Group(Doc* d, bool brk = false, GroupId id = 0) { return a_.Group(d, brk, id); }
-    Doc* Indent(Doc* d) { return a_.Indent(d); }
-    Doc* IfBreak(Doc* b, Doc* f = nullptr, GroupId id = 0) { return a_.IfBreak(b, f, id); }
-    Doc* line() const { return a_.line; }
-    Doc* softline() const { return a_.softline; }
-    Doc* hardline() const { return a_.hardline; }
-    bool WillBreak(Doc* d) { return a_.WillBreak(d); }
-    static bool HasLabel(const Doc* d, uint32_t bit) {
-        return d && d->kind == DocKind::Label && (d->label & bit);
-    }
+JsfDoc *jsf_PrintMemberExpression(JsfPrinter *pr);
+JsfDoc *jsf_PrintMemberLookup(JsfPrinter *pr);
+JsfDoc *jsf_PrintOptionalToken(JsfPrinter *pr);
+JsfDoc *jsf_PrintCallExpression(JsfPrinter *pr);
+bool jsf_IsCommonsJsOrAmdModuleDefinition(JsfPrinter *pr);
+JsfDoc *jsf_PrintMemberChain(JsfPrinter *pr);
+JsfDoc *jsf_PrintCallArguments(JsfPrinter *pr);
+bool jsf_CouldExpandArg(JsfPrinter *pr, const JsNode *arg, bool arrow_chain_recursion);
+bool jsf_ShouldExpandLastArg(JsfPrinter *pr, const JsfNodes *args, const JsfParts *arg_docs);
+bool jsf_ShouldExpandFirstArg(JsfPrinter *pr, const JsfNodes *args);
+bool jsf_IsHopefullyShortCallArgument(JsfPrinter *pr, const JsNode *n);
+bool jsf_IsReactHookCallWithDepsArray(JsfPrinter *pr, const JsfNodes *args);
+bool jsf_IsConciselyPrintedArray(JsfPrinter *pr, const JsNode *n);
 
-    const Options& opts_;
-    std::unordered_map<const Node*, std::vector<CommentRec*>> comments_of_;
-    std::unordered_map<const Node*, bool> parenthesized_;
-    std::unordered_map<const Node*, Doc*> cache_;
-    std::unordered_map<const Node*, GroupId> heritage_ids_;
-    std::vector<CommentRec*> all_comments_;
-    std::deque<Node> synthetic_;
-    std::deque<NodeList> synthetic_lists_;
-    std::deque<std::vector<Node*>> synthetic_items_;
-    bool in_jest_each_ = false;
+JsfDoc *jsf_PrintAssignment(JsfPrinter *pr, JsfDoc *left, JsfDoc *op, JsfKey right_key);
+JsfLayout jsf_ChooseLayout(JsfPrinter *pr, JsfDoc *left, JsfKey right_key);
+bool jsf_ShouldBreakAfterOperator(JsfPrinter *pr, bool has_short_key);
+bool jsf_IsPoorlyBreakableMemberOrCallChain(JsfPrinter *pr, bool deep);
+bool jsf_IsComplexDestructuring(const JsfPrinter *pr, const JsNode *n);
+bool jsf_IsObjectPropertyWithShortKey(JsfPrinter *pr, const JsNode *n, JsfDoc *key_doc);
+JsfDoc *jsf_PrintAssignmentExpression(JsfPrinter *pr);
+JsfDoc *jsf_PrintVariableDeclarator(JsfPrinter *pr);
 
-    // comments/attach.js
-    void DecorateComment(Node* node, CommentRec* c, Node* enclosing);
-    const std::vector<Node*>& SortedChildNodes(Node* n);
-    std::unordered_map<const Node*, std::vector<Node*>> child_cache_;
-    void AddLeading(Node* n, CommentRec* c);
-    void AddTrailing(Node* n, CommentRec* c);
-    void AddDangling(Node* n, CommentRec* c);
-    bool HandleOwnLine(CommentRec* c, Node* ast, bool is_last);
-    bool HandleEndOfLine(CommentRec* c, Node* ast, bool is_last);
-    bool HandleRemaining(CommentRec* c, Node* ast, bool is_last);
-};
+JsfDoc *jsf_PrintBinaryish(JsfPrinter *pr);
+JsfParts jsf_PrintBinaryishExpressions(JsfPrinter *pr, bool is_nested, bool is_inside_parens);
+bool jsf_ShouldInlineLogicalExpression(const JsNode *n);
+
+JsfDoc *jsf_PrintTernary(JsfPrinter *pr);
+bool jsf_ShouldExtraIndentForConditionalExpression(JsfPrinter *pr);
+
+JsfDoc *jsf_PrintArrowFunction(JsfPrinter *pr, const JsfArgs *a);
+JsfDoc *jsf_PrintArrowFunctionSignature(JsfPrinter *pr, const JsfArgs *a);
+bool jsf_MayBreakAfterShortPrefix(JsfPrinter *pr, const JsNode *body, JsfDoc *body_doc);
+bool jsf_ShouldAddParensIfNotBreak(const JsNode *n);
+JsfDoc *jsf_PrintFunction(JsfPrinter *pr, const JsfArgs *a);
+JsfDoc *jsf_PrintFunctionParameters(JsfPrinter *pr, bool expand_arg, bool print_type_params);
+bool jsf_ShouldHugTheOnlyFunctionParameter(JsfPrinter *pr, const JsNode *n);
+bool jsf_IsDecoratedFunction(const JsfPrinter *pr);
+bool jsf_CanPrintParamsWithoutParens(JsfPrinter *pr, const JsNode *n);
+
+JsfDoc *jsf_PrintObject(JsfPrinter *pr);
+JsfDoc *jsf_PrintArray(JsfPrinter *pr);
+JsfDoc *jsf_PrintArrayElements(JsfPrinter *pr);
+JsfDoc *jsf_PrintArrayElementsConcisely(JsfPrinter *pr, JsfDoc *trailing_comma);
+JsfDoc *jsf_PrintTemplateLiteral(JsfPrinter *pr);
+JsfDoc *jsf_PrintTaggedTemplateLiteral(JsfPrinter *pr);
+bool jsf_IsJestEachTemplateLiteral(JsfPrinter *pr);
+JsfDoc *jsf_PrintJestEachTemplateLiteral(JsfPrinter *pr);
+JsfDoc *jsf_PrintSequence(JsfPrinter *pr);
+JsfDoc *jsf_PrintAwait(JsfPrinter *pr);
+JsfDoc *jsf_PrintUnary(JsfPrinter *pr);
+
+// jsx.js
+JsfDoc *jsf_PrintJsx(JsfPrinter *pr);
+JsfDoc *jsf_PrintJsxElement(JsfPrinter *pr);
+JsfDoc *jsf_PrintJsxElementInternal(JsfPrinter *pr);
+JsfParts jsf_PrintJsxChildren(JsfPrinter *pr, JsfDoc *jsx_whitespace, bool is_fbt);
+JsfDoc *jsf_MaybeWrapJsxElementInParens(JsfPrinter *pr, JsfDoc *elem);
+JsfDoc *jsf_PrintJsxAttribute(JsfPrinter *pr);
+JsfDoc *jsf_PrintJsxExpressionContainer(JsfPrinter *pr);
+JsfDoc *jsf_PrintJsxOpeningElement(JsfPrinter *pr);
+JsfDoc *jsf_PrintJsxClosingElement(JsfPrinter *pr);
+JsfDoc *jsf_PrintJsxOpeningClosingFragment(JsfPrinter *pr);
+JsfDoc *jsf_PrintJsxEmptyExpression(JsfPrinter *pr);
+JsfDoc *jsf_PrintJsxSpreadAttribute(JsfPrinter *pr);
+
+// TypeScript and decorators (js_format_ts.c; tokens/heritage in print, params in expr)
+JsfDoc *jsf_PrintTypescript(JsfPrinter *pr, const JsfArgs *a);
+bool jsf_ShouldHugType(JsfPrinter *pr, const JsNode *n);
+StrView jsf_TypeAnnotationFirstToken(JsfPrinter *pr);
+JsfDoc *jsf_PrintTypeAnnotationProperty(JsfPrinter *pr, JsfKey k);  // k default K_typeAnnotation
+JsfDoc *jsf_PrintTypeAnnotation(JsfPrinter *pr);
+JsfDoc *jsf_PrintTypeAlias(JsfPrinter *pr);
+JsfDoc *jsf_PrintIntersectionType(JsfPrinter *pr);
+JsfDoc *jsf_PrintUnionType(JsfPrinter *pr);
+JsfDoc *jsf_PrintFunctionType(JsfPrinter *pr);
+JsfDoc *jsf_PrintTypePredicate(JsfPrinter *pr);
+JsfDoc *jsf_PrintDanglingCommentsForInline(JsfPrinter *pr);
+JsfDoc *jsf_PrintTypeParameters(JsfPrinter *pr, JsfKey params_key);
+JsfDoc *jsf_PrintTypeParameter(JsfPrinter *pr);
+JsfDoc *jsf_PrintInterface(JsfPrinter *pr);
+JsfDoc *jsf_PrintMappedType(JsfPrinter *pr);
+JsfDoc *jsf_PrintBinaryCastExpression(JsfPrinter *pr);
+bool jsf_HasNewlineBetweenOrAfterDecorators(JsfPrinter *pr, const JsNode *n);
+JsfDoc *jsf_PrintClassMemberDecorators(JsfPrinter *pr);
+JsfDoc *jsf_PrintDecoratorsBeforeExport(JsfPrinter *pr);
+JsfDoc *jsf_PrintDecorators(JsfPrinter *pr);
+JsfDoc *jsf_PrintReturnType(JsfPrinter *pr);
+JsfDoc *jsf_PrintDefiniteToken(JsfPrinter *pr);
+JsfDoc *jsf_PrintDeclareToken(JsfPrinter *pr);
+JsfDoc *jsf_PrintAbstractToken(JsfPrinter *pr);
+JsfDoc *jsf_PrintAccessibilityToken(JsfPrinter *pr);
+JsfDoc *jsf_PrintFunctionTypeParameters(JsfPrinter *pr);
+bool jsf_ShouldGroupFunctionParameters(JsfPrinter *pr, const JsNode *fn, JsfDoc *return_type_doc);
+bool jsf_ShouldBreakFunctionParameters(const JsfPrinter *pr, const JsNode *fn);
+bool jsf_ShouldIndentOnlyHeritageClauses(JsfPrinter *pr, const JsNode *n);
+JsfDoc *jsf_PrintHeritageClauses(JsfPrinter *pr, JsfKey list_key, StrView list_name);
+JsfGroupId jsf_HeritageGroupId(JsfPrinter *pr, const JsNode *n);
+JsfGroupId jsf_TypeParametersGroupId(JsfPrinter *pr, const JsNode *n);
+bool jsf_IsCallExpressionWithComplexTypeArguments(JsfPrinter *pr, const JsNode *n);
+
+// builders shortcuts
+JsfDoc *jsf_S(JsfPrinter *pr, const char *lit);  // S("...") for a string literal
+JsfDoc *jsf_Sv(JsfPrinter *pr, StrView s);        // S(view): s must outlive the arena
+bool jsf_HasLabel(const JsfDoc *d, uint32_t bit);
+
+// comments/attach.js
+void jsf_DecorateComment(JsfPrinter *pr, JsNode *node, JsfComment *c, JsNode *enclosing);
+const JsfNodes *jsf_SortedChildNodes(JsfPrinter *pr, JsNode *n);
+void jsf_AddLeading(JsfPrinter *pr, JsNode *n, JsfComment *c);
+void jsf_AddTrailing(JsfPrinter *pr, JsNode *n, JsfComment *c);
+void jsf_AddDangling(JsfPrinter *pr, JsNode *n, JsfComment *c);
+bool jsf_HandleOwnLine(JsfPrinter *pr, JsfComment *c, JsNode *ast, bool is_last);
+bool jsf_HandleEndOfLine(JsfPrinter *pr, JsfComment *c, JsNode *ast, bool is_last);
+bool jsf_HandleRemaining(JsfPrinter *pr, JsfComment *c, JsNode *ast, bool is_last);
 
 // Type helpers.
-inline bool Is(const Node* n, NT t) { return n && n->type == t; }
-inline bool IsStringLiteral(const Node* n) { return n && n->type == NT::Literal && n->lit == jsparse::LitKind::String; }
-inline bool IsNumericLiteral(const Node* n) { return n && n->type == NT::Literal && n->lit == jsparse::LitKind::Number; }
-inline bool IsRegExpLiteral(const Node* n) { return n && n->type == NT::Literal && n->lit == jsparse::LitKind::RegExp; }
-inline bool IsBooleanLiteral(const Node* n) { return n && n->type == NT::Literal && n->lit == jsparse::LitKind::Bool; }
-inline bool IsLiteral(const Node* n) { return n && n->type == NT::Literal; }
-inline bool IsJsxElement(const Node* n) { return n && (n->type == NT::JSXElement || n->type == NT::JSXFragment); }
-inline bool IsObjectExpression(const Node* n) { return Is(n, NT::ObjectExpression); }
-inline bool IsArrayExpression(const Node* n) { return Is(n, NT::ArrayExpression); }
-inline bool IsFunctionOrArrow(const Node* n) {
-    return n && (n->type == NT::FunctionExpression || n->type == NT::ArrowFunctionExpression);
-}
-inline bool IsBinaryish(const Node* n) {
-    return n && (n->type == NT::BinaryExpression || n->type == NT::LogicalExpression);
-}
-inline bool IsSignedNumericLiteral(const Node* n) {
-    return Is(n, NT::UnaryExpression) && (n->op == "+" || n->op == "-") && IsNumericLiteral(n->argument());
-}
-bool IsMethod(const Node* n);
-bool IsTsKeywordType(const Node* n);
-bool IsSimpleType(const Node* n);
-bool IsObjectType(const Node* n);
-bool IsUnionType(const Node* n);
-bool IsBinaryCastExpression(const Node* n);
-inline bool IsConditionalType(const Node* n) { return Is(n, NT::TSConditionalType); }
-bool IsObjectProperty(const Node* n);
-int GetPrecedence(std::string_view op);
-bool ShouldFlatten(std::string_view parent_op, std::string_view node_op);
-bool IsBitwiseOperator(std::string_view op);
-bool IsLineComment(const CommentRec* c);
-bool IsBlockComment(const CommentRec* c);
-bool IsTypeCastComment(const CommentRec* c);
-bool IsIndentableBlockComment(const CommentRec* c);
-bool IsPrettierIgnoreComment(const CommentRec* c);
-std::string_view TrimJs(std::string_view s);  // String.prototype.trim
-std::string PrintNumber(std::string_view raw);
-std::string_view Raw(const Node* n);  // getRaw
+bool jsf_Is(const JsNode *n, JsNodeType t);
+bool jsf_IsStringLiteral(const JsNode *n);
+bool jsf_IsNumericLiteral(const JsNode *n);
+bool jsf_IsRegExpLiteral(const JsNode *n);
+bool jsf_IsBooleanLiteral(const JsNode *n);
+bool jsf_IsLiteral(const JsNode *n);
+bool jsf_IsJsxElement(const JsNode *n);
+bool jsf_IsObjectExpression(const JsNode *n);
+bool jsf_IsArrayExpression(const JsNode *n);
+bool jsf_IsFunctionOrArrow(const JsNode *n);
+bool jsf_IsBinaryish(const JsNode *n);
+bool jsf_IsSignedNumericLiteral(const JsNode *n);
+bool jsf_IsMethod(const JsNode *n);
+bool jsf_IsTsKeywordType(const JsNode *n);
+bool jsf_IsSimpleType(const JsNode *n);
+bool jsf_IsObjectType(const JsNode *n);
+bool jsf_IsUnionType(const JsNode *n);
+bool jsf_IsBinaryCastExpression(const JsNode *n);
+bool jsf_IsConditionalType(const JsNode *n);
+bool jsf_IsObjectProperty(const JsNode *n);
+int jsf_GetPrecedence(StrView op);
+bool jsf_ShouldFlatten(StrView parent_op, StrView node_op);
+bool jsf_IsBitwiseOperator(StrView op);
+bool jsf_IsLineComment(const JsfComment *c);
+bool jsf_IsBlockComment(const JsfComment *c);
+bool jsf_IsTypeCastComment(const JsfComment *c);
+bool jsf_IsIndentableBlockComment(const JsfComment *c);
+bool jsf_IsPrettierIgnoreComment(const JsfComment *c);
+StrView jsf_TrimJs(StrView s);  // String.prototype.trim
+StrView jsf_PrintNumber(JsfPrinter *pr, StrView raw);  // in the doc arena
+StrView jsf_Raw(const JsNode *n);  // getRaw
 
-template <class Fn>
-void Printer::IterateCallArgumentsPath(Fn&& fn) {
-    Node* n = node();
-    if (n->type == NT::ChainExpression) {
-        Call(Key::expression, [&] {
-            IterateCallArgumentsPath(fn);
-            return 0;
-        });
-        return;
-    }
-    if (n->type == NT::ImportExpression || n->type == NT::TSImportType) {
-        Call(Key::source, [&] {
-            fn(0);
-            return 0;
-        });
-        if (n->options()) {
-            Call(Key::options, [&] {
-                fn(1);
-                return 0;
-            });
-        }
-    } else {
-        Each(Key::arguments, [&](int i) { fn(i); });
-    }
+#ifdef __cplusplus
 }
+#endif
 
-}  // namespace jsfmt
+#endif  // MEP_JS_FORMAT_INTERNAL_H

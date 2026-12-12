@@ -731,7 +731,7 @@ int main() {
         CHECK(tex_fd >= 0);
         close(tex_fd);
         CHECK(gfx::ExportImage(gen_img, tex_tmpl));
-        UnloadImage(gen_img);
+        gfx::UnloadImage(gen_img);
 
         Scene tex_scene;
         std::string tex_error;

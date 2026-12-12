@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MEP_TEXT_QUALITY_H
+#define MEP_TEXT_QUALITY_H
 
 // Is a page's extracted text actually text?
 //
@@ -32,69 +33,91 @@
 // page whose text was usable, which costs tokens and loses the exact
 // wording.
 
-#include <cstddef>
-#include <string>
+#include <stdbool.h>
+#include <stddef.h>
 
-namespace textq {
+#include "base/str.h"
 
-struct Quality {
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Plain literals, not ((size_t)N): C++ includers expand these, and a C cast
+// there is a -Wold-style-cast error.
+#define TEXT_QUALITY_MIN_CHARS 200u
+#define TEXT_QUALITY_MAX_DISTINCT 12u
+
+typedef struct TextQuality {
     // Non-whitespace characters considered.
-    size_t chars = 0;
+    size_t chars;
     // How many distinct byte values appear among them. Bytes rather
     // than codepoints is exact for the only case that can be judged,
     // since `nonascii` below must be zero for that.
-    size_t distinct = 0;
+    size_t distinct;
     // Decimal digits, so a legitimate page of numbers -- a table of
     // results, a log -- is not judged by the same yardstick as prose.
-    size_t digits = 0;
+    size_t digits;
     // Bytes outside ASCII, i.e. any non-Latin script or typographic
     // character. One is enough to exempt the text from judgement
-    // entirely -- see Degenerate().
-    size_t nonascii = 0;
+    // entirely -- see text_quality_degenerate().
+    size_t nonascii;
+} TextQuality;
 
-    // Whether this looks like mis-mapped glyphs rather than text.
-    //
-    // Three conditions, all required:
-    //   * enough text to judge at all. A short run genuinely can use
-    //     few distinct characters ("SEE ALSO"), and a selection of two
-    //     words must never be called garbage.
-    //   * implausibly few distinct characters. The threshold sits far
-    //     below every real page measured (33) and far above the garbage
-    //     (4).
-    //   * not mostly digits, which is what saves a numeric table: ten
-    //     digits, a separator and a sign is a dozen distinct characters
-    //     by itself, and that page's text is perfectly good.
-    //   * nothing outside ASCII. Mis-mapped glyphs land on ASCII
-    //     letters, because what resolves them is a glyph-name table
-    //     whose entries are Latin; a page carrying Greek, Cyrillic, CJK
-    //     or even a typographic dash is therefore saying something.
-    //     This is a real exemption rather than a hedge -- without it,
-    //     five Greek letters repeated score six distinct bytes and the
-    //     page would be called garbage, which an earlier version of
-    //     this did.
-    bool Degenerate() const {
-        return chars >= kMinChars && distinct <= kMaxDistinct && digits * 4 < chars && nonascii == 0;
-    }
+TextQuality text_quality_measure(StrView text);
 
-    static constexpr size_t kMinChars = 200;
-    static constexpr size_t kMaxDistinct = 12;
-};
+// Whether this looks like mis-mapped glyphs rather than text.
+//
+// Three conditions, all required:
+//   * enough text to judge at all. A short run genuinely can use
+//     few distinct characters ("SEE ALSO"), and a selection of two
+//     words must never be called garbage.
+//   * implausibly few distinct characters. The threshold sits far
+//     below every real page measured (33) and far above the garbage
+//     (4).
+//   * not mostly digits, which is what saves a numeric table: ten
+//     digits, a separator and a sign is a dozen distinct characters
+//     by itself, and that page's text is perfectly good.
+//   * nothing outside ASCII. Mis-mapped glyphs land on ASCII
+//     letters, because what resolves them is a glyph-name table
+//     whose entries are Latin; a page carrying Greek, Cyrillic, CJK
+//     or even a typographic dash is therefore saying something.
+//     This is a real exemption rather than a hedge -- without it,
+//     five Greek letters repeated score six distinct bytes and the
+//     page would be called garbage, which an earlier version of
+//     this did.
+bool text_quality_degenerate(const TextQuality *q);
 
-inline Quality Measure(const std::string &text) {
-    Quality q;
-    bool seen[256] = {};
-    for (char raw : text) {
-        const unsigned char c = static_cast<unsigned char>(raw);
-        if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v') continue;
-        ++q.chars;
-        if (!seen[c]) {
-            seen[c] = true;
-            ++q.distinct;
-        }
-        if (c >= '0' && c <= '9') ++q.digits;
-        if (c >= 0x80) ++q.nonascii;
-    }
-    return q;
+#ifdef __cplusplus
 }
 
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+#include <string>
+
+#include "base/cxx_shim.h"
+
+namespace textq {
+struct Quality {
+    size_t chars = 0;
+    size_t distinct = 0;
+    size_t digits = 0;
+    size_t nonascii = 0;
+    bool Degenerate() const {
+        const TextQuality c = {chars, distinct, digits, nonascii};
+        return text_quality_degenerate(&c);
+    }
+    static constexpr size_t kMinChars = TEXT_QUALITY_MIN_CHARS;
+    static constexpr size_t kMaxDistinct = TEXT_QUALITY_MAX_DISTINCT;
+};
+inline Quality Measure(const std::string &text) {
+    const TextQuality c = text_quality_measure(mepc::sv(text));
+    Quality q;
+    q.chars = c.chars;
+    q.distinct = c.distinct;
+    q.digits = c.digits;
+    q.nonascii = c.nonascii;
+    return q;
+}
 }  // namespace textq
+#endif
+
+#endif  // MEP_TEXT_QUALITY_H

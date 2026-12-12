@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Generate src/js_lsp_vocab.cpp: the names mep-js-lsp knows.
+// Generate src/js_lsp_vocab.c: the names mep-js-lsp knows.
 //
 //     just js-lsp-vocab        (node tools/gen_js_vocab.js PATH/TO/typescript)
 //
@@ -25,7 +25,7 @@ if (!tsdir) {
 }
 const ts = require(tsdir);
 const repo = path.resolve(__dirname, '..');
-const out = path.join(repo, 'src', 'js_lsp_vocab.cpp');
+const out = path.join(repo, 'src', 'js_lsp_vocab.c');
 
 const libdir = path.join(tsdir, 'lib');
 const entry = path.join(libdir, 'lib.esnext.full.d.ts');
@@ -171,16 +171,14 @@ const lines = [
   "// DOM names and signatures only (the DOM lib's prose is MDN's, CC-BY-SA).",
   '#include "js_lsp_vocab.h"',
   '',
-  'namespace {',
-  '',
-  'const JsLspApi kApi[] = {',
+  'static const JsLspApi kApi[] = {',
 ];
 // Split very long strings so no single literal is huge.
 for (const r of sorted) {
   lines.push(`    {${cstr(r.origin)}, ${cstr(r.name)}, ${cstr(r.kind)}, ${cstr(r.sig)}, ${cstr(r.doc.slice(0, 2500))}},`);
 }
-lines.push('};', '', '}  // namespace', '', 'const JsLspApi *JsLspApiTable(size_t *count) {', '    *count = sizeof(kApi) / sizeof(*kApi);', '    return kApi;', '}', '');
+lines.push('};', '', 'const JsLspApi *JsLspApiTable(size_t *count) {', '    *count = sizeof(kApi) / sizeof(*kApi);', '    return kApi;', '}', '');
 fs.writeFileSync(out, lines.join('\n'));
 const counts = {};
 for (const r of sorted) counts[r.origin] = (counts[r.origin] || 0) + 1;
-console.error(`${sorted.length} names -> src/js_lsp_vocab.cpp`, JSON.stringify(counts));
+console.error(`${sorted.length} names -> src/js_lsp_vocab.c`, JSON.stringify(counts));

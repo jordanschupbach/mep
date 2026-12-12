@@ -1,14 +1,19 @@
 #ifndef MEP_PDF_DOC_H
 #define MEP_PDF_DOC_H
 
-#include "a11y_doc.h"
-#include "pdf_annots.h"
-#include "pdf_writer.h"
+#include <stdbool.h>
+#include <stddef.h>
+#include <time.h>
 
-#include <cstddef>
-#include <memory>
-#include <string>
-#include <vector>
+#include "a11y_doc.h"
+#include "base/defaults.h"
+#include "base/str.h"
+#include "pdf_annots.h"
+#include "pdf_content.h"
+#include "pdf_links.h"
+#include "pdf_outline.h"
+#include "pdf_text.h"
+#include "pdf_writer.h"
 
 // Deliberately raylib-free (same reasoning as image_doc.h): rendering is
 // pure CPU-side work (a rendered page's RGBA8 buffer, produced by mep's
@@ -28,35 +33,305 @@
 // from-scratch replacement that made this swap possible. Kept behind
 // this exact same interface deliberately, so swapping backends again
 // later would again only touch this one file.
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // One text-search match, in PDF-point space (page-native units, scale- and
 // rotation-independent) -- a match can cover more than one rect when it
-// wraps a line (pdf_text.h's own Search merges same-line character boxes
+// wraps a line (pdf_text.h's own search merges same-line character boxes
 // for us, mirroring the original PDFium-backed contract's own
 // FPDFText_CountRects behavior exactly -- see that header's own doc
 // comment). Converting to device pixels for a given render scale is a
-// separate step (PdfDoc::MatchRectsForPage) so a search doesn't need
-// re-running just because the user zoomed.
-struct PdfTextRectPt {
-    double left = 0, top = 0, right = 0, bottom = 0;
-};
-struct PdfTextMatch {
-    int page = 0;
-    std::vector<PdfTextRectPt> rects_pt;
-    // The page text around the match, for a result list (the `/` picker),
-    // and the match's byte range in it.
-    std::string context;
-    int context_hl_start = 0, context_hl_end = 0;
-};
+// separate step (pdf_file_match_rects_for_page) so a search doesn't need
+// re-running just because the user zoomed. The match itself is
+// pdf_text.h's PdfTextHit (PdfTextMatch in C++).
+typedef PdfTextRect PdfTextRectPt;
 
 // A search match's highlight rect already converted to device pixels at a
-// specific px_per_pt (same convention as RenderPage) for one page --
-// match_index indexes back into whatever std::vector<PdfTextMatch> was
-// passed to MatchRectsForPage, so the caller can tell "this is the
+// specific px_per_pt (same convention as rendering) for one page --
+// match_index indexes back into whatever matches were passed to
+// pdf_file_match_rects_for_page, so the caller can tell "this is the
 // currently-selected match" apart from "just another match" for coloring.
-struct PdfHighlightRect {
-    int match_index = 0;
-    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-};
+typedef PdfTextHighlight PdfHighlightRect;
+
+// A markup annotation (highlight or sticky note) converted to device
+// pixels for a given render scale, ready for the viewer to draw over a
+// rasterized page -- the drawable counterpart of the point-space
+// PdfMarkupAnnot the reader/writer use. Same point-space->device split
+// as PdfHighlightRect: pdf_file_annot_draw_for_page does the conversion
+// so main.cpp's draw code never touches the PDF stack.
+typedef struct PdfAnnotRect {
+    float x0 MEP_DEFAULT(0), y0 MEP_DEFAULT(0), x1 MEP_DEFAULT(0), y1 MEP_DEFAULT(0);
+} PdfAnnotRect;
+
+typedef struct PdfAnnotRectList {
+    PdfAnnotRect *items;
+    size_t len, cap;
+} PdfAnnotRectList;
+
+// One glyph's bounding box in PDF-point space (y-up, top >= bottom), for
+// keyboard-caret navigation / visual selection.
+typedef struct PdfGlyphBox {
+    double left MEP_DEFAULT(0), top MEP_DEFAULT(0), right MEP_DEFAULT(0), bottom MEP_DEFAULT(0);
+} PdfGlyphBox;
+
+typedef struct PdfGlyphBoxList {
+    PdfGlyphBox *items;
+    size_t len, cap;
+} PdfGlyphBoxList;
+
+typedef struct PdfQuadList {
+    PdfQuad *items;
+    size_t len, cap;
+} PdfQuadList;
+
+// (PdfAnnotDraw in C++.)
+typedef struct PdfAnnotOverlay {
+    int kind;                        // 0 = highlight, 1 = note
+    PdfAnnotRectList rects;          // highlight: one device-px rect per quad; note: one icon rect
+    float bx0, by0, bx1, by1;        // overall device-px bbox (the click/hover hit region)
+    float r, g, b, a;                // colour + opacity
+    Str contents;                    // note body / highlight comment (UTF-8)
+    bool from_file;                  // false for a not-yet-saved annotation created this session
+    int pending_index;               // index into the `pending` list passed to pdf_file_annot_draw_for_page (from_file==false), else -1
+    int src_obj, src_gen;            // originating file object (from_file==true), for edit/delete; 0 for session annots
+    int page;                        // 0-based page this annotation is on (for edit/delete routing)
+} PdfAnnotOverlay;
+
+typedef struct PdfAnnotOverlayList {
+    PdfAnnotOverlay *items;
+    size_t len, cap;
+} PdfAnnotOverlayList;
+
+void pdf_annot_overlay_list_free(PdfAnnotOverlayList *list);
+
+// Something on a page that a tagged PDF describes in words -- a figure and
+// its alternative text, a formula and how it is read, a table and what it
+// shows -- with its place on the page in device pixels for a given render
+// scale: what the viewer shows when the pointer rests on it.
+// (PdfDescribedBox in C++.)
+typedef struct PdfDescribedRegion {
+    float x0, y0, x1, y1;
+    Str kind;  // "Figure", "Formula", "Table"
+    Str text;  // its /Alt (a table's /Summary); never empty
+} PdfDescribedRegion;
+
+typedef struct PdfDescribedRegionList {
+    PdfDescribedRegion *items;
+    size_t len, cap;
+} PdfDescribedRegionList;
+
+void pdf_described_region_list_free(PdfDescribedRegionList *list);
+
+// A loaded PDF (PdfDoc in C++). Every list-returning function below
+// appends to `*out`; a Str result is replaced.
+typedef struct PdfFile PdfFile;
+
+PdfFile *pdf_file_new(void);
+void pdf_file_free(PdfFile *f);
+
+// Parses the PDF's cross-reference table/trailer and flattens its page
+// tree. Copies `bytes` internally (unlike ImageDoc, which decodes once
+// and discards the source -- this keeps parsing lazily from the raw
+// file on every render, so the caller's buffer isn't assumed to outlive
+// this call). Returns false (and sets the error) if the file has no
+// readable xref/trailer/page tree, keeping whatever was loaded before.
+bool pdf_file_load_from_memory(PdfFile *f, const unsigned char *bytes, size_t len);
+
+// The error message from the most recent failed load (or annotation
+// save), "" if there was none.
+StrView pdf_file_error(const PdfFile *f);
+
+int pdf_file_page_count(const PdfFile *f);
+double pdf_file_page_width_pt(const PdfFile *f, int page_index);  // 1pt = 1/72in; post-/Rotate
+double pdf_file_page_height_pt(const PdfFile *f, int page_index);
+
+// Rendering page_index scales PDF points to pixels by px_per_pt (e.g.
+// 2.0 == 144dpi) onto an opaque white background. Tolerant of
+// malformed/unsupported content -- individual bad objects/operators are
+// skipped rather than failing the whole page; these only return false
+// for an out-of-range page_index or a doc that failed to load.
+//
+// pdf_file_render_size gives the raster's size; pdf_file_render_page_into
+// renders onto a white canvas of exactly that size (false otherwise),
+// and pdf_file_render_page allocates one (pdf_canvas_free).
+// `out_warning` (may be NULL) is set to a human-readable message when
+// the page rendered with missing content (one or more /Contents streams
+// couldn't be resolved/decoded, so the page is blank or partial) and
+// left untouched when the page rendered its content fully -- so the
+// caller can surface a diagnostic instead of a silently-blank page.
+// Safe to call from a worker thread alongside the UI thread's reads.
+bool pdf_file_render_size(const PdfFile *f, int page_index, float px_per_pt, int *out_w, int *out_h);
+bool pdf_file_render_page_into(PdfFile *f, int page_index, float px_per_pt, PdfCanvas *canvas, Str *out_warning);
+bool pdf_file_render_page(PdfFile *f, int page_index, float px_per_pt, PdfCanvas *out, Str *out_warning);
+
+// Case-insensitive substring search (pdf_text.h's own ASCII-fold
+// matching -- ordinary 'A'-'Z' lowering, applied to both query and
+// extracted text -- see that header's own doc comment for why that's
+// close enough to PDFium's original MATCHCASE-unset default for this
+// codebase's needs) across every page, in page order. The first search
+// extracts every page's text (O(document size)) and keeps it, so later
+// ones -- the `/` picker searches per keystroke -- only scan it. The
+// first `context_limit` matches get a context snippet. UI thread only.
+void pdf_file_search(PdfFile *f, StrView query, size_t context_limit, PdfTextHitList *out);
+
+// Converts every rect (across all of `matches`) belonging to
+// page_index into device pixels at px_per_pt, in one page-load round
+// trip regardless of how many matches/rects that page has -- intended
+// to be called once per page-render event (a page entering the
+// viewer's small rendered-page window, or a rescale), not per frame.
+// `*out` is replaced.
+void pdf_file_match_rects_for_page(const PdfFile *f, int page_index, float px_per_pt, const PdfTextHit *matches,
+                                   size_t nmatches, PdfTextHighlightList *out);
+
+// The document's own outline (bookmarks) tree, flattened with a
+// depth field -- empty if it has no /Outlines dict at all (most
+// PDFs don't; only ones from tools like LaTeX's hyperref package, or
+// "Save As PDF" from Word/LibreOffice with heading styles, typically
+// do). See pdf_outline.h for exactly which destination shapes
+// resolve to a real page vs. leave `page` at -1.
+void pdf_file_outline(const PdfFile *f, PdfOutlineList *out);
+
+// Every /Subtype /Link annotation on page_index, converted to device
+// pixels at px_per_pt (same convention as rendering/match rects) --
+// empty if the page has no links or isn't loaded. See pdf_links.h for
+// exactly which action shapes resolve to a real target_page/uri.
+void pdf_file_page_links(const PdfFile *f, int page_index, float px_per_pt, PdfPageLinkList *out);
+
+// Every /Highlight and /Text (sticky-note) markup annotation on
+// page_index, in the page's own unrotated POINT space (unlike
+// pdf_file_page_links, which returns device pixels) so the geometry
+// round-trips losslessly through pdf_file_bytes_with_annot_changes.
+// Empty if the page has none or the document isn't loaded. See
+// pdf_annots.h for the model.
+void pdf_file_page_annots(const PdfFile *f, int page_index, PdfMarkupAnnotList *out);
+
+// Device-pixel draw data for every markup annotation on page_index at
+// px_per_pt: the page's own /Highlight and /Text annotations (with an
+// unsaved edit in `edits`, matched by src_obj, applied live, and those
+// scheduled for deletion in `deletes` left out) plus any in `pending`
+// that target this page (annotations created this session but not yet
+// written to the file). `pending` entries come back with
+// from_file==false and pending_index set to their position in
+// `pending`, so the viewer can hit-test/select them. Empty if the page
+// has no annotations or the document isn't loaded.
+void pdf_file_annot_draw_for_page(const PdfFile *f, int page_index, float px_per_pt, const PdfMarkupAnnot *pending,
+                                  size_t npending, const PdfMarkupAnnot *edits, size_t nedits,
+                                  const PdfAnnotDelete *deletes, size_t ndeletes, PdfAnnotOverlayList *out);
+
+// --- accessibility (a tagged PDF's structure, spec 14.7-14.8) ---
+
+// Whether the document has a structure tree to read it by.
+bool pdf_file_is_tagged(PdfFile *f);
+
+// The document as a screen reader meets it (a11y_doc.h): its structure
+// tree with each element's text and alternative text; for a PDF that
+// is not tagged, just its text in page order. Reads every page's
+// content the first time (O(document size)) and is kept after that.
+// NULL when nothing is loaded.
+const A11yDocument *pdf_file_accessibility(PdfFile *f);
+
+// What page_index describes in words (see PdfDescribedRegion), in device
+// pixels at px_per_pt. Reads the structure tree once per document and
+// this page's content per call; empty for a PDF that is not tagged.
+void pdf_file_described_boxes(PdfFile *f, int page_index, float px_per_pt, PdfDescribedRegionList *out);
+
+// --- text selection (click-drag highlighting) ---
+//
+// The glyph-space functions extract the page's glyphs once and cache
+// them (one page at a time), so repeated calls during a drag are cheap.
+// UI thread only.
+
+// Inverse of the page-to-device transform: maps a device-pixel
+// position on page_index (at px_per_pt) back to that page's own point
+// space. Returns false if nothing is loaded or the page is missing.
+bool pdf_file_device_px_to_point(const PdfFile *f, int page_index, float px_per_pt, double dx, double dy,
+                                 double *out_px, double *out_py);
+
+// Text-selection quads (point space) for a click-drag on page_index
+// between two device-pixel points at px_per_pt (anchor and head, in
+// either order): the union of same-line glyph boxes between the glyphs
+// nearest each end. Empty if the page has no text.
+void pdf_file_selection_quads(PdfFile *f, int page_index, float px_per_pt, double dax, double day, double dbx,
+                              double dby, PdfQuadList *out);
+
+// Per-page glyph boxes in reading order, POINT space (y-up, top>=bottom)
+// -- the geometry a keyboard caret navigates and a visual selection is
+// built from. Empty if the page has no text or nothing is loaded.
+void pdf_file_page_glyphs(PdfFile *f, int page_index, PdfGlyphBoxList *out);
+
+// The same glyphs grouped into visual lines, top to bottom -- the
+// order a keyboard caret actually moves in, as opposed to reading
+// order. Indices are into pdf_file_page_glyphs' result for the same
+// page; see pdf_text.h's PdfGlyphRow for how these are formed and what
+// `display_math` means. `*out` is replaced; false (and `*out`
+// untouched) when nothing is loaded or the page is missing.
+bool pdf_file_page_text_rows(PdfFile *f, int page_index, PdfGlyphRowList *out);
+
+// --- the text behind a selection (copying, quoting) ---
+
+// What the glyphs at `glyph_indices` (positions in the page's glyphs/
+// rows' own order) read as: words and lines reconstructed from glyph
+// geometry, ligatures expanded, a word hyphenated over a line end put
+// back together. See pdf_text.h's pdf_text_join_glyphs.
+void pdf_file_text_for_glyphs(PdfFile *f, int page_index, const int *glyph_indices, size_t n, Str *out);
+
+// The text a click-drag between two device-pixel points covers --
+// the exact run pdf_file_selection_quads draws around, given the same
+// arguments, so what is copied is what was highlighted.
+void pdf_file_selection_text(PdfFile *f, int page_index, float px_per_pt, double dax, double day, double dbx,
+                             double dby, Str *out);
+
+// A whole page as readable text, same reconstruction -- the
+// surrounding context for a short quoted passage.
+void pdf_file_page_text(PdfFile *f, int page_index, Str *out);
+
+// Point-space selection quads spanning glyphs [min(gi_a,gi_b) ..
+// max(gi_a,gi_b)] on page_index (reusing the same line-grouping as text
+// search/mouse-selection) -- for a keyboard visual selection.
+void pdf_file_selection_quads_for_glyphs(PdfFile *f, int page_index, int gi_a, int gi_b, PdfQuadList *out);
+
+// Converts point-space quads on page_index to device-pixel rects at
+// px_per_pt (one rect per quad bounding box) -- for drawing a live
+// selection overlay before it becomes a saved highlight.
+void pdf_file_quads_to_device_rects(const PdfFile *f, int page_index, float px_per_pt, const PdfQuad *quads,
+                                    size_t nquads, PdfAnnotRectList *out);
+
+// Produces the full bytes of this PDF with `adds` appended as new
+// objects (each carries its 0-based target page), `edits` (existing
+// file annotations, from_file and src_obj>0) re-emitted at their own
+// object number with new contents/colour, and `deletes` removed from
+// their page's /Annots -- as a single appended incremental-update
+// revision (spec 7.5.6); the original bytes are preserved verbatim.
+// Pure: the caller writes the result to disk (and typically reloads it
+// so the just-added annotations become ordinary existing ones). `*out`
+// is replaced; it is empty, with the error set, on refusal (e.g. an
+// encrypted document) or if nothing is loaded. `now` stamps new
+// annotations with no /M of their own.
+void pdf_file_bytes_with_annot_changes(PdfFile *f, const PdfMarkupAnnot *adds, size_t nadds,
+                                       const PdfMarkupAnnot *edits, size_t nedits, const PdfAnnotDelete *deletes,
+                                       size_t ndeletes, time_t now, Str *out);
+
+// Case-insensitive ".pdf" extension check, mirrors IsImagePath.
+bool pdf_is_pdf_path(StrView path);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+// PdfDoc owns a PdfFile; the value types the editor keeps (matches,
+// overlays, rows) stay C++ and are converted per call.
+#include <cstdlib>
+#include <ctime>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "base/cxx_shim.h"
+
+using PdfTextMatch = pdftext::PdfTextMatch;
 
 // One entry of the document's own outline (bookmarks) tree -- spec
 // 12.3.3, what a PDF viewer's own "bookmarks"/"table of contents" panel
@@ -87,25 +362,11 @@ struct PdfLinkAnnot {
     std::string uri;       // non-empty for a URI action; empty otherwise
 };
 
-// A markup annotation (highlight or sticky note) converted to device
-// pixels for a given render scale, ready for the viewer to draw over a
-// rasterized page -- the drawable counterpart of the point-space
-// pdfannots::PdfAnnot the reader/writer use. Same point-space->device
-// split as PdfHighlightRect: AnnotDrawForPage does the conversion so
-// main.cpp's draw code never touches the PDF stack.
-struct PdfAnnotRect {
-    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-};
-// One glyph's bounding box in PDF-point space (y-up, top >= bottom), for
-// keyboard-caret navigation / visual selection.
-struct PdfGlyphBox {
-    double left = 0, top = 0, right = 0, bottom = 0;
-};
 // One visual line of a page's text, as a keyboard caret meets it:
 // indices into PageGlyphs' result, left to right, with the rows
 // themselves top to bottom. Not the same thing as the page's reading
 // order, which is whatever the producer emitted -- see pdf_text.h's
-// GlyphRow for how these are formed and what `display_math` means.
+// PdfGlyphRow for how these are formed and what `display_math` means.
 struct PdfTextRow {
     std::vector<int> glyphs;
     bool display_math = false;
@@ -122,10 +383,6 @@ struct PdfAnnotDraw {
     int page = 0;                        // 0-based page this annotation is on (for edit/delete routing)
 };
 
-// Something on a page that a tagged PDF describes in words -- a figure and
-// its alternative text, a formula and how it is read, a table and what it
-// shows -- with its place on the page in device pixels for a given render
-// scale: what the viewer shows when the pointer rests on it.
 struct PdfDescribedBox {
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     std::string kind;  // "Figure", "Formula", "Table"
@@ -137,11 +394,11 @@ public:
     /**
      * @brief Constructs an empty, unloaded PdfDoc.
      */
-    PdfDoc();
+    PdfDoc() : c_(pdf_file_new()) {}
     /**
      * @brief Releases the underlying PDF document (and any backend resources it owns), if one was loaded.
      */
-    ~PdfDoc();
+    ~PdfDoc() { pdf_file_free(c_); }
     /**
      * @brief Deleted: PdfDoc owns non-copyable backend document state, so copying is disallowed.
      */
@@ -153,50 +410,54 @@ public:
     /**
      * @brief Move-constructs from another PdfDoc, transferring ownership of its backend state.
      */
-    PdfDoc(PdfDoc &&) noexcept;
+    PdfDoc(PdfDoc &&o) noexcept : c_(o.c_), error_(std::move(o.error_)), a11y_(std::move(o.a11y_)) {
+        o.c_ = pdf_file_new();
+    }
     /**
      * @brief Move-assigns from another PdfDoc, transferring ownership of its backend state.
      */
-    PdfDoc &operator=(PdfDoc &&) noexcept;
+    PdfDoc &operator=(PdfDoc &&o) noexcept {
+        if (this != &o) {
+            pdf_file_free(c_);
+            c_ = o.c_;
+            o.c_ = pdf_file_new();
+            error_ = std::move(o.error_);
+            a11y_ = std::move(o.a11y_);
+        }
+        return *this;
+    }
 
-    // Parses the PDF's cross-reference table/trailer and flattens its page
-    // tree. Copies `bytes` internally (unlike ImageDoc, which decodes once
-    // and discards the source -- PdfDoc keeps parsing lazily from the raw
-    // file on every RenderPage call, so the caller's buffer isn't assumed
-    // to outlive this call). Returns false (and sets Error()) if the file
-    // has no readable xref/trailer/page tree; leaves PageCount() == 0.
     /**
      * @brief Parses a PDF file from an in-memory byte buffer and loads its page tree.
      * @param bytes Pointer to the raw PDF file bytes.
      * @param len Length of the buffer pointed to by bytes, in bytes.
      * @return true on success; false (with Error() set) if the file has no readable xref/trailer/page tree.
      */
-    bool LoadFromMemory(const unsigned char *bytes, size_t len);
+    bool LoadFromMemory(const unsigned char *bytes, size_t len) {
+        const bool ok = pdf_file_load_from_memory(c_, bytes, len);
+        if (ok) a11y_.reset();
+        error_ = mepc::to_std(pdf_file_error(c_));
+        return ok;
+    }
 
     /**
      * @brief Returns the number of pages in the loaded document.
      * @return Page count, or 0 if no document is loaded.
      */
-    int PageCount() const;
+    int PageCount() const { return pdf_file_page_count(c_); }
     /**
      * @brief Returns a page's width in PDF points, after accounting for the page's /Rotate.
      * @param page_index Zero-based page index.
      * @return Width in points (1pt = 1/72in), or 0 if no document is loaded or the page can't be opened.
      */
-    double PageWidthPt(int page_index) const;   // 1pt = 1/72in; post-/Rotate
+    double PageWidthPt(int page_index) const { return pdf_file_page_width_pt(c_, page_index); }
     /**
      * @brief Returns a page's height in PDF points, after accounting for the page's /Rotate.
      * @param page_index Zero-based page index.
      * @return Height in points (1pt = 1/72in), or 0 if no document is loaded or the page can't be opened.
      */
-    double PageHeightPt(int page_index) const;
+    double PageHeightPt(int page_index) const { return pdf_file_page_height_pt(c_, page_index); }
 
-    // Renders page_index into out_rgba (resized to out_w*out_h*4 bytes,
-    // opaque white background), scaling PDF points to pixels by px_per_pt
-    // (e.g. 2.0 == 144dpi). Tolerant of malformed/unsupported content --
-    // individual bad objects/operators are skipped rather than failing the
-    // whole page; this only returns false for an out-of-range page_index
-    // or a doc that failed to load.
     /**
      * @brief Rasterizes one page of the loaded document into an RGBA8 pixel buffer.
      * @param page_index Zero-based page index to render.
@@ -210,30 +471,35 @@ public:
      *        Lets the caller surface a diagnostic instead of a silently-blank page.
      * @return true on success; false if page_index is out of range or the document failed to load.
      */
-    bool RenderPage(int page_index, float px_per_pt, std::vector<unsigned char> &out_rgba, int &out_w,
-                     int &out_h, std::string *out_warning = nullptr);
+    bool RenderPage(int page_index, float px_per_pt, std::vector<unsigned char> &out_rgba, int &out_w, int &out_h,
+                    std::string *out_warning = nullptr) {
+        int w = 0, h = 0;
+        if (!pdf_file_render_size(c_, page_index, px_per_pt, &w, &h)) return false;
+        std::vector<unsigned char> rgba(static_cast<size_t>(w) * static_cast<size_t>(h) * 4, 255);
+        PdfCanvas canvas = {w, h, rgba.data()};
+        Str warning = STR_INIT;
+        const bool ok = pdf_file_render_page_into(c_, page_index, px_per_pt, &canvas, out_warning ? &warning : nullptr);
+        if (out_warning && warning.len) *out_warning = mepc::to_std(warning);
+        str_free(&warning);
+        if (!ok) return false;
+        out_rgba = std::move(rgba);
+        out_w = w;
+        out_h = h;
+        return true;
+    }
 
-    // Case-insensitive substring search (pdf_text.h's own ASCII-fold
-    // matching -- ordinary 'A'-'Z' lowering, applied to both query and
-    // extracted text -- see that header's own doc comment for why that's
-    // close enough to PDFium's original MATCHCASE-unset default for this
-    // codebase's needs) across every page, in page order. The first search
-    // extracts every page's text (O(document size)) and keeps it, so later
-    // ones -- the `/` picker searches per keystroke -- only scan it. The
-    // first `context_limit` matches get a context snippet.
     /**
      * @brief Performs a case-insensitive substring search for query text across every page.
      * @param query The text to search for.
      * @param context_limit How many of the first matches get a context snippet.
      * @return All matches found, in page order, each with its highlight rects in PDF-point space.
      */
-    std::vector<PdfTextMatch> Search(const std::string &query, size_t context_limit = 0) const;
+    std::vector<PdfTextMatch> Search(const std::string &query, size_t context_limit = 0) const {
+        PdfTextHitList l = {nullptr, 0, 0};
+        pdf_file_search(c_, mepc::sv(query), context_limit, &l);
+        return pdftext::shim_detail::TakeHits(l);
+    }
 
-    // Converts every rect (across all of `matches`) belonging to
-    // page_index into device pixels at px_per_pt, in one page-load round
-    // trip regardless of how many matches/rects that page has -- intended
-    // to be called once per page-render event (a page entering the
-    // viewer's small rendered-page window, or a rescale), not per frame.
     /**
      * @brief Converts the point-space rects of every match on one page into device pixels for a given render scale.
      * @param page_index Zero-based page index whose matches should be converted.
@@ -242,51 +508,68 @@ public:
      * @return Highlight rects in device-pixel space for page_index, each tagged with its index into matches.
      */
     std::vector<PdfHighlightRect> MatchRectsForPage(int page_index, float px_per_pt,
-                                                     const std::vector<PdfTextMatch> &matches) const;
+                                                    const std::vector<PdfTextMatch> &matches) const {
+        std::vector<PdfTextHit> hits(matches.size());
+        for (size_t i = 0; i < matches.size(); ++i) {
+            hits[i].page = matches[i].page;
+            hits[i].rects.items = const_cast<PdfTextRect *>(matches[i].rects_pt.data());
+            hits[i].rects.len = matches[i].rects_pt.size();
+        }
+        PdfTextHighlightList l = {nullptr, 0, 0};
+        pdf_file_match_rects_for_page(c_, page_index, px_per_pt, hits.data(), hits.size(), &l);
+        std::vector<PdfHighlightRect> out(l.items, l.items + l.len);
+        std::free(l.items);
+        return out;
+    }
 
-    // The document's own outline (bookmarks) tree, flattened with a
-    // depth field -- empty if it has no /Outlines dict at all (most
-    // PDFs don't; only ones from tools like LaTeX's hyperref package, or
-    // "Save As PDF" from Word/LibreOffice with heading styles, typically
-    // do). See pdf_outline.h for exactly which destination shapes
-    // resolve to a real page vs. leave `page` at -1.
     /**
      * @brief Returns the document's own outline/bookmarks tree, flattened with a depth field.
      * @return Outline entries in document order; empty if the document has no /Outlines dict, or isn't loaded.
      */
-    std::vector<PdfOutlineItem> Outline() const;
+    std::vector<PdfOutlineItem> Outline() const {
+        PdfOutlineList l = {nullptr, 0, 0};
+        pdf_file_outline(c_, &l);
+        std::vector<PdfOutlineItem> out;
+        out.reserve(l.len);
+        for (size_t i = 0; i < l.len; ++i) out.push_back({mepc::to_std(l.items[i].title), l.items[i].page, l.items[i].depth});
+        pdf_outline_list_free(&l);
+        return out;
+    }
 
-    // Every /Subtype /Link annotation on page_index, converted to device
-    // pixels at px_per_pt (same convention as RenderPage/MatchRectsForPage)
-    // -- empty if the page has no links or isn't loaded. See pdf_links.h
-    // for exactly which action shapes resolve to a real target_page/uri.
     /**
      * @brief Returns every Link annotation on one page, converted to device pixels for a given render scale.
      * @param page_index Zero-based page index to read links from.
      * @param px_per_pt Scale factor from PDF points to device pixels, matching RenderPage's convention.
      * @return Link rects/targets on page_index; empty if it has none or the document isn't loaded.
      */
-    std::vector<PdfLinkAnnot> PageLinks(int page_index, float px_per_pt) const;
+    std::vector<PdfLinkAnnot> PageLinks(int page_index, float px_per_pt) const {
+        PdfPageLinkList l = {nullptr, 0, 0};
+        pdf_file_page_links(c_, page_index, px_per_pt, &l);
+        std::vector<PdfLinkAnnot> out;
+        out.reserve(l.len);
+        for (size_t i = 0; i < l.len; ++i) {
+            const PdfPageLink &k = l.items[i];
+            out.push_back({k.x0, k.y0, k.x1, k.y1, k.target_page, mepc::to_std(k.uri)});
+        }
+        pdf_page_link_list_free(&l);
+        return out;
+    }
 
-    // Every /Highlight and /Text (sticky-note) markup annotation on
-    // page_index, in the page's own unrotated POINT space (unlike
-    // PageLinks, which returns device pixels) so the geometry round-trips
-    // losslessly through BytesWithAddedAnnots. Empty if the page has none
-    // or the document isn't loaded. See pdf_annots.h for the model.
     /**
      * @brief Returns the /Highlight and /Text annotations on one page, in point space.
      * @param page_index Zero-based page index to read annotations from.
      * @return Markup annotations on page_index; empty if it has none or the document isn't loaded.
      */
-    std::vector<pdfannots::PdfAnnot> PageAnnots(int page_index) const;
+    std::vector<pdfannots::PdfAnnot> PageAnnots(int page_index) const {
+        PdfMarkupAnnotList l = {nullptr, 0, 0};
+        pdf_file_page_annots(c_, page_index, &l);
+        std::vector<pdfannots::PdfAnnot> out;
+        out.reserve(l.len);
+        for (size_t i = 0; i < l.len; ++i) out.push_back(pdfannots::FromC(l.items[i]));
+        pdf_markup_annot_list_free(&l);
+        return out;
+    }
 
-    // Device-pixel draw data for every markup annotation on page_index at
-    // px_per_pt: the page's own /Highlight and /Text annotations plus any
-    // in `pending` that target this page (annotations created this session
-    // but not yet written to the file). `pending` entries come back with
-    // from_file==false and pending_index set to their position in
-    // `pending`, so the viewer can hit-test/select them. Empty if the page
-    // has no annotations or the document isn't loaded.
     /**
      * @brief Returns device-pixel draw data for a page's markup annotations (file + pending), for a given render scale.
      * @param page_index Zero-based page index.
@@ -299,120 +582,163 @@ public:
     std::vector<PdfAnnotDraw> AnnotDrawForPage(int page_index, float px_per_pt,
                                                const std::vector<pdfannots::PdfAnnot> &pending,
                                                const std::vector<pdfannots::PdfAnnot> &edits,
-                                               const std::vector<pdfwrite::AnnotDelete> &deletes) const;
+                                               const std::vector<pdfwrite::AnnotDelete> &deletes) const {
+        pdfannots::CAnnotList p(pending), e(edits);
+        PdfAnnotOverlayList l = {nullptr, 0, 0};
+        pdf_file_annot_draw_for_page(c_, page_index, px_per_pt, p.items(), p.len(), e.items(), e.len(), deletes.data(),
+                                     deletes.size(), &l);
+        std::vector<PdfAnnotDraw> out;
+        out.reserve(l.len);
+        for (size_t i = 0; i < l.len; ++i) {
+            const PdfAnnotOverlay &o = l.items[i];
+            PdfAnnotDraw d;
+            d.kind = o.kind;
+            d.rects.assign(o.rects.items, o.rects.items + o.rects.len);
+            d.bx0 = o.bx0, d.by0 = o.by0, d.bx1 = o.bx1, d.by1 = o.by1;
+            d.r = o.r, d.g = o.g, d.b = o.b, d.a = o.a;
+            d.contents = mepc::to_std(o.contents);
+            d.from_file = o.from_file;
+            d.pending_index = o.pending_index;
+            d.src_obj = o.src_obj, d.src_gen = o.src_gen;
+            d.page = o.page;
+            out.push_back(std::move(d));
+        }
+        pdf_annot_overlay_list_free(&l);
+        return out;
+    }
 
     // --- accessibility (a tagged PDF's structure, spec 14.7-14.8) ---
 
-    // Whether the document has a structure tree to read it by.
     /**
      * @brief Reports whether the document is a tagged PDF (has a structure tree with content).
      */
-    bool IsTagged() const;
+    bool IsTagged() const { return pdf_file_is_tagged(c_); }
 
-    // The document as a screen reader meets it (a11y_doc.h): its structure
-    // tree with each element's text and alternative text; for a PDF that
-    // is not tagged, just its text in page order. Reads every page's
-    // content the first time (O(document size)) and is kept after that.
     /**
      * @brief Returns the document as its accessibility tree, built on first use and cached.
      */
-    const a11y::Document &Accessibility() const;
+    const a11y::Document &Accessibility() const {
+        static const a11y::Document kNone;
+        const A11yDocument *d = pdf_file_accessibility(c_);
+        if (!d) return kNone;
+        if (!a11y_) a11y_ = std::make_unique<a11y::Document>(a11y::shim_detail::FromC(*d));
+        return *a11y_;
+    }
 
-    // What page_index describes in words (see PdfDescribedBox), in device
-    // pixels at px_per_pt. Reads the structure tree once per document and
-    // this page's content per call; empty for a PDF that is not tagged.
     /**
      * @brief Returns the described figures/formulas/tables on one page, in device pixels.
      */
-    std::vector<PdfDescribedBox> DescribedBoxes(int page_index, float px_per_pt) const;
+    std::vector<PdfDescribedBox> DescribedBoxes(int page_index, float px_per_pt) const {
+        PdfDescribedRegionList l = {nullptr, 0, 0};
+        pdf_file_described_boxes(c_, page_index, px_per_pt, &l);
+        std::vector<PdfDescribedBox> out;
+        out.reserve(l.len);
+        for (size_t i = 0; i < l.len; ++i) {
+            const PdfDescribedRegion &r = l.items[i];
+            out.push_back({r.x0, r.y0, r.x1, r.y1, mepc::to_std(r.kind), mepc::to_std(r.text)});
+        }
+        pdf_described_region_list_free(&l);
+        return out;
+    }
 
     // --- text selection (click-drag highlighting) ---
 
-    // Inverse of the page-to-device transform: maps a device-pixel
-    // position on page_index (at px_per_pt) back to that page's own point
-    // space. Returns false if nothing is loaded or the page is missing.
     /**
      * @brief Maps a device-pixel position on a page back to the page's point space.
      */
-    bool DevicePxToPoint(int page_index, float px_per_pt, double dx, double dy, double *out_px, double *out_py) const;
+    bool DevicePxToPoint(int page_index, float px_per_pt, double dx, double dy, double *out_px, double *out_py) const {
+        return pdf_file_device_px_to_point(c_, page_index, px_per_pt, dx, dy, out_px, out_py);
+    }
 
-    // Text-selection quads (point space) for a click-drag on page_index
-    // between two device-pixel points at px_per_pt (anchor and head, in
-    // either order): the union of same-line glyph boxes between the glyphs
-    // nearest each end. The page's glyphs are extracted once and cached, so
-    // repeated calls during a drag are cheap. Empty if the page has no text.
     /**
      * @brief Returns the point-space selection quads for a device-pixel click-drag on a page.
      */
     std::vector<pdfannots::Quad> SelectionQuads(int page_index, float px_per_pt, double dax, double day, double dbx,
-                                                double dby) const;
+                                                double dby) const {
+        PdfQuadList l = {nullptr, 0, 0};
+        pdf_file_selection_quads(c_, page_index, px_per_pt, dax, day, dbx, dby, &l);
+        return TakeQuads(l);
+    }
 
-    // Per-page glyph boxes in reading order, POINT space (y-up, top>=bottom)
-    // -- the geometry a keyboard caret navigates and a visual selection is
-    // built from. Empty if the page has no text or nothing is loaded.
     /**
      * @brief Returns a page's glyph boxes in reading order (point space).
      */
-    std::vector<PdfGlyphBox> PageGlyphs(int page_index) const;
+    std::vector<PdfGlyphBox> PageGlyphs(int page_index) const {
+        PdfGlyphBoxList l = {nullptr, 0, 0};
+        pdf_file_page_glyphs(c_, page_index, &l);
+        std::vector<PdfGlyphBox> out(l.items, l.items + l.len);
+        std::free(l.items);
+        return out;
+    }
 
-    // The same glyphs grouped into visual lines, top to bottom -- the
-    // order a keyboard caret actually moves in, as opposed to reading
-    // order. Indices are into PageGlyphs' result for the same page.
     /**
      * @brief Returns a page's glyphs grouped into visual rows, top to bottom.
      */
-    std::vector<PdfTextRow> PageTextRows(int page_index) const;
+    std::vector<PdfTextRow> PageTextRows(int page_index) const {
+        PdfGlyphRowList l = {nullptr, 0, 0};
+        std::vector<PdfTextRow> out;
+        if (!pdf_file_page_text_rows(c_, page_index, &l)) return out;
+        out.reserve(l.len);
+        for (size_t i = 0; i < l.len; ++i) {
+            PdfTextRow row;
+            row.glyphs.assign(l.items[i].glyphs.items, l.items[i].glyphs.items + l.items[i].glyphs.len);
+            row.display_math = l.items[i].display_math;
+            out.push_back(std::move(row));
+        }
+        pdf_glyph_row_list_free(&l);
+        return out;
+    }
 
     // --- the text behind a selection (copying, quoting) ---
 
-    // What the glyphs at `glyph_indices` (positions in PageGlyphs'/
-    // PageTextRows' own order) read as: words and lines reconstructed
-    // from glyph geometry, ligatures expanded, a word hyphenated over a
-    // line end put back together. See pdf_text.h's JoinGlyphText.
     /**
      * @brief Returns the readable text of a set of glyphs on one page.
      */
-    std::string TextForGlyphs(int page_index, const std::vector<int> &glyph_indices) const;
+    std::string TextForGlyphs(int page_index, const std::vector<int> &glyph_indices) const {
+        Str s = STR_INIT;
+        pdf_file_text_for_glyphs(c_, page_index, glyph_indices.data(), glyph_indices.size(), &s);
+        return mepc::take_std(s);
+    }
 
-    // The text a click-drag between two device-pixel points covers --
-    // the exact run SelectionQuads draws around, given the same
-    // arguments, so what is copied is what was highlighted.
     /**
      * @brief Returns the text of a device-pixel click-drag selection on one page.
      */
-    std::string SelectionText(int page_index, float px_per_pt, double dax, double day, double dbx, double dby) const;
+    std::string SelectionText(int page_index, float px_per_pt, double dax, double day, double dbx, double dby) const {
+        Str s = STR_INIT;
+        pdf_file_selection_text(c_, page_index, px_per_pt, dax, day, dbx, dby, &s);
+        return mepc::take_std(s);
+    }
 
-    // A whole page as readable text, same reconstruction -- the
-    // surrounding context for a short quoted passage.
     /**
      * @brief Returns one page's full text in reading order.
      */
-    std::string PageText(int page_index) const;
+    std::string PageText(int page_index) const {
+        Str s = STR_INIT;
+        pdf_file_page_text(c_, page_index, &s);
+        return mepc::take_std(s);
+    }
 
-    // Point-space selection quads spanning glyphs [min(gi_a,gi_b) ..
-    // max(gi_a,gi_b)] on page_index (reusing the same line-grouping as text
-    // search/mouse-selection) -- for a keyboard visual selection.
     /**
      * @brief Returns point-space selection quads spanning a glyph-index range on a page.
      */
-    std::vector<pdfannots::Quad> SelectionQuadsForGlyphs(int page_index, int gi_a, int gi_b) const;
+    std::vector<pdfannots::Quad> SelectionQuadsForGlyphs(int page_index, int gi_a, int gi_b) const {
+        PdfQuadList l = {nullptr, 0, 0};
+        pdf_file_selection_quads_for_glyphs(c_, page_index, gi_a, gi_b, &l);
+        return TakeQuads(l);
+    }
 
-    // Converts point-space quads on page_index to device-pixel rects at
-    // px_per_pt (one rect per quad bounding box) -- for drawing a live
-    // selection overlay before it becomes a saved highlight.
     /**
      * @brief Converts point-space quads to device-pixel rects for a page at a given scale.
      */
     std::vector<PdfAnnotRect> QuadsToDeviceRects(int page_index, float px_per_pt,
-                                                 const std::vector<pdfannots::Quad> &quads) const;
+                                                 const std::vector<pdfannots::Quad> &quads) const {
+        PdfAnnotRectList l = {nullptr, 0, 0};
+        pdf_file_quads_to_device_rects(c_, page_index, px_per_pt, quads.data(), quads.size(), &l);
+        std::vector<PdfAnnotRect> out(l.items, l.items + l.len);
+        std::free(l.items);
+        return out;
+    }
 
-    // Produces the full bytes of this PDF with `annots` added to their
-    // pages' /Annots as a single appended incremental-update revision
-    // (spec 7.5.6) -- the original bytes are preserved verbatim. Pure: the
-    // caller writes the result to disk (and typically re-LoadFromMemory's
-    // it so the just-added annotations become ordinary existing ones).
-    // Returns an empty string with Error() set on refusal (e.g. an
-    // encrypted document) or if nothing is loaded.
     /**
      * @brief Returns this PDF's bytes with annotation additions, edits, and deletions applied as one incremental-update revision.
      * @param adds Markup annotations (point space, from_file==false) to append as new objects; each carries its 0-based target page.
@@ -422,7 +748,14 @@ public:
      */
     std::string BytesWithAnnotChanges(const std::vector<pdfannots::PdfAnnot> &adds,
                                       const std::vector<pdfannots::PdfAnnot> &edits,
-                                      const std::vector<pdfwrite::AnnotDelete> &deletes);
+                                      const std::vector<pdfwrite::AnnotDelete> &deletes) {
+        pdfannots::CAnnotList a(adds), e(edits);
+        Str s = STR_INIT;
+        pdf_file_bytes_with_annot_changes(c_, a.items(), a.len(), e.items(), e.len(), deletes.data(), deletes.size(),
+                                          std::time(nullptr), &s);
+        error_ = mepc::to_std(pdf_file_error(c_));
+        return mepc::take_std(s);
+    }
 
     /**
      * @brief Returns the error message from the most recent failed LoadFromMemory call.
@@ -430,18 +763,26 @@ public:
      */
     const std::string &Error() const { return error_; }
 
+    PdfFile *c() const { return c_; }
+
 private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
+    static std::vector<pdfannots::Quad> TakeQuads(PdfQuadList &l) {
+        std::vector<pdfannots::Quad> out(l.items, l.items + l.len);
+        std::free(l.items);
+        return out;
+    }
+
+    PdfFile *c_;
     std::string error_;
+    mutable std::unique_ptr<a11y::Document> a11y_;
 };
 
-// Case-insensitive ".pdf" extension check, mirrors IsImagePath.
 /**
  * @brief Checks whether a path's extension is ".pdf" (case-insensitive).
  * @param path File path (or bare filename) to check.
  * @return true if the extension is "pdf" (any case); false otherwise.
  */
-bool IsPdfPath(const std::string &path);
-
+inline bool IsPdfPath(const std::string &path) { return pdf_is_pdf_path(mepc::sv(path)); }
 #endif
+
+#endif  // MEP_PDF_DOC_H

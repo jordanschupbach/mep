@@ -1,178 +1,105 @@
 #ifndef MEP_TCP_CLIENT_H
 #define MEP_TCP_CLIENT_H
 
-#include <atomic>
-#include <deque>
-#include <functional>
-#include <memory>
-#include <mutex>
-#include <string>
-#include <thread>
-#include <vector>
-
 // Minimal async TCP client, added for DAP adapters that speak JSON-RPC
 // over a plain TCP socket instead of stdio the way lldb-dap/debugpy do
 // (R's vscDebugger is the motivating case: it starts an R process that
 // opens a TCP listener, rather than exposing a spawn-and-talk-over-stdio
 // binary). Mirrors job.h/JobManager's shape and threading invariant on
 // purpose: a background reader thread per connection queues raw bytes,
-// and TcpJsonRpcManager::PollAll() (called once per frame, right next to
-// JobManager::Instance().PollAll()) is the only place a caller-supplied
+// and tcp_manager_poll_all() (called once per frame, right next to
+// job_manager_poll_all()) is the only place a caller-supplied
 // callback ever runs, so Editor/Lua state can be touched from it without
 // extra synchronization -- exactly like every other async I/O source in
 // this codebase.
 //
 // Unsupported on the wasm/emscripten build (no raw sockets in a browser
-// sandbox) and on Windows (no POSIX sockets here) -- Connect() fails
-// gracefully there, the same way Job::Spawn() already degrades when an
+// sandbox) and on Windows (no POSIX sockets here) -- tcp_manager_connect fails
+// gracefully there, the same way a job spawn already degrades when an
 // external tool is missing.
-class TcpConnection {
-public:
-    /**
-     * @brief Opens a TCP connection to host:port (non-blocking connect with a
-     * short timeout so a dead/unreachable port can't hang the caller) and,
-     * on success, starts a background reader thread streaming raw bytes.
-     * @param host Hostname or IP address to connect to.
-     * @param port TCP port to connect to.
-     */
-    TcpConnection(const std::string &host, int port);
-    /**
-     * @brief Closes the socket (if still open) and joins the reader thread.
-     */
-    ~TcpConnection();
 
-    TcpConnection(const TcpConnection &) = delete;
-    TcpConnection &operator=(const TcpConnection &) = delete;
+#include <stdbool.h>
+#include <stddef.h>
 
-    /**
-     * @brief Reports whether the connection attempt itself failed (bad host,
-     * refused, or timed out) -- the socket never came up at all.
-     * @return True if the connection never succeeded.
-     */
-    bool ConnectFailed() const { return connect_failed_; }
-    /**
-     * @brief Reports whether the connection is closed (failed, ended by the
-     * peer, or Close() was called and the reader thread observed EOF).
-     * @return True once no more data will ever arrive.
-     */
-    bool Finished() const { return finished_.load(); }
+#include "base/str.h"
 
-    /**
-     * @brief Writes to the socket (e.g. a framed JSON-RPC request).
-     * @param data Bytes to write; written in full via a blocking write loop.
-     * @return False if the socket isn't open.
-     */
-    bool Send(const std::string &data);
-    /**
-     * @brief Shuts down and closes the socket, signalling the reader thread to stop.
-     */
-    void Close();
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-    /**
-     * @brief Drains everything queued since the last call, in arrival order.
-     * Only ever called from the main thread (TcpJsonRpcManager::PollAll).
-     * @return The raw byte chunks received since the last drain.
-     */
-    std::vector<std::string> DrainRaw();
+typedef struct TcpConn TcpConn;
 
-private:
-    int fd_ = -1;
-    std::thread reader_thread_;
-    std::mutex mu_;
-    std::deque<std::string> pending_;
-    std::atomic<bool> finished_{false};
-    bool connect_failed_ = false;
+/** @brief Connects (300ms timeout per address) and starts the reader thread; check tcp_conn_connect_failed. */
+TcpConn *tcp_conn_open(const char *host, int port);
+/** @brief Closes the socket, joins the reader thread and releases. */
+void tcp_conn_free(TcpConn *c);
+bool tcp_conn_connect_failed(const TcpConn *c);
+/** @brief True once the peer closed (or the connect failed). */
+bool tcp_conn_finished(const TcpConn *c);
+/** @brief Blocking write of all of `data`; false on a socket error. */
+bool tcp_conn_send(TcpConn *c, StrView data);
+/** @brief Shuts down and closes the socket; the reader thread sees EOF. */
+void tcp_conn_close(TcpConn *c);
+/** @brief Appends every chunk received since the last call to `out`, oldest first. */
+void tcp_conn_drain_raw(TcpConn *c, StrList *out);
 
-    /**
-     * @brief Background-thread loop that blocks on recv() and queues each
-     * chunk read until the peer closes or an unrecoverable error occurs.
-     */
-    void ReaderLoop();
-};
+// Ids the manager hands out start here, so callers that keep both job and
+// TCP clients in one id space (mep.lsp_*) can tell them apart.
+#define TCP_CLIENT_ID_BASE (1 << 20)
 
-// Client ids handed out by TcpJsonRpcManager start here, a range disjoint
-// from JobManager's (which starts at 1 and grows by 1 per spawn) -- so
-// lua_env.cpp's mep.lsp_request/notify/stop/is_running can tell "is this
-// client backed by a spawned process or a raw TCP socket" from the id
-// alone and route to the right manager, while the JSON-RPC framing/
-// dispatch code (DispatchLspMessage, LspClientState) stays completely
-// transport-agnostic.
-constexpr int kTcpClientIdBase = 1 << 20;
+typedef struct TcpCallbacks {
+    void (*on_data_raw)(void *ctx, StrView chunk);
+    void (*on_exit)(void *ctx, int code);  // always invoked with -1 (a socket has no exit code)
+    void *ctx;
+    void (*ctx_free)(void *ctx);  // optional: once the connection's entry is gone
+} TcpCallbacks;
 
-// Owns every live TcpConnection, polled once per frame from the main loop.
+/** @brief Opens a connection and registers it; returns its id (TCP_CLIENT_ID_BASE or above). */
+int tcp_manager_connect(const char *host, int port, const TcpCallbacks *callbacks);
+bool tcp_manager_send(int id, StrView data);
+void tcp_manager_close(int id);
+bool tcp_manager_is_running(int id);
+/** @brief Call once per frame: delivers received data and reports closed connections. */
+void tcp_manager_poll_all(void);
+void tcp_manager_shutdown_all(void);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+#include <functional>
+#include <string>
+
+#include "base/cxx_shim.h"
+
+constexpr int kTcpClientIdBase = TCP_CLIENT_ID_BASE;
+
 class TcpJsonRpcManager {
 public:
-    /**
-     * @brief Returns the process-wide TcpJsonRpcManager singleton, constructing it on first use.
-     * @return Reference to the single TcpJsonRpcManager instance.
-     */
-    static TcpJsonRpcManager &Instance();
-
+    static TcpJsonRpcManager &Instance() {
+        static TcpJsonRpcManager instance;
+        return instance;
+    }
     struct Callbacks {
         std::function<void(const std::string &)> on_data_raw;
-        std::function<void(int)> on_exit;  // always invoked with -1 (a socket has no exit code)
+        std::function<void(int)> on_exit;
     };
-
-    /**
-     * @brief Opens and registers a TCP connection; returns its id (in the
-     * kTcpClientIdBase+ range) immediately, even if the connection attempt
-     * fails -- a failed connection's on_exit(-1) fires on the very next
-     * PollAll(), not synchronously, matching JobManager::Spawn's own
-     * "callbacks only run from PollAll" invariant.
-     * @param host Hostname or IP address to connect to.
-     * @param port TCP port to connect to.
-     * @param callbacks Handlers invoked from PollAll() for this connection's data/exit.
-     * @return The new connection's id.
-     */
-    int Connect(const std::string &host, int port, Callbacks callbacks);
-    /**
-     * @brief Writes to the given connection's socket.
-     * @param id Id of the target connection, as returned by Connect().
-     * @param data Bytes to write.
-     * @return False if the connection doesn't exist or is closed.
-     */
-    bool Send(int id, const std::string &data);
-    /**
-     * @brief Closes the given connection.
-     * @param id Id of the target connection, as returned by Connect().
-     */
-    void Close(int id);
-    /**
-     * @brief Reports whether the given connection is still registered and not yet finished.
-     * @param id Id of the target connection, as returned by Connect().
-     * @return True if the connection exists and hasn't finished.
-     */
-    bool IsRunning(int id) const;
-
-    /**
-     * @brief Call once per frame: drains every live connection's buffered
-     * data/exit status and invokes its stored callbacks, then reaps
-     * finished connections whose exit callback has already fired.
-     */
-    void PollAll();
-
-    /**
-     * @brief Closes every still-open connection. Called once from main()
-     * right after the render loop exits, mirroring JobManager::ShutdownAll.
-     */
-    void ShutdownAll();
-
-private:
-    struct Entry {
-        int id = 0;
-        std::shared_ptr<TcpConnection> conn;
-        Callbacks callbacks;
-        bool exit_reported = false;
-    };
-    std::vector<Entry> conns_;
-    int next_id_ = kTcpClientIdBase;
-
-    /**
-     * @brief Looks up a registered connection by id.
-     * @param id Id of the connection to find, as returned by Connect().
-     * @return Pointer to the matching TcpConnection, or nullptr if no live entry has that id.
-     */
-    TcpConnection *Find(int id);
+    int Connect(const std::string &host, int port, Callbacks callbacks) {
+        auto *box = new Callbacks(std::move(callbacks));
+        TcpCallbacks c{};
+        if (box->on_data_raw)
+            c.on_data_raw = [](void *x, StrView d) { static_cast<Callbacks *>(x)->on_data_raw(mepc::to_std(d)); };
+        if (box->on_exit) c.on_exit = [](void *x, int code) { static_cast<Callbacks *>(x)->on_exit(code); };
+        c.ctx = box;
+        c.ctx_free = [](void *x) { delete static_cast<Callbacks *>(x); };
+        return tcp_manager_connect(host.c_str(), port, &c);
+    }
+    bool Send(int id, const std::string &data) { return tcp_manager_send(id, mepc::sv(data)); }
+    void Close(int id) { tcp_manager_close(id); }
+    bool IsRunning(int id) const { return tcp_manager_is_running(id); }
+    void PollAll() { tcp_manager_poll_all(); }
+    void ShutdownAll() { tcp_manager_shutdown_all(); }
 };
+#endif
 
 #endif  // MEP_TCP_CLIENT_H

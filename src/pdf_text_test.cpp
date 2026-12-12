@@ -866,6 +866,221 @@ void TestGlyphRowsHandleRotatedPage() {
     CHECK(rows[0].top == 230 && rows[0].bottom == 200);
 }
 
+// --- PageGlyphRows on a two-column page ---
+//
+// 10pt text. Left column x 70..290, right column x 310..530 (a 20pt
+// gutter); each column line is 11 glyphs 20pt apart. Lines 13pt apart.
+
+// One column line: 11 glyphs from x0, baseline `base`.
+void AddColumnLine(std::vector<pdftext::GlyphBox> *g, double x0, double base) {
+    for (int i = 0; i < 11; ++i) g->push_back(Box(x0 + i * 20, base + 10, x0 + i * 20 + 18, base));
+}
+
+bool RowWithin(const std::vector<pdftext::GlyphBox> &g, const pdftext::GlyphRow &r, double lo, double hi) {
+    for (int gi : r.glyphs)
+        if (g[static_cast<size_t>(gi)].left < lo || g[static_cast<size_t>(gi)].right > hi) return false;
+    return true;
+}
+
+// The two columns share baselines, emitted line by line across the page
+// (left line, then the right line beside it) -- the content-stream order
+// that welded them into one row each. Rows must come back as the whole
+// left column, top to bottom, then the whole right column.
+void TestGlyphRowsReadTwoColumnsInOrder() {
+    std::vector<pdftext::GlyphBox> g;
+    for (int l = 0; l < 10; ++l) {
+        AddColumnLine(&g, 70, 700 - l * 13);
+        AddColumnLine(&g, 310, 700 - l * 13);
+    }
+    const auto rows = pdftext::PageGlyphRows(g);
+    CHECK(rows.size() == 20);
+    for (size_t i = 0; i < rows.size(); ++i) {
+        CHECK(rows[i].glyphs.size() == 11);
+        if (i < 10) CHECK(RowWithin(g, rows[i], 70, 290));
+        else CHECK(RowWithin(g, rows[i], 310, 530));
+    }
+    CHECK(rows[0].top == 710 && rows[9].top == 710 - 9 * 13);    // left column, top to bottom
+    CHECK(rows[10].top == 710 && rows[19].top == 710 - 9 * 13);  // then the right one
+}
+
+// The right column's baselines sit 4pt off the left's (a heading at the
+// top of one column does that). Close enough that grouping by baseline
+// would fold one into the other; they still must not mix.
+void TestGlyphRowsTwoColumnsWithOffsetBaselines() {
+    std::vector<pdftext::GlyphBox> g;
+    for (int l = 0; l < 10; ++l) AddColumnLine(&g, 70, 700 - l * 13);
+    for (int l = 0; l < 10; ++l) AddColumnLine(&g, 310, 696 - l * 13);
+    const auto rows = pdftext::PageGlyphRows(g);
+    CHECK(rows.size() == 20);
+    for (size_t i = 0; i < rows.size(); ++i) {
+        CHECK(rows[i].glyphs.size() == 11);
+        CHECK(RowWithin(g, rows[i], i < 10 ? 70 : 310, i < 10 ? 290 : 530));
+    }
+}
+
+// A running header across both columns comes first, the centred page
+// number last -- not spliced into either column.
+void TestGlyphRowsTwoColumnsWithHeaderAndFooter() {
+    std::vector<pdftext::GlyphBox> g;
+    for (int l = 0; l < 10; ++l) {
+        AddColumnLine(&g, 70, 700 - l * 13);
+        AddColumnLine(&g, 310, 700 - l * 13);
+    }
+    const size_t header = g.size();
+    for (int i = 0; i < 23; ++i) g.push_back(Box(70.0 + i * 20, 750, 88.0 + i * 20, 740));  // 70..528
+    const size_t footer = g.size();
+    g.push_back(Box(294, 560, 300, 550));  // "1" of a page number centred on the gutter
+    g.push_back(Box(300, 560, 306, 550));  // "2"
+    const auto rows = pdftext::PageGlyphRows(g);
+    CHECK(rows.size() == 22);
+    CHECK(rows.front().glyphs.size() == 23);
+    CHECK(rows.front().glyphs.front() == static_cast<int>(header));
+    CHECK(rows.back().glyphs.size() == 2);
+    CHECK(rows.back().glyphs.front() == static_cast<int>(footer));
+    for (size_t i = 1; i + 1 < rows.size(); ++i) CHECK(rows[i].glyphs.size() == 11);
+    CHECK(RowWithin(g, rows[1], 70, 290) && RowWithin(g, rows[11], 310, 530));
+}
+
+// LaTeX's default gutter is 10pt -- one text height, not much wider
+// than a loose word space. Still two columns.
+void TestGlyphRowsNarrowGutter() {
+    std::vector<pdftext::GlyphBox> g;
+    for (int l = 0; l < 10; ++l) {
+        AddColumnLine(&g, 70, 700 - l * 13);   // ends at 288
+        AddColumnLine(&g, 296, 700 - l * 13);  // starts 8pt later
+    }
+    const auto rows = pdftext::PageGlyphRows(g);
+    CHECK(rows.size() == 20);
+    CHECK(RowWithin(g, rows[0], 70, 290) && RowWithin(g, rows[10], 296, 520));
+}
+
+// A single-column page is left alone: full-measure prose interleaved
+// with short centred equations whose numbers sit at the right margin --
+// lines stopping short of the middle, but nothing starting after it.
+void TestGlyphRowsSingleColumnNotSplit() {
+    std::vector<pdftext::GlyphBox> g;
+    double base = 700;
+    for (int k = 0; k < 6; ++k) {
+        for (int i = 0; i < 20; ++i) g.push_back(Box(70.0 + i * 16, base + 10, 84.0 + i * 16, base));  // prose to 388
+        base -= 20;
+        for (int i = 0; i < 5; ++i) g.push_back(Box(250.0 + i * 12, base + 10, 260.0 + i * 12, base));  // equation
+        g.push_back(Box(520, base + 10, 530, base));  // its number
+        base -= 20;
+    }
+    const auto rows = pdftext::PageGlyphRows(g);
+    CHECK(rows.size() == 12);
+    for (size_t i = 0; i < rows.size(); ++i) CHECK(rows[i].glyphs.size() == (i % 2 == 0 ? 20u : 6u));
+    for (size_t i = 1; i < rows.size(); ++i) CHECK(rows[i].top < rows[i - 1].top);
+}
+
+// A glyph the font gives no advance starts exactly where the next one
+// does; ties on x keep content-stream order ("RPM", not "PRM").
+void TestGlyphRowsZeroWidthGlyphKeepsStreamOrder() {
+    std::vector<pdftext::GlyphBox> g;
+    for (int i = 0; i < 6; ++i) g.push_back(Box(70.0 + i * 10, 710, 78.0 + i * 10, 700));
+    g.push_back(Box(130, 710, 130, 700, "R"));  // zero width
+    g.push_back(Box(130, 710, 136, 700, "P"));
+    g.push_back(Box(136, 710, 144, 700, "M"));
+    for (int rep = 0; rep < 20; ++rep) {
+        const auto rows = pdftext::PageGlyphRows(g);
+        CHECK(rows.size() == 1);
+        CHECK(rows[0].glyphs[6] == 6 && rows[0].glyphs[7] == 7);
+    }
+}
+
+// --- character-level fixes from the NixOS paper ---
+
+// "deriva-" / "tions. A derivation ..." is one word: the second row is
+// not a list item ("tions." is not a marker), so it is neither indented
+// nor kept apart from the hyphenated word it completes.
+void TestJoinGlyphRowsHyphenatedWordEndingSentence() {
+    std::vector<pdftext::GlyphBox> g;
+    double x = 70;
+    auto word = [&](const std::string &w, double base) {
+        for (char c : w) {
+            g.push_back(Box(x, base + 10, x + 6, base, std::string(1, c)));
+            x += 6;
+        }
+        x += 3;  // a word space
+    };
+    word("called", 700);
+    word("deriva-", 700);
+    x = 100;  // the next row starts further right than the first
+    word("tions.", 687);
+    word("A", 687);
+    const std::string out = pdftext::JoinGlyphRows(g, {{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, {13, 14, 15, 16, 17, 18, 19}});
+    CHECK(out == "called derivations. A");
+}
+
+// A tightly justified space -- 0.17 of the glyph box -- is still a space.
+void TestJoinGlyphRowTextTightSpace() {
+    std::vector<pdftext::GlyphBox> g = {Box(70, 710, 75, 700, "i"), Box(75, 710, 80, 700, "s"),
+                                        Box(81.7, 710, 86.7, 700, "d"), Box(86.7, 710, 91.7, 700, "o")};
+    CHECK(pdftext::JoinGlyphRowText(g, {0, 1, 2, 3}) == "is do");
+}
+
+// A footnote's superscript number leads its footnote: "1 Revision",
+// not "R 1 evision".
+void TestGlyphRowsFootnoteMarkLeads() {
+    std::vector<pdftext::GlyphBox> g;
+    g.push_back(Box(70, 714, 73, 707, "1"));  // superscript, script size
+    const char *word = "Revision";
+    for (int i = 0; word[i]; ++i) g.push_back(Box(74.0 + i * 6, 710, 80.0 + i * 6, 700, std::string(1, word[i])));
+    const auto rows = pdftext::PageGlyphRows(g);
+    CHECK(rows.size() == 1);
+    CHECK(pdftext::JoinGlyphRowText(g, rows[0].glyphs) == "1Revision");
+}
+
+// A combining mark (\vec's arrow, U+20D7) drawn over the letter after it
+// in x follows that letter: "{x\u20d7}", not "{\u20d7x}".
+void TestGlyphRowsCombiningMarkFollowsBase() {
+    std::vector<pdftext::GlyphBox> g = {Box(100, 710, 105, 700, "{"), Box(104.2, 710, 108.8, 700, "\u20d7"),
+                                        Box(105, 710, 109.3, 700, "x"), Box(109.3, 710, 114, 700, "}")};
+    const auto rows = pdftext::PageGlyphRows(g);
+    CHECK(rows.size() == 1);
+    CHECK(pdftext::JoinGlyphRowText(g, rows[0].glyphs) == "{x\u20d7}");
+}
+
+// An inference rule: premise, its label centred between the lines far to
+// the right, conclusion. Three rows -- the label must not bridge premise
+// and conclusion into one row, nor swallow the premise when it has more
+// glyphs than it.
+void TestGlyphRowsInferenceRuleStaysApart() {
+    std::vector<pdftext::GlyphBox> g;
+    auto run = [&](const std::string &w, double x0, double base) {
+        for (size_t i = 0; i < w.size(); ++i)
+            g.push_back(Box(x0 + static_cast<double>(i) * 5, base + 8.5, x0 + static_cast<double>(i) * 5 + 5, base,
+                            std::string(1, w[i])));
+    };
+    run("x=e:bb~x>b", 94, 501.4);          // premise, 10 glyphs
+    run("(matchnonempty)", 189, 495.6);    // label, 15 glyphs, 5.8pt below
+    run("b~x,x>x=e;b", 98, 487.7);         // conclusion, 7.9pt below the label
+    // Plenty of ordinary text elsewhere, so the page's text height is 8.5.
+    for (int l = 0; l < 6; ++l) run("ordinary text line here", 70, 400 - l * 12);
+    const auto rows = pdftext::PageGlyphRows(g);
+    CHECK(rows.size() == 9);
+    CHECK(pdftext::JoinGlyphRowText(g, rows[0].glyphs) == "x=e:bb~x>b");
+    CHECK(pdftext::JoinGlyphRowText(g, rows[1].glyphs) == "(matchnonempty)");
+    CHECK(pdftext::JoinGlyphRowText(g, rows[2].glyphs) == "b~x,x>x=e;b");
+}
+
+// A short full-size line in a code listing ("};") is a line, not an
+// index to fold into the line above.
+void TestGlyphRowsShortCodeLineStaysALine() {
+    std::vector<pdftext::GlyphBox> g;
+    auto run = [&](const std::string &w, double x0, double base) {
+        for (size_t i = 0; i < w.size(); ++i)
+            g.push_back(Box(x0 + static_cast<double>(i) * 4.7, base + 7.6, x0 + static_cast<double>(i) * 4.7 + 4.7, base,
+                            std::string(1, w[i])));
+    };
+    for (int l = 0; l < 6; ++l) run("ordinary listing line", 70, 700 - l * 9);
+    run("sha256=\"cfcc\";", 80, 646);
+    run("};", 75, 637);
+    const auto rows = pdftext::PageGlyphRows(g);
+    CHECK(rows.size() == 8);
+    CHECK(pdftext::JoinGlyphRowText(g, rows.back().glyphs) == "};");
+}
+
 int main(int argc, char **argv) {
     TestSearchFindsWordCaseInsensitively();
     TestSearchMultiWordQuerySpansWordGap();
@@ -895,6 +1110,18 @@ int main(int argc, char **argv) {
     TestJoinGlyphRowTextNeverBreaksALine();
     TestJoinGlyphRowsSeparatesRowsAndRejoinsHyphen();
     TestGlyphRowsHandleRotatedPage();
+    TestGlyphRowsReadTwoColumnsInOrder();
+    TestGlyphRowsTwoColumnsWithOffsetBaselines();
+    TestGlyphRowsTwoColumnsWithHeaderAndFooter();
+    TestGlyphRowsNarrowGutter();
+    TestGlyphRowsSingleColumnNotSplit();
+    TestGlyphRowsZeroWidthGlyphKeepsStreamOrder();
+    TestJoinGlyphRowsHyphenatedWordEndingSentence();
+    TestJoinGlyphRowTextTightSpace();
+    TestGlyphRowsFootnoteMarkLeads();
+    TestGlyphRowsCombiningMarkFollowsBase();
+    TestGlyphRowsInferenceRuleStaysApart();
+    TestGlyphRowsShortCodeLineStaysALine();
     TestJoinGlyphRowTextComposesAccents();
     TestJoinGlyphRowsKeepsListIndentation();
     TestJoinGlyphRowTextSurvivesDegenerateHeights();

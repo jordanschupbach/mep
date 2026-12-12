@@ -193,6 +193,14 @@ std::string JoinGlyphRows(const std::vector<GlyphBox> &glyphs, const std::vector
 // satellites (sub/superscripts, the arms of a fraction) are folded into
 // the nearest baseline they could be attached to, and the rows come
 // back top to bottom with each row left to right.
+//
+// On a two-column page "top to bottom" is per column: rows come back in
+// reading order -- the whole left column, then the whole right one --
+// with anything spanning the gutter (a running header, the title, a
+// wide figure's caption, the page number) kept whole and in its place
+// between them. Grouping by baseline alone welded each left-column line
+// to the right-column line beside it, so a caret walked straight across
+// the gutter and a selection interleaved the two columns.
 struct GlyphRow {
     std::vector<int> glyphs;  // indices into the PageGlyphBoxes result, left to right
     double top = 0, bottom = 0;

@@ -528,6 +528,12 @@ std::string JoinGlyphRowText(const std::vector<GlyphBox> &glyphs, const std::vec
             // Letter spacing within a word in the same fixture is
             // exactly 0, and kerning generally stays under 0.05em, so
             // there is a wide margin below a shrunk space to aim at.
+            //
+            // 0.15 now: a tightly justified line of the NixOS paper
+            // (SIGPLAN 2008, Times at 9pt) shrinks the space before a
+            // typewriter word to 1.70pt -- exactly 0.20 of the box -- and
+            // "is derivation" read "isderivation". 0.15 of the box is
+            // 0.14em, still three times the largest kern.
             // The em, as well as it can be known. Normally the glyph
             // box's height is it (0.95em by construction), and it is
             // bigger than any single glyph's width, so this is just the
@@ -544,7 +550,7 @@ std::string JoinGlyphRowText(const std::vector<GlyphBox> &glyphs, const std::vec
             // dimension costs nothing where the height is right and
             // rescues the case where it is not.
             const double unit = std::max({height, prev_height, g.right - g.left, prev.right - prev.left});
-            const bool gap = gg.left - prev.right > 0.20 * unit;
+            const bool gap = gg.left - prev.right > 0.15 * unit;
             // Stepping onto a different baseline within the row, onto
             // something that is a separate structure rather than a
             // sub- or superscript of what precedes it.
@@ -638,12 +644,43 @@ namespace {
 // superscript is attached to, and for a centred limit is the operator
 // it sits under. Clusters sharing an anchor come out top to bottom, so
 // a superscript precedes a subscript.
-void OrderRowGlyphs(const std::vector<GlyphBox> &glyphs, double h_med, std::vector<int> *row) {
+// A combining mark (an accent, the \vec arrow) whose box comes first in
+// x but is drawn over the glyph after it. Unicode puts a combining mark
+// AFTER its base, so it has to follow it in the row: sorted by x alone,
+// the arrow over an italic x -- set slightly left, on the main baseline
+// -- came out before the x and combined with the brace in front ("{\u20d7x}").
+bool IsCombiningMark(const std::string &t) {
+    if (t.empty()) return false;
+    const int cp = DecodeSingleUtf8(t);
+    return (cp >= 0x0300 && cp <= 0x036F) || (cp >= 0x20D0 && cp <= 0x20FF);
+}
+
+void MoveCombiningMarksAfterBase(const std::vector<GlyphBox> &glyphs, std::vector<int> *row) {
+    for (size_t i = 0; i + 1 < row->size(); ++i) {
+        const GlyphBox &m = glyphs[static_cast<size_t>((*row)[i])];
+        const GlyphBox &b = glyphs[static_cast<size_t>((*row)[i + 1])];
+        if (!IsCombiningMark(m.text) || IsCombiningMark(b.text)) continue;
+        const double overlap = std::min(m.right, b.right) - std::max(m.left, b.left);
+        if (overlap > 0.3 * std::min(m.right - m.left, b.right - b.left)) {
+            std::swap((*row)[i], (*row)[i + 1]);
+            ++i;
+        }
+    }
+}
+
+void OrderRowGlyphsByBaseline(const std::vector<GlyphBox> &glyphs, double h_med, std::vector<int> *row) {
     const auto left_of = [&](int i) { return glyphs[static_cast<size_t>(i)].left; };
     const auto right_of = [&](int i) { return glyphs[static_cast<size_t>(i)].right; };
     const auto base_of = [&](int i) { return glyphs[static_cast<size_t>(i)].bottom; };
 
-    std::sort(row->begin(), row->end(), [&](int l, int r) { return left_of(l) < left_of(r); });
+    // Ties on x go to content-stream order. A glyph the font gives no
+    // advance (the zero-width "L" of a small-caps "Linux", the caps of
+    // "RPM") starts exactly where the next one does, and an unstable sort
+    // on x alone put them either way round: "iLnux", "PRM" read as "PR M".
+    std::sort(row->begin(), row->end(), [&](int l, int r) {
+        if (left_of(l) != left_of(r)) return left_of(l) < left_of(r);
+        return l < r;
+    });
     if (row->size() < 2) return;
 
     // The row's dominant baseline: the one the most glyphs share, to
@@ -707,15 +744,42 @@ void OrderRowGlyphs(const std::vector<GlyphBox> &glyphs, double h_med, std::vect
     }
 
     // Anchor each cluster to a main glyph, then emit the row.
+    //
+    // A cluster that ends before the main sequence even starts -- a
+    // footnote's own superscript number at the head of the footnote --
+    // has no glyph to follow, and leads the row instead. It used to be
+    // hung after the first main glyph, so "1 Revision" read "R 1 evision".
     std::vector<std::vector<const Cluster *>> attached(main_seq.size());
+    std::vector<const Cluster *> leading;
     for (const Cluster &c : clusters) {
+        if (c.right <= left_of(main_seq.front())) {
+            leading.push_back(&c);
+            continue;
+        }
         size_t anchor_at = 0;
         for (size_t i = 0; i < main_seq.size(); ++i)
             if (left_of(main_seq[i]) <= c.right) anchor_at = i;
+        // A cluster drawn over (or under) a glyph -- an accent, a limit --
+        // belongs to the glyph it overlaps most, not to whichever starts
+        // last before it ends: the \vec arrow over an italic x is set a
+        // little to the left, ends before the x begins, and was hung on
+        // the brace before it ("{\u20d7x}" for "{x\u20d7}").
+        double c_left = 1e30;
+        for (int gi : c.glyphs) c_left = std::min(c_left, left_of(gi));
+        double best_overlap = 0.3 * (c.right - c_left);
+        for (size_t i = 0; i < main_seq.size(); ++i) {
+            const double ov = std::min(c.right, right_of(main_seq[i])) - std::max(c_left, left_of(main_seq[i]));
+            if (ov > best_overlap) {
+                best_overlap = ov;
+                anchor_at = i;
+            }
+        }
         attached[anchor_at].push_back(&c);
     }
     std::vector<int> out;
     out.reserve(row->size());
+    std::sort(leading.begin(), leading.end(), [](const Cluster *l, const Cluster *r) { return l->right < r->right; });
+    for (const Cluster *c : leading) out.insert(out.end(), c->glyphs.begin(), c->glyphs.end());
     for (size_t i = 0; i < main_seq.size(); ++i) {
         out.push_back(main_seq[i]);
         std::vector<const Cluster *> &here = attached[i];
@@ -726,6 +790,11 @@ void OrderRowGlyphs(const std::vector<GlyphBox> &glyphs, double h_med, std::vect
         for (const Cluster *c : here) out.insert(out.end(), c->glyphs.begin(), c->glyphs.end());
     }
     *row = std::move(out);
+}
+
+void OrderRowGlyphs(const std::vector<GlyphBox> &glyphs, double h_med, std::vector<int> *row) {
+    OrderRowGlyphsByBaseline(glyphs, h_med, row);
+    MoveCombiningMarksAfterBase(glyphs, row);
 }
 
 }  // namespace
@@ -752,11 +821,22 @@ bool StartsWithListMarker(const std::string &line) {
                                            "\u00b7", "\u25aa", "\u2043", "*"};
     for (const char *b : kBullets)
         if (line.compare(0, std::strlen(b), b) == 0) return true;
-    // "1." / "12)" / "a." / "iv)" -- a short run of alphanumerics then a
-    // dot or bracket, then a space.
+    // "1." / "12)" / "a." / "iv)" -- up to three digits, one letter, or
+    // a short roman numeral, then a dot or bracket. Any run of up to five
+    // letters used to qualify, so the tail of a hyphenated word that ends
+    // a sentence -- "tions. A derivation consists ..." after "deriva-" --
+    // read as a list item: it was indented, and the indent then stopped
+    // the hyphenated word from being rejoined.
     size_t i = 0;
-    while (i < line.size() && i < 5 && std::isalnum(static_cast<unsigned char>(line[i])) != 0) ++i;
-    return i > 0 && i < line.size() && (line[i] == '.' || line[i] == ')');
+    bool digits = true, roman = true;
+    while (i < line.size() && i < 4 && std::isalnum(static_cast<unsigned char>(line[i])) != 0) {
+        const char c = static_cast<char>(std::tolower(static_cast<unsigned char>(line[i])));
+        if (!std::isdigit(static_cast<unsigned char>(c))) digits = false;
+        if (std::strchr("ivxlc", c) == nullptr) roman = false;
+        ++i;
+    }
+    if (i == 0 || i >= line.size() || (line[i] != '.' && line[i] != ')')) return false;
+    return (digits && i <= 3) || i == 1 || roman;
 }
 
 }  // namespace
@@ -795,6 +875,17 @@ std::string JoinGlyphRows(const std::vector<GlyphBox> &glyphs, const std::vector
     for (const std::vector<int> &row : rows) {
         std::string line = JoinGlyphRowText(glyphs, row, rotate);
         if (line.empty()) continue;
+        if (!text.empty()) {
+            // A word broken over a row end is one word, same rule
+            // JoinGlyphText applies between lines. Decided on the row's
+            // own text, before any indentation below is added.
+            if (EndsWithLetterHyphen(text) && std::islower(static_cast<unsigned char>(line[0]))) {
+                text.pop_back();
+                text += line;
+                continue;
+            }
+            text += '\n';
+        }
         // A nested list item keeps its indentation, so which item sits
         // under which survives being copied out. Only list rows: a
         // paragraph's own first-line indent is not structure, and
@@ -804,50 +895,21 @@ std::string JoinGlyphRows(const std::vector<GlyphBox> &glyphs, const std::vector
             const int depth = static_cast<int>((left - base_indent) / step + 0.5);
             if (depth > 0) line.insert(0, static_cast<size_t>(std::min(depth, 8)) * 2, ' ');
         }
-        if (!text.empty()) {
-            // A word broken over a row end is one word, same rule
-            // JoinGlyphText applies between lines.
-            if (EndsWithLetterHyphen(text) && std::islower(static_cast<unsigned char>(line[0]))) {
-                text.pop_back();
-            } else {
-                text += '\n';
-            }
-        }
         text += line;
     }
     return text;
 }
 
-std::vector<GlyphRow> PageGlyphRows(const std::vector<GlyphBox> &glyphs, int rotate) {
-    // 90/270 swap the reading and line-advance axes; 180 flips both.
-    // Either way the grouping below wants the read orientation, and the
-    // caller wants row extents back in its own space.
-    if (rotate == 90 || rotate == 180 || rotate == 270) {
-        const std::vector<GlyphBox> rotated = RotateForReading(glyphs, rotate);
-        std::vector<GlyphRow> rows = PageGlyphRows(rotated, 0);
-        for (GlyphRow &row : rows) {
-            if (row.glyphs.empty()) continue;
-            row.top = glyphs[static_cast<size_t>(row.glyphs.front())].top;
-            row.bottom = glyphs[static_cast<size_t>(row.glyphs.front())].bottom;
-            for (int gi : row.glyphs) {
-                row.top = std::max(row.top, glyphs[static_cast<size_t>(gi)].top);
-                row.bottom = std::min(row.bottom, glyphs[static_cast<size_t>(gi)].bottom);
-            }
-        }
-        return rows;
-    }
+namespace {
 
+// Groups one block of glyphs (`subset`, indices into `glyphs`) into
+// visual rows, top to bottom -- steps 1-3 of PageGlyphRows below, which
+// calls this once per column of a multi-column page (or once for the
+// whole page otherwise). `h_med` is the page's dominant text height.
+std::vector<GlyphRow> GroupBlockRows(const std::vector<GlyphBox> &glyphs, const std::vector<int> &subset,
+                                     double h_med) {
     std::vector<GlyphRow> rows;
-    if (glyphs.empty()) return rows;
-
-    // The page's dominant text size, which every threshold below is a
-    // fraction of. Median rather than mean so a page's running header,
-    // footnotes and footer (all smaller) don't drag it.
-    std::vector<double> heights;
-    heights.reserve(glyphs.size());
-    for (const GlyphBox &g : glyphs) heights.push_back(std::max(g.top - g.bottom, 1e-6));
-    std::nth_element(heights.begin(), heights.begin() + static_cast<std::ptrdiff_t>(heights.size() / 2), heights.end());
-    const double h_med = heights[heights.size() / 2];
+    if (subset.empty()) return rows;
 
     // Step 1: bucket glyphs by baseline. Glyphs set on the same line of
     // type share a baseline exactly, so this needs only enough slack to
@@ -856,8 +918,7 @@ std::vector<GlyphRow> PageGlyphRows(const std::vector<GlyphBox> &glyphs, int rot
         double base = 0;
         std::vector<int> glyphs;
     };
-    std::vector<int> order(glyphs.size());
-    for (size_t i = 0; i < order.size(); ++i) order[i] = static_cast<int>(i);
+    std::vector<int> order = subset;
     std::sort(order.begin(), order.end(), [&](int l, int r) { return glyphs[static_cast<size_t>(l)].bottom > glyphs[static_cast<size_t>(r)].bottom; });
     std::vector<Group> groups;
     for (int gi : order) {
@@ -882,6 +943,31 @@ std::vector<GlyphRow> PageGlyphRows(const std::vector<GlyphBox> &glyphs, int rot
     // its subscript before that subscript settles onto the main line.
     // `host_must_be_bigger` is what stops two full text lines from
     // collapsing into each other: neither is a satellite of the other.
+    // Whether every glyph of `sat` is set noticeably smaller than the
+    // typical (median) glyph of `host`.
+    auto set_smaller = [&](const std::vector<int> &sat, const std::vector<int> &host) {
+        std::vector<double> hh;
+        hh.reserve(host.size());
+        for (int gi : host) hh.push_back(glyphs[static_cast<size_t>(gi)].top - glyphs[static_cast<size_t>(gi)].bottom);
+        std::nth_element(hh.begin(), hh.begin() + static_cast<std::ptrdiff_t>(hh.size() / 2), hh.end());
+        const double host_h = hh[hh.size() / 2];
+        for (int gi : sat)
+            if (glyphs[static_cast<size_t>(gi)].top - glyphs[static_cast<size_t>(gi)].bottom > 0.9 * host_h) return false;
+        return true;
+    };
+    // Horizontal distance between two groups' extents (0 if they overlap).
+    auto x_gap = [&](const std::vector<int> &a, const std::vector<int> &b) {
+        double alo = 1e30, ahi = -1e30, blo = 1e30, bhi = -1e30;
+        for (int gi : a) {
+            alo = std::min(alo, glyphs[static_cast<size_t>(gi)].left);
+            ahi = std::max(ahi, glyphs[static_cast<size_t>(gi)].right);
+        }
+        for (int gi : b) {
+            blo = std::min(blo, glyphs[static_cast<size_t>(gi)].left);
+            bhi = std::max(bhi, glyphs[static_cast<size_t>(gi)].right);
+        }
+        return std::max({0.0, alo - bhi, blo - ahi});
+    };
     auto fold = [&](double max_dist, bool host_must_be_bigger, size_t satellite_max) {
         for (;;) {
             std::vector<size_t> by_size(groups.size());
@@ -897,6 +983,39 @@ std::vector<GlyphRow> PageGlyphRows(const std::vector<GlyphBox> &glyphs, int rot
                     if (j == from) continue;
                     if (host_must_be_bigger && groups[j].glyphs.size() < groups[from].glyphs.size()) continue;
                     if (!host_must_be_bigger && groups[j].glyphs.size() <= satellite_max) continue;
+                    // The lone-leftover pass only takes what is set
+                    // smaller than the row it would join -- an index
+                    // under a summation is script size. A short line at
+                    // full size is a line: the `};` closing a block in a
+                    // code listing, two glyphs a line pitch below the
+                    // `sha256 = ...` line above it, was folded into that
+                    // line as if it were its index, and read "s }; ha256".
+                    if (!host_must_be_bigger && !set_smaller(groups[from].glyphs, groups[j].glyphs)) continue;
+                    // And only what sits beside or under the row it
+                    // joins. A sub/superscript, a limit or a fraction's arm
+                    // is next to or beneath its base; something well off
+                    // to the side is not part of it. An inference rule's
+                    // label -- "(select)", centred between premise and
+                    // conclusion far to the right -- was close enough in y
+                    // to both that it folded into one and the other folded
+                    // into it, welding premise, label and conclusion into
+                    // the single row "e ->* {b} x = ' e.x -> e e' in b".
+                    if (x_gap(groups[from].glyphs, groups[j].glyphs) > 3.0 * h_med) continue;
+                    // Full-size text has to overlap its host outright.
+                    // What sits BESIDE a row and joins it is script size (a
+                    // subscript, an exponent); full-size satellites -- a
+                    // fraction's numerator, a \vec arrow, whose box is
+                    // full height -- sit over or under it. Two full-size
+                    // groups side by side are separate things: the premise
+                    // of an inference rule and its "(matchnonempty)" label,
+                    // which outnumbered it, absorbed it as a "satellite"
+                    // and shredded its order. Runs of text only (three
+                    // glyphs or more): a lone big operator -- the summation
+                    // sign beside its fraction's numerator -- is part of
+                    // the expression next to it.
+                    if (groups[from].glyphs.size() >= 3 && !set_smaller(groups[from].glyphs, groups[j].glyphs) &&
+                        x_gap(groups[from].glyphs, groups[j].glyphs) > 0)
+                        continue;
                     const double d = std::fabs(groups[j].base - groups[from].base);
                     if (d > best) continue;
                     // A tie (equidistant neighbours above and below) goes
@@ -1006,6 +1125,309 @@ std::vector<GlyphRow> PageGlyphRows(const std::vector<GlyphBox> &glyphs, int rot
         const double left = lefts[i];
         const bool full_measure = left <= margin_l + 0.5 * h_med && rights[i] >= margin_r - 0.5 * h_med;
         row.display_math = spread > 0.6 * h_med && off * 25 >= static_cast<int>(row.glyphs.size()) && !full_measure;
+    }
+    return rows;
+}
+
+// --- Multi-column pages ---
+//
+// A two-column paper sets a line of its left column on the same baseline
+// as a line of its right column, so grouping a page by baseline alone
+// welds the two into one "row" that reads straight across the gutter:
+// "tools are stateful; they destructively update ... configuration
+// changes are typically not under the", half of each column at a time.
+// A caret walking those rows hops between columns on every `l` past the
+// gutter, `j` never follows the text down a column, and a selection or
+// yank of one paragraph comes back interleaved with the column beside it.
+//
+// So the gutter is found first, and each column is grouped into rows on
+// its own (see PageGlyphRows).
+
+// A page's glyphs bucketed by baseline -- the same coarse grouping as
+// step 1 of GroupBlockRows, top to bottom. Used to look for a gutter and
+// to decide which parts of the page span it.
+std::vector<std::vector<int>> BaselineBuckets(const std::vector<GlyphBox> &glyphs, double h_med) {
+    std::vector<int> order(glyphs.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = static_cast<int>(i);
+    std::sort(order.begin(), order.end(), [&](int l, int r) {
+        return glyphs[static_cast<size_t>(l)].bottom > glyphs[static_cast<size_t>(r)].bottom;
+    });
+    std::vector<std::vector<int>> buckets;
+    double base = 0;
+    for (int gi : order) {
+        const double b = glyphs[static_cast<size_t>(gi)].bottom;
+        if (!buckets.empty() && base - b <= 0.25 * h_med) {
+            buckets.back().push_back(gi);
+        } else {
+            buckets.push_back({gi});
+            base = b;
+        }
+    }
+    return buckets;
+}
+
+// One line's glyphs split into horizontal runs: a gap of at least
+// `min_gap` separates two runs.
+struct Run {
+    double left = 0, right = 0;
+    std::vector<int> glyphs;
+};
+std::vector<Run> LineRuns(const std::vector<GlyphBox> &glyphs, std::vector<int> line, double min_gap) {
+    std::sort(line.begin(), line.end(),
+              [&](int l, int r) { return glyphs[static_cast<size_t>(l)].left < glyphs[static_cast<size_t>(r)].left; });
+    std::vector<Run> runs;
+    for (int gi : line) {
+        const GlyphBox &g = glyphs[static_cast<size_t>(gi)];
+        if (runs.empty() || g.left - runs.back().right >= min_gap) {
+            runs.push_back(Run{g.left, g.right, {gi}});
+        } else {
+            runs.back().right = std::max(runs.back().right, g.right);
+            runs.back().glyphs.push_back(gi);
+        }
+    }
+    return runs;
+}
+
+// The x position of a two-column page's gutter, or NaN when the page is
+// not set in two columns.
+//
+// A gutter is a vertical strip near the middle of the text that lines
+// stop short of: many lines end just before it or start just after it,
+// and few run straight across. Counting lines that come up to the strip
+// -- rather than only lines with a gap at it -- matters, because the two
+// columns' baselines need not line up at all: a column that starts with
+// a heading puts every line of it a few points off the other column's,
+// and then no single line has text on both sides. Requiring more lines
+// to stop at the strip than cross it is what keeps a single-column page
+// with the odd table (whose rows have wide gaps too) from being cut in
+// half: its prose crosses the middle on every line.
+double FindColumnGutter(const std::vector<GlyphBox> &glyphs, const std::vector<std::vector<Run>> &line_runs,
+                        double h_med, double *strip_width) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    double xmin = std::numeric_limits<double>::max(), xmax = std::numeric_limits<double>::lowest();
+    for (const GlyphBox &g : glyphs) {
+        xmin = std::min(xmin, g.left);
+        xmax = std::max(xmax, g.right);
+    }
+    const double width = xmax - xmin;
+    if (!(width > 0) || line_runs.size() < 6) return nan;
+    const double near = 3.0 * h_med;
+    const double min_run = 10.0 * h_med;
+
+    // Scan the middle of the text block in half-point steps.
+    const double x0 = xmin + 0.3 * width, x1 = xmin + 0.7 * width, dx = 0.5;
+    const size_t steps = static_cast<size_t>((x1 - x0) / dx) + 1;
+    //
+    // A gutter has text on both sides of it, so lines have to end just
+    // before it AND start just after it, each in numbers. Lines merely
+    // ending around the same place is the ragged right edge of a
+    // single-column page whose prose stops short of its centred
+    // equations' numbers -- not a gutter.
+    std::vector<int> cross(steps, 0), stop(steps, 0), ends(steps, 0), starts(steps, 0);
+    for (size_t k = 0; k < steps; ++k) {
+        const double x = x0 + static_cast<double>(k) * dx;
+        for (const std::vector<Run> &runs : line_runs) {
+            bool crosses = false, ends_here = false, starts_here = false;
+            for (const Run &r : runs) {
+                if (r.left < x && x < r.right) crosses = true;
+                // Only a run as long as a column line is evidence: the
+                // numerator of a fraction or the limits of a summation sign
+                // in a centred equation also stop near the middle of the
+                // page, a line of their own each, and enough of them made a
+                // single-column page of displayed maths look like two.
+                const bool long_run = r.right - r.left >= min_run;
+                if (long_run && r.right <= x && x - r.right <= near) ends_here = true;
+                if (long_run && r.left >= x && r.left - x <= near) starts_here = true;
+            }
+            if (crosses) {
+                ++cross[k];
+            } else if (ends_here || starts_here) {
+                ++stop[k];
+                ends[k] += ends_here ? 1 : 0;
+                starts[k] += starts_here ? 1 : 0;
+            }
+        }
+    }
+    // The best position: the fewest lines crossing, then the most lines
+    // stopping at it.
+    size_t best = steps;
+    for (size_t k = 0; k < steps; ++k) {
+        if (stop[k] < 6 || stop[k] < 2 * cross[k]) continue;
+        if (ends[k] < 3 || starts[k] < 3 || 4 * ends[k] < stop[k] || 4 * starts[k] < stop[k]) continue;
+        if (best == steps || cross[k] < cross[best] || (cross[k] == cross[best] && stop[k] > stop[best])) best = k;
+    }
+    if (best == steps) return nan;
+    // Centre it in the white strip: the run of positions around it that
+    // no more lines cross, so the gutter sits in the middle of the white
+    // space rather than hard against one column.
+    size_t lo = best, hi = best;
+    while (lo > 0 && cross[lo - 1] <= cross[best]) --lo;
+    while (hi + 1 < steps && cross[hi + 1] <= cross[best]) ++hi;
+    const double gx = x0 + static_cast<double>(lo + hi) / 2 * dx;
+    *strip_width = static_cast<double>(hi - lo) * dx;
+    // Both sides have to carry real text: a page with a short caption off
+    // to one side is not two columns.
+    size_t n_left = 0;
+    for (const GlyphBox &g : glyphs)
+        if ((g.left + g.right) / 2 < gx) ++n_left;
+    const size_t n_right = glyphs.size() - n_left;
+    if (n_left * 5 < glyphs.size() || n_right * 5 < glyphs.size()) return nan;
+    return gx;
+}
+}  // namespace
+
+std::vector<GlyphRow> PageGlyphRows(const std::vector<GlyphBox> &glyphs, int rotate) {
+    // 90/270 swap the reading and line-advance axes; 180 flips both.
+    // Either way the grouping below wants the read orientation, and the
+    // caller wants row extents back in its own space.
+    if (rotate == 90 || rotate == 180 || rotate == 270) {
+        const std::vector<GlyphBox> rotated = RotateForReading(glyphs, rotate);
+        std::vector<GlyphRow> rows = PageGlyphRows(rotated, 0);
+        for (GlyphRow &row : rows) {
+            if (row.glyphs.empty()) continue;
+            row.top = glyphs[static_cast<size_t>(row.glyphs.front())].top;
+            row.bottom = glyphs[static_cast<size_t>(row.glyphs.front())].bottom;
+            for (int gi : row.glyphs) {
+                row.top = std::max(row.top, glyphs[static_cast<size_t>(gi)].top);
+                row.bottom = std::min(row.bottom, glyphs[static_cast<size_t>(gi)].bottom);
+            }
+        }
+        return rows;
+    }
+
+    std::vector<GlyphRow> rows;
+    if (glyphs.empty()) return rows;
+
+    // The page's dominant text size, which every threshold below is a
+    // fraction of. Median rather than mean so a page's running header,
+    // footnotes and footer (all smaller) don't drag it.
+    std::vector<double> heights;
+    heights.reserve(glyphs.size());
+    for (const GlyphBox &g : glyphs) heights.push_back(std::max(g.top - g.bottom, 1e-6));
+    std::nth_element(heights.begin(), heights.begin() + static_cast<std::ptrdiff_t>(heights.size() / 2), heights.end());
+    const double h_med = heights[heights.size() / 2];
+
+    std::vector<int> all(glyphs.size());
+    for (size_t i = 0; i < all.size(); ++i) all[i] = static_cast<int>(i);
+
+    // Multi-column pages (see FindColumnGutter): find the gutter, if any.
+    const std::vector<std::vector<int>> buckets = BaselineBuckets(glyphs, h_med);
+    // Looking for the gutter, a line breaks into runs at anything wider
+    // than an ordinary word space: a gutter can be as narrow as LaTeX's
+    // default \columnsep, 10pt -- one text height. The odd loose word
+    // space this also breaks at does no harm, since the search wants
+    // many lines stopping at the same place.
+    std::vector<std::vector<Run>> line_runs;
+    line_runs.reserve(buckets.size());
+    for (const std::vector<int> &b : buckets) line_runs.push_back(LineRuns(glyphs, b, 0.4 * h_med));
+    double strip = 0;
+    const double gx = FindColumnGutter(glyphs, line_runs, h_med, &strip);
+    if (std::isnan(gx)) return GroupBlockRows(glyphs, all, h_med);
+    // Deciding which side of the gutter each part of a line is on wants
+    // gaps the size of the gutter itself, so a full-width line is not
+    // split at a word space that happens to fall at the gutter.
+    const double split_gap = std::max(0.4 * h_med, 0.6 * strip);
+    for (size_t i = 0; i < buckets.size(); ++i) line_runs[i] = LineRuns(glyphs, buckets[i], split_gap);
+
+    // Each baseline either spans the gutter -- a running header, the
+    // title, a wide figure's caption, a centred page number -- or falls
+    // on one side or both. A run that reaches only a little way across
+    // (an overfull line poking into the gutter) stays with the column it
+    // belongs to; one that reaches well into both columns, or is narrow
+    // and centred on the gutter, is full width.
+    enum Side { kLeft = 0, kRight = 1, kFull = 2 };
+    struct Line {
+        bool full = false;
+        double base = 0, top = 0, bottom = 0;
+        std::vector<std::pair<int, Side>> glyphs;
+    };
+    std::vector<Line> lines;
+    lines.reserve(buckets.size());
+    const double reach = 2.0 * h_med;
+    for (size_t i = 0; i < buckets.size(); ++i) {
+        Line line;
+        line.base = glyphs[static_cast<size_t>(buckets[i].front())].bottom;
+        line.top = std::numeric_limits<double>::lowest();
+        line.bottom = std::numeric_limits<double>::max();
+        for (int gi : buckets[i]) {
+            line.top = std::max(line.top, glyphs[static_cast<size_t>(gi)].top);
+            line.bottom = std::min(line.bottom, glyphs[static_cast<size_t>(gi)].bottom);
+        }
+        for (const Run &run : line_runs[i]) {
+            Side side;
+            if (run.right <= gx) {
+                side = kLeft;
+            } else if (run.left >= gx) {
+                side = kRight;
+            } else {
+                const double into_left = gx - run.left, into_right = run.right - gx;
+                if ((into_left >= reach && into_right >= reach) || (into_left < reach && into_right < reach))
+                    side = kFull;
+                else
+                    side = into_left > into_right ? kLeft : kRight;
+            }
+            if (side == kFull) line.full = true;
+            for (int gi : run.glyphs) line.glyphs.push_back({gi, side});
+        }
+        lines.push_back(std::move(line));
+    }
+    // A sub/superscript hanging off a full-width line (an author's
+    // affiliation mark, an index in a wide equation) sits on its own
+    // baseline and on one side of the gutter; left alone it would open a
+    // two-column block of its own between two full-width lines. Small and
+    // close to a bigger full-width line, it goes with that line.
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (lines[i].full || lines[i].glyphs.size() > 3) continue;
+        for (size_t j = 0; j < lines.size(); ++j) {
+            if (j == i || !lines[j].full || lines[j].glyphs.size() <= lines[i].glyphs.size()) continue;
+            if (std::fabs(lines[j].base - lines[i].base) <= 0.8 * h_med) {
+                lines[i].full = true;
+                break;
+            }
+        }
+    }
+
+    // Consecutive lines of the same kind make one block: a full-width
+    // block is read as it stands, a two-column block as its whole left
+    // column and then its whole right column. Each column is grouped on
+    // its own, so its rows cannot weld to the other column's however the
+    // two columns' baselines happen to line up.
+    //
+    // A band of white running right across the page also ends a block.
+    // It is what sets a paper's author block (one author over each
+    // column) apart from the abstract below it -- without it the second
+    // author was read after the whole of the first column -- and what
+    // divides the columns around a full-width figure that has no text of
+    // its own. The band has to be well over a line's own leading, and
+    // blank in both columns at once, so a section heading's extra space
+    // in one column never cuts the page in two.
+    const double band = 2.5 * h_med;
+    struct Block {
+        bool full = false;
+        std::vector<int> left, right;
+    };
+    std::vector<Block> blocks;
+    double prev_bottom = std::numeric_limits<double>::max();
+    for (const Line &line : lines) {
+        const bool gap_above = prev_bottom - line.top >= band;
+        prev_bottom = std::min(prev_bottom, line.bottom);
+        if (blocks.empty() || blocks.back().full != line.full || gap_above) {
+            blocks.push_back(Block{});
+            blocks.back().full = line.full;
+        }
+        Block &b = blocks.back();
+        for (const auto &[gi, side] : line.glyphs) {
+            if (line.full || side == kLeft)
+                b.left.push_back(gi);
+            else
+                b.right.push_back(gi);
+        }
+    }
+    for (const Block &b : blocks) {
+        for (const std::vector<int> *part : {&b.left, &b.right}) {
+            std::vector<GlyphRow> part_rows = GroupBlockRows(glyphs, *part, h_med);
+            rows.insert(rows.end(), std::make_move_iterator(part_rows.begin()), std::make_move_iterator(part_rows.end()));
+        }
     }
     return rows;
 }

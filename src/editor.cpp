@@ -13723,7 +13723,11 @@ void Editor::EnterPdfAnnotateMode() {
     }
     mode_ = Mode::PdfAnnotate;
     if (PdfSession *s = GetPdfMutable(CurPane().id)) {
-        LoadCaretGlyphs(*s, s->page);
+        // On the first line the reader can actually see, not the top of
+        // the anchor page: the view is usually scrolled partway down a
+        // page, and a caret starting off-screen either sat invisible or,
+        // on the first keystroke, yanked the view back up to it.
+        PdfCaretPlaceInView(*s);
         // The caret starts fresh, but a selection the mouse already made
         // does NOT: dragging over a passage and then pressing `a` to do
         // something with it is the obvious way round, and throwing the
@@ -14479,8 +14483,98 @@ void Editor::PdfCaretEnsureVisible(PdfSession &sess) {
     RebasePdfScroll(sess);
 }
 
+bool Editor::PdfCaretOnScreen(PdfSession &sess) {
+    if (!sess.doc || sess.caret_page != sess.page || sess.caret_glyph < 0 ||
+        sess.caret_glyph >= static_cast<int>(sess.caret_glyphs.size()) || sess.viewport_h <= 0)
+        return false;
+    const PdfGlyphBox &g = sess.caret_glyphs[static_cast<size_t>(sess.caret_glyph)];
+    pdfannots::Quad q;
+    q.x1 = g.left;  q.y1 = g.top;    q.x2 = g.right; q.y2 = g.top;
+    q.x3 = g.left;  q.y3 = g.bottom; q.x4 = g.right; q.y4 = g.bottom;
+    auto dr = sess.doc->QuadsToDeviceRects(sess.caret_page, sess.rendered_scale, {q});
+    if (dr.empty()) return false;
+    const double sy = static_cast<double>(sess.scroll_y), zoom = static_cast<double>(sess.zoom);
+    const double top = static_cast<double>(dr[0].y0) * zoom - sy, bot = static_cast<double>(dr[0].y1) * zoom - sy;
+    return bot > 0 && top < static_cast<double>(sess.viewport_h);
+}
+
+bool Editor::PdfCaretPlaceInView(PdfSession &sess) {
+    if (!sess.doc) return false;
+    // The view's top can sit in the gap below the anchor page, or in its
+    // bottom margin below the last line; the reader is then looking at
+    // the top of the next page, and that is where the caret belongs.
+    // Re-anchoring there is the same move RebasePdfScroll makes, done a
+    // little early, so the view itself does not shift.
+    const int page_count = sess.doc->PageCount();
+    for (int guard = 0; guard < 2; ++guard) {
+        if (sess.caret_page != sess.page) LoadCaretGlyphs(sess, sess.page);
+        if (sess.caret_rows.empty()) return false;
+        if (sess.viewport_h <= 0) return true;  // nothing on screen to measure against; row 0 it is
+        const double sy = static_cast<double>(sess.scroll_y), zoom = static_cast<double>(sess.zoom);
+        const double vh = static_cast<double>(sess.viewport_h);
+        // Each row's on-screen extent, px below the viewport's top edge.
+        std::vector<pdfannots::Quad> quads;
+        quads.reserve(sess.caret_rows.size());
+        for (const std::vector<int> &row : sess.caret_rows) {
+            double l = 1e30, r = -1e30, t = -1e30, b = 1e30;
+            for (int gi : row) {
+                const PdfGlyphBox &g = sess.caret_glyphs[static_cast<size_t>(gi)];
+                l = std::min(l, g.left);
+                r = std::max(r, g.right);
+                t = std::max(t, g.top);
+                b = std::min(b, g.bottom);
+            }
+            pdfannots::Quad q;
+            q.x1 = l;  q.y1 = t;  q.x2 = r;  q.y2 = t;
+            q.x3 = l;  q.y3 = b;  q.x4 = r;  q.y4 = b;
+            quads.push_back(q);
+        }
+        const auto dr = sess.doc->QuadsToDeviceRects(sess.caret_page, sess.rendered_scale, quads);
+        int whole = -1, part = -1;
+        for (size_t i = 0; i < dr.size() && i < sess.caret_rows.size(); ++i) {
+            const double top = static_cast<double>(dr[i].y0) * zoom - sy;
+            const double bot = static_cast<double>(dr[i].y1) * zoom - sy;
+            if (whole < 0 && top >= 0 && bot <= vh) whole = static_cast<int>(i);
+            if (part < 0 && bot > 0 && top < vh) part = static_cast<int>(i);
+        }
+        // The first row in reading order that is wholly on screen -- on a
+        // two-column page that is the top visible line of the left column
+        // -- else one that is at least partly on screen.
+        const int pick = whole >= 0 ? whole : part;
+        if (pick >= 0) {
+            sess.caret_row = pick;
+            sess.caret_col = 0;
+            SyncPdfCaretGlyph(sess);
+            return true;
+        }
+        // Nothing of this page on screen. If the view's top is below the
+        // page's last line, the next page is what is showing.
+        bool below_all = !dr.empty();
+        for (const auto &d : dr)
+            if (static_cast<double>(d.y1) * zoom - sy > 0) below_all = false;
+        if (!below_all || sess.page + 1 >= page_count) break;
+        // The caret can only stand on the anchor page, so anchor on the
+        // next one. Its top is at most this page's bottom margin plus the
+        // page gap below the viewport's top, so the view nudges down by
+        // that much at most -- a blank strip, not text the reader loses.
+        const float h = PdfPageScreenHeightPx(sess, sess.page) + kPdfPageGapPx;
+        sess.scroll_y = std::max(0.0f, sess.scroll_y - h);
+        sess.page += 1;
+    }
+    // Fall back to the anchor page's first row; the caller's motion (or
+    // the next one) scrolls it into view.
+    if (sess.caret_page != sess.page) LoadCaretGlyphs(sess, sess.page);
+    return !sess.caret_rows.empty();
+}
+
 void Editor::PdfCaretMove(PdfSession &sess, int cp) {
-    if (sess.caret_page != sess.page) LoadCaretGlyphs(sess, sess.page);  // page changed under us
+    // The view was scrolled away from the caret (mouse wheel, PageDown,
+    // a page jump): carry on from what is on screen, as vim keeps its
+    // cursor inside the window, instead of dragging the view back to
+    // wherever the caret was left. A live visual selection is the
+    // exception -- its anchor and caret are the selection, and moving
+    // one because the view moved would change what is selected.
+    if (sess.caret_page != sess.page || (!sess.visual_active && !PdfCaretOnScreen(sess))) PdfCaretPlaceInView(sess);
     if (sess.caret_rows.empty()) return;
     const auto &G = sess.caret_glyphs;
     const auto &R = sess.caret_rows;
@@ -14611,8 +14705,13 @@ void Editor::PdfCaretMove(PdfSession &sess, int cp) {
                     sess.caret_col = static_cast<int>(sess.caret_rows.back().size()) - 1;
                     SyncPdfCaretGlyph(sess);
                 }
-                sess.scroll_y = PdfPageScreenHeightPx(sess, sess.page);  // bottom of the page
-                RebasePdfScroll(sess);
+                // Scroll so the caret -- now on that page's last row --
+                // is in view at the bottom of the screen. This used to set
+                // scroll_y to the page's full height, which puts the page's
+                // bottom edge at the TOP of the viewport: the page, caret
+                // and all, sat just above the screen.
+                sess.scroll_y = PdfPageScreenHeightPx(sess, sess.page);
+                PdfCaretEnsureVisible(sess);
                 if (sess.visual_active) PdfCaretUpdateVisual(sess);
                 return;
             }
@@ -14658,6 +14757,53 @@ void Editor::PdfCaretPlaceAtDevice(int pane_id, int page, double dx, double dy) 
         s->caret_col = best_col;
         SyncPdfCaretGlyph(*s);
         if (s->visual_active) PdfCaretUpdateVisual(*s);
+    }
+}
+
+bool Editor::PdfCaretState(PdfCaretReport *out) {
+    if (mode_ != Mode::PdfAnnotate) return false;
+    PdfSession *s = GetPdfMutable(CurPane().id);
+    if (!s || !s->doc || s->caret_page != s->page || s->caret_glyph < 0 ||
+        s->caret_glyph >= static_cast<int>(s->caret_glyphs.size()))
+        return false;
+    const PdfGlyphBox &g = s->caret_glyphs[static_cast<size_t>(s->caret_glyph)];
+    PdfCaretReport r;
+    r.page = s->caret_page;
+    r.row = s->caret_row;
+    r.col = s->caret_col;
+    r.rows = static_cast<int>(s->caret_rows.size());
+    r.left = g.left;
+    r.top = g.top;
+    r.right = g.right;
+    r.bottom = g.bottom;
+    r.text = s->doc->TextForGlyphs(s->caret_page, {s->caret_glyph});
+    r.scroll_y = static_cast<double>(s->scroll_y);
+    r.viewport_h = s->viewport_h;
+    pdfannots::Quad q;
+    q.x1 = g.left;  q.y1 = g.top;    q.x2 = g.right; q.y2 = g.top;
+    q.x3 = g.left;  q.y3 = g.bottom; q.x4 = g.right; q.y4 = g.bottom;
+    auto dr = s->doc->QuadsToDeviceRects(s->caret_page, s->rendered_scale, {q});
+    if (!dr.empty()) {
+        r.screen_top = static_cast<double>(dr[0].y0) * static_cast<double>(s->zoom) - r.scroll_y;
+        r.screen_bottom = static_cast<double>(dr[0].y1) * static_cast<double>(s->zoom) - r.scroll_y;
+    }
+    *out = std::move(r);
+    return true;
+}
+
+bool Editor::PdfCaretKey(int cp) {
+    if (mode_ != Mode::PdfAnnotate) return false;
+    PdfSession *s = GetPdfMutable(CurPane().id);
+    if (!s || !s->doc) return false;
+    switch (cp) {
+        case 'h': case 'l': case 'j': case 'k': case 'w': case 'b': case 'e': case '0': case '$': case 'g': case 'G':
+            PdfCaretMove(*s, cp);
+            return true;
+        case 'v':
+            PdfCaretToggleVisual(*s);
+            return true;
+        default:
+            return false;
     }
 }
 

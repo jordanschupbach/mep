@@ -467,6 +467,49 @@ void TestEmbeddedType1FontFileUsesBuiltinEncoding() {
     font2.FreeGlyphBitmap(bmp);
 }
 
+// /Widths with indirect-reference elements, not only an indirect array.
+// pdfeTeX writes repeated widths that way: the NixOS paper (SIGPLAN
+// 2008) has `[... 722 217 0 R 217 0 R ...]`. Read raw, a Reference
+// element is 0, so every glyph after an "R" was set one R too far left.
+void TestSimpleFontWidthsIndirectElements() {
+    std::string doc = BuildDoc(
+        {
+            {1, "<< /Type /Catalog /Pages 2 0 R >>"},
+            {2, "<< /Type /Pages /Kids [] >>"},
+            {3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 65 /LastChar 67 /Widths 4 0 R >>"},
+            {4, "[700 5 0 R 5 0 R]"},
+            {5, "667"},
+        },
+        1);
+    pdfxref::XrefTable table;
+    pdfobj::Object font_dict = LoadFontDict(doc, &table, 3);
+    pdffont::PdfFont font;
+    font.Load(B(doc), doc.size(), table, font_dict);
+    CHECK(font.GetWidth('A') == 700);
+    CHECK(font.GetWidth('B') == 667);
+    CHECK(font.GetWidth('C') == 667);
+}
+
+// /FirstChar itself an indirect object (pdfeTeX does this; the NixOS
+// paper's CMSS9 has `/FirstChar 140 0 R`). Read raw it was 0, shifting
+// the whole /Widths table: every glyph got another code's width.
+void TestSimpleFontFirstCharIndirect() {
+    std::string doc = BuildDoc(
+        {
+            {1, "<< /Type /Catalog /Pages 2 0 R >>"},
+            {2, "<< /Type /Pages /Kids [] >>"},
+            {3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 4 0 R /LastChar 66 /Widths [700 650] >>"},
+            {4, "65"},
+        },
+        1);
+    pdfxref::XrefTable table;
+    pdfobj::Object font_dict = LoadFontDict(doc, &table, 3);
+    pdffont::PdfFont font;
+    font.Load(B(doc), doc.size(), table, font_dict);
+    CHECK(font.GetWidth('A') == 700);
+    CHECK(font.GetWidth('B') == 650);
+}
+
 int main() {
     TestType3FontLoadsCharProcsAndScalesWidths();
     TestStandardEncodingTablesAgree();
@@ -481,6 +524,8 @@ int main() {
     TestCompositeFontWArrayIndirectParts();
     TestCompositeFontWArrayRejectsAbsurdRange();
     TestCompositeFontDefaultWidthWithNoW();
+    TestSimpleFontWidthsIndirectElements();
+    TestSimpleFontFirstCharIndirect();
     std::printf("pdf_font_test: all checks passed\n");
     return 0;
 }

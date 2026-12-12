@@ -405,7 +405,14 @@ bool FindOpenTypeCffTable(const std::string &bytes, size_t *off, size_t *len) {
 void PdfFont::Impl::LoadSimpleFontWidths(const unsigned char *doc_data, size_t doc_len,
                                           const pdfxref::XrefTable &table, const pdfobj::Object &font_dict) {
     int first_char = 0;
-    if (const pdfobj::Object *fc = font_dict.Find("FirstChar")) first_char = static_cast<int>(fc->AsInt());
+    // Dereferenced like every other entry here: pdfeTeX writes even
+    // /FirstChar as an indirect object for some fonts (the NixOS paper's
+    // CMSS9/CMSS8/CMSSI9 have `/FirstChar 140 0 R`). Read raw it was 0,
+    // which shifted the whole /Widths table by dozens of codes -- every
+    // glyph in those fonts got a neighbour's width, and words set in them
+    // came out scrambled ("PATH" as "AP TH", "config" as "congfix").
+    if (const pdfobj::Object *fc = font_dict.Find("FirstChar"))
+        first_char = static_cast<int>(Deref(doc_data, doc_len, table, *fc).AsInt());
     // **Real bug found and fixed here**: /Widths is virtually always an
     // indirect reference in real-world PDFs (confirmed via
     // test/pdf_fixtures/tectonic_test.pdf's own font objects) -- the
@@ -425,7 +432,14 @@ void PdfFont::Impl::LoadSimpleFontWidths(const unsigned char *doc_data, size_t d
         for (size_t i = 0; i < widths.array_val.size(); ++i) {
             int code = first_char + static_cast<int>(i);
             if (code < 0 || code > 255) continue;
-            code_width[static_cast<size_t>(code)] = widths.array_val[i].AsDouble();
+            // Each element is dereferenced too, not just the array: the
+            // spec allows any of them to be an indirect reference, and
+            // pdfeTeX writes repeated widths that way -- the NixOS paper
+            // (SIGPLAN 2008) has `/Widths [... 722 217 0 R 217 0 R ...]`
+            // for B, C and R. A raw Reference reads as 0, so every
+            // glyph after an "R" on a line was placed one R too far left,
+            // overlapping it -- "RPM" sorted into visual order as "PR M".
+            code_width[static_cast<size_t>(code)] = Deref(doc_data, doc_len, table, widths.array_val[i]).AsDouble();
         }
     }
     // Note: FontDescriptor is resolved by the caller (LoadSimpleFontEngine
@@ -445,9 +459,10 @@ void PdfFont::Impl::LoadSimpleFontEngine(const unsigned char *doc_data, size_t d
     // (spec 9.6.6.2); everything else below is driven by what the
     // /Encoding entry and the embedded font actually contain.
     bool symbolic = false;
-    if (const pdfobj::Object *flags = descriptor.Find("Flags")) symbolic = (flags->AsInt() & 0x4) != 0;
+    if (const pdfobj::Object *flags = descriptor.Find("Flags"))
+        symbolic = (Deref(doc_data, doc_len, table, *flags).AsInt() & 0x4) != 0;
     if (const pdfobj::Object *mw = descriptor.Find("MissingWidth")) {
-        missing_width = mw->AsDouble();
+        missing_width = Deref(doc_data, doc_len, table, *mw).AsDouble();
         has_missing_width = true;
     }
 
@@ -636,7 +651,7 @@ void PdfFont::Impl::LoadType3Font(const unsigned char *doc_data, size_t doc_len,
     const pdfobj::Object *descriptor_ref = font_dict.Find("FontDescriptor");
     pdfobj::Object descriptor = descriptor_ref ? Deref(doc_data, doc_len, table, *descriptor_ref) : pdfobj::Object();
     if (const pdfobj::Object *mw = descriptor.Find("MissingWidth")) {
-        missing_width = mw->AsDouble();
+        missing_width = Deref(doc_data, doc_len, table, *mw).AsDouble();
         has_missing_width = true;
     }
 
@@ -724,7 +739,7 @@ void PdfFont::Impl::LoadCompositeFont(const unsigned char *doc_data, size_t doc_
     pdfobj::Object cid_font = Deref(doc_data, doc_len, table, descendants.array_val[0]);
     if (!cid_font.IsDict()) return;
 
-    if (const pdfobj::Object *dw = cid_font.Find("DW")) default_width = dw->AsDouble(1000);
+    if (const pdfobj::Object *dw = cid_font.Find("DW")) default_width = Deref(doc_data, doc_len, table, *dw).AsDouble(1000);
     // Same indirect-reference-not-dereferenced bug class as /Widths
     // above and /Resources back in Phase 8 -- confirmed for real via
     // test/pdf_fixtures/jpeg_test.pdf, whose CIDFontType0 dict has

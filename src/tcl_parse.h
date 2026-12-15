@@ -19,26 +19,12 @@
 #include <string_view>
 #include <vector>
 
+#include "tcl_parse_scan.h"
+
 namespace tclparse {
 
-enum class TokType {
-    Word,        // a word with substitutions; num_components tokens follow
-    SimpleWord,  // a word that is one Text token (which follows)
-    ExpandWord,  // {*}word
-    Text,
-    Bs,          // a backslash sequence
-    Command,     // [script], brackets included
-    Variable,    // $name, ${name}, $name(index): a Text token (the name) then the index tokens
-    SubExpr,     // expression tokens, unused by the script parser
-    Operator,
-};
-
-struct Token {
-    TokType type = TokType::Text;
-    int start = 0;
-    int size = 0;
-    int num_components = 0;
-};
+using TokType = TclParseTokenType;
+using Token = TclParseToken;
 
 struct Error {
     bool failed = false;
@@ -98,11 +84,7 @@ int ParseNumber(std::string_view text, int pos, int end, bool *is_double = nullp
 bool IsBooleanString(std::string_view s);
 
 // A list (TclFindElement).
-struct ListElem {
-    int start = 0, size = 0;  // the element's text, braces / quotes excluded
-    bool braced = false, quoted = false;
-    bool literal = true;  // no backslash to substitute
-};
+using ListElem = TclParseListElement;
 
 /** @brief Splits text[start, end) as a Tcl list; false (with Tcl's message) when it is not one. */
 bool SplitList(std::string_view text, int start, int end, std::vector<ListElem> *out, Error *err);

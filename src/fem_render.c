@@ -67,6 +67,26 @@ void fem_render_mesh_free(FemRenderMesh *m) {
     fem_render_mesh_init(m);
 }
 
+#define RENDER_COPY_ARRAY(dst, src)                                                  \
+    do {                                                                             \
+        (dst)->items = NULL;                                                         \
+        (dst)->len = (dst)->cap = 0;                                                 \
+        if ((src)->len > 0) {                                                        \
+            array_reserve((dst), (src)->len);                                        \
+            memcpy((dst)->items, (src)->items, (src)->len * sizeof *(src)->items);   \
+            (dst)->len = (src)->len;                                                 \
+        }                                                                            \
+    } while (0)
+
+void fem_render_mesh_copy(FemRenderMesh *dst, const FemRenderMesh *src) {
+    *dst = *src;
+    RENDER_COPY_ARRAY(&dst->positions, &src->positions);
+    RENDER_COPY_ARRAY(&dst->normals, &src->normals);
+    RENDER_COPY_ARRAY(&dst->colors, &src->colors);
+    RENDER_COPY_ARRAY(&dst->indices, &src->indices);
+    RENDER_COPY_ARRAY(&dst->line_indices, &src->line_indices);
+}
+
 typedef struct Builder {
     FemRenderMesh *out;
     // THE SAME POINTS IN FULL PRECISION. The arrays a renderer wants are

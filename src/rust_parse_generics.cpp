@@ -5,6 +5,7 @@
 // Apache-2.0).
 
 #include "rust_parse_internal.h"
+#include "rust_parse_generics.h"
 
 namespace rust {
 namespace detail {
@@ -30,12 +31,8 @@ GenericBounds Parser::parse_lt_param_bounds() {
 GenericParam* Parser::parse_ty_param(AttrVec preceding_attrs) {
     Ident ident = parse_ident();
 
-    if (may_recover()) {
-        std::string lower(ident.name);
-        for (char& ch : lower)
-            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
-        if (lower == "const" && check_ident()) return recover_const_param_with_mistyped_const(std::move(preceding_attrs), ident);
-    }
+    if (may_recover() && rust_parse_mistyped_const(ident.name.data(), ident.name.size()) && check_ident())
+        return recover_const_param_with_mistyped_const(std::move(preceding_attrs), ident);
 
     // Parse optional colon and param bounds.
     GenericParam* p = mk<GenericParam>();
@@ -129,78 +126,99 @@ GenericParam* Parser::recover_const_param_with_mistyped_const(AttrVec preceding_
 /// a trailing comma and erroneous trailing attributes.
 std::vector<GenericParam*> Parser::parse_generic_params() {
     std::vector<GenericParam*> params;
-    bool done = false;
     bool prev = st_.parsing_generics;
     st_.parsing_generics = true;
-    while (!done) {
-        AttrWrapper attrs = parse_outer_attributes();
-        GenericParam* param = nullptr;
-        bool stop = false;
-        try {
-            if (eat_keyword_noexpect(Kw::SelfUpper)) {
-                // `Self` as a generic param is invalid. Here we emit the diagnostic and continue
-                // parsing the next param.
-                emit("unexpected keyword `Self` in generic parameters", prev_token.span);
-                // Eat a trailing comma, if it exists.
-                (void)eat(EXP(Comma));
-            }
-
-            if (check_lifetime()) {
-                Lifetime lifetime = expect_lifetime();
-                param = mk<GenericParam>();
-                param->kind = GenericParam::Lifetime;
-                param->ident = lifetime.ident;
-                // Parse lifetime parameter.
-                if (eat(EXP(Colon))) {
-                    param->has_colon = true;
-                    param->colon_span = prev_token.span;
-                    param->bounds = parse_lt_param_bounds();
-                }
-                if (check_noexpect(Tok::Eq) && look_ahead(1, [this](const Token& t) { return tok_is_lifetime(t); })) {
-                    Span lo = token.span;
-                    // Parse `= 'lifetime`.
-                    bump();  // `=`
-                    bump();  // `'lifetime`
-                    emit("unexpected default lifetime parameter", lo.to(prev_token.span));
-                }
-                param->attrs = std::move(attrs.attrs);
-            } else if (check_keyword(KW(Const))) {
-                // Parse const parameter.
-                param = parse_const_param(std::move(attrs.attrs));
-            } else if (check_ident()) {
-                // Parse type parameter.
-                param = parse_ty_param(std::move(attrs.attrs));
-            } else if (tok_can_begin_type(token)) {
-                // Trying to write an associated type bound? (#26271)
-                ParserState snapshot = create_snapshot_for_diagnostic();
-                Span lo = token.span;
-                try {
-                    parse_ty_where_predicate_kind();
-                    emit("bounds on associated types do not belong here", lo.to(prev_token.span));
-                } catch (PErr&) {
-                    restore_snapshot(snapshot);
-                }
-                stop = true;
-            } else {
-                // Check for trailing attributes and stop parsing.
-                if (!attrs.attrs.empty()) {
-                    if (!params.empty())
-                        emit("trailing attribute after generic parameter", attrs.attrs[0].span);
-                    else
-                        emit("attribute without generic parameters", attrs.attrs[0].span);
-                }
-                stop = true;
-            }
-            if (!stop && !eat(EXP(Comma))) done = true;
-        } catch (...) {
-            st_.parsing_generics = prev;
-            throw;
-        }
-        if (stop || !param) break;
-        params.push_back(param);
-    }
+    struct Context {
+        Parser* parser;
+        std::vector<GenericParam*>& params;
+        bool prev;
+    } context{this, params, prev};
+    rust_parse_generic_list([](void* opaque) -> RustParseGenericStep {
+        auto& ctx = *static_cast<Context*>(opaque);
+        return ctx.parser->parse_one_generic_param(ctx.params, ctx.prev);
+    }, &context);
     st_.parsing_generics = prev;
     return params;
+}
+
+RustParseGenericStep Parser::parse_one_generic_param(std::vector<GenericParam*>& params, bool prev) {
+    static const RustParseGenericChecks checks{
+        [](void* p) { return static_cast<Parser*>(p)->check_lifetime(); },
+        [](void* p) { return static_cast<Parser*>(p)->check_keyword(KW(Const)); },
+        [](void* p) { return static_cast<Parser*>(p)->check_ident(); },
+        [](void* p) {
+            Parser* parser = static_cast<Parser*>(p);
+            return parser->tok_can_begin_type(parser->token);
+        },
+    };
+    AttrWrapper attrs = parse_outer_attributes();
+    GenericParam* param = nullptr;
+    bool stop = false;
+    bool comma = false;
+    try {
+        if (eat_keyword_noexpect(Kw::SelfUpper)) {
+            // `Self` as a generic param is invalid. Here we emit the diagnostic and continue
+            // parsing the next param.
+            emit("unexpected keyword `Self` in generic parameters", prev_token.span);
+            // Eat a trailing comma, if it exists.
+            (void)eat(EXP(Comma));
+        }
+
+        RustParseGenericKind kind = rust_parse_generic_kind(&checks, this);
+        if (kind == RUST_GENERIC_LIFETIME) {
+            Lifetime lifetime = expect_lifetime();
+            param = mk<GenericParam>();
+            param->kind = GenericParam::Lifetime;
+            param->ident = lifetime.ident;
+            // Parse lifetime parameter.
+            if (eat(EXP(Colon))) {
+                param->has_colon = true;
+                param->colon_span = prev_token.span;
+                param->bounds = parse_lt_param_bounds();
+            }
+            if (check_noexpect(Tok::Eq) && look_ahead(1, [this](const Token& t) { return tok_is_lifetime(t); })) {
+                Span lo = token.span;
+                // Parse `= 'lifetime`.
+                bump();  // `=`
+                bump();  // `'lifetime`
+                emit("unexpected default lifetime parameter", lo.to(prev_token.span));
+            }
+            param->attrs = std::move(attrs.attrs);
+        } else if (kind == RUST_GENERIC_CONST) {
+            // Parse const parameter.
+            param = parse_const_param(std::move(attrs.attrs));
+        } else if (kind == RUST_GENERIC_TYPE) {
+            // Parse type parameter.
+            param = parse_ty_param(std::move(attrs.attrs));
+        } else if (kind == RUST_GENERIC_ASSOCIATED_BOUND) {
+            // Trying to write an associated type bound? (#26271)
+            ParserState snapshot = create_snapshot_for_diagnostic();
+            Span lo = token.span;
+            try {
+                parse_ty_where_predicate_kind();
+                emit("bounds on associated types do not belong here", lo.to(prev_token.span));
+            } catch (PErr&) {
+                restore_snapshot(snapshot);
+            }
+            stop = true;
+        } else {
+            // Check for trailing attributes and stop parsing.
+            if (!attrs.attrs.empty()) {
+                if (!params.empty())
+                    emit("trailing attribute after generic parameter", attrs.attrs[0].span);
+                else
+                    emit("attribute without generic parameters", attrs.attrs[0].span);
+            }
+            stop = true;
+        }
+        if (!stop) comma = eat(EXP(Comma));
+    } catch (...) {
+        st_.parsing_generics = prev;
+        throw;
+    }
+    if (stop || !param) return RUST_GENERIC_LIST_STOP;
+    params.push_back(param);
+    return comma ? RUST_GENERIC_LIST_CONTINUE : RUST_GENERIC_LIST_LAST;
 }
 
 /// Parses a set of optional generic type parameter declarations. Where
@@ -410,14 +428,12 @@ bool Parser::choose_generics_over_qpath(size_t start) const {
     // we disambiguate it in favor of generics (`impl<T> ::absolute::Path<T> { ... }`)
     // because this is what almost always expected in practice, qualified paths in impls
     // (`impl <Type>::AssocTy { ... }`) aren't even allowed by type checker at the moment.
-    if (look_ahead_tok(start).kind != Tok::Lt) return false;
-    const Token& t1 = look_ahead_tok(start + 1);
-    if (t1.kind == Tok::Pound || t1.kind == Tok::Gt) return true;
-    if (tok_is_lifetime(t1) || tok_is_ident(t1)) {
-        Tok k2 = look_ahead_tok(start + 2).kind;
-        if (k2 == Tok::Gt || k2 == Tok::Comma || k2 == Tok::Colon || k2 == Tok::Eq || k2 == Tok::Question) return true;
-    }
-    return is_keyword_ahead(start + 1, {Kw::Const});
+    const Tok first = look_ahead_tok(start).kind;
+    if (first != Tok::Lt) return false;
+    const Token second = look_ahead_tok(start + 1);
+    return rust_parse_generics_over_qpath(static_cast<RustLexTokenKind>(first), static_cast<RustLexTokenKind>(second.kind),
+                                         static_cast<RustLexTokenKind>(look_ahead_tok(start + 2).kind),
+                                         static_cast<RustLexKeyword>(second.kw), second.raw);
 }
 
 }  // namespace detail

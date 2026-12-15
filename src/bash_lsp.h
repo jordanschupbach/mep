@@ -7,7 +7,7 @@
 #include "bash_parse.h"
 
 // The analysis half of mep's own Bash language server (the wire half is
-// bash_lsp_server.cpp, the `mep-bash-lsp` binary; kBuiltinLsp's `bash_ls`
+// bash_lsp_server.c, the `mep-bash-lsp` binary; kBuiltinLsp's `bash_ls`
 // registry entry in main.cpp is what spawns it, and the same binary is a
 // command-line linter with `--lint`).
 //
@@ -208,40 +208,63 @@ std::vector<BashLspTextEdit> BashLspRename(const std::vector<std::string> &lines
  */
 std::vector<BashLspTextEdit> BashLspFormat(const std::vector<std::string> &lines, const std::string &default_indent = "");
 
-// --- Vocabulary (bash_lsp_vocab.cpp; exposed for tests) -----------------
+// --- C++ shim ---------------------------------------------------------
+//
+// The C tables own the text. These adapters retain the vector interface
+// and stable references used by the existing C++ callers.
+#include "bash_lsp_vocab.h"
 
-struct BashLspVocabEntry {
-    const char *name;
-    const char *synopsis;  // the usage line, "" for a keyword or variable
-    const char *doc;       // in this server's own words
-};
+inline const std::vector<BashLspVocabEntry> &BashLspShoptVocab() {
+    const BashLspVocabulary vocab = bash_lsp_shopt_vocab();
+    static const std::vector<BashLspVocabEntry> entries(vocab.items, vocab.items + vocab.count);
+    return entries;
+}
 
-/** @brief The shell builtins, with their usage lines. */
-const std::vector<BashLspVocabEntry> &BashLspBuiltinVocab();
-/** @brief The reserved words. */
-const std::vector<BashLspVocabEntry> &BashLspKeywordVocab();
-/** @brief The variables bash sets or reads, and the special parameters ($?, $@, ...). */
-const std::vector<BashLspVocabEntry> &BashLspVariableVocab();
-/** @brief The conditional-expression operators (-f, -eq, =~, ...). */
-const std::vector<BashLspVocabEntry> &BashLspTestOperatorVocab();
-/** @brief The parameter-expansion operators (:-, ##, //, ^^, @Q, ...). */
-const std::vector<BashLspVocabEntry> &BashLspExpansionVocab();
-/** @brief `set -o` option names and `shopt` option names, with what they do. */
-const std::vector<BashLspVocabEntry> &BashLspSetOptionVocab();
-const std::vector<BashLspVocabEntry> &BashLspShoptVocab();
+inline const std::vector<BashLspVocabEntry> &BashLspSetOptionVocab() {
+    const BashLspVocabulary vocab = bash_lsp_set_option_vocab();
+    static const std::vector<BashLspVocabEntry> entries(vocab.items, vocab.items + vocab.count);
+    return entries;
+}
 
-/** @brief Looks a name up in a vocabulary, or null. */
-const BashLspVocabEntry *BashLspFind(const std::vector<BashLspVocabEntry> &vocab, const std::string &name);
+inline const std::vector<BashLspVocabEntry> &BashLspExpansionVocab() {
+    const BashLspVocabulary vocab = bash_lsp_expansion_vocab();
+    static const std::vector<BashLspVocabEntry> entries(vocab.items, vocab.items + vocab.count);
+    return entries;
+}
 
-// One option of a builtin: `-r` of read, with its argument name ("" for a flag).
-struct BashLspOption {
-    const char *builtin;
-    const char *option;
-    const char *arg;
-    const char *doc;
-};
+inline const std::vector<BashLspVocabEntry> &BashLspTestOperatorVocab() {
+    const BashLspVocabulary vocab = bash_lsp_test_operator_vocab();
+    static const std::vector<BashLspVocabEntry> entries(vocab.items, vocab.items + vocab.count);
+    return entries;
+}
 
-/** @brief The options of the builtins that have them. */
-const std::vector<BashLspOption> &BashLspBuiltinOptions();
+inline const std::vector<BashLspVocabEntry> &BashLspVariableVocab() {
+    const BashLspVocabulary vocab = bash_lsp_variable_vocab();
+    static const std::vector<BashLspVocabEntry> entries(vocab.items, vocab.items + vocab.count);
+    return entries;
+}
+
+inline const std::vector<BashLspVocabEntry> &BashLspKeywordVocab() {
+    const BashLspVocabulary vocab = bash_lsp_keyword_vocab();
+    static const std::vector<BashLspVocabEntry> entries(vocab.items, vocab.items + vocab.count);
+    return entries;
+}
+
+inline const std::vector<BashLspVocabEntry> &BashLspBuiltinVocab() {
+    const BashLspVocabulary vocab = bash_lsp_builtin_vocab();
+    static const std::vector<BashLspVocabEntry> entries(vocab.items, vocab.items + vocab.count);
+    return entries;
+}
+
+inline const BashLspVocabEntry *BashLspFind(const std::vector<BashLspVocabEntry> &vocab,
+                                           const std::string &name) {
+    return bash_lsp_vocab_find({vocab.data(), vocab.size()}, sv_make(name.data(), name.size()));
+}
+
+inline const std::vector<BashLspOption> &BashLspBuiltinOptions() {
+    const BashLspOptionsTable table = bash_lsp_builtin_options();
+    static const std::vector<BashLspOption> options(table.items, table.items + table.count);
+    return options;
+}
 
 #endif  // MEP_BASH_LSP_H

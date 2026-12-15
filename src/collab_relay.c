@@ -357,7 +357,7 @@ done:
     str_free(&text);
 }
 
-static int listen_on(uint16_t port) {
+static int listen_on(uint16_t *port, bool loopback) {
     const int fd = (int)socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
     int yes = 1;
@@ -365,11 +365,23 @@ static int listen_on(uint16_t port) {
     struct sockaddr_in address;
     memset(&address, 0, sizeof address);
     address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_ANY);
-    address.sin_port = htons(port);
+    address.sin_addr.s_addr = htonl(loopback ? INADDR_LOOPBACK : INADDR_ANY);
+    address.sin_port = htons(*port);
     if (bind(fd, (struct sockaddr *)&address, sizeof address) != 0 || listen(fd, 64) != 0) {
         close_fd(fd);
         return -1;
+    }
+    if (!*port) {
+#ifdef _WIN32
+        int length = sizeof address;
+#else
+        socklen_t length = sizeof address;
+#endif
+        if (getsockname(fd, (struct sockaddr *)&address, &length) != 0) {
+            close_fd(fd);
+            return -1;
+        }
+        *port = ntohs(address.sin_port);
     }
     return fd;
 }
@@ -378,6 +390,7 @@ static int listen_on(uint16_t port) {
 // detached thread per accepted connection.
 int main(int argc, char **argv) {
     uint16_t port = 8787;
+    bool loopback = false;
     const char *admin_token_env = getenv("MEP_COLLAB_ADMIN_TOKEN");
     const char *public_url_env = getenv("MEP_COLLAB_PUBLIC_URL");
     mutex_init(&g_relay.mu);
@@ -387,10 +400,11 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         const char *arg = argv[i];
         if (strcmp(arg, "--port") == 0 && i + 1 < argc) port = (uint16_t)atoi(argv[++i]);
+        else if (strcmp(arg, "--loopback") == 0) loopback = true;
         else if (strcmp(arg, "--admin-token") == 0 && i + 1 < argc) str_set(&g_relay.admin_token, sv_from_cstr(argv[++i]));
         else if (strcmp(arg, "--public-url") == 0 && i + 1 < argc) str_set(&g_relay.public_url, sv_from_cstr(argv[++i]));
         else if (strcmp(arg, "--help") == 0) {
-            printf("Usage: mep-collabd [--port 8787] [--admin-token TOKEN] [--public-url wss://host]\n");
+            printf("Usage: mep-collabd [--port 8787] [--loopback] [--admin-token TOKEN] [--public-url wss://host]\n");
             return 0;
         }
     }
@@ -404,12 +418,12 @@ int main(int argc, char **argv) {
     WSADATA data;
     if (WSAStartup(MAKEWORD(2, 2), &data) != 0) return 2;
 #endif
-    const int listener = listen_on(port);
+    const int listener = listen_on(&port, loopback);
     if (listener < 0) {
         fprintf(stderr, "mep-collabd: unable to listen on port %u\n", (unsigned)port);
         return 1;
     }
-    printf("mep-collabd listening on 0.0.0.0:%u\n", (unsigned)port);
+    printf("mep-collabd listening on %s:%u\n", loopback ? "127.0.0.1" : "0.0.0.0", (unsigned)port);
     fflush(stdout);
     for (;;) {
         const int client = (int)accept(listener, NULL, NULL);

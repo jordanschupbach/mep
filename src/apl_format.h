@@ -27,24 +27,31 @@
 // or when a string is unterminated or a structure is unbalanced, nothing is
 // changed and an error says why. Formatting formatted text changes nothing.
 
-#include <string>
-#include <string_view>
+#include "base/str.h"
 
-namespace aplfmt {
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-struct Options {
-    int width = 100;  // unused: no line is ever broken or joined
-    int indent = 4;   // columns per control-structure / dfn level
-};
+typedef struct AplFormatOptions {
+    int width;  // unused: no line is broken or joined
+    int indent; // columns per control-structure or dfn level (default 4)
+} AplFormatOptions;
 
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
-};
+typedef struct AplFormatResult {
+    bool ok;
+    Str text;
+    Str error;
+    int error_line;  // 1-based, or 0 when the error is not tied to a line
+} AplFormatResult;
 
-/** @brief Formats APL source; on failure `ok` is false and `text` is the input unchanged. */
-Result Format(std::string_view src, const Options &opts = {});
+/** @brief Formats source, preserving the original text in the result on failure.
+ * The caller frees the result with apl_format_result_free.
+ */
+AplFormatResult apl_format(StrView src, const AplFormatOptions *options);
+void apl_format_result_free(AplFormatResult *result);
 
-}  // namespace aplfmt
+#ifdef __cplusplus
+}
+
+#endif

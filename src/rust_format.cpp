@@ -6,13 +6,12 @@
 #include "rust_format.h"
 
 #include <algorithm>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <regex>
-#include <sstream>
 
 #include "rust_format_internal.h"
+#include "rust_format_comment_scan.h"
+#include "rust_format_core.h"
 
 namespace rustfmt {
 
@@ -42,53 +41,40 @@ Config MakeConfig(const Options& opts) {
 
 /// rustc's normalize_src: drop a BOM, turn "\r\n" into "\n".
 std::string NormalizeSource(std::string_view src) {
-    if (src.substr(0, 3) == "\xEF\xBB\xBF") src.remove_prefix(3);
-    std::string out;
-    out.reserve(src.size());
-    for (size_t i = 0; i < src.size(); i++) {
-        if (src[i] == '\r' && i + 1 < src.size() && src[i + 1] == '\n') continue;
-        out += src[i];
-    }
+    std::string out(src);
+    out.resize(rust_format_normalize_source(out.data(), out.size()));
     return out;
+}
+
+void CheckCommentScan(uint8_t status) {
+    switch (status) {
+    case RUST_SCAN_DONE: break;
+    case RUST_SCAN_BAD_DEPTH: panic("comment.rs: CharClasses BlockComment(0)");
+    case RUST_SCAN_BAD_OPEN: panic("comment.rs: CharClasses BlockCommentOpening");
+    default: panic("comment.rs: CharClasses BlockCommentClosing");
+    }
+}
+
+void AppendText(void* context, StrView text) {
+    static_cast<std::string*>(context)->append(text.ptr ? text.ptr : "", text.len);
 }
 
 /// formatting.rs FormatLines: strips nothing, but reports trailing
 /// whitespace and truncates the trailing newlines to one.
 void FormatLines(std::string& text, const std::vector<std::pair<size_t, size_t>>& skipped_range, const Config& config,
                  FormatState& state) {
-    bool last_was_space = false;
-    bool current_line_contains_string_literal = false;
-    size_t cur_line = 1;
-    size_t newline_count = 0;
-    auto is_skipped_line = [&]() {
-        for (const auto& r : skipped_range)
-            if (r.first <= cur_line && cur_line <= r.second) return true;
-        return false;
-    };
-    for (const ClassifiedChar& cc : char_classes(text)) {
-        if (cc.ch == '\r') continue;
-        if (cc.ch == '\n') {
-            if (last_was_space) {
-                // should_report_error(kind, TrailingWhitespace)
-                bool allow = true;
-                if (fcck_is_comment(cc.kind) || current_line_contains_string_literal)
-                    allow = config.error_on_unformatted();
-                if (allow && !is_skipped_line()) state.has_unformatted_code = true;
+    using Ranges = std::vector<std::pair<size_t, size_t>>;
+    RustFormatLineResult result;
+    uint8_t status = rust_format_finish_lines(sv_make(text.data(), text.size()), config.error_on_unformatted(),
+        [](const void* context, size_t line) {
+            for (const auto& range : *static_cast<const Ranges*>(context)) {
+                if (range.first <= line && line <= range.second) return true;
             }
-            cur_line++;
-            newline_count++;
-            last_was_space = false;
-            current_line_contains_string_literal = false;
-        } else {
-            newline_count = 0;
-            last_was_space = cc.ch == ' ' || cc.ch == '\t' || (cc.ch >= 0x9 && cc.ch <= 0xD) || cc.ch == 0x85 ||
-                             cc.ch == 0xA0 || cc.ch == 0x1680 || (cc.ch >= 0x2000 && cc.ch <= 0x200A) ||
-                             cc.ch == 0x2028 || cc.ch == 0x2029 || cc.ch == 0x202F || cc.ch == 0x205F ||
-                             cc.ch == 0x3000;
-            if (fcck_is_string(cc.kind)) current_line_contains_string_literal = true;
-        }
-    }
-    if (newline_count > 1) text.resize(text.size() - newline_count + 1);
+            return false;
+        }, &skipped_range, &result);
+    CheckCommentScan(status);
+    text.resize(result.length);
+    state.has_unformatted_code |= result.has_unformatted_code;
 }
 
 struct FileResult {
@@ -96,66 +82,77 @@ struct FileResult {
     std::string text;
     std::string error;
     uint32_t error_pos = 0;
-    bool parse_error = false;
     std::vector<size_t> non_formatted_ranges;
 };
 
 /// format_project + format_file for one in-memory file (Input::Text).
 FileResult FormatFile(std::unique_ptr<rust::ParseResult>& pr_out, const std::string& normalized, const Config& config,
                       bool is_macro_def, FormatState& state) {
-    FileResult res;
-    rust::ParseOptions po;
-    po.edition = config.edition();
-    pr_out = rust::parse_file(normalized, po);
-    rust::ParseResult* pr = pr_out.get();
-    if (!pr) {
-        res.error = "the Rust parser is not available";
-        res.parse_error = true;
-        return res;
+    struct File {
+        std::unique_ptr<rust::ParseResult>& parse;
+        const std::string& source;
+        const Config& config;
+        bool is_macro_def;
+        FormatState& state;
+        FileResult result;
+    };
+    File file{pr_out, normalized, config, is_macro_def, state, {}};
+    static constexpr RustFormatFileOps ops{
+        [](void* context) {
+            auto& f = *static_cast<File*>(context);
+            rust::ParseOptions options;
+            options.edition = f.config.edition();
+            f.parse = rust::parse_file(f.source, options);
+            if (!f.parse) return RUST_FORMAT_PARSE_UNAVAILABLE;
+            if (!f.parse->ok()) return RUST_FORMAT_PARSE_INVALID;
+            return RUST_FORMAT_PARSE_OK;
+        },
+        [](void* context) {
+            auto& f = *static_cast<File*>(context);
+            SnippetProvider sp(*f.parse->source);
+            RewriteContext probe;
+            probe.pr = f.parse.get();
+            probe.config = &f.config;
+            probe.snippet_provider = &sp;
+            probe.state = &f.state;
+            return contains_skip(probe, f.parse->crate->attrs);
+        },
+        [](void* context) {
+            auto& f = *static_cast<File*>(context);
+            f.result.text = *f.parse->source;
+        },
+        [](void* context) {
+            auto& f = *static_cast<File*>(context);
+            SnippetProvider sp(*f.parse->source);
+            FmtVisitor visitor = FmtVisitor::from_parse(f.parse.get(), f.config, sp, f.state);
+            visitor.skip_context.update_with_attrs(*f.parse, f.parse->crate->attrs);
+            visitor.is_macro_def = f.is_macro_def;
+            visitor.last_pos = sp.start_pos();
+            visitor.skip_empty_lines(sp.end_pos());
+            visitor.format_separate_mod(f.parse->crate, sp.end_pos());
+            visitor.buffer += '\n';
+            FormatLines(visitor.buffer, *visitor.skipped_range, f.config, f.state);
+            f.state.has_macro_format_failure |= visitor.macro_rewrite_failure;
+            for (const auto& range : *visitor.skipped_range) {
+                f.result.non_formatted_ranges.push_back(range.first);
+                f.result.non_formatted_ranges.push_back(range.second);
+            }
+            f.result.text = std::move(visitor.buffer);
+        },
+    };
+    switch (rust_format_run_file(&ops, &file)) {
+    case RUST_FORMAT_PARSE_OK: file.result.ok = true; break;
+    case RUST_FORMAT_PARSE_UNAVAILABLE: file.result.error = "the Rust parser is not available"; break;
+    case RUST_FORMAT_PARSE_INVALID:
+        file.result.error = pr_out->diagnostics.empty() ? "parse error" : pr_out->diagnostics.front().message;
+        if (!pr_out->diagnostics.empty()) file.result.error_pos = pr_out->diagnostics.front().span.lo;
+        break;
     }
-    if (!pr->ok()) {
-        res.parse_error = true;
-        res.error = pr->diagnostics.empty() ? "parse error" : pr->diagnostics[0].message;
-        res.error_pos = pr->diagnostics.empty() ? 0 : pr->diagnostics[0].span.lo;
-        return res;
-    }
-    const std::string& src = *pr->source;
-    SnippetProvider sp(src);
-    // Stdin input with `#![rustfmt::skip]`: echo it back.
-    {
-        RewriteContext probe;
-        probe.pr = pr;
-        probe.config = &config;
-        probe.snippet_provider = &sp;
-        probe.state = &state;
-        if (contains_skip(probe, pr->crate->attrs)) {
-            res.ok = true;
-            res.text = src;
-            return res;
-        }
-    }
-    FmtVisitor visitor = FmtVisitor::from_parse(pr, config, sp, state);
-    visitor.skip_context.update_with_attrs(*pr, pr->crate->attrs);
-    visitor.is_macro_def = is_macro_def;
-    visitor.last_pos = sp.start_pos();
-    visitor.skip_empty_lines(sp.end_pos());
-    visitor.format_separate_mod(pr->crate, sp.end_pos());
-    visitor.buffer += '\n';  // source_file::append_newline
-    FormatLines(visitor.buffer, *visitor.skipped_range, config, state);
-    // apply_newline_style(Auto): the snippet provider's text is normalised, so "\n".
-    if (visitor.macro_rewrite_failure) state.has_macro_format_failure = true;
-    for (const auto& r : *visitor.skipped_range) {
-        res.non_formatted_ranges.push_back(r.first);
-        res.non_formatted_ranges.push_back(r.second);
-    }
-    res.ok = true;
-    res.text = std::move(visitor.buffer);
-    return res;
+    return std::move(file.result);
 }
 
 uint32_t LineOf(std::string_view text, uint32_t pos) {
-    if (pos > text.size()) pos = static_cast<uint32_t>(text.size());
-    return 1 + static_cast<uint32_t>(std::count(text.begin(), text.begin() + pos, '\n'));
+    return rust_format_line_of(sv_make(text.data(), text.size()), pos);
 }
 
 }  // namespace
@@ -181,9 +178,10 @@ std::optional<FormattedSnippet> format_snippet(std::string_view snippet, const C
         return std::nullopt;
     }
     outer.work = state.work;
-    bool formatting_error = state.has_macro_format_failure || (r.ok && r.text.empty() && !snippet.empty()) || !r.ok ||
-                            (is_macro_def && state.has_unformatted_code);
-    if (formatting_error) return std::nullopt;
+    if (rust_format_reject_snippet(r.ok, r.text.empty(), snippet.empty(), is_macro_def,
+                                   state.has_macro_format_failure, state.has_unformatted_code)) {
+        return std::nullopt;
+    }
     FormattedSnippet fs;
     fs.snippet = std::move(r.text);
     fs.non_formatted_ranges = std::move(r.non_formatted_ranges);
@@ -192,47 +190,23 @@ std::optional<FormattedSnippet> format_snippet(std::string_view snippet, const C
 
 std::optional<FormattedSnippet> format_code_block(std::string_view code_snippet, const Config& config,
                                                   bool is_macro_def, FormatState& state) {
-    const std::string_view FN_MAIN_PREFIX = "fn main() {\n";
-    const Indent indent = Indent::from_width(config, config.tab_spaces());
-    std::string snippet(FN_MAIN_PREFIX);
-    bool need_indent = true;
-    for (const auto& [kind, line] : line_classes(code_snippet)) {
-        if (need_indent) snippet += indent.to_string(config);
-        snippet += line;
-        snippet += '\n';
-        need_indent = indent_next_line(static_cast<uint8_t>(kind), line, config);
-    }
-    snippet += '}';
+    const std::string indent = Indent::from_width(config, config.tab_spaces()).to_string(config);
+    StrView indent_text = sv_make(indent.data(), indent.size());
+    bool modern = config.style_edition() >= StyleEdition::E2024;
+    std::string snippet;
+    CheckCommentScan(rust_format_wrap_code_block(sv_make(code_snippet.data(), code_snippet.size()),
+                                                indent_text, modern, AppendText, &snippet));
 
     auto formatted = format_snippet(snippet, config, is_macro_def, state);
     if (!formatted) return std::nullopt;
-    // unwrap_code_block
     for (size_t& n : formatted->non_formatted_ranges) n -= 1;
 
-    size_t block_len = formatted->snippet.rfind('}');
-    if (block_len == std::string::npos) block_len = formatted->snippet.size();
-    size_t block_start = std::min(FN_MAIN_PREFIX.size(), block_len);
-
     std::string result;
-    bool is_first = true;
-    bool is_indented = true;
-    const std::string indent_str = indent.to_string(config);
-    for (const auto& [kind, line] :
-         line_classes(std::string_view(formatted->snippet).substr(block_start, block_len - block_start))) {
-        if (!is_first) {
-            result += '\n';
-        } else {
-            is_first = false;
-        }
-        std::string_view trimmed_line = line;
-        if (is_indented) {
-            if (line.size() > config.max_width()) return std::nullopt;
-            if (line.size() > indent_str.size() && starts_with(line, indent_str))
-                trimmed_line = std::string_view(line).substr(config.tab_spaces());
-        }
-        result += trimmed_line;
-        is_indented = indent_next_line(static_cast<uint8_t>(kind), line, config);
-    }
+    bool fits;
+    CheckCommentScan(rust_format_unwrap_code_block(
+        sv_make(formatted->snippet.data(), formatted->snippet.size()), indent_text, config.tab_spaces(),
+        config.max_width(), modern, AppendText, &result, &fits));
+    if (!fits) return std::nullopt;
     FormattedSnippet fs;
     fs.snippet = std::move(result);
     fs.non_formatted_ranges = std::move(formatted->non_formatted_ranges);
@@ -245,7 +219,7 @@ Result Format(std::string_view src, const Options& opts) {
     const Config config = MakeConfig(opts);
     const std::string normalized = NormalizeSource(src);
     FormatState state;
-    state.work_budget = 400 * static_cast<uint64_t>(normalized.size()) + 2000000;
+    state.work_budget = rust_format_work_budget(normalized.size());
     std::unique_ptr<rust::ParseResult> pr;
     FileResult fr;
     try {
@@ -279,106 +253,45 @@ Result Format(std::string_view src, const Options& opts) {
 // Edition detection (tools/ts_grammar_diff/rust_check.py's edition()).
 
 namespace {
-std::string ReadFile(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return std::string();
-    std::stringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
+bool ReadConfigFile(const char* path, bool binary, Str* text) {
+    std::ifstream in(path, binary ? std::ios::binary : std::ios::in);
+    if (!in) return false;
+    char buffer[4096];
+    while (in.read(buffer, sizeof(buffer)) || in.gcount() > 0)
+        str_append_n(text, buffer, static_cast<size_t>(in.gcount()));
+    return true;
 }
 
-std::string Dirname(const std::string& p) {
-    size_t s = p.rfind('/');
-    if (s == std::string::npos) return ".";
-    if (s == 0) return "/";
-    return p.substr(0, s);
+bool ConfigPathExists(const char* path) {
+    std::error_code ec;
+    return std::filesystem::exists(path, ec);
 }
 
-int CargoEdition(std::string path) {
-    static const std::regex kEditionKey(R"re((^|\n)\s*edition\s*=\s*"(\d{4})")re");
-    static const std::regex kWorkspaceEdition(
-        R"re((^|\n)\s*edition(\s*\.\s*workspace\s*=\s*true|\s*=\s*\{\s*workspace\s*=\s*true))re");
-    if (path.empty() || path[0] != '/') {
-        std::error_code ec;
-        const std::filesystem::path cwd = std::filesystem::current_path(ec);
-        if (!ec) path = cwd.generic_string() + "/" + path;
-    }
-    bool want_workspace = false;
-    std::string d = Dirname(path);
-    for (;;) {
-        std::string text = ReadFile(d + "/Cargo.toml");
-        if (!text.empty()) {
-            std::smatch m;
-            if (want_workspace) {
-                if (text.find("[workspace") != std::string::npos) {
-                    size_t wp = text.find("[workspace.package]");
-                    if (wp != std::string::npos) {
-                        std::string rest = text.substr(wp + 19);
-                        if (std::regex_search(rest, m, kEditionKey)) return std::stoi(m[2].str());
-                    }
-                }
-            } else if (std::regex_search(text, m, kEditionKey)) {
-                return std::stoi(m[2].str());
-            } else if (std::regex_search(text, kWorkspaceEdition)) {
-                want_workspace = true;
-            } else if (text.find("[package]") != std::string::npos) {
-                return 2015;
-            }
-        }
-        if (d == "/" || d.empty() || d == ".") return 0;
-        d = Dirname(d);
-    }
+std::string AbsolutePath(std::string_view path) {
+    if (!path.empty() && path.front() == '/') return std::string(path);
+    std::error_code ec;
+    const std::filesystem::path cwd = std::filesystem::current_path(ec);
+    if (ec) return std::string(path);
+    return cwd.generic_string() + "/" + std::string(path);
 }
 }  // namespace
 
 int DetectEdition(std::string_view path, std::string_view head) {
-    static const std::regex kHeader(R"re((^|\n)\s*//@\s*(compile-flags:.*--edition[= ]|edition:\s*)(\d{4}))re");
-    std::string h(head.substr(0, 4000));
-    std::smatch m;
-    if (std::regex_search(h, m, kHeader)) return std::stoi(m[3].str());
-    int e = CargoEdition(std::string(path));
-    return e ? e : 2021;
+    std::string absolute = AbsolutePath(path);
+    return rust_format_detect_edition(sv_make(absolute.data(), absolute.size()), sv_make(head.data(), head.size()),
+                                      ReadConfigFile);
 }
 
 Options OptionsFor(std::string_view path_in, std::string_view head, Options o) {
     if (path_in.empty()) return o;
-    o.edition = DetectEdition(path_in, head);
-    std::string path(path_in);
-    if (path[0] != '/') {
-        std::error_code ec;
-        const std::filesystem::path cwd = std::filesystem::current_path(ec);
-        if (!ec) path = cwd.generic_string() + "/" + path;
-    }
-    auto trim = [](std::string t) {
-        const size_t a = t.find_first_not_of(" \t\r");
-        if (a == std::string::npos) return std::string();
-        return t.substr(a, t.find_last_not_of(" \t\r") - a + 1);
-    };
-    std::string d = Dirname(path);
-    for (int guard = 0; guard < 64; guard++) {
-        for (const char* name : {"/rustfmt.toml", "/.rustfmt.toml"}) {
-            std::ifstream in(d + name);
-            if (!in) continue;
-            std::string line;
-            while (std::getline(in, line)) {
-                const size_t hash = line.find('#');
-                if (hash != std::string::npos) line.resize(hash);
-                const size_t eq = line.find('=');
-                if (eq == std::string::npos) continue;
-                const std::string key = trim(line.substr(0, eq));
-                std::string value = trim(line.substr(eq + 1));
-                if (!value.empty() && value.front() == '"') value = value.substr(1, value.find('"', 1) - 1);
-                const int n = std::atoi(value.c_str());
-                if (key == "max_width" && n >= 20 && n <= 1000) o.width = n;
-                if (key == "tab_spaces" && n > 0 && n <= 16) o.indent = n;
-                if (key == "edition" && (n == 2015 || n == 2018 || n == 2021 || n == 2024)) o.edition = n;
-            }
-            return o;
-        }
-        std::error_code ec;
-        if (std::filesystem::exists(d + "/.git", ec) || d == "/" || d == "." || d.empty()) break;
-        d = Dirname(d);
-    }
+    std::string path = AbsolutePath(path_in);
+    StrView view = sv_make(path.data(), path.size());
+    RustFormatConfigValues values{o.width, o.indent,
+        rust_format_detect_edition(view, sv_make(head.data(), head.size()), ReadConfigFile)};
+    rust_format_find_config(view, ReadConfigFile, ConfigPathExists, &values);
+    o.width = values.width;
+    o.indent = values.indent;
+    o.edition = values.edition;
     return o;
 }
 

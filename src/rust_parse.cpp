@@ -12,123 +12,8 @@
 namespace rust {
 namespace detail {
 
-std::string token_type_to_string(TokenType t) {
-    switch (t) {
-    case TokenType::Eq: return "`=`";
-    case TokenType::Lt: return "`<`";
-    case TokenType::Le: return "`<=`";
-    case TokenType::EqEq: return "`==`";
-    case TokenType::Gt: return "`>`";
-    case TokenType::AndAnd: return "`&&`";
-    case TokenType::OrOr: return "`||`";
-    case TokenType::Bang: return "`!`";
-    case TokenType::Tilde: return "`~`";
-    case TokenType::Plus: return "`+`";
-    case TokenType::Minus: return "`-`";
-    case TokenType::Star: return "`*`";
-    case TokenType::And: return "`&`";
-    case TokenType::Or: return "`|`";
-    case TokenType::At: return "`@`";
-    case TokenType::Dot: return "`.`";
-    case TokenType::DotDot: return "`..`";
-    case TokenType::DotDotDot: return "`...`";
-    case TokenType::DotDotEq: return "`..=`";
-    case TokenType::Comma: return "`,`";
-    case TokenType::Semi: return "`;`";
-    case TokenType::Colon: return "`:`";
-    case TokenType::PathSep: return "`::`";
-    case TokenType::RArrow: return "`->`";
-    case TokenType::FatArrow: return "`=>`";
-    case TokenType::Pound: return "`#`";
-    case TokenType::Question: return "`?`";
-    case TokenType::OpenParen: return "`(`";
-    case TokenType::CloseParen: return "`)`";
-    case TokenType::OpenBrace: return "`{`";
-    case TokenType::CloseBrace: return "`}`";
-    case TokenType::OpenBracket: return "`[`";
-    case TokenType::CloseBracket: return "`]`";
-    case TokenType::Eof: return "<eof>";
-    case TokenType::Operator: return "an operator";
-    case TokenType::Ident: return "identifier";
-    case TokenType::Lifetime: return "lifetime";
-    case TokenType::Path: return "path";
-    case TokenType::Type: return "type";
-    case TokenType::Const: return "a const expression";
-    case TokenType::KwAs: return "`as`";
-    case TokenType::KwAsync: return "`async`";
-    case TokenType::KwAuto: return "`auto`";
-    case TokenType::KwAwait: return "`await`";
-    case TokenType::KwBecome: return "`become`";
-    case TokenType::KwBox: return "`box`";
-    case TokenType::KwBreak: return "`break`";
-    case TokenType::KwCatch: return "`catch`";
-    case TokenType::KwConst: return "`const`";
-    case TokenType::KwContinue: return "`continue`";
-    case TokenType::KwContractEnsures: return "`contract_ensures`";
-    case TokenType::KwContractRequires: return "`contract_requires`";
-    case TokenType::KwCrate: return "`crate`";
-    case TokenType::KwDefault: return "`default`";
-    case TokenType::KwDyn: return "`dyn`";
-    case TokenType::KwElse: return "`else`";
-    case TokenType::KwEnum: return "`enum`";
-    case TokenType::KwExtern: return "`extern`";
-    case TokenType::KwFinal: return "`final`";
-    case TokenType::KwFn: return "`fn`";
-    case TokenType::KwFor: return "`for`";
-    case TokenType::KwGen: return "`gen`";
-    case TokenType::KwIf: return "`if`";
-    case TokenType::KwImpl: return "`impl`";
-    case TokenType::KwIn: return "`in`";
-    case TokenType::KwLet: return "`let`";
-    case TokenType::KwLoop: return "`loop`";
-    case TokenType::KwMacro: return "`macro`";
-    case TokenType::KwMacroRules: return "`macro_rules`";
-    case TokenType::KwMatch: return "`match`";
-    case TokenType::KwMod: return "`mod`";
-    case TokenType::KwMove: return "`move`";
-    case TokenType::KwMut: return "`mut`";
-    case TokenType::KwPub: return "`pub`";
-    case TokenType::KwRaw: return "`raw`";
-    case TokenType::KwRef: return "`ref`";
-    case TokenType::KwReturn: return "`return`";
-    case TokenType::KwReuse: return "`reuse`";
-    case TokenType::KwSafe: return "`safe`";
-    case TokenType::KwSelfUpper: return "`Self`";
-    case TokenType::KwStatic: return "`static`";
-    case TokenType::KwStruct: return "`struct`";
-    case TokenType::KwSuper: return "`super`";
-    case TokenType::KwTrait: return "`trait`";
-    case TokenType::KwTry: return "`try`";
-    case TokenType::KwType: return "`type`";
-    case TokenType::KwUnderscore: return "`_`";
-    case TokenType::KwUnsafe: return "`unsafe`";
-    case TokenType::KwUse: return "`use`";
-    case TokenType::KwWhere: return "`where`";
-    case TokenType::KwWhile: return "`while`";
-    case TokenType::KwYield: return "`yield`";
-    case TokenType::SymAttSyntax: return "`att_syntax`";
-    case TokenType::SymBikeshed: return "`bikeshed`";
-    case TokenType::SymClobberAbi: return "`clobber_abi`";
-    case TokenType::SymInlateout: return "`inlateout`";
-    case TokenType::SymInout: return "`inout`";
-    case TokenType::SymIs: return "`is`";
-    case TokenType::SymLabel: return "`label`";
-    case TokenType::SymLateout: return "`lateout`";
-    case TokenType::SymMayUnwind: return "`may_unwind`";
-    case TokenType::SymNomem: return "`nomem`";
-    case TokenType::SymNoreturn: return "`noreturn`";
-    case TokenType::SymNostack: return "`nostack`";
-    case TokenType::SymNull: return "`null`";
-    case TokenType::SymOptions: return "`options`";
-    case TokenType::SymOut: return "`out`";
-    case TokenType::SymPin: return "`pin`";
-    case TokenType::SymPreservesFlags: return "`preserves_flags`";
-    case TokenType::SymPure: return "`pure`";
-    case TokenType::SymReadonly: return "`readonly`";
-    case TokenType::SymSym: return "`sym`";
-    case TokenType::Count_: break;
-    }
-    return "";
+std::string token_type_to_string(TokenType type) {
+    return rust_parse_expected_spelling(static_cast<uint8_t>(type));
 }
 
 // ---------------------------------------------------------------------------
@@ -149,11 +34,11 @@ Parser::Parser(ParseResult& file, uint32_t tok_lo, uint32_t tok_hi, const char* 
       max_depth_(file.options.max_depth ? file.options.max_depth : 256) {
     uint64_t n = tok_hi >= tok_lo ? tok_hi - tok_lo : 0;
     work_budget_ = file.options.work_budget ? file.options.work_budget : 64 * n + 1000000;
-    st_.pos = tok_lo;
+    st_.cursor.pos = tok_lo;
     st_.token.span = Span(0, 0);
     st_.prev_token.span = Span(0, 0);
     bump();
-    st_.num_bump_calls = 0;
+    st_.cursor.bumps = 0;
     // A fresh parser's prev_token is the dummy (`?` at DUMMY_SP).
     st_.prev_token = Token();
     st_.prev_token.kind = Tok::Question;
@@ -175,18 +60,13 @@ Token Parser::next_token_from_vec(uint32_t idx) const {
 }
 
 void Parser::bump() {
-    Token next = next_token_from_vec(st_.pos);
+    Token next = next_token_from_vec(st_.cursor.pos);
     // rustc's Eof comes with DUMMY_SP, which bump() replaces by the span of
     // the token before it ("better diagnostics"): errors at end of input
     // point at the last token.
-    if (next.kind == Tok::Eof && st_.pos > tok_lo_) next.span = st_.token.span;
-    if (st_.pos < tok_hi_) ++st_.pos;
-    ++st_.num_bump_calls;
-    st_.break_last_token = 0;
-    if (++work_ > work_budget_) {
-        work_ = 0;
+    if (next.kind == Tok::Eof && st_.cursor.pos > tok_lo_) next.span = st_.token.span;
+    if (!rust_parse_cursor_advance(&st_.cursor, tok_hi_, &work_, work_budget_))
         throw PErr{"parser work budget exceeded", token.span};
-    }
     st_.prev_token = st_.token;
     st_.token = next;
     st_.token_spacing = next.spacing;
@@ -202,8 +82,8 @@ void Parser::bump_with(const Token& next, Spacing spacing) {
 
 const Token& Parser::look_ahead_tok(size_t dist) const {
     if (dist == 0) return token;
-    size_t idx = st_.pos + dist - 1;
-    if (idx < tok_hi_) return toks_[idx];
+    size_t idx;
+    if (rust_parse_cursor_lookahead(&st_.cursor, tok_hi_, dist, &idx)) return toks_[idx];
     static thread_local Token eof;
     eof = next_token_from_vec(tok_hi_);
     return eof;
@@ -368,52 +248,23 @@ bool Parser::check_inline_const(size_t dist) const {
 }
 
 // TokenKind::break_two_token_op(1)
-static bool break_two_token_op(Tok k, Tok& first, Tok& second) {
-    switch (k) {
-    case Tok::Le: first = Tok::Lt; second = Tok::Eq; return true;
-    case Tok::EqEq: first = Tok::Eq; second = Tok::Eq; return true;
-    case Tok::Ne: first = Tok::Bang; second = Tok::Eq; return true;
-    case Tok::Ge: first = Tok::Gt; second = Tok::Eq; return true;
-    case Tok::AndAnd: first = Tok::And; second = Tok::And; return true;
-    case Tok::OrOr: first = Tok::Or; second = Tok::Or; return true;
-    case Tok::Shl: first = Tok::Lt; second = Tok::Lt; return true;
-    case Tok::Shr: first = Tok::Gt; second = Tok::Gt; return true;
-    case Tok::PlusEq: first = Tok::Plus; second = Tok::Eq; return true;
-    case Tok::MinusEq: first = Tok::Minus; second = Tok::Eq; return true;
-    case Tok::StarEq: first = Tok::Star; second = Tok::Eq; return true;
-    case Tok::SlashEq: first = Tok::Slash; second = Tok::Eq; return true;
-    case Tok::PercentEq: first = Tok::Percent; second = Tok::Eq; return true;
-    case Tok::CaretEq: first = Tok::Caret; second = Tok::Eq; return true;
-    case Tok::AndEq: first = Tok::And; second = Tok::Eq; return true;
-    case Tok::OrEq: first = Tok::Or; second = Tok::Eq; return true;
-    case Tok::ShlEq: first = Tok::Lt; second = Tok::Le; return true;
-    case Tok::ShrEq: first = Tok::Gt; second = Tok::Ge; return true;
-    case Tok::DotDot: first = Tok::Dot; second = Tok::Dot; return true;
-    case Tok::DotDotDot: first = Tok::Dot; second = Tok::DotDot; return true;
-    case Tok::PathSep: first = Tok::Colon; second = Tok::Colon; return true;
-    case Tok::RArrow: first = Tok::Minus; second = Tok::Gt; return true;
-    case Tok::LArrow: first = Tok::Lt; second = Tok::Minus; return true;
-    case Tok::FatArrow: first = Tok::Eq; second = Tok::Gt; return true;
-    default: return false;
-    }
-}
-
 bool Parser::break_and_eat(ExpTok exp) {
     if (token.kind == exp.tok) {
         bump();
         return true;
     }
-    Tok first, second;
-    if (break_two_token_op(token.kind, first, second) && first == exp.tok) {
+    RustLexTokenKind first, second;
+    if (rust_parse_split_token(static_cast<RustLexTokenKind>(token.kind), &first, &second) &&
+        first == static_cast<RustLexTokenKind>(exp.tok)) {
         Span first_span = start_point(token.span);
         Span second_span = token.span.with_lo(first_span.hi);
         Token t1 = token;
-        t1.kind = first;
+        t1.kind = static_cast<Tok>(first);
         t1.span = first_span;
         st_.token = t1;
-        ++st_.break_last_token;
+        ++st_.cursor.splits;
         Token t2 = t1;
-        t2.kind = second;
+        t2.kind = static_cast<Tok>(second);
         t2.span = second_span;
         bump_with(t2, st_.token_spacing);
         return true;
@@ -589,7 +440,7 @@ Span Parser::parse_token_tree() {
         uint32_t close_idx = partner_[open_idx];
         if (close_idx == UINT32_MAX || close_idx >= tok_hi_) close_idx = tok_hi_;
         // Jump to the close delimiter, then past it.
-        st_.pos = close_idx;
+        st_.cursor.pos = close_idx;
         bump();  // token = close delimiter
         bump();  // past it
         return lo.to(prev_token.span);
@@ -742,95 +593,39 @@ std::optional<Span> Parser::missing_semi_from_binop(const char* kind_desc, const
 // Token predicates.
 
 bool Parser::ident_can_begin_expr(const Token& t) const {
-    if (t.raw || !kw_is_reserved(t.kw, edition_) || kw_is_path_segment_keyword(t.kw)) return true;
-    switch (t.kw) {
-    case Kw::Async: case Kw::Do: case Kw::Box: case Kw::Break: case Kw::Const: case Kw::Continue: case Kw::False:
-    case Kw::For: case Kw::Gen: case Kw::If: case Kw::Let: case Kw::Loop: case Kw::Match: case Kw::Move:
-    case Kw::Return: case Kw::True: case Kw::Try: case Kw::Unsafe: case Kw::While: case Kw::Yield: case Kw::Safe:
-    case Kw::Static:
-        return true;
-    default:
-        return false;
-    }
+    return rust_parse_ident_can_begin_expr(static_cast<RustLexKeyword>(t.kw), t.raw, static_cast<RustLexEdition>(edition_));
 }
 
 bool Parser::ident_can_begin_type(const Token& t) const {
-    if (t.raw || !kw_is_reserved(t.kw, edition_) || kw_is_path_segment_keyword(t.kw)) return true;
-    switch (t.kw) {
-    case Kw::Underscore: case Kw::For: case Kw::Impl: case Kw::Fn: case Kw::Unsafe: case Kw::Extern: case Kw::Typeof:
-    case Kw::Dyn:
-        return true;
-    default:
-        return false;
-    }
+    return rust_parse_ident_can_begin_type(static_cast<RustLexKeyword>(t.kw), t.raw, static_cast<RustLexEdition>(edition_));
 }
 
 bool Parser::tok_can_begin_expr(const Token& t) const {
-    switch (t.kind) {
-    case Tok::Ident: return ident_can_begin_expr(t);
-    case Tok::OpenParen: case Tok::OpenBrace: case Tok::OpenBracket: case Tok::Literal: case Tok::Bang:
-    case Tok::Minus: case Tok::Star: case Tok::Or: case Tok::OrOr: case Tok::And: case Tok::AndAnd:
-    case Tok::DotDot: case Tok::DotDotDot: case Tok::DotDotEq: case Tok::Lt: case Tok::Shl: case Tok::PathSep:
-    case Tok::Lifetime: case Tok::Pound:
-        return true;
-    default:
-        return false;
-    }
+    return rust_parse_tok_can_begin_expr(static_cast<RustLexTokenKind>(t.kind), static_cast<RustLexKeyword>(t.kw), t.raw, static_cast<RustLexEdition>(edition_));
 }
 
 bool Parser::tok_can_begin_pattern(const Token& t, bool pat_with_or) const {
-    switch (t.kind) {
-    case Tok::Ident: case Tok::OpenParen: case Tok::OpenBracket: case Tok::And: case Tok::Minus: case Tok::AndAnd:
-    case Tok::Literal: case Tok::DotDot: case Tok::DotDotDot: case Tok::PathSep: case Tok::Lt: case Tok::Shl:
-        return true;
-    case Tok::Or: return pat_with_or;
-    default: return false;
-    }
+    return rust_parse_tok_can_begin_pattern(static_cast<RustLexTokenKind>(t.kind), pat_with_or);
 }
 
 bool Parser::tok_can_begin_type(const Token& t) const {
-    switch (t.kind) {
-    case Tok::Ident: return ident_can_begin_type(t);
-    case Tok::OpenParen: case Tok::OpenBracket: case Tok::Bang: case Tok::Star: case Tok::And: case Tok::AndAnd:
-    case Tok::Question: case Tok::Lifetime: case Tok::Lt: case Tok::Shl: case Tok::PathSep:
-        return true;
-    default:
-        return false;
-    }
+    return rust_parse_tok_can_begin_type(static_cast<RustLexTokenKind>(t.kind), static_cast<RustLexKeyword>(t.kw), t.raw, static_cast<RustLexEdition>(edition_));
 }
 
 bool Parser::tok_can_begin_const_arg(const Token& t) const {
-    switch (t.kind) {
-    case Tok::OpenBrace: case Tok::Literal: case Tok::Minus: return true;
-    case Tok::Ident: return !t.raw && (t.kw == Kw::True || t.kw == Kw::False);
-    default: return false;
-    }
+    return rust_parse_tok_can_begin_const_arg(static_cast<RustLexTokenKind>(t.kind), static_cast<RustLexKeyword>(t.kw), t.raw);
 }
 
 bool Parser::tok_can_begin_item(const Token& t) const {
-    if (t.kind != Tok::Ident) return false;
-    switch (t.kw) {
-    case Kw::Fn: case Kw::Use: case Kw::Struct: case Kw::Enum: case Kw::Pub: case Kw::Trait: case Kw::Extern:
-    case Kw::Impl: case Kw::Unsafe: case Kw::Const: case Kw::Safe: case Kw::Static: case Kw::Union: case Kw::Macro:
-    case Kw::Mod: case Kw::Type:
-        return true;
-    default:
-        return false;
-    }
+    return rust_parse_tok_can_begin_item(static_cast<RustLexTokenKind>(t.kind), static_cast<RustLexKeyword>(t.kw));
 }
 
 bool Parser::tok_can_begin_literal_maybe_minus(const Token& t) const {
-    switch (t.kind) {
-    case Tok::Literal: case Tok::Minus: return true;
-    case Tok::Ident: return !t.raw && (t.kw == Kw::True || t.kw == Kw::False);
-    default: return false;
-    }
+    return rust_parse_tok_can_begin_literal_maybe_minus(static_cast<RustLexTokenKind>(t.kind), static_cast<RustLexKeyword>(t.kw), t.raw);
 }
 
 bool Parser::ident_is_raw_guess(const Ident& id) const {
-    Kw k = kw_lookup(id.name);
-    bool can_be_raw = !id.name.empty() && k != Kw::Underscore && !kw_is_path_segment_keyword(k);
-    return can_be_raw && kw_is_reserved(k, edition_);
+    return rust_parse_ident_is_raw_guess(id.name.data(), id.name.size(), static_cast<RustLexEdition>(edition_));
 }
 
 bool Parser::is_multiline(Span s) const {

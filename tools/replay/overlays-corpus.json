@@ -1,0 +1,802 @@
+{
+ "fixtures": {
+  "notes.txt": "line 1 of the notes\nline 2 of the notes\nline 3 of the notes\nline 4 of the notes\nline 5 of the notes\nline 6 of the notes\nline 7 of the notes\nline 8 of the notes\nline 9 of the notes\nline 10 of the notes\nline 11 of the notes\nline 12 of the notes\nline 13 of the notes\nline 14 of the notes\nline 15 of the notes\nline 16 of the notes\nline 17 of the notes\nline 18 of the notes\nline 19 of the notes\nline 20 of the notes\nline 21 of the notes\nline 22 of the notes\nline 23 of the notes\nline 24 of the notes\nline 25 of the notes\nline 26 of the notes\nline 27 of the notes\nline 28 of the notes\nline 29 of the notes\n"
+ },
+ "steps": [
+  {
+   "checkpoint": "start",
+   "settle_ms": 1200
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 500,
+   "params": {
+    "cmd": "lua mep.ui_input(\"Name of the thing\", \"default text\", function(t) print(\"got \" .. tostring(t)) end)"
+   }
+  },
+  {
+   "checkpoint": "prompt",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Left"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Left"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Left"
+   }
+  },
+  {
+   "checkpoint": "prompt-caret",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "xy"
+   }
+  },
+  {
+   "checkpoint": "prompt-typed",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Home"
+   }
+  },
+  {
+   "checkpoint": "prompt-home",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "checkpoint": "prompt-done",
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 500,
+   "params": {
+    "cmd": "lua mep.ui_input(\"R\u00e9sum\u00e9\", \"na\u00efve \u00fcn\u00efcode\", function() end)"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Left"
+   }
+  },
+  {
+   "checkpoint": "prompt-utf8",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 500,
+   "params": {
+    "cmd": "lua mep.ui_input(\"API key\", \"secret-value\", function() end, {masked = true})"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Left"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Left"
+   }
+  },
+  {
+   "checkpoint": "prompt-masked",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 500,
+   "params": {
+    "cmd": "lua mep.ui_input(string.rep(\"terminals here: alpha beta gamma \", 6), \"\", function() end)"
+   }
+  },
+  {
+   "checkpoint": "prompt-long-title",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 500,
+   "params": {
+    "cmd": "lua mep.ui_input(\"\", \"no title\", function() end)"
+   }
+  },
+  {
+   "checkpoint": "prompt-no-title",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 500,
+   "params": {
+    "cmd": "lua mep.ui_confirm(\"Delete everything in the scratch directory?\", false, function(y) print(\"confirm \" .. tostring(y)) end)"
+   }
+  },
+  {
+   "checkpoint": "confirm-no",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "checkpoint": "confirm-answered",
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 500,
+   "params": {
+    "cmd": "lua mep.ui_confirm(string.rep(\"A very long confirmation message \", 8), true, function() end)"
+   }
+  },
+  {
+   "checkpoint": "confirm-yes-long",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 500,
+   "params": {
+    "cmd": "lua mep.ui_confirm(\"ok?\", true, function() end)"
+   }
+  },
+  {
+   "checkpoint": "confirm-short",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 500,
+   "params": {
+    "cmd": "lua mep.ui_select({\"one\", \"two\\nsecond row of two\\nthird row of two\", \"three\", \"item 4\", \"item 5\", \"item 6\", \"item 7\", \"item 8\", \"item 9\", \"item 10\", \"item 11\", \"item 12\", \"item 13\", \"item 14\", \"item 15\", \"item 16\", \"item 17\", \"item 18\", \"item 19\", \"item 20\", \"item 21\", \"item 22\", \"item 23\", \"item 24\", \"item 25\", \"item 26\", \"item 27\", \"item 28\", \"item 29\", \"item 30\", \"item 31\", \"item 32\", \"item 33\", \"item 34\", \"item 35\", \"item 36\", \"item 37\", \"item 38\", \"item 39\", \"last\\nwrapped\"}, \"Pick one\", function(i) print(\"picked \" .. tostring(i)) end)"
+   }
+  },
+  {
+   "checkpoint": "select",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "checkpoint": "select-multirow",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 120,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 120,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 120,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 120,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 120,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 120,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 120,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 120,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 120,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 120,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 120,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 120,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 120,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 120,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "checkpoint": "select-scrolled",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 80,
+   "params": {
+    "key": "j"
+   }
+  },
+  {
+   "checkpoint": "select-end",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "k"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "checkpoint": "select-done",
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 500,
+   "params": {
+    "cmd": "lua mep.ui_select({\"a\", \"b\", \"c\"}, \"\", function() end)"
+   }
+  },
+  {
+   "checkpoint": "select-no-title",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "k"
+   }
+  },
+  {
+   "checkpoint": "select-k",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 500,
+   "params": {
+    "cmd": "lua mep.ui_select({}, \"Empty list\", function() end)"
+   }
+  },
+  {
+   "checkpoint": "select-empty",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 1200,
+   "params": {
+    "text": " "
+   }
+  },
+  {
+   "checkpoint": "whichkey",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 800,
+   "params": {
+    "text": "m"
+   }
+  },
+  {
+   "checkpoint": "whichkey-m",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "file.open",
+   "settle_ms": 1000,
+   "params": {
+    "path": "notes.txt"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 1000,
+   "params": {
+    "text": "z"
+   }
+  },
+  {
+   "checkpoint": "foldprefix",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "vj"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 1000,
+   "params": {
+    "text": "z"
+   }
+  },
+  {
+   "checkpoint": "foldprefix-visual",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 600,
+   "params": {
+    "cmd": "Menu"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 500,
+   "params": {
+    "x": 480,
+    "y": 22,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "help-menu",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 600,
+   "params": {
+    "x": 530,
+    "y": 66,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "keybindings",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 500,
+   "params": {
+    "x": 480,
+    "y": 22,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 600,
+   "params": {
+    "x": 510,
+    "y": 106,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "about",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 500,
+   "params": {
+    "x": 500,
+    "y": 300,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "about-closed",
+   "settle_ms": 300
+  }
+ ]
+}

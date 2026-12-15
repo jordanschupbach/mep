@@ -47,6 +47,18 @@ are unaffected (nothing to interleave with on a connection used for
 exactly one request/response); this only matters for a script that
 opens one persistent connection and fires many requests over it.
 
+The raw `state.dump` RPC accepts an optional `areas` array. It adds an
+`areas` object keyed by the requested names. Available names are `mode`,
+`cursor`, `registers`, `marks`, `search`, `picker`, `completion`, and
+`folds`, plus `terminal`, `pdf`, `html`, `office`, `sheet`,
+`presentation`, `notebook`, `image`, `image_editor`, `model`, `sketch`,
+`cad`, and `viewer`. Session areas return arrays ordered by
+buffer ID, or pane ID for PDF views. For example,
+`{"areas":["cursor","folds"]}` requests the active pane's cursor and
+fold ranges for every buffer. An omitted parameter
+preserves the legacy response shape. Unknown names and malformed arrays
+return JSON-RPC error `-32602`.
+
 ## Ground rules
 
 - **Orient first**: `mep_session_info` (pid, cwd, active project/

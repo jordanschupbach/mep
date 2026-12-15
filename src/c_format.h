@@ -14,9 +14,12 @@
 // that run past the limit reflowed and long strings split.
 //
 // It gets there the way clang-format does, because it is a port of
-// clang-format's own pipeline, restricted to C (see c_format_internal.h):
+// clang-format's own pipeline, restricted to C:
 // the same parser into unwrapped lines, the same token annotation, the same
 // penalty-based search for line breaks, the same whitespace pass.
+//
+// clang-format is part of LLVM, licensed under the Apache License v2.0
+// with LLVM Exceptions (https://llvm.org/LICENSE.txt).
 //
 // Differences from clang-format, by design:
 //   - #include lines are never reordered (clang-format's LLVM style sorts
@@ -29,24 +32,51 @@
 // order), and no token may move into or out of a preprocessor directive.
 // When the check fails, `ok` is false and the input is returned unchanged.
 
-#include <cstddef>
+#include "base/str.h"
+
+#ifdef __cplusplus
+#define CFMT_DEFAULT(value) = value
+extern "C" {
+#else
+#define CFMT_DEFAULT(value)
+#endif
+
+typedef struct CFmtOptions {
+    unsigned column_limit CFMT_DEFAULT(80);
+    unsigned indent_width CFMT_DEFAULT(2);
+    unsigned continuation_indent_width CFMT_DEFAULT(4);
+    bool use_tabs CFMT_DEFAULT(false);
+    unsigned tab_width CFMT_DEFAULT(8);
+    bool indent_case_labels CFMT_DEFAULT(false);
+    bool verify CFMT_DEFAULT(true);
+    // Limit token count times the number of branch combinations, or zero for no limit.
+    size_t max_work CFMT_DEFAULT(60000000);
+} CFmtOptions;
+
+#undef CFMT_DEFAULT
+
+typedef struct CFmtResult {
+    bool ok;
+    Str text;
+    Str error;
+    int error_line;
+} CFmtResult;
+
+void cfmt_options_default(CFmtOptions *options);
+// False signals an out-of-range token. Otherwise result owns its strings,
+// including the original source when formatting is declined.
+bool cfmt_format(StrView source, const CFmtOptions *options, CFmtResult *result);
+void cfmt_result_free(CFmtResult *result);
+
+#ifdef __cplusplus
+}
+
 #include <string>
 #include <string_view>
 
 namespace cfmt {
 
-struct Options {
-    unsigned column_limit = 80;   // ColumnLimit
-    unsigned indent_width = 2;    // IndentWidth
-    unsigned continuation_indent_width = 4;
-    bool use_tabs = false;        // UseTab: ForIndentation when true
-    unsigned tab_width = 8;
-    bool indent_case_labels = false;
-    bool verify = true;           // proof-read the result (leave on)
-    // Refuse a file whose tokens times #if branch combinations (each of
-    // which is a pass over the whole file) exceed this; 0 for no limit.
-    size_t max_work = 60'000'000;
-};
+using Options = CFmtOptions;
 
 struct Result {
     bool ok = false;
@@ -59,3 +89,4 @@ struct Result {
 Result Format(std::string_view src, const Options &opts = Options());
 
 }  // namespace cfmt
+#endif

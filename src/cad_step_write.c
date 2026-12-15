@@ -612,7 +612,7 @@ static bool run(Writer *w, const CadEntityId *bodies, size_t body_count, Str *ou
             array_push(&voids, emit(w, "ORIENTED_CLOSED_SHELL", &args));
         }
         if (!ok) break;
-        const char *name = body->name != NULL && body->name[0] != '\0' ? body->name : "body";
+        const char *name = str_cstr(&body->name)[0] != '\0' ? str_cstr(&body->name) : "body";
         str_clear(&args);
         append_quote(&args, sv_from_cstr(name));
         str_appendf(&args, ",#%d", outer);

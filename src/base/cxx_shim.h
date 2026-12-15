@@ -42,6 +42,13 @@ inline std::vector<StrView> views(const std::vector<std::string> &v) {
     return out;
 }
 
+inline std::vector<StrView> views(const StrList &lines) {
+    std::vector<StrView> out;
+    out.reserve(lines.len);
+    for (size_t i = 0; i < lines.len; ++i) out.push_back(str_view(&lines.items[i]));
+    return out;
+}
+
 inline std::vector<std::string> to_std(const StrList &l) {
     std::vector<std::string> out;
     out.reserve(l.len);
@@ -55,6 +62,19 @@ inline StrList to_strlist(const std::vector<std::string> &v) {
     for (const std::string &s : v) strlist_push(&l, sv(s));
     return l;
 }
+
+class OwnedStrList {
+public:
+    explicit OwnedStrList(StrList lines) : lines_(lines) {}
+    ~OwnedStrList() { strlist_free(&lines_); }
+    OwnedStrList(const OwnedStrList &) = delete;
+    OwnedStrList &operator=(const OwnedStrList &) = delete;
+    StrList &get() { return lines_; }
+    const StrList &get() const { return lines_; }
+
+private:
+    StrList lines_;
+};
 
 /** @brief A Str that frees itself: for C++ code holding a C API's result. */
 class OwnedStr {

@@ -34,6 +34,19 @@
 // this exact same interface deliberately, so swapping backends again
 // later would again only touch this one file.
 
+#include "base/thread.h"
+
+#ifdef __cplusplus
+// PdfAnnotOverlay and PdfDescribedRegion are shared with C++ as one struct
+// each (C_MIGRATION_PLAN.md, pattern 2): C++ sees their fields as mep_cxx::
+// field wrappers and the structs as PdfAnnotDraw and PdfDescribedBox, with
+// value semantics over their C init/copy/free.
+#include "base/cxx_fields.h"
+#define MEP_PDF_DOC_FIELD(cxx, c) cxx
+#else
+#define MEP_PDF_DOC_FIELD(cxx, c) c
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -87,17 +100,30 @@ typedef struct PdfQuadList {
     size_t len, cap;
 } PdfQuadList;
 
+#ifdef __cplusplus
+#define MEP_PDF_DOC_VALUE_MEMBERS(T) \
+    T();                             \
+    T(const T &o);                   \
+    T(T &&o) noexcept;               \
+    T &operator=(const T &o);        \
+    T &operator=(T &&o) noexcept;    \
+    ~T();
+#endif
+
 // (PdfAnnotDraw in C++.)
 typedef struct PdfAnnotOverlay {
     int kind;                        // 0 = highlight, 1 = note
-    PdfAnnotRectList rects;          // highlight: one device-px rect per quad; note: one icon rect
+    MEP_PDF_DOC_FIELD(mep_cxx::ListField<PdfAnnotRect>, PdfAnnotRectList) rects;  // highlight: one device-px rect per quad; note: one icon rect
     float bx0, by0, bx1, by1;        // overall device-px bbox (the click/hover hit region)
     float r, g, b, a;                // colour + opacity
-    Str contents;                    // note body / highlight comment (UTF-8)
+    MEP_PDF_DOC_FIELD(mep_cxx::StrField, Str) contents;  // note body / highlight comment (UTF-8)
     bool from_file;                  // false for a not-yet-saved annotation created this session
     int pending_index;               // index into the `pending` list passed to pdf_file_annot_draw_for_page (from_file==false), else -1
     int src_obj, src_gen;            // originating file object (from_file==true), for edit/delete; 0 for session annots
     int page;                        // 0-based page this annotation is on (for edit/delete routing)
+#ifdef __cplusplus
+    MEP_PDF_DOC_VALUE_MEMBERS(PdfAnnotOverlay)
+#endif
 } PdfAnnotOverlay;
 
 typedef struct PdfAnnotOverlayList {
@@ -105,6 +131,11 @@ typedef struct PdfAnnotOverlayList {
     size_t len, cap;
 } PdfAnnotOverlayList;
 
+/** @brief The defaults: a yellow 0.4-alpha highlight from the file, pending_index -1. */
+void pdf_annot_overlay_init(PdfAnnotOverlay *o);
+void pdf_annot_overlay_free(PdfAnnotOverlay *o);
+/** @brief A deep copy of `src` into `dst` (initialised here). */
+void pdf_annot_overlay_copy(PdfAnnotOverlay *dst, const PdfAnnotOverlay *src);
 void pdf_annot_overlay_list_free(PdfAnnotOverlayList *list);
 
 // Something on a page that a tagged PDF describes in words -- a figure and
@@ -114,8 +145,11 @@ void pdf_annot_overlay_list_free(PdfAnnotOverlayList *list);
 // (PdfDescribedBox in C++.)
 typedef struct PdfDescribedRegion {
     float x0, y0, x1, y1;
-    Str kind;  // "Figure", "Formula", "Table"
-    Str text;  // its /Alt (a table's /Summary); never empty
+    MEP_PDF_DOC_FIELD(mep_cxx::StrField, Str) kind;  // "Figure", "Formula", "Table"
+    MEP_PDF_DOC_FIELD(mep_cxx::StrField, Str) text;  // its /Alt (a table's /Summary); never empty
+#ifdef __cplusplus
+    MEP_PDF_DOC_VALUE_MEMBERS(PdfDescribedRegion)
+#endif
 } PdfDescribedRegion;
 
 typedef struct PdfDescribedRegionList {
@@ -123,6 +157,10 @@ typedef struct PdfDescribedRegionList {
     size_t len, cap;
 } PdfDescribedRegionList;
 
+void pdf_described_region_init(PdfDescribedRegion *r);
+void pdf_described_region_free(PdfDescribedRegion *r);
+/** @brief A deep copy of `src` into `dst` (initialised here). */
+void pdf_described_region_copy(PdfDescribedRegion *dst, const PdfDescribedRegion *src);
 void pdf_described_region_list_free(PdfDescribedRegionList *list);
 
 // A loaded PDF (PdfDoc in C++). Every list-returning function below
@@ -317,6 +355,36 @@ void pdf_file_bytes_with_annot_changes(PdfFile *f, const PdfMarkupAnnot *adds, s
 // Case-insensitive ".pdf" extension check, mirrors IsImagePath.
 bool pdf_is_pdf_path(StrView path);
 
+// --- a document shared by reference (PdfDoc in C++) ---
+//
+// A loaded PdfFile with its last load error, counted so the editor's panes
+// and a worker thread rendering one of its pages can each hold it: what a
+// std::shared_ptr<PdfDoc> was. The count is atomic (a render worker drops
+// its reference on its own thread). C++'s PdfDoc is this struct with
+// methods, also usable by value (pdf_doc_init/pdf_doc_free); `a11y` is its
+// cached accessibility tree, released through `a11y_free`.
+typedef struct PdfDocCore {
+    PdfFile *file;
+    MEP_PDF_DOC_FIELD(mep_cxx::StrField, Str) error;
+    AtomicInt refs;
+    void *a11y;
+    void (*a11y_free)(void *a11y);
+} PdfDocCore;
+
+void pdf_doc_init(PdfDocCore *doc);
+void pdf_doc_free(PdfDocCore *doc);
+/** @brief A new empty document holding one reference. */
+PdfDocCore *pdf_doc_new(void);
+/** @brief Adds a reference (any thread); returns `doc`. */
+PdfDocCore *pdf_doc_ref(PdfDocCore *doc);
+/** @brief Drops a reference (any thread), freeing the document with the last one. NULL is a no-op. */
+void pdf_doc_unref(PdfDocCore *doc);
+/** @brief pdf_file_load_from_memory, keeping the error and dropping the cached accessibility tree on success. */
+bool pdf_doc_load(PdfDocCore *doc, const unsigned char *bytes, size_t len);
+/** @brief pdf_file_bytes_with_annot_changes, keeping the error (*out empty on failure). */
+void pdf_doc_bytes_with_annot_changes(PdfDocCore *doc, const PdfMarkupAnnot *adds, size_t nadds, const PdfMarkupAnnot *edits,
+                                      size_t nedits, const PdfAnnotDelete *deletes, size_t ndeletes, time_t now, Str *out);
+
 #ifdef __cplusplus
 }
 
@@ -356,11 +424,7 @@ struct PdfOutlineItem {
 // exists to search-then-convert like text matches do), so PageLinks
 // below does both steps in one call. See pdf_links.h for exactly which
 // action shapes resolve to `target_page` vs. `uri` vs. neither.
-struct PdfLinkAnnot {
-    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-    int target_page = -1;  // 0-based, or -1 if this isn't an internal GoTo (see `uri`)
-    std::string uri;       // non-empty for a URI action; empty otherwise
-};
+using PdfLinkAnnot = PdfPageLink;
 
 // One visual line of a page's text, as a keyboard caret meets it:
 // indices into PageGlyphs' result, left to right, with the rows
@@ -371,34 +435,23 @@ struct PdfTextRow {
     std::vector<int> glyphs;
     bool display_math = false;
 };
-struct PdfAnnotDraw {
-    int kind = 0;                        // 0 = highlight, 1 = note
-    std::vector<PdfAnnotRect> rects;     // highlight: one device-px rect per quad; note: one icon rect
-    float bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;  // overall device-px bbox (the click/hover hit region)
-    float r = 1, g = 1, b = 0, a = 0.4f; // colour + opacity
-    std::string contents;                // note body / highlight comment (UTF-8)
-    bool from_file = true;               // false for a not-yet-saved annotation created this session
-    int pending_index = -1;              // index into the `pending` list passed to AnnotDrawForPage (from_file==false), else -1
-    int src_obj = 0, src_gen = 0;        // originating file object (from_file==true), for edit/delete; 0 for session annots
-    int page = 0;                        // 0-based page this annotation is on (for edit/delete routing)
-};
+using PdfAnnotDraw = PdfAnnotOverlay;
 
-struct PdfDescribedBox {
-    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-    std::string kind;  // "Figure", "Formula", "Table"
-    std::string text;  // its /Alt (a table's /Summary); never empty
-};
+using PdfDescribedBox = PdfDescribedRegion;
 
-class PdfDoc {
+// The C struct with methods: no members of its own, so a PdfDocCore the
+// editor's C code shares by reference (pdf_doc_new) is viewed as a PdfDoc
+// through a pointer cast (mep_cxx::PdfDocRef below).
+class PdfDoc : public PdfDocCore {
 public:
     /**
      * @brief Constructs an empty, unloaded PdfDoc.
      */
-    PdfDoc() : c_(pdf_file_new()) {}
+    PdfDoc() { pdf_doc_init(this); }
     /**
      * @brief Releases the underlying PDF document (and any backend resources it owns), if one was loaded.
      */
-    ~PdfDoc() { pdf_file_free(c_); }
+    ~PdfDoc() { pdf_doc_free(this); }
     /**
      * @brief Deleted: PdfDoc owns non-copyable backend document state, so copying is disallowed.
      */
@@ -410,19 +463,18 @@ public:
     /**
      * @brief Move-constructs from another PdfDoc, transferring ownership of its backend state.
      */
-    PdfDoc(PdfDoc &&o) noexcept : c_(o.c_), error_(std::move(o.error_)), a11y_(std::move(o.a11y_)) {
-        o.c_ = pdf_file_new();
+    PdfDoc(PdfDoc &&o) noexcept {
+        pdf_doc_init(this);
+        Swap(o);
     }
     /**
      * @brief Move-assigns from another PdfDoc, transferring ownership of its backend state.
      */
     PdfDoc &operator=(PdfDoc &&o) noexcept {
         if (this != &o) {
-            pdf_file_free(c_);
-            c_ = o.c_;
-            o.c_ = pdf_file_new();
-            error_ = std::move(o.error_);
-            a11y_ = std::move(o.a11y_);
+            pdf_doc_free(this);
+            pdf_doc_init(this);
+            Swap(o);
         }
         return *this;
     }
@@ -433,30 +485,25 @@ public:
      * @param len Length of the buffer pointed to by bytes, in bytes.
      * @return true on success; false (with Error() set) if the file has no readable xref/trailer/page tree.
      */
-    bool LoadFromMemory(const unsigned char *bytes, size_t len) {
-        const bool ok = pdf_file_load_from_memory(c_, bytes, len);
-        if (ok) a11y_.reset();
-        error_ = mepc::to_std(pdf_file_error(c_));
-        return ok;
-    }
+    bool LoadFromMemory(const unsigned char *bytes, size_t len) { return pdf_doc_load(this, bytes, len); }
 
     /**
      * @brief Returns the number of pages in the loaded document.
      * @return Page count, or 0 if no document is loaded.
      */
-    int PageCount() const { return pdf_file_page_count(c_); }
+    int PageCount() const { return pdf_file_page_count(file); }
     /**
      * @brief Returns a page's width in PDF points, after accounting for the page's /Rotate.
      * @param page_index Zero-based page index.
      * @return Width in points (1pt = 1/72in), or 0 if no document is loaded or the page can't be opened.
      */
-    double PageWidthPt(int page_index) const { return pdf_file_page_width_pt(c_, page_index); }
+    double PageWidthPt(int page_index) const { return pdf_file_page_width_pt(file, page_index); }
     /**
      * @brief Returns a page's height in PDF points, after accounting for the page's /Rotate.
      * @param page_index Zero-based page index.
      * @return Height in points (1pt = 1/72in), or 0 if no document is loaded or the page can't be opened.
      */
-    double PageHeightPt(int page_index) const { return pdf_file_page_height_pt(c_, page_index); }
+    double PageHeightPt(int page_index) const { return pdf_file_page_height_pt(file, page_index); }
 
     /**
      * @brief Rasterizes one page of the loaded document into an RGBA8 pixel buffer.
@@ -474,11 +521,11 @@ public:
     bool RenderPage(int page_index, float px_per_pt, std::vector<unsigned char> &out_rgba, int &out_w, int &out_h,
                     std::string *out_warning = nullptr) {
         int w = 0, h = 0;
-        if (!pdf_file_render_size(c_, page_index, px_per_pt, &w, &h)) return false;
+        if (!pdf_file_render_size(file, page_index, px_per_pt, &w, &h)) return false;
         std::vector<unsigned char> rgba(static_cast<size_t>(w) * static_cast<size_t>(h) * 4, 255);
         PdfCanvas canvas = {w, h, rgba.data()};
         Str warning = STR_INIT;
-        const bool ok = pdf_file_render_page_into(c_, page_index, px_per_pt, &canvas, out_warning ? &warning : nullptr);
+        const bool ok = pdf_file_render_page_into(file, page_index, px_per_pt, &canvas, out_warning ? &warning : nullptr);
         if (out_warning && warning.len) *out_warning = mepc::to_std(warning);
         str_free(&warning);
         if (!ok) return false;
@@ -496,7 +543,7 @@ public:
      */
     std::vector<PdfTextMatch> Search(const std::string &query, size_t context_limit = 0) const {
         PdfTextHitList l = {nullptr, 0, 0};
-        pdf_file_search(c_, mepc::sv(query), context_limit, &l);
+        pdf_file_search(file, mepc::sv(query), context_limit, &l);
         return pdftext::shim_detail::TakeHits(l);
     }
 
@@ -507,16 +554,10 @@ public:
      * @param matches Search results (as returned by Search) to filter down to page_index and convert.
      * @return Highlight rects in device-pixel space for page_index, each tagged with its index into matches.
      */
-    std::vector<PdfHighlightRect> MatchRectsForPage(int page_index, float px_per_pt,
-                                                    const std::vector<PdfTextMatch> &matches) const {
-        std::vector<PdfTextHit> hits(matches.size());
-        for (size_t i = 0; i < matches.size(); ++i) {
-            hits[i].page = matches[i].page;
-            hits[i].rects.items = const_cast<PdfTextRect *>(matches[i].rects_pt.data());
-            hits[i].rects.len = matches[i].rects_pt.size();
-        }
+    template <class Matches>
+    std::vector<PdfHighlightRect> MatchRectsForPage(int page_index, float px_per_pt, const Matches &matches) const {
         PdfTextHighlightList l = {nullptr, 0, 0};
-        pdf_file_match_rects_for_page(c_, page_index, px_per_pt, hits.data(), hits.size(), &l);
+        pdf_file_match_rects_for_page(file, page_index, px_per_pt, matches.data(), matches.size(), &l);
         std::vector<PdfHighlightRect> out(l.items, l.items + l.len);
         std::free(l.items);
         return out;
@@ -528,30 +569,11 @@ public:
      */
     std::vector<PdfOutlineItem> Outline() const {
         PdfOutlineList l = {nullptr, 0, 0};
-        pdf_file_outline(c_, &l);
+        pdf_file_outline(file, &l);
         std::vector<PdfOutlineItem> out;
         out.reserve(l.len);
         for (size_t i = 0; i < l.len; ++i) out.push_back({mepc::to_std(l.items[i].title), l.items[i].page, l.items[i].depth});
         pdf_outline_list_free(&l);
-        return out;
-    }
-
-    /**
-     * @brief Returns every Link annotation on one page, converted to device pixels for a given render scale.
-     * @param page_index Zero-based page index to read links from.
-     * @param px_per_pt Scale factor from PDF points to device pixels, matching RenderPage's convention.
-     * @return Link rects/targets on page_index; empty if it has none or the document isn't loaded.
-     */
-    std::vector<PdfLinkAnnot> PageLinks(int page_index, float px_per_pt) const {
-        PdfPageLinkList l = {nullptr, 0, 0};
-        pdf_file_page_links(c_, page_index, px_per_pt, &l);
-        std::vector<PdfLinkAnnot> out;
-        out.reserve(l.len);
-        for (size_t i = 0; i < l.len; ++i) {
-            const PdfPageLink &k = l.items[i];
-            out.push_back({k.x0, k.y0, k.x1, k.y1, k.target_page, mepc::to_std(k.uri)});
-        }
-        pdf_page_link_list_free(&l);
         return out;
     }
 
@@ -562,48 +584,11 @@ public:
      */
     std::vector<pdfannots::PdfAnnot> PageAnnots(int page_index) const {
         PdfMarkupAnnotList l = {nullptr, 0, 0};
-        pdf_file_page_annots(c_, page_index, &l);
+        pdf_file_page_annots(file, page_index, &l);
         std::vector<pdfannots::PdfAnnot> out;
         out.reserve(l.len);
         for (size_t i = 0; i < l.len; ++i) out.push_back(pdfannots::FromC(l.items[i]));
         pdf_markup_annot_list_free(&l);
-        return out;
-    }
-
-    /**
-     * @brief Returns device-pixel draw data for a page's markup annotations (file + pending), for a given render scale.
-     * @param page_index Zero-based page index.
-     * @param px_per_pt Scale factor from PDF points to device pixels, matching RenderPage's convention.
-     * @param pending Session-created annotations (point space) not yet saved; those on this page are included.
-     * @param edits Unsaved edits to file annotations (matched by src_obj) -- their new contents/colour is applied live.
-     * @param deletes File annotations scheduled for deletion (by page + object number) -- excluded from the result.
-     * @return Drawable annotation overlays in device pixels.
-     */
-    std::vector<PdfAnnotDraw> AnnotDrawForPage(int page_index, float px_per_pt,
-                                               const std::vector<pdfannots::PdfAnnot> &pending,
-                                               const std::vector<pdfannots::PdfAnnot> &edits,
-                                               const std::vector<pdfwrite::AnnotDelete> &deletes) const {
-        pdfannots::CAnnotList p(pending), e(edits);
-        PdfAnnotOverlayList l = {nullptr, 0, 0};
-        pdf_file_annot_draw_for_page(c_, page_index, px_per_pt, p.items(), p.len(), e.items(), e.len(), deletes.data(),
-                                     deletes.size(), &l);
-        std::vector<PdfAnnotDraw> out;
-        out.reserve(l.len);
-        for (size_t i = 0; i < l.len; ++i) {
-            const PdfAnnotOverlay &o = l.items[i];
-            PdfAnnotDraw d;
-            d.kind = o.kind;
-            d.rects.assign(o.rects.items, o.rects.items + o.rects.len);
-            d.bx0 = o.bx0, d.by0 = o.by0, d.bx1 = o.bx1, d.by1 = o.by1;
-            d.r = o.r, d.g = o.g, d.b = o.b, d.a = o.a;
-            d.contents = mepc::to_std(o.contents);
-            d.from_file = o.from_file;
-            d.pending_index = o.pending_index;
-            d.src_obj = o.src_obj, d.src_gen = o.src_gen;
-            d.page = o.page;
-            out.push_back(std::move(d));
-        }
-        pdf_annot_overlay_list_free(&l);
         return out;
     }
 
@@ -612,33 +597,21 @@ public:
     /**
      * @brief Reports whether the document is a tagged PDF (has a structure tree with content).
      */
-    bool IsTagged() const { return pdf_file_is_tagged(c_); }
+    bool IsTagged() const { return pdf_file_is_tagged(file); }
 
     /**
      * @brief Returns the document as its accessibility tree, built on first use and cached.
      */
     const a11y::Document &Accessibility() const {
         static const a11y::Document kNone;
-        const A11yDocument *d = pdf_file_accessibility(c_);
+        const A11yDocument *d = pdf_file_accessibility(file);
         if (!d) return kNone;
-        if (!a11y_) a11y_ = std::make_unique<a11y::Document>(a11y::shim_detail::FromC(*d));
-        return *a11y_;
-    }
-
-    /**
-     * @brief Returns the described figures/formulas/tables on one page, in device pixels.
-     */
-    std::vector<PdfDescribedBox> DescribedBoxes(int page_index, float px_per_pt) const {
-        PdfDescribedRegionList l = {nullptr, 0, 0};
-        pdf_file_described_boxes(c_, page_index, px_per_pt, &l);
-        std::vector<PdfDescribedBox> out;
-        out.reserve(l.len);
-        for (size_t i = 0; i < l.len; ++i) {
-            const PdfDescribedRegion &r = l.items[i];
-            out.push_back({r.x0, r.y0, r.x1, r.y1, mepc::to_std(r.kind), mepc::to_std(r.text)});
+        PdfDocCore *self = const_cast<PdfDoc *>(this);
+        if (!self->a11y) {
+            self->a11y = new a11y::Document(a11y::shim_detail::FromC(*d));
+            self->a11y_free = [](void *p) { delete static_cast<a11y::Document *>(p); };
         }
-        pdf_described_region_list_free(&l);
-        return out;
+        return *static_cast<const a11y::Document *>(self->a11y);
     }
 
     // --- text selection (click-drag highlighting) ---
@@ -647,7 +620,7 @@ public:
      * @brief Maps a device-pixel position on a page back to the page's point space.
      */
     bool DevicePxToPoint(int page_index, float px_per_pt, double dx, double dy, double *out_px, double *out_py) const {
-        return pdf_file_device_px_to_point(c_, page_index, px_per_pt, dx, dy, out_px, out_py);
+        return pdf_file_device_px_to_point(file, page_index, px_per_pt, dx, dy, out_px, out_py);
     }
 
     /**
@@ -656,7 +629,7 @@ public:
     std::vector<pdfannots::Quad> SelectionQuads(int page_index, float px_per_pt, double dax, double day, double dbx,
                                                 double dby) const {
         PdfQuadList l = {nullptr, 0, 0};
-        pdf_file_selection_quads(c_, page_index, px_per_pt, dax, day, dbx, dby, &l);
+        pdf_file_selection_quads(file, page_index, px_per_pt, dax, day, dbx, dby, &l);
         return TakeQuads(l);
     }
 
@@ -665,7 +638,7 @@ public:
      */
     std::vector<PdfGlyphBox> PageGlyphs(int page_index) const {
         PdfGlyphBoxList l = {nullptr, 0, 0};
-        pdf_file_page_glyphs(c_, page_index, &l);
+        pdf_file_page_glyphs(file, page_index, &l);
         std::vector<PdfGlyphBox> out(l.items, l.items + l.len);
         std::free(l.items);
         return out;
@@ -677,7 +650,7 @@ public:
     std::vector<PdfTextRow> PageTextRows(int page_index) const {
         PdfGlyphRowList l = {nullptr, 0, 0};
         std::vector<PdfTextRow> out;
-        if (!pdf_file_page_text_rows(c_, page_index, &l)) return out;
+        if (!pdf_file_page_text_rows(file, page_index, &l)) return out;
         out.reserve(l.len);
         for (size_t i = 0; i < l.len; ++i) {
             PdfTextRow row;
@@ -696,7 +669,7 @@ public:
      */
     std::string TextForGlyphs(int page_index, const std::vector<int> &glyph_indices) const {
         Str s = STR_INIT;
-        pdf_file_text_for_glyphs(c_, page_index, glyph_indices.data(), glyph_indices.size(), &s);
+        pdf_file_text_for_glyphs(file, page_index, glyph_indices.data(), glyph_indices.size(), &s);
         return mepc::take_std(s);
     }
 
@@ -705,7 +678,7 @@ public:
      */
     std::string SelectionText(int page_index, float px_per_pt, double dax, double day, double dbx, double dby) const {
         Str s = STR_INIT;
-        pdf_file_selection_text(c_, page_index, px_per_pt, dax, day, dbx, dby, &s);
+        pdf_file_selection_text(file, page_index, px_per_pt, dax, day, dbx, dby, &s);
         return mepc::take_std(s);
     }
 
@@ -714,7 +687,7 @@ public:
      */
     std::string PageText(int page_index) const {
         Str s = STR_INIT;
-        pdf_file_page_text(c_, page_index, &s);
+        pdf_file_page_text(file, page_index, &s);
         return mepc::take_std(s);
     }
 
@@ -723,7 +696,7 @@ public:
      */
     std::vector<pdfannots::Quad> SelectionQuadsForGlyphs(int page_index, int gi_a, int gi_b) const {
         PdfQuadList l = {nullptr, 0, 0};
-        pdf_file_selection_quads_for_glyphs(c_, page_index, gi_a, gi_b, &l);
+        pdf_file_selection_quads_for_glyphs(file, page_index, gi_a, gi_b, &l);
         return TakeQuads(l);
     }
 
@@ -732,8 +705,12 @@ public:
      */
     std::vector<PdfAnnotRect> QuadsToDeviceRects(int page_index, float px_per_pt,
                                                  const std::vector<pdfannots::Quad> &quads) const {
+        return QuadsToDeviceRects<std::vector<pdfannots::Quad>>(page_index, px_per_pt, quads);
+    }
+    template <class Quads>
+    std::vector<PdfAnnotRect> QuadsToDeviceRects(int page_index, float px_per_pt, const Quads &quads) const {
         PdfAnnotRectList l = {nullptr, 0, 0};
-        pdf_file_quads_to_device_rects(c_, page_index, px_per_pt, quads.data(), quads.size(), &l);
+        pdf_file_quads_to_device_rects(file, page_index, px_per_pt, quads.data(), quads.size(), &l);
         std::vector<PdfAnnotRect> out(l.items, l.items + l.len);
         std::free(l.items);
         return out;
@@ -751,9 +728,8 @@ public:
                                       const std::vector<pdfwrite::AnnotDelete> &deletes) {
         pdfannots::CAnnotList a(adds), e(edits);
         Str s = STR_INIT;
-        pdf_file_bytes_with_annot_changes(c_, a.items(), a.len(), e.items(), e.len(), deletes.data(), deletes.size(),
-                                          std::time(nullptr), &s);
-        error_ = mepc::to_std(pdf_file_error(c_));
+        pdf_doc_bytes_with_annot_changes(this, a.items(), a.len(), e.items(), e.len(), deletes.data(), deletes.size(),
+                                         std::time(nullptr), &s);
         return mepc::take_std(s);
     }
 
@@ -761,21 +737,88 @@ public:
      * @brief Returns the error message from the most recent failed LoadFromMemory call.
      * @return Human-readable error description, or an empty string if the last load succeeded.
      */
-    const std::string &Error() const { return error_; }
+    std::string Error() const { return error.str(); }
 
-    PdfFile *c() const { return c_; }
+    PdfFile *c() const { return file; }
 
 private:
+    void Swap(PdfDoc &o) noexcept {
+        std::swap(file, o.file);
+        std::swap(*error.c(), *o.error.c());
+        std::swap(a11y, o.a11y);
+        std::swap(a11y_free, o.a11y_free);
+    }
+
     static std::vector<pdfannots::Quad> TakeQuads(PdfQuadList &l) {
         std::vector<pdfannots::Quad> out(l.items, l.items + l.len);
         std::free(l.items);
         return out;
     }
 
-    PdfFile *c_;
-    std::string error_;
-    mutable std::unique_ptr<a11y::Document> a11y_;
 };
+static_assert(sizeof(PdfDoc) == sizeof(PdfDocCore), "PdfDoc adds no members to PdfDocCore");
+
+// C++ value semantics of the pattern-2 structs above, over their C init/copy/free.
+#define MEP_PDF_DOC_VALUE_DEFS(T, prefix)                                                \
+    inline T::T() { prefix##_init(this); }                                               \
+    inline T::T(const T &o) { prefix##_copy(this, &o); }                                 \
+    inline T::T(T &&o) noexcept {                                                        \
+        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o); \
+        prefix##_init(&o);                                                               \
+    }                                                                                    \
+    inline T &T::operator=(const T &o) {                                                 \
+        if (this != &o) {                                                                \
+            prefix##_free(this);                                                         \
+            prefix##_copy(this, &o);                                                     \
+        }                                                                                \
+        return *this;                                                                    \
+    }                                                                                    \
+    inline T &T::operator=(T &&o) noexcept {                                             \
+        if (this != &o) {                                                                \
+            prefix##_free(this);                                                         \
+            std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o); \
+            prefix##_init(&o);                                                           \
+        }                                                                                \
+        return *this;                                                                    \
+    }                                                                                    \
+    inline T::~T() { prefix##_free(this); }
+MEP_PDF_DOC_VALUE_DEFS(PdfAnnotOverlay, pdf_annot_overlay)
+MEP_PDF_DOC_VALUE_DEFS(PdfDescribedRegion, pdf_described_region)
+#undef MEP_PDF_DOC_VALUE_DEFS
+static_assert(sizeof(mep_cxx::ListField<PdfAnnotRect>) == sizeof(PdfAnnotRectList), "ListField must match PdfAnnotRectList");
+
+namespace mep_cxx {
+
+// A counted reference to a shared document (C: `PdfDocCore *`, owned by the
+// struct holding it, which drops it through pdf_doc_unref), read like the
+// std::shared_ptr<PdfDoc> it was: `->`, get(), a bool test, comparison with
+// a std::shared_ptr<PdfDoc>, and conversion to one that holds its own
+// reference (for a C++ worker thread).
+struct PdfDocRef {
+    PdfDocCore *p;
+
+    PdfDocRef() = default;
+    PdfDocRef(const PdfDocRef &) = delete;
+    PdfDocRef &operator=(const PdfDocRef &) = delete;
+    PdfDoc *get() const { return static_cast<PdfDoc *>(p); }
+    PdfDoc *operator->() const { return get(); }
+    PdfDoc &operator*() const { return *get(); }
+    explicit operator bool() const { return p != nullptr; }
+    operator std::shared_ptr<PdfDoc>() const {
+        if (!p) return nullptr;
+        pdf_doc_ref(p);
+        return std::shared_ptr<PdfDoc>(get(), [](PdfDoc *d) { pdf_doc_unref(d); });
+    }
+};
+inline bool operator==(const PdfDocRef &a, std::nullptr_t) { return a.p == nullptr; }
+inline bool operator!=(const PdfDocRef &a, std::nullptr_t) { return a.p != nullptr; }
+inline bool operator==(const std::shared_ptr<PdfDoc> &a, const PdfDocRef &b) { return a.get() == b.get(); }
+inline bool operator!=(const std::shared_ptr<PdfDoc> &a, const PdfDocRef &b) { return a.get() != b.get(); }
+inline bool operator==(const PdfDocRef &a, const std::shared_ptr<PdfDoc> &b) { return a.get() == b.get(); }
+inline bool operator!=(const PdfDocRef &a, const std::shared_ptr<PdfDoc> &b) { return a.get() != b.get(); }
+
+}  // namespace mep_cxx
+static_assert(sizeof(mep_cxx::PdfDocRef) == sizeof(PdfDocCore *), "PdfDocRef must match PdfDocCore *");
 
 /**
  * @brief Checks whether a path's extension is ".pdf" (case-insensitive).

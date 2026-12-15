@@ -30,9 +30,9 @@
 // in the sense that the allowed changes are rustfmt's; the check itself is mep's.
 #include <algorithm>
 #include <map>
-#include <set>
 
 #include "rust_format_internal.h"
+#include "rust_format_token_check.h"
 
 namespace rustfmt {
 
@@ -43,39 +43,33 @@ using rust::Token;
 
 struct Canon {
     const rust::ParseResult& pr;
-    std::vector<bool> drop;                              // per token
+    std::vector<RustFormatTokenSpan> spans;
     std::map<uint32_t, std::vector<std::string>> insert_after;  // token index -> extra tokens
     std::map<uint32_t, std::pair<uint32_t, std::vector<std::string>>> replace;  // [lo, hi) -> tokens
     uint32_t depth = 0;
 
-    explicit Canon(const rust::ParseResult& p) : pr(p), drop(p.tokens.size(), false) {}
+    explicit Canon(const rust::ParseResult& p) : pr(p) {
+        spans.reserve(p.tokens.size());
+        for (const Token& token : p.tokens) {
+            spans.push_back({token.span.lo, token.span.hi, static_cast<RustLexTokenKind>(token.kind),
+                             static_cast<RustLexKeyword>(token.kw), false, token.synthetic,
+                             token.kind == Tok::Literal && token.lit == rust::LitKind::Float && token.suffix.empty()});
+        }
+    }
 
     std::string_view src() const { return *pr.source; }
 
-    /// Index of the first token whose span starts at or after `pos`.
     uint32_t tok_at(uint32_t pos) const {
-        auto it = std::lower_bound(pr.tokens.begin(), pr.tokens.end(), pos,
-                                   [](const Token& t, uint32_t p) { return t.span.lo < p; });
-        return static_cast<uint32_t>(it - pr.tokens.begin());
+        return rust_format_token_starting_at(spans.data(), spans.size(), pos);
     }
-    /// Index of the last token ending at or before `pos` (UINT32_MAX if none).
     uint32_t tok_ending_at(uint32_t pos) const {
-        uint32_t i = tok_at(pos);
-        while (i > 0) {
-            i--;
-            if (pr.tokens[i].span.hi <= pos && !pr.tokens[i].synthetic) return i;
-        }
-        return UINT32_MAX;
+        return rust_format_token_ending_at(spans.data(), spans.size(), pos);
     }
     bool is(uint32_t i, Tok k) const { return i < pr.tokens.size() && pr.tokens[i].kind == k; }
 
     void drop_braces_of(const rust::Block* b) {
-        uint32_t o = tok_at(b->span.lo);
-        uint32_t c = tok_ending_at(b->span.hi);
-        if (is(o, Tok::OpenBrace) && c != UINT32_MAX && is(c, Tok::CloseBrace)) {
-            drop[o] = true;
-            drop[c] = true;
-        }
+        rust_format_drop_pair(spans.data(), spans.size(), b->span.lo, b->span.hi,
+                              RUST_TOK_OpenBrace, RUST_TOK_CloseBrace);
     }
 
     // A plain block holding exactly one tail expression (no semicolon).
@@ -111,25 +105,17 @@ struct Canon {
         if (it->kind == rust::ItemKind::MacroDef && it->macro_rules) {
             // rustfmt ends the last rule with `;`.
             uint32_t c = it->macro_body.tok_hi;
-            if (c > it->macro_body.tok_lo && is(c - 1, Tok::Semi)) drop[c - 1] = true;
+            if (c > it->macro_body.tok_lo && is(c - 1, Tok::Semi)) spans[c - 1].drop = true;
         }
         depth--;
     }
 
     void vis(const rust::Visibility& v) {
         if (v.kind != rust::Visibility::Restricted || v.shorthand || !v.path) return;
-        // `pub(in crate)` -> `pub(crate)`
         if (v.path->segments.size() == 1) {
-            std::string_view n = v.path->segments[0].ident.name;
-            if (n == "crate" || n == "self" || n == "super") {
-                uint32_t i = tok_at(v.span.lo);
-                for (; i < pr.tokens.size() && pr.tokens[i].span.lo < v.span.hi; i++) {
-                    if (pr.tokens[i].kind == Tok::Ident && pr.tokens[i].kw == rust::Kw::In) {
-                        drop[i] = true;
-                        break;
-                    }
-                }
-            }
+            std::string_view name = v.path->segments[0].ident.name;
+            rust_format_drop_visibility_in(spans.data(), spans.size(), v.span.lo, v.span.hi,
+                                           sv_make(name.data(), name.size()));
         }
     }
 
@@ -140,8 +126,7 @@ struct Canon {
 
     void where(const rust::WhereClause& w) {
         if (!w.has_where_token || w.predicates.empty()) return;
-        uint32_t last = tok_ending_at(w.span.hi);
-        if (last != UINT32_MAX && is(last, Tok::Comma) && pr.tokens[last].span.lo >= w.span.lo) drop[last] = true;
+        rust_format_drop_where_comma(spans.data(), spans.size(), w.span.lo, w.span.hi);
         for (const rust::WherePredicate* p : w.predicates) {
             if (p->bounded_ty) ty(p->bounded_ty);
             if (p->lhs_ty) ty(p->lhs_ty);
@@ -261,7 +246,7 @@ struct Canon {
                 case rust::ExprKind::Break:
                 case rust::ExprKind::Continue: {
                     uint32_t c = tok_ending_at(s->span.hi);
-                    if (c != UINT32_MAX && is(c, Tok::Semi)) drop[c] = true;
+                    if (c != UINT32_MAX && is(c, Tok::Semi)) spans[c].drop = true;
                     break;
                 }
                 default: break;
@@ -270,7 +255,7 @@ struct Canon {
             }
             case rust::StmtKind::Empty: {
                 uint32_t c = tok_at(s->span.lo);
-                if (is(c, Tok::Semi)) drop[c] = true;
+                if (is(c, Tok::Semi)) spans[c].drop = true;
                 break;
             }
             case rust::StmtKind::MacCall: mac(s->mac->mac); break;
@@ -401,16 +386,7 @@ struct Canon {
         case K::Match:
             for (const rust::Arm& a : e->arms) {
                 if (a.pat) {
-                    // match_arm_leading_pipes = Never: a leading `|` goes.
-                    uint32_t v = tok_ending_at(a.pat->span.lo);
-                    if (v != UINT32_MAX && is(v, Tok::Or) && pr.tokens[v].span.hi <= a.pat->span.lo) {
-                        uint32_t before = v;
-                        bool leading = before == 0 || is(before - 1, Tok::OpenBrace) || is(before - 1, Tok::Comma) ||
-                                       is(before - 1, Tok::CloseBrace) || is(before - 1, Tok::CloseBracket);
-                        if (leading) drop[v] = true;
-                    }
-                    uint32_t f = tok_at(a.pat->span.lo);  // the span may start at the `|`
-                    if (is(f, Tok::Or)) drop[f] = true;
+                    rust_format_drop_match_pipe(spans.data(), spans.size(), a.pat->span.lo);
                     pat(a.pat);
                 }
                 if (a.guard && a.guard->cond) expr(a.guard->cond);
@@ -419,11 +395,11 @@ struct Canon {
                     if (single_expr_block(a.body)) drop_braces_of(a.body->block);
                     if (a.has_comma) {
                         uint32_t c = tok_at(a.body->span.hi);
-                        if (is(c, Tok::Comma)) drop[c] = true;
+                        if (is(c, Tok::Comma)) spans[c].drop = true;
                     }
                 } else if (a.has_comma) {
                     uint32_t c = tok_at(a.pat->span.hi);
-                    if (is(c, Tok::Comma)) drop[c] = true;
+                    if (is(c, Tok::Comma)) spans[c].drop = true;
                 }
             }
             break;
@@ -438,12 +414,8 @@ struct Canon {
             break;
         case K::Paren:
             if (e->lhs && e->lhs->kind == K::Paren && e->attrs.empty()) {
-                uint32_t o = tok_at(e->span.lo);
-                uint32_t c = tok_ending_at(e->span.hi);
-                if (is(o, Tok::OpenParen) && c != UINT32_MAX && is(c, Tok::CloseParen)) {
-                    drop[o] = true;
-                    drop[c] = true;
-                }
+                rust_format_drop_pair(spans.data(), spans.size(), e->span.lo, e->span.hi,
+                                      RUST_TOK_OpenParen, RUST_TOK_CloseParen);
             }
             break;
         default: break;
@@ -454,152 +426,80 @@ struct Canon {
     // -------------------------------------------------------- token-level rules
 
     void token_rules() {
-        const auto& toks = pr.tokens;
-        for (uint32_t i = 0; i + 1 < toks.size(); i++) {
-            if (toks[i].kind != Tok::Comma) continue;
-            uint32_t n = i + 1;
-            Tok nk = toks[n].kind;
-            if (nk == Tok::CloseBracket || nk == Tok::CloseBrace || nk == Tok::Gt || nk == Tok::Shr ||
-                nk == Tok::Ge || nk == Tok::ShrEq || nk == Tok::Or) {
-                drop[i] = true;
-            } else if (nk == Tok::CloseParen) {
-                // Keep the comma of a one-element tuple.
-                uint32_t open = pr.partner[n];
-                bool other_comma = false;
-                for (uint32_t k = open + 1; k < i; k++) {
-                    if (toks[k].kind == Tok::Comma) {
-                        other_comma = true;
-                        break;
-                    }
-                    if (pr.partner[k] != UINT32_MAX && pr.partner[k] > k) k = pr.partner[k];
+        std::vector<RustFormatCheckToken> tokens;
+        tokens.reserve(pr.tokens.size());
+        for (const Token& token : pr.tokens)
+            tokens.push_back({static_cast<RustLexTokenKind>(token.kind), static_cast<RustLexKeyword>(token.kw),
+                              sv_make(token.sym.data(), token.sym.size()), token.raw});
+        rust_format_token_rules(tokens.data(), pr.partner.data(), tokens.size(),
+            [](void* context, RustFormatTokenEdit edit, uint32_t start, uint32_t end) {
+                auto& canon = *static_cast<Canon*>(context);
+                switch (edit) {
+                case RUST_FORMAT_DROP_COMMA: canon.spans[start].drop = true; break;
+                case RUST_FORMAT_INSERT_ABI: canon.insert_after[start].push_back("\"C\""); break;
+                case RUST_FORMAT_EXPAND_DERIVE: canon.expand_derive(start, end - 2); break;
                 }
-                bool call_like = false;
-                if (open > 0 && open != UINT32_MAX) {
-                    const Token& p = toks[open - 1];
-                    call_like = (p.kind == Tok::Ident && (p.kw == rust::Kw::None || p.kw == rust::Kw::SelfUpper ||
-                                                         p.kw == rust::Kw::SelfLower)) ||
-                                p.kind == Tok::CloseParen || p.kind == Tok::CloseBracket || p.kind == Tok::Gt ||
-                                p.kind == Tok::Shr ||
-                                p.kind == Tok::Bang;
-                }
-                if (other_comma || call_like) drop[i] = true;
-            }
-        }
-        // extern without an ABI string -> extern "C"
-        for (uint32_t i = 0; i + 1 < toks.size(); i++) {
-            if (toks[i].kind == Tok::Ident && toks[i].kw == rust::Kw::Extern && !toks[i].raw) {
-                const Token& n = toks[i + 1];
-                if (n.kind == Tok::Literal) continue;
-                if (n.kind == Tok::Ident && n.kw == rust::Kw::Crate) continue;
-                insert_after[i].push_back("\"C\"");
-            }
-        }
+            }, this);
     }
 
-    // Derives: `#[derive(A, B)]` -> `#[derive(A)] #[derive(B)]`.
-    void derive_rules() {
+    void expand_derive(uint32_t i, uint32_t close) {
         const auto& toks = pr.tokens;
-        for (uint32_t i = 0; i + 5 < toks.size(); i++) {
-            if (toks[i].kind != Tok::Pound || toks[i + 1].kind != Tok::OpenBracket) continue;
-            if (toks[i + 2].kind != Tok::Ident || toks[i + 2].sym != "derive" || toks[i + 2].raw) continue;
-            if (toks[i + 3].kind != Tok::OpenParen) continue;
-            uint32_t close = pr.partner[i + 3];
-            if (close == UINT32_MAX || close + 1 >= toks.size() || toks[close + 1].kind != Tok::CloseBracket) continue;
-            if (pr.partner[i + 1] != close + 1) continue;
-            std::vector<std::string> out;
-            std::string cur;
-            auto flush = [&]() {
-                if (!cur.empty()) {
-                    out.push_back("#");
-                    out.push_back("[");
-                    out.push_back("derive");
-                    out.push_back("(");
-                    out.push_back(cur);
-                    out.push_back(")");
-                    out.push_back("]");
-                }
-                cur.clear();
-            };
-            for (uint32_t k = i + 4; k < close; k++) {
-                if (toks[k].kind == Tok::Comma) {
-                    flush();
-                } else {
-                    cur += token_text(k);
-                }
+        std::vector<std::string> out;
+        std::string cur;
+        auto flush = [&]() {
+            if (!cur.empty()) {
+                out.push_back("#");
+                out.push_back("[");
+                out.push_back("derive");
+                out.push_back("(");
+                out.push_back(cur);
+                out.push_back(")");
+                out.push_back("]");
             }
-            flush();
-            if (!replace.count(i)) replace[i] = {close + 2, out};
-            i = close + 1;
+            cur.clear();
+        };
+        for (uint32_t k = i + 4; k < close; k++) {
+            if (toks[k].kind == Tok::Comma) {
+                flush();
+            } else {
+                cur += token_text(k);
+            }
         }
-    }
-
-    static void push_split(std::vector<std::string>& out, const std::string& s, bool punct) {
-        if (!punct) {
-            out.push_back(s);
-            return;
-        }
-        for (char c : s) out.emplace_back(1, c);
+        flush();
+        if (!replace.count(i)) replace[i] = {close + 2, out};
     }
 
     std::vector<std::pair<std::string, uint32_t>> canonical() {
-        std::vector<std::pair<std::string, uint32_t>> out;
-        const auto& toks = pr.tokens;
-        for (uint32_t i = 0; i < toks.size();) {
-            const Token& t = toks[i];
-            if (t.kind == Tok::Eof) break;
-            auto r = replace.find(i);
-            if (r != replace.end() && r->second.first > i) {
-                for (const std::string& s : r->second.second) out.push_back({s, t.span.lo});
-                i = r->second.first;
-                continue;
-            }
-            if (!drop[i] && !t.synthetic) {
-                if (t.kind == Tok::DocComment) {
-                    out.push_back({"<doc>", t.span.lo});
-                } else if (t.kind == Tok::Literal && t.lit == rust::LitKind::Float && t.suffix.empty() && i > 0 &&
-                           toks[i - 1].kind == Tok::Dot) {
-                    // `x.0.1` lexes `0.1` as one float; rustfmt may print `x.0 .1`.
-                    std::string_view f = src().substr(t.span.lo, t.span.hi - t.span.lo);
-                    size_t dot = f.find('.');
-                    out.push_back({std::string(f.substr(0, dot)), t.span.lo});
-                    if (dot != std::string_view::npos) {
-                        out.push_back({".", t.span.lo});
-                        if (dot + 1 < f.size()) out.push_back({std::string(f.substr(dot + 1)), t.span.lo});
-                    }
-                } else {
-                    std::vector<std::string> parts;
-                    push_split(parts, token_text(i), rust::tok_is_punct(t.kind));
-                    for (std::string& s : parts) out.push_back({std::move(s), t.span.lo});
-                }
-            }
-            auto ins = insert_after.find(i);
-            if (ins != insert_after.end())
-                for (const std::string& s : ins->second) out.push_back({s, t.span.hi});
-            i++;
-        }
-        return out;
+        std::vector<std::vector<StrView>> words;
+        words.reserve(replace.size() + insert_after.size());
+        auto rewrite = [&](uint32_t index, uint32_t end, const std::vector<std::string>& text) {
+            auto& views = words.emplace_back();
+            views.reserve(text.size());
+            for (const std::string& word : text) views.push_back(sv_make(word.data(), word.size()));
+            return RustFormatRewrite{index, end, views.data(), views.size()};
+        };
+        std::vector<RustFormatRewrite> replacements, insertions;
+        replacements.reserve(replace.size());
+        insertions.reserve(insert_after.size());
+        for (const auto& [index, data] : replace)
+            replacements.push_back(rewrite(index, data.first, data.second));
+        for (const auto& [index, data] : insert_after)
+            insertions.push_back(rewrite(index, index, data));
+
+        std::vector<std::pair<std::string, uint32_t>> output;
+        rust_format_canonical_tokens(sv_make(src().data(), src().size()), spans.data(), spans.size(),
+            replacements.data(), replacements.size(), insertions.data(), insertions.size(),
+            [](void* opaque, StrView token, uint32_t offset) {
+                auto& out = *static_cast<std::vector<std::pair<std::string, uint32_t>>*>(opaque);
+                out.emplace_back(std::string(token.ptr ? token.ptr : "", token.len), offset);
+            }, &output);
+        return output;
     }
 };
-
-std::string CollapseWs(std::string_view s) {
-    std::string out;
-    bool ws = false;
-    for (char c : s) {
-        if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v') {
-            ws = true;
-            continue;
-        }
-        if (ws && !out.empty()) out += ' ';
-        ws = false;
-        out += c;
-    }
-    return out;
-}
 
 std::vector<std::pair<std::string, uint32_t>> CanonicalTokens(const rust::ParseResult& pr) {
     Canon c(pr);
     c.token_rules();
-    c.derive_rules();
     for (const rust::Item* it : pr.crate->items) c.item(it);
     {
         std::vector<const rust::Item*> run(pr.crate->items.begin(), pr.crate->items.end());
@@ -622,29 +522,43 @@ std::optional<std::pair<std::string, uint32_t>> CheckTokens(const rust::ParseRes
                                   d.message + ")",
                               0u);
     }
-    // Comments: a multiset of whitespace-collapsed texts.
-    std::multiset<std::string> cin, cout;
-    for (const rust::Comment& c : in.comments) cin.insert(CollapseWs(in.text(c.span)));
-    for (const rust::Comment& c : out->comments) cout.insert(CollapseWs(out->text(c.span)));
-    if (cin != cout) {
-        for (const rust::Comment& c : in.comments) {
-            std::string t = CollapseWs(in.text(c.span));
-            auto it = cout.find(t);
-            if (it == cout.end()) return std::make_pair("a comment was lost or changed", c.span.lo);
-            cout.erase(it);
-        }
+    auto comment_ranges = [](const rust::ParseResult& parsed) {
+        std::vector<RustFormatCommentRange> ranges;
+        ranges.reserve(parsed.comments.size());
+        for (const rust::Comment& comment : parsed.comments)
+            ranges.push_back({comment.span.lo, comment.span.hi});
+        return ranges;
+    };
+    const auto in_ranges = comment_ranges(in);
+    const auto out_ranges = comment_ranges(*out);
+    uint32_t comment_offset;
+    RustFormatTokenDiff comment_difference = rust_format_compare_comments(
+        sv_make(in.source->data(), in.source->size()), in_ranges.data(), in_ranges.size(),
+        sv_make(out->source->data(), out->source->size()), out_ranges.data(), out_ranges.size(), &comment_offset);
+    if (comment_difference == RUST_FORMAT_LOST)
+        return std::make_pair(std::string("a comment was lost or changed"), comment_offset);
+    if (comment_difference == RUST_FORMAT_ADDED)
         return std::make_pair(std::string("a comment was added"), 0u);
-    }
+
     auto a = CanonicalTokens(in);
     auto b = CanonicalTokens(*out);
-    size_t n = std::min(a.size(), b.size());
-    for (size_t i = 0; i < n; i++) {
-        if (a[i].first != b[i].first)
-            return std::make_pair("token `" + a[i].first + "` became `" + b[i].first + "`", a[i].second);
-    }
-    if (a.size() != b.size()) {
-        if (a.size() > b.size()) return std::make_pair("token `" + a[n].first + "` was lost", a[n].second);
+    auto views = [](const auto& tokens) {
+        std::vector<StrView> result;
+        result.reserve(tokens.size());
+        for (const auto& token : tokens) result.push_back(sv_make(token.first.data(), token.first.size()));
+        return result;
+    };
+    const auto before = views(a);
+    const auto after = views(b);
+    size_t n;
+    switch (rust_format_compare_tokens(before.data(), before.size(), after.data(), after.size(), &n)) {
+    case RUST_FORMAT_CHANGED:
+        return std::make_pair("token `" + a[n].first + "` became `" + b[n].first + "`", a[n].second);
+    case RUST_FORMAT_LOST:
+        return std::make_pair("token `" + a[n].first + "` was lost", a[n].second);
+    case RUST_FORMAT_ADDED:
         return std::make_pair("token `" + b[n].first + "` was added", a.empty() ? 0u : a.back().second);
+    case RUST_FORMAT_SAME: return std::nullopt;
     }
     return std::nullopt;
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Regenerates src/maxima_lsp_builtin_names.cpp from a real Maxima install.
+"""Regenerates src/maxima_lsp_builtin_names.c from a real Maxima install.
 
-mep's own Maxima language server (src/maxima_lsp.cpp) checks an
+mep's own Maxima language server (src/maxima_lsp_diagnostics.c) checks an
 unresolved identifier against this list before it dares report it as
 undefined, and offers the name, its kind and the argument list it takes
 as completions, hover text and signature help.
@@ -9,7 +9,7 @@ as completions, hover text and signature help.
 What is taken from Maxima is *interface* information only -- which names
 exist, whether each is a function or a variable, and the parameters each
 one is declared with. No documentation prose is copied: the explanations
-the server shows are written by hand in src/maxima_lsp_vocab.cpp.
+the server shows are written by hand in src/maxima_lsp_vocab.c.
 
 Run from the repository root with maxima on PATH:
 
@@ -26,7 +26,7 @@ import shutil
 import subprocess
 import sys
 
-OUT = "src/maxima_lsp_builtin_names.cpp"
+OUT = "src/maxima_lsp_builtin_names.c"
 
 
 def maxima_share_dir():
@@ -223,7 +223,7 @@ def main():
         out.write("// completion, hover and signature help.\n")
         out.write("//\n")
         out.write("// Interface information only: no documentation text is copied here. The\n")
-        out.write("// explanations the server shows are written by hand in maxima_lsp_vocab.cpp.\n")
+        out.write("// explanations the server shows are written by hand in maxima_lsp_vocab.c.\n")
         out.write("//\n")
         out.write("// Both arrays are sorted by byte comparison and binary-searched, so they\n")
         out.write("// must stay in that order.\n")

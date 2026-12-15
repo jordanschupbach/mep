@@ -27,6 +27,8 @@ typedef struct Closure {
     void *ctx;
 } Closure;
 
+typedef void (*ClosureFreeFn)(void *ctx);
+
 static inline void closure_call(Closure c) {
     if (c.fn) c.fn(c.ctx);
 }

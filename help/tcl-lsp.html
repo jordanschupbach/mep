@@ -106,8 +106,8 @@ through <code>MEP_TCL_PATH</code>) reach its examples.</p>
 <p><code>mep-tcl-lsp --doc NAME [-L DIR]... [--file FILE]...</code> prints a proc's doc
 comment, a class's (with its superclasses and methods), a method's (=--doc
 "DataFrame sort_by"= or <code>--doc datamunge::DataFrame sort_by</code>), or a
-built-in's usage and manual text, for the [[file:tcl-mode.html][Tcl
-mode]]'s Help tab.</p>
+built-in's usage and manual text for the Help tab in
+<a href="tcl-mode.html">Tcl mode</a>.</p>
 <h1>Linting from the command line</h1>
 <div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-tcl-lsp</span> <span class="tok-red">--lint</span> *.tcl
 <span class="tok-blue">cat</span> app.tcl | <span class="tok-blue">mep-tcl-lsp</span> <span class="tok-red">--lint</span> -</code></pre></div>

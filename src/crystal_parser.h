@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "crystal_ast.h"
+#include "crystal_parse_operator.h"
 #include "crystal_syntax.h"
 
 namespace crystal {
@@ -150,7 +151,7 @@ private:
     // --- token helpers ----------------------------------------------------------------
     bool tok_kw(Keyword k) const { return token_.type == Tok::IDENT && token_.vkind == TokValue::Keyword && token_.kw == k; }
     bool value_is(Keyword k) const { return token_.vkind == TokValue::Keyword && token_.kw == k; }
-    bool value_is_str(const char *s) const { return token_.vkind == TokValue::String && token_.str == s; }
+    bool value_is_str(const char *s) const { return token_.vkind == TokValue::String && token_.string_value() == s; }
     std::string value_s() const { return token_.value_s(); }
 
     // --- the parser (parser.cr order) -------------------------------------------------
@@ -167,6 +168,8 @@ private:
     Node *parse_question_colon();
     Node *parse_range();
     Node *new_range(Node *exp, Location location, bool exclusive);
+    using ParseOperand = Node* (Parser::*)();
+    Node* parse_binary(CrystalPrecedence precedence, ParseOperand operand);
     Node *parse_or();
     Node *parse_and();
     Node *parse_equality();
@@ -180,7 +183,9 @@ private:
     Node *parse_prefix();
     Node *parse_atomic_with_method();
     Node *parse_atomic_method_suffix(Node *atomic, Location location);
+    Node *parse_index_suffix(Node* receiver, Location location, bool empty);
     Node *parse_atomic_method_suffix_special(Node *call, Location location);
+    Node *parse_setter_argument(Location& end);
     Node *parse_single_arg();
     Node *parse_is_a(Node *atomic);
     Node *parse_as(Node *atomic, NodeKind klass = NodeKind::Cast);
@@ -207,15 +212,17 @@ private:
     std::pair<Node *, Location> parse_exception_handler(Node *exp, bool implicit = false,
                                                         Location begin_location = Location());
     Node *parse_rescue();
-    std::vector<Node *> parse_rescue_types();
     Node *parse_while_or_until(NodeKind klass);
     bool call_block_arg_follows();
     CallArgs parse_call_block_arg(std::vector<Node *> args, bool check_paren, const std::vector<Node *> *named_args = nullptr);
+    CrystalSpecialMethod special_receiver_method(bool honor_macro_context = true) const;
+    Node *parse_special_receiver_method(Node* obj, CrystalSpecialMethod method);
     Node *parse_call_block_arg_after_dot(Node *obj);
     Node *parse_class_def(bool is_abstract = false, bool is_struct = false, const Token *doc_token = nullptr);
     void parse_type_vars(bool *has, std::vector<std::string> *type_vars, int *splat_index);
     Node *parse_module_def();
     Node *parse_annotation_def();
+    Node *parse_type_declaration(NodeKind kind, bool has_doc, const std::string& doc);
     Node *parse_parenthesized_expression();
     Node *parse_fun_literal();
     void check_not_pipe_before_proc_literal_body();
@@ -232,28 +239,33 @@ private:
     bool needs_heredoc_indent_removed(const DelimiterState &ds) const {
         return ds.is_heredoc() && ds.heredoc_indent >= 0;
     }
-    std::vector<Node *> remove_heredoc_indent(std::vector<Piece> &pieces, int indent);
-    std::string remove_heredoc_from_line(const std::string &line, int indent, int line_number);
+    static CrystalHeredocInput read_literal_piece(void* data, size_t index);
+    void assemble_heredoc(std::vector<Piece>& pieces, int indent, CrystalHeredocPieces& out);
     std::string parse_string_without_interpolation(const std::string &context, bool want_skip_space = true);
     Node *parse_string_literal_without_interpolation(const std::string &context, bool want_skip_space = true);
     Node *parse_string_or_symbol_array(NodeKind klass, const char *elements_type);
     Node *parse_empty_array_literal();
+    std::pair<Node*, Node*> parse_collection_types(bool hash, bool allow_types, bool empty, int line, int column);
     Node *parse_array_literal();
+    Node *parse_collection_expression(bool splat);
+    template <typename F>
+    void parse_collection_tail(Tok closing, bool regex_after_comma, F&& element);
     Node *parse_hash_or_tuple_literal(bool allow_of = true);
     Node *parse_hash_literal(Node *first_key, Location location, bool allow_of);
     bool named_tuple_start();
     bool string_literal_start() const {
-        return token_.type == Tok::DELIMITER_START && token_.delimiter_state.kind == DelimiterKind::STRING;
+        return token_.type == Tok::DELIMITER_START && token_.delimiter_state.kind() == DelimiterKind::STRING;
     }
     Node *parse_tuple(Node *first_exp, Location location);
     Node *new_hash_literal(std::vector<std::pair<Node *, Node *>> entries, int line, int column, Location end_location,
                            bool allow_of = true);
     Node *parse_named_tuple(Location location, const std::string &first_key);
     Node *parse_require();
+    template <typename Clause, typename Otherwise, typename Finish>
+    bool parse_branches(bool select, bool has_condition, Clause&& clause, Otherwise&& otherwise, Finish&& finish);
     Node *parse_case();
     void check_valid_exhaustive_expression(Node *exp);
     void add_when_exp(std::vector<Node *> &when_exps, Node *exp);
-    bool when_exp_constant(Node *exp);
     bool when_expression_end();
     Node *parse_when_expression(Node *cond, bool single, bool exhaustive);
     Node *parse_select();
@@ -269,6 +281,7 @@ private:
     Node *parse_macro_expression();
     void check_macro_expression_end();
     Node *parse_percent_macro_control();
+    Node *parse_nested_macro_body(Location start_location, MacroState state);
     Node *parse_macro_control(Location start_location, MacroState macro_state = MacroState());
     Node *parse_macro_if(Location start_location, MacroState macro_state, bool check_end = true, bool is_unless = false);
     Node *parse_expression_inside_macro();
@@ -277,6 +290,10 @@ private:
     void check_valid_def_op_name();
     std::vector<std::string> parse_def_free_vars();
     void compute_block_arg_yields(Node *block_arg);
+    int parse_declared_parameters(std::vector<Node*>& params, std::vector<Node*>* extra_assigns,
+                                  Node*& double_splat, Node*& block_param);
+    void check_declared_parameters(const std::string& name, const std::vector<Node*>& params, int splat_index,
+                                   const Node* double_splat, const Node* block_param, bool method);
     ArgExtras parse_param(std::vector<Node *> &params, std::vector<Node *> *extra_assigns, bool parentheses,
                           bool found_default_value, bool found_splat, Node *found_double_splat, bool allow_restrictions);
     Node *parse_def_block_param(std::vector<Node *> *extra_assigns, bool has_annotations, std::vector<Node *> annotations);
@@ -295,13 +312,18 @@ private:
     Node *parse_if_after_condition(Node *cond, Location location, bool check_end);
     Node *parse_unless();
     Node *parse_unless_after_condition(Node *cond, Location location);
+    Node *parse_control_condition();
+    Node *parse_conditional_body(NodeKind kind, Node* cond, Location location, bool check_end);
     Node *set_visibility(Node *node);
     Node *parse_var_or_call(bool global = false, bool force_call = false, std::optional<Location> location = std::nullopt);
     bool next_comes_plus_or_minus();
     Node *parse_block(Node *block, bool stop_on_do = false);
     Node *parse_curly_block(Node *block);
+    Node *parse_block_start(Node* block, CrystalBlockStart start);
     template <typename F>
     Node *parse_block2(F &&f);
+    template <typename F>
+    void parse_block_parameter_list(Tok closing, F&& parameter);
     void parse_block_params(Location location, std::vector<Node *> &block_params, int &splat_index,
                             std::map<int, Node *> &unpacks, bool &has_unpacks);
     struct BlockParam {
@@ -310,10 +332,11 @@ private:
         bool has_unpack = false;
         std::vector<Node *> unpack_expressions;
     };
-    BlockParam parse_block_param(bool found_splat, std::vector<std::string> &all_names);
+    BlockParam parse_block_param(bool found_splat, StrList& all_names);
     void push_block_vars(Node *node);
     std::optional<CallArgs> parse_call_args(bool stop_on_do_after_space = false, bool allow_curly = false,
                                             bool control = false);
+    CallArgs parse_call_list(bool parenthesized, Tok end_token);
     std::optional<CallArgs> parse_call_args_space_consumed(bool check_plus_and_minus = true, bool allow_curly = false,
                                                            bool control = false, Tok end_token = Tok::OP_RPAREN,
                                                            bool allow_beginless_range = false);
@@ -325,9 +348,11 @@ private:
     Node *parse_out();
     Node *parse_generic_or_global_call();
     Node *parse_bare_proc_type();
+    bool parse_type_list_tail(std::vector<Node*>& types, bool proc);
     Node *parse_union_type();
     Node *parse_atomic_type_with_suffix();
     Node *parse_atomic_type();
+    Node *parse_grouped_type(Location location);
     std::vector<Node *> parse_union_types(Tok end_token, bool allow_splats = false);
     Node *parse_generic(bool expression = false);
     Node *parse_generic(bool global, Location location, bool expression);
@@ -348,8 +373,6 @@ private:
     Node *make_named_tuple_type(std::vector<Node *> named_args);
     bool type_start(bool consume_newlines);
     bool type_start_here();
-    bool type_path_start();
-    bool delimiter_or_type_suffix();
     Node *parse_typeof();
     Node *parse_visibility_modifier(Visibility modifier);
     Node *parse_asm();
@@ -361,14 +384,17 @@ private:
     Node *parse_yield(Node *scope = nullptr, std::optional<Location> location = std::nullopt);
     Node *parse_control_expression(NodeKind klass);
     Node *parse_lib();
+    Node *parse_member_declaration(bool library);
     Node *parse_lib_body();
     std::vector<Node *> parse_lib_body_expressions();
     Node *parse_lib_body_exp();
     Node *parse_lib_body_exp_without_location();
+    Node *parse_external_var();
     Node *parse_fun_def(bool top_level, bool require_body = false);
     Node *parse_alias();
     Node *parse_pointerof();
     Node *parse_sizeof(NodeKind klass);
+    Node *parse_type_intrinsic(NodeKind kind);
     Node *parse_offsetof();
     Node *parse_type_def();
     Node *parse_c_struct_or_union(bool is_union);
@@ -376,6 +402,9 @@ private:
     void parse_c_struct_or_union_fields(std::vector<Node *> &exps);
     Node *parse_enum_def();
     std::vector<Node *> parse_enum_body_expressions();
+    Node *parse_enum_member();
+    CrystalDeclarationMember declaration_member(bool library) const;
+    std::vector<Node *> parse_declaration_members(bool library);
     Node *node_and_next_token(Node *node);
     bool end_token();
     bool can_be_assigned(Node *node);
@@ -411,7 +440,7 @@ private:
     }
     std::string doc_or_empty(bool &has) const {
         has = token_.has_doc;
-        return token_.has_doc ? token_.doc : std::string();
+        return token_.has_doc ? token_.doc_string() : std::string();
     }
 };
 

@@ -1,11 +1,11 @@
-#include "clojure_lsp.h"
+#include "clojure_lsp_cxx.h"
 
 #include <algorithm>
 #include <map>
 #include <set>
 #include <string>
 
-#include "clojure_lsp_analysis.h"
+#include "clojure_lsp_analysis_cxx.h"
 #include "clojure_lsp_core_names.h"
 
 using namespace clj;

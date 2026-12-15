@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the APL language UI mode (src/language_ui_apl.h) without a window.
+"""Check the APL language UI mode (src/embed/language_ui/apl.lua) without a window.
 
 Three parts:
   - the editor side: the mode's Lua chunk loaded against a stubbed `mep`

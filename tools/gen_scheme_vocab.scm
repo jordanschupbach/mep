@@ -1,6 +1,6 @@
 ;;; gen_scheme_vocab.scm --- mep-scheme-lsp's vocabulary, from Guile itself.
 ;;;
-;;;   guile --no-auto-compile -s tools/gen_scheme_vocab.scm > src/scheme_lsp_names.cpp
+;;;   guile --no-auto-compile -s tools/gen_scheme_vocab.scm > src/scheme_lsp_names.c
 ;;;   (or: just scheme-lsp-vocab)
 ;;;
 ;;; Walks the public interface of every module listed below in a running
@@ -218,21 +218,17 @@
 // no documentation (see the generator for why).
 #include \"scheme_lsp_names.h\"
 
-namespace {
-
-const SchemeVocabEntry kEntries[] = {
+static const SchemeVocabEntry kEntries[] = {
 ")
 (for-each
  (match-lambda
    ((name mod kind min max sig)
-    (format #t "    {~a, ~a, SchemeVocabKind::~a, ~a, ~a, ~a},\n" (c-string name) (c-string mod)
-            (cond ((string=? kind "syntax") "Syntax") ((string=? kind "procedure") "Procedure") (else "Variable"))
+    (format #t "    {~a, ~a, SCHEME_VOCAB_~a, ~a, ~a, ~a},\n" (c-string name) (c-string mod)
+            (cond ((string=? kind "syntax") "SYNTAX") ((string=? kind "procedure") "PROCEDURE") (else "VARIABLE"))
             min max (c-string sig))))
  rows)
 (display "};
 
-}  // namespace
-
-const SchemeVocabEntry *SchemeVocabBegin() { return kEntries; }
-const SchemeVocabEntry *SchemeVocabEnd() { return kEntries + sizeof kEntries / sizeof kEntries[0]; }
+const SchemeVocabEntry *SchemeVocabBegin(void) { return kEntries; }
+const SchemeVocabEntry *SchemeVocabEnd(void) { return kEntries + sizeof kEntries / sizeof kEntries[0]; }
 ")

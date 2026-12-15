@@ -18,6 +18,7 @@ using bash_lsp::FunctionDef;
 using bash_lsp::Index;
 using bash_lsp::Occurrence;
 using bash_lsp::OccKind;
+using bash_lsp::VarInfo;
 
 namespace {
 
@@ -46,11 +47,11 @@ std::vector<const Occurrence *> Occurrences(const Index &ix, const Target &t) {
     std::vector<const Occurrence *> out;
     if (!t.occ) return out;
     if (t.function) {
-        for (const Occurrence &o : ix.funcs) {
+        for (const Occurrence &o : ix.Funcs()) {
             if (o.name == t.occ->name) out.push_back(&o);
         }
     } else {
-        for (const Occurrence &o : ix.vars) {
+        for (const Occurrence &o : ix.Vars()) {
             if (SameVar(o, *t.occ)) out.push_back(&o);
         }
     }
@@ -90,7 +91,7 @@ std::vector<BashLspSymbol> BashLspSymbols(const std::vector<std::string> &lines)
         const BashCommand *parent = nullptr;
     };
     std::vector<Item> items;
-    for (const FunctionDef &d : ix->functions) {
+    for (const FunctionDef &d : ix->Functions()) {
         Item it;
         it.at = d.cmd->range;
         it.sym.name = d.name;
@@ -103,21 +104,21 @@ std::vector<BashLspSymbol> BashLspSymbols(const std::vector<std::string> &lines)
         items.push_back(it);
     }
     std::set<std::string> seen;
-    for (const Occurrence &o : ix->vars) {
+    for (const Occurrence &o : ix->Vars()) {
         if (o.fn || o.kind == OccKind::Read || !o.renameable || seen.count(o.name)) continue;
         seen.insert(o.name);
-        const auto info = ix->info.find({nullptr, o.name});
+        const VarInfo *info = ix->Info(nullptr, o.name);
         Item it;
         it.at = o.range;
         it.sym.name = o.name;
-        it.sym.kind = info != ix->info.end() && info->second.readonly ? BashLspSymbolKind::Constant
+        it.sym.kind = info && info->readonly ? BashLspSymbolKind::Constant
                                                                        : BashLspSymbolKind::Variable;
         const std::string &text = ix->lines[static_cast<size_t>(o.range.line)];
         std::string detail = text.substr(static_cast<size_t>(o.range.col));
         const size_t eq = detail.find('=');
         detail = eq == std::string::npos ? "" : detail.substr(eq + 1);
         if (detail.size() > 40) detail = detail.substr(0, 37) + "...";
-        if (info != ix->info.end() && info->second.array) detail = detail.empty() ? "array" : detail;
+        if (info && info->array) detail = detail.empty() ? "array" : detail;
         it.sym.detail = detail;
         it.sym.range = o.range;
         it.sym.range.col = 0;
@@ -197,7 +198,7 @@ std::vector<BashLspFold> BashLspFolds(const std::vector<std::string> &lines) {
         bool comment = false;
         if (k < ix->lines.size()) {
             const int f = FirstNonBlank(ix->lines[k]);
-            comment = f >= 0 && ix->lines[k][static_cast<size_t>(f)] == '#' && !(k == 0 && ix->has_shebang);
+            comment = f >= 0 && ix->lines[k][static_cast<size_t>(f)] == '#' && !(k == 0 && ix->records.facts.has_shebang);
         }
         if (comment && run_start < 0) run_start = static_cast<int>(k);
         if (!comment && run_start >= 0) {
@@ -219,7 +220,7 @@ BashLspLocation BashLspDefinition(const std::vector<std::string> &lines, int lin
     const Target t = TargetAt(*ix, line, col);
     if (!t.occ) return loc;
     if (t.function) {
-        for (const FunctionDef &d : ix->functions) {
+        for (const FunctionDef &d : ix->Functions()) {
             if (d.name == t.occ->name) {
                 loc.found = true;
                 loc.range = d.name_range;

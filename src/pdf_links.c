@@ -1,5 +1,7 @@
 #include "pdf_links.h"
 
+#include <string.h>
+
 #include "base/array.h"
 #include "pdf_outline.h"
 
@@ -63,8 +65,20 @@ static void deref(const unsigned char *data, size_t len, const PdfXref *table, c
     pdf_xref_resolve_object(data, len, table, obj->ref_val.num, obj->ref_val.gen, out);
 }
 
+void pdf_page_link_init(PdfPageLink *link) {
+    memset(link, 0, sizeof *link);
+    link->target_page = -1;
+}
+
+void pdf_page_link_free(PdfPageLink *link) { str_free(&link->uri); }
+
+void pdf_page_link_copy(PdfPageLink *dst, const PdfPageLink *src) {
+    *dst = *src;
+    dst->uri = str_from(str_view(&src->uri));
+}
+
 void pdf_page_link_list_free(PdfPageLinkList *list) {
-    for (size_t i = 0; i < list->len; ++i) str_free(&list->items[i].uri);
+    for (size_t i = 0; i < list->len; ++i) pdf_page_link_free(&list->items[i]);
     array_free(list);
 }
 

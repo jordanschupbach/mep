@@ -145,6 +145,19 @@ void pres_deck_free(PresDeck *d) {
     str_free(&d->author);
 }
 
+void pres_deck_copy(PresDeck *dst, const PresDeck *src) {
+    pres_deck_init(dst);
+    dst->width = src->width;
+    dst->height = src->height;
+    for (size_t i = 0; i < src->slides.len; i++) {
+        PresSlide s;
+        pres_slide_copy(&s, &src->slides.items[i]);
+        array_push(&dst->slides, s);
+    }
+    dst->title = str_from(str_view(&src->title));
+    dst->author = str_from(str_view(&src->author));
+}
+
 // --- The model ---------------------------------------------------------------------------
 
 bool pres_run_is_math(const PresRun *r) { return r->tex.len != 0; }

@@ -420,7 +420,7 @@ JsfDoc *jsf_PrintJsxAttribute(JsfPrinter *pr) {
             } else {
                 str_replace_all(&final_s, SV_LIT("'"), SV_LIT("&apos;"));
             }
-            const StrView q = quote == '"' ? SV_LIT("\"") : SV_LIT("'");
+            StrView q = quote == '"' ? SV_LIT("\"") : SV_LIT("'");
             JsfDoc *own = jdoc_own(pr->a, jsf_cat(pr, 3, q, str_view(&final_s), q));
             str_free(&final_s);
             jsf_push(pr, K_value);

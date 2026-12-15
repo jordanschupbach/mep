@@ -15,6 +15,7 @@
 #include "line_edit.h"
 
 #ifdef __cplusplus
+#include "base/cxx_fields.h"
 extern "C" {
 #endif
 
@@ -25,7 +26,40 @@ typedef struct FoldSpan {
     int start_row;
     int end_row;  // inclusive
     bool closed;
+#ifdef __cplusplus
+    mep_cxx::StrField provider;
+
+    FoldSpan(int start = 0, int end = 0, bool is_closed = true, std::string_view tag = "manual")
+        : start_row(start), end_row(end), closed(is_closed), provider{} {
+        provider = tag;
+    }
+    FoldSpan(const FoldSpan &other)
+        : FoldSpan(other.start_row, other.end_row, other.closed, other.provider.view()) {}
+    FoldSpan(FoldSpan &&other) noexcept
+        : start_row(other.start_row), end_row(other.end_row), closed(other.closed), provider{} {
+        *provider.c() = std::exchange(*other.provider.c(), Str{});
+    }
+    FoldSpan &operator=(const FoldSpan &other) {
+        start_row = other.start_row;
+        end_row = other.end_row;
+        closed = other.closed;
+        provider = other.provider;
+        return *this;
+    }
+    FoldSpan &operator=(FoldSpan &&other) noexcept {
+        if (this != &other) {
+            start_row = other.start_row;
+            end_row = other.end_row;
+            closed = other.closed;
+            str_free(provider.c());
+            *provider.c() = std::exchange(*other.provider.c(), Str{});
+        }
+        return *this;
+    }
+    ~FoldSpan() { str_free(provider.c()); }
+#else
     Str provider;
+#endif
 } FoldSpan;
 
 /** @brief A list of folds (same layout as ARRAY(FoldSpan)); folds_list_free frees each provider too. */
@@ -291,9 +325,10 @@ void folds_shift_for_text_swap(FoldList *folds, const StrView *before, size_t nb
 }
 
 // --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The C++ value types stay (the editor keeps std::vector<Fold> per buffer);
-// every operation converts them to the C ones above and back.
+// The editor still stores std::vector<Fold> per buffer. Read-only
+// queries borrow those records, and mutators use an owning C FoldList.
 #include <algorithm>
+#include <span>
 #include <cstdlib>
 #include <string>
 #include <tuple>
@@ -301,12 +336,7 @@ void folds_shift_for_text_swap(FoldList *folds, const StrView *before, size_t nb
 
 #include "base/cxx_shim.h"
 
-struct Fold {
-    int start_row = 0;
-    int end_row = 0;  // inclusive
-    bool closed = true;
-    std::string provider = "manual";
-};
+using Fold = FoldSpan;
 
 struct FoldAnchor {
     std::string head;  // the fold's start row as it read when the fold was made
@@ -336,14 +366,13 @@ struct RefoundFold {
 namespace folds_shim {
 inline FoldList ToC(const std::vector<Fold> &folds) {
     FoldList l = {nullptr, 0, 0};
-    for (const Fold &f : folds) folds_list_push(&l, f.start_row, f.end_row, f.closed, mepc::sv(f.provider));
+    for (const Fold &f : folds) folds_list_push(&l, f.start_row, f.end_row, f.closed, str_view(f.provider.c()));
     return l;
 }
 inline void FromC(FoldList &l, std::vector<Fold> &folds) {
     folds.clear();
     folds.reserve(l.len);
-    for (size_t i = 0; i < l.len; i++)
-        folds.push_back(Fold{l.items[i].start_row, l.items[i].end_row, l.items[i].closed, mepc::to_std(l.items[i].provider)});
+    for (size_t i = 0; i < l.len; i++) folds.push_back(std::move(l.items[i]));
     folds_list_free(&l);
 }
 inline FoldAnchorC AnchorToC(const FoldAnchor &a) {
@@ -397,23 +426,34 @@ inline FoldAnchor FoldAnchorFor(const std::vector<std::string> &lines, int start
     FoldAnchorC c = fold_anchor_for(v.data(), v.size(), start_row, end_row);
     return folds_shim::AnchorFromC(c);
 }
-inline bool RowHiddenByFoldIn(const std::vector<Fold> &folds, int row, int *fold_start_row) {
-    FoldList l = folds_shim::ToC(folds);
-    const bool hidden = folds_row_hidden(l.items, l.len, row, fold_start_row);
-    folds_list_free(&l);
-    return hidden;
+inline FoldAnchor FoldAnchorFor(const StrList &lines, int start_row, int end_row) {
+    const auto views = mepc::views(lines);
+    FoldAnchorC anchor = fold_anchor_for(views.data(), views.size(), start_row, end_row);
+    return folds_shim::AnchorFromC(anchor);
 }
+inline std::vector<FoldAnchor> FoldAnchorsFor(std::span<const Fold> folds, const StrList &lines) {
+    const auto views = mepc::views(lines);
+    std::vector<FoldAnchor> out;
+    out.reserve(folds.size());
+    for (const Fold &fold : folds) {
+        FoldAnchorC anchor = fold_anchor_for(views.data(), views.size(), fold.start_row, fold.end_row);
+        out.push_back(folds_shim::AnchorFromC(anchor));
+    }
+    return out;
+}
+inline bool RowHiddenByFoldIn(const std::vector<Fold> &folds, int row, int *fold_start_row) {
+    return folds_row_hidden(folds.data(), folds.size(), row, fold_start_row);
+}
+template <class Lines = std::vector<std::string>>
 inline std::vector<RefoundFold> RefindFoldsByAnchors(const std::vector<Fold> &folds,
                                                      const std::vector<FoldAnchor> &anchors,
-                                                     const std::vector<std::string> &lines) {
-    FoldList l = folds_shim::ToC(folds);
+                                                     const Lines &lines) {
     folds_shim::Anchors a(anchors);
     const std::vector<StrView> v = mepc::views(lines);
-    RefoundFoldC *r = folds_refind_by_anchors(l.items, l.len, a.v.data(), a.v.size(), v.data(), v.size());
+    RefoundFoldC *r = folds_refind_by_anchors(folds.data(), folds.size(), a.v.data(), a.v.size(), v.data(), v.size());
     std::vector<RefoundFold> out(folds.size());
     for (size_t i = 0; i < folds.size(); i++) out[i] = RefoundFold{r[i].found, r[i].start_row, r[i].end_row};
     std::free(r);
-    folds_list_free(&l);
     return out;
 }
 inline std::vector<FoldAnchor> FoldAnchorsFor(const std::vector<Fold> &folds, const std::vector<std::string> &lines) {

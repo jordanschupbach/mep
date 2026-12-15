@@ -127,7 +127,7 @@ bool cad_datum_from_face(const CadModel *model, CadEntityId face_id, CadDatum *o
         set_error(error, "no such face");
         return false;
     }
-    const bool unnamed = face->name == NULL || face->name[0] == '\0';
+    const bool unnamed = str_cstr(&face->name)[0] == '\0';
     const CadSurface *surface = cad_model_surface_at(model, face->surface);
     if (surface != NULL && surface->kind == CAD_SURFACE_PLANE) {
         const CadPlaneSurface *plane = &surface->as.plane;
@@ -136,7 +136,7 @@ bool cad_datum_from_face(const CadModel *model, CadEntityId face_id, CadDatum *o
         out->kind = CAD_DATUM_PLANE;
         out->origin = cad_surface_point(surface, 0.0, 0.0);
         out->direction = normal;
-        set_name(&out->name, unnamed ? "plane" : face->name);
+        set_name(&out->name, unnamed ? "plane" : str_cstr(&face->name));
         return true;
     }
     if (surface != NULL && surface->kind == CAD_SURFACE_CYLINDER) {
@@ -144,7 +144,7 @@ bool cad_datum_from_face(const CadModel *model, CadEntityId face_id, CadDatum *o
         out->kind = CAD_DATUM_AXIS;
         out->origin = cylinder->origin;
         out->direction = cad_v3_normalized(cylinder->axis);
-        set_name(&out->name, unnamed ? "axis" : face->name);
+        set_name(&out->name, unnamed ? "axis" : str_cstr(&face->name));
         return true;
     }
     set_error(error, "a datum can be taken from a planar face or a cylindrical one; this face is neither");
@@ -287,7 +287,7 @@ void cad_mate_end_init(CadMateEnd *e) {
     e->instance = -1;
     cad_datum_init(&e->datum);
     e->named = false;
-    e->source = cad_entity_name_init();
+    cad_entity_name_init(&e->source);
     e->source_is_edge = false;
 }
 
@@ -296,20 +296,11 @@ void cad_mate_end_free(CadMateEnd *e) {
     cad_entity_name_free(&e->source);
 }
 
-static void entity_name_copy(CadEntityName *dst, const CadEntityName *src) {
-    *dst = *src;
-    dst->role = str_from(str_view(&src->role));
-    dst->neighbour_features.items = NULL;
-    dst->neighbour_features.len = dst->neighbour_features.cap = 0;
-    for (size_t i = 0; i < src->neighbour_features.len; ++i)
-        array_push(&dst->neighbour_features, src->neighbour_features.items[i]);
-}
-
 void cad_mate_end_copy(CadMateEnd *dst, const CadMateEnd *src) {
     dst->instance = src->instance;
     cad_datum_copy(&dst->datum, &src->datum);
     dst->named = src->named;
-    entity_name_copy(&dst->source, &src->source);
+    cad_entity_name_copy(&dst->source, &src->source);
     dst->source_is_edge = src->source_is_edge;
 }
 
@@ -329,15 +320,15 @@ bool cad_capture_mate_end(const CadModel *model, CadEntityId face_or_edge, bool 
             cad_datum_free(&datum);
             return false;
         }
-        source = cad_capture_edge_name(model, face_or_edge, generating_feature, role);
+        cad_capture_edge_name(model, face_or_edge, generating_feature, role, &source);
     } else {
         if (!cad_datum_from_face(model, face_or_edge, &datum, error)) {
             cad_datum_free(&datum);
             return false;
         }
         const CadFace *face = cad_model_face(model, face_or_edge);
-        source = cad_capture_face_name(model, face_or_edge, generating_feature,
-                                       role.len == 0 ? sv_from_cstr(face->name != NULL ? face->name : "") : role);
+        cad_capture_face_name(model, face_or_edge, generating_feature,
+                              role.len == 0 ? sv_from_cstr(str_cstr(&face->name)) : role, &source);
     }
     cad_entity_name_free(&out->source);
     out->source = source;

@@ -11,6 +11,7 @@
 // get_visual_style_child_shape) is used only with indent_style = Visual
 // (non-default config: indent_style).
 #include "rust_format_internal.h"
+#include "rust_format_chain_core.h"
 
 #include <algorithm>
 
@@ -239,22 +240,19 @@ RewriteResult format_chain_item(const ChainItem& item, const RewriteContext& con
 /// them leaves an empty line, remove that line as well unless it is the first
 /// line (we need the first newline for detecting pre/post comment).
 std::string trim_tries(std::string_view s) {
-    std::string result;
-    std::string line_buffer;
-    for (const ClassifiedChar& cc : char_classes(s)) {
-        if (cc.ch == '\n') {
-            if (result.empty() || !trim(line_buffer).empty()) {
-                result += line_buffer;
-                result.push_back('\n');
-            }
-            line_buffer.clear();
-        } else if (cc.ch == '?' && cc.kind == FullCodeCharKind::Normal) {
-            continue;
-        } else {
-            line_buffer.append(s.substr(cc.pos, cc.len));
-        }
-    }
-    if (!trim(line_buffer).empty()) result += line_buffer;
+    struct Context {
+        std::string_view source;
+        std::vector<ClassifiedChar> chars;
+    } state{s, char_classes(s)};
+    Str out = STR_INIT;
+    rust_format_chain_trim_tries(&out, state.chars.size(), [](const void* opaque, size_t index) {
+        const auto& c = *static_cast<const Context*>(opaque);
+        const ClassifiedChar& ch = c.chars[index];
+        return RustFormatChainChar{sv_make(c.source.data() + ch.pos, ch.len), ch.ch,
+                                   ch.kind == FullCodeCharKind::Normal};
+    }, &state);
+    std::string result(out.ptr ? out.ptr : "", out.len);
+    str_free(&out);
     return result;
 }
 
@@ -280,38 +278,20 @@ struct Chain {
     std::vector<ChainItem> children;
 
     static Chain from_ast(const rust::Expr* expr, const RewriteContext& context);
-    static std::vector<SubExpr> make_subexpr_list(const rust::Expr* expr, const RewriteContext& context);
-    static std::optional<SubExpr> pop_expr_chain(const SubExpr& expr, const RewriteContext& context);
-    static const rust::Expr* convert_try(const rust::Expr* expr, const RewriteContext& context);
+    static std::vector<SubExpr> make_subexpr_list(const rust::Expr* expr);
     RewriteResult rewrite_result(const RewriteContext& context, Shape shape) const;
 };
 
 bool is_tries(std::string_view s) {
-    for (char c : s)
-        if (c != '?') return false;
-    return true;
-}
-
-bool is_post_comment(std::string_view s) {
-    size_t comment_start_index = s.find('/');
-    if (comment_start_index == std::string_view::npos) return false;
-    size_t newline_index = s.find('\n');
-    if (newline_index == std::string_view::npos) return true;
-    return comment_start_index < newline_index;
+    return rust_format_chain_only_tries(sv_make(s.data(), s.size()));
 }
 
 void handle_post_comment(Span post_comment_span, std::string_view post_comment_snippet, uint32_t& prev_span_end,
                          std::vector<ChainItem>& children) {
-    // trim_matches(&[' ', '\t'])
-    std::string_view t = post_comment_snippet;
-    while (!t.empty() && (t.front() == ' ' || t.front() == '\t')) t.remove_prefix(1);
-    while (!t.empty() && (t.back() == ' ' || t.back() == '\t')) t.remove_suffix(1);
-    if (!t.empty() && t.front() == '\n') {
-        // No post comment.
+    if (!rust_format_chain_maybe_post_comment(sv_make(post_comment_snippet.data(), post_comment_snippet.size())))
         return;
-    }
     std::string trimmed_snippet = trim_tries(post_comment_snippet);
-    if (is_post_comment(trimmed_snippet)) {
+    if (rust_format_chain_post_comment(sv_make(trimmed_snippet.data(), trimmed_snippet.size()))) {
         children.push_back(
             ChainItem::comment(post_comment_span, std::string(trim(trimmed_snippet)), CommentPosition::Back));
         prev_span_end = post_comment_span.hi;
@@ -319,7 +299,7 @@ void handle_post_comment(Span post_comment_span, std::string_view post_comment_s
 }
 
 Chain Chain::from_ast(const rust::Expr* expr, const RewriteContext& context) {
-    std::vector<SubExpr> subexpr_list = make_subexpr_list(expr, context);
+    std::vector<SubExpr> subexpr_list = make_subexpr_list(expr);
 
     // Un-parse the expression tree into ChainItems
     std::vector<ChainItem> rev_children;
@@ -381,33 +361,16 @@ Chain Chain::from_ast(const rust::Expr* expr, const RewriteContext& context) {
 
 // Returns a Vec of the prefixes of the chain.
 // E.g., for input `a.b.c` we return [`a.b.c`, `a.b`, 'a']
-std::vector<SubExpr> Chain::make_subexpr_list(const rust::Expr* expr, const RewriteContext& context) {
-    std::vector<SubExpr> subexpr_list{SubExpr{expr, false}};
-    while (std::optional<SubExpr> subexpr = pop_expr_chain(subexpr_list.back(), context))
-        subexpr_list.push_back(*subexpr);
-    return subexpr_list;
-}
-
-// Returns the expression's subexpression, if it exists. When the subexpr
-// is a try! macro, we'll convert it to shorthand when the option is set.
-std::optional<SubExpr> Chain::pop_expr_chain(const SubExpr& expr, const RewriteContext& context) {
-    const rust::Expr* e = expr.expr;
-    switch (e->kind) {
-    case rust::ExprKind::MethodCall: return SubExpr{convert_try(e->lhs, context), true};
-    case rust::ExprKind::Field:
-    case rust::ExprKind::Try:
-    case rust::ExprKind::Await:
-    case rust::ExprKind::Use: return SubExpr{convert_try(e->lhs, context), false};
-    case rust::ExprKind::Yield:
-        if (e->yield_kind == rust::YieldKind::Postfix && e->lhs) return SubExpr{convert_try(e->lhs, context), false};
-        return std::nullopt;
-    default: return std::nullopt;
-    }
-}
-
-const rust::Expr* Chain::convert_try(const rust::Expr* expr, const RewriteContext&) {
-    // non-default config: use_try_shorthand (convert_try_mac only runs when it is set)
-    return expr;
+std::vector<SubExpr> Chain::make_subexpr_list(const rust::Expr* expr) {
+    std::vector<SubExpr> subexprs;
+    rust_format_chain_prefixes(expr, [](const void* opaque) {
+        const auto& e = *static_cast<const rust::Expr*>(opaque);
+        return RustFormatExprView{e.lhs, nullptr, nullptr, static_cast<RustAstExprKind>(e.kind),
+                                  e.yield_kind != rust::YieldKind::Postfix};
+    }, [](void* opaque, const void* node, bool receiver) {
+        static_cast<std::vector<SubExpr>*>(opaque)->push_back({static_cast<const rust::Expr*>(node), receiver});
+    }, &subexprs);
+    return subexprs;
 }
 
 // ChainFormatterShared + ChainFormatterBlock (the only formatter with the
@@ -453,28 +416,35 @@ struct ChainFormatterBlock {
         if (!rr) return rr.error();
         std::string root_rewrite = std::move(*rr);
 
-        bool root_ends_with_block_ = is_block_like(parent.kind, context, root_rewrite);
-        size_t tab_width = sat_sub(context.config->tab_spaces(), shape.offset);
-
-        while (root_rewrite.size() <= tab_width && !contains(root_rewrite, '\n')) {
-            const ChainItem& item = child(0);
-            if (item.kind.tag == ChainItemKindTag::Comment) break;
-            std::optional<Shape> shape2 = shape.offset_left(root_rewrite.size());
-            if (!shape2) return RewriteError::exceeds(shape.exceeds(item.span));
-            RewriteResult r = item.rewrite_result(context, *shape2);
-            if (r) {
-                root_rewrite += *r;
-            } else {
-                break;
-            }
-
-            root_ends_with_block_ = last_line_extendable(root_rewrite);
-
-            child_start += 1;
-            if (children_empty()) break;
+        root_ends_with_block = is_block_like(parent.kind, context, root_rewrite);
+        struct RootContext {
+            const ChainFormatterBlock& formatter;
+            const RewriteContext& rewrite;
+        } state{*this, context};
+        RustFormatShape root_shape{shape.width, {shape.indent.block_indent, shape.indent.alignment}, shape.offset};
+        Str root = STR_INIT;
+        str_append(&root, sv_make(root_rewrite.data(), root_rewrite.size()));
+        size_t consumed;
+        bool valid = rust_format_chain_extend_root(
+            &root, n_children(), root_shape, context.config->tab_spaces(),
+            [](const void* opaque, size_t i) {
+                return static_cast<const RootContext*>(opaque)->formatter.child(i).is_comment();
+            },
+            [](void* opaque, size_t i, RustFormatShape c_shape, Str* out) {
+                auto& c = *static_cast<RootContext*>(opaque);
+                Shape inner{c_shape.width, Indent(c_shape.indent.block, c_shape.indent.alignment), c_shape.offset};
+                RewriteResult rewrite = c.formatter.child(i).rewrite_result(c.rewrite, inner);
+                if (!rewrite) return false;
+                str_append(out, sv_make(rewrite->data(), rewrite->size()));
+                return true;
+            }, &state, &consumed, &root_ends_with_block);
+        if (!valid) {
+            str_free(&root);
+            return RewriteError::exceeds(shape.exceeds(child(consumed).span));
         }
-        rewrites.push_back(std::move(root_rewrite));
-        root_ends_with_block = root_ends_with_block_;
+        child_start += consumed;
+        rewrites.emplace_back(root.ptr ? root.ptr : "", root.len);
+        str_free(&root);
         return std::nullopt;
     }
 
@@ -501,93 +471,49 @@ struct ChainFormatterBlock {
     UnitResult format_last_child(bool may_extend, const RewriteContext& context, Shape shape, Shape child_shape_) {
         if (children_empty()) return RewriteError::unknown();
         const ChainItem& last = child(n_children() - 1);
-        bool extendable = may_extend && last_line_extendable(rewrites[0]);
-        size_t prev_last_line_width = last_line_width(rewrites[0]);
-
-        // Total of all items excluding the last.
-        size_t almost_total;
-        if (extendable) {
-            almost_total = prev_last_line_width;
-        } else {
-            almost_total = 0;
-            for (const std::string& rw : rewrites) almost_total += unicode_str_width(rw);
-        }
-        almost_total += last.tries;
-        size_t one_line_budget =
-            sat_sub(child_count == 1 ? shape.width : std::min(shape.width, context.config->chain_width()), almost_total);
-
-        bool any_comment = false;
-        for (size_t k = 0; k < n_children(); k++)
-            if (child(k).is_comment()) any_comment = true;
-        bool all_newline_free = true;
-        for (const std::string& s : rewrites)
-            if (contains(s, '\n')) all_newline_free = false;
-        bool all_in_one_line = !any_comment && all_newline_free && one_line_budget > 0;
-
-        std::optional<Shape> last_shape_o;
-        if (all_in_one_line) {
-            last_shape_o = shape.sub_width(last.tries);
-        } else if (extendable) {
-            last_shape_o = child_shape_.sub_width(last.tries);
-        } else {
-            last_shape_o = child_shape_.sub_width(shape.rhs_overhead(*context.config) + last.tries);
-        }
-        if (!last_shape_o) {
-            // The error carries the shape the sub_width was taken from.
-            Shape from = all_in_one_line ? shape : child_shape_;
-            return RewriteError::exceeds(from.exceeds(last.span));
-        }
-        Shape last_shape = *last_shape_o;
-
-        Opt last_subexpr_str;
-        if (all_in_one_line || extendable) {
-            // First we try to 'overflow' the last child and see if it looks better than using
-            // vertical layout. (use_block_indent() is always true.)
-            std::optional<Shape> one_line_shape = last_shape.offset_left_opt(almost_total);
-
-            if (one_line_shape) {
-                RewriteResult rwr = last.rewrite_result(context, *one_line_shape);
-                if (rwr) {
-                    std::string rw = std::move(*rwr);
-                    // We allow overflowing here only if both of the following conditions match:
-                    // 1. The entire chain fits in a single line except the last child.
-                    // 2. `last_child_str.lines().count() >= 5`.
-                    size_t line_count = lines(rw).size();
-                    bool could_fit_single_line = first_line_width(rw) <= one_line_budget;
-                    if (could_fit_single_line && line_count >= 5) {
-                        last_subexpr_str = std::move(rw);
-                        fits_single_line = all_in_one_line;
-                    } else {
-                        // We could not know whether overflowing is better than using vertical
-                        // layout, just by looking at the overflowed rewrite. Now we rewrite the
-                        // last child on its own line, and compare two rewrites to choose which is
-                        // better.
-                        std::optional<Shape> last_shape2 =
-                            child_shape_.sub_width(shape.rhs_overhead(*context.config) + last.tries);
-                        if (!last_shape2) return RewriteError::exceeds(child_shape_.exceeds(last.span));
-                        RewriteResult new_rw = last.rewrite_result(context, *last_shape2);
-                        if (new_rw && !could_fit_single_line) {
-                            last_subexpr_str = std::move(*new_rw);
-                        } else if (new_rw && lines(*new_rw).size() >= line_count) {
-                            last_subexpr_str = std::move(rw);
-                            fits_single_line = could_fit_single_line && all_in_one_line;
-                        } else if (new_rw) {
-                            last_subexpr_str = std::move(*new_rw);
-                        } else {
-                            last_subexpr_str = std::move(rw);
-                            fits_single_line = could_fit_single_line && all_in_one_line;
-                        }
-                    }
+        struct Context {
+            const ChainFormatterBlock& formatter;
+            const ChainItem& last;
+            const RewriteContext& rewrite;
+            std::vector<std::string> attempts;
+            UnitResult failure;
+        } state{*this, last, context, {}, std::nullopt};
+        state.attempts.reserve(3);
+        static constexpr RustFormatChainLastOps ops{
+            [](const void* opaque, size_t index) {
+                const auto& c = *static_cast<const Context*>(opaque);
+                const std::string& text = c.formatter.rewrites[index];
+                return sv_make(text.data(), text.size());
+            },
+            [](const void* opaque, size_t index) {
+                return static_cast<const Context*>(opaque)->formatter.child(index).is_comment();
+            },
+            [](void* opaque, RustFormatShape c_shape, StrView* out) {
+                auto& c = *static_cast<Context*>(opaque);
+                Shape inner{c_shape.width, Indent(c_shape.indent.block, c_shape.indent.alignment), c_shape.offset};
+                RewriteResult text = c.last.rewrite_result(c.rewrite, inner);
+                if (!text) {
+                    c.failure = text.error();
+                    return false;
                 }
-            }
+                c.attempts.push_back(std::move(*text));
+                *out = sv_make(c.attempts.back().data(), c.attempts.back().size());
+                return true;
+            },
+        };
+        auto c_shape = [](Shape s) {
+            return RustFormatShape{s.width, {s.indent.block_indent, s.indent.alignment}, s.offset};
+        };
+        RustFormatChainLast input{c_shape(shape), c_shape(child_shape_), child_count, n_children(), rewrites.size(),
+                                  last.tries, context.config->chain_width(), shape.rhs_overhead(*context.config),
+                                  may_extend};
+        StrView result;
+        switch (rust_format_chain_last(input, &ops, &state, &result, &fits_single_line)) {
+        case RUST_CHAIN_LAST_OUTER_WIDTH: return RewriteError::exceeds(shape.exceeds(last.span));
+        case RUST_CHAIN_LAST_CHILD_WIDTH: return RewriteError::exceeds(child_shape_.exceeds(last.span));
+        case RUST_CHAIN_LAST_REWRITE: return state.failure;
+        default: rewrites.emplace_back(result.ptr, result.len); break;
         }
-
-        // (use_block_indent() is always true: last_shape stays.)
-        // `last_subexpr_str.unwrap_or(last.rewrite_result(..)?)`: the argument is
-        // evaluated eagerly, so its error propagates even when there is a value.
-        RewriteResult fallback = last.rewrite_result(context, last_shape);
-        if (!fallback) return fallback.error();
-        rewrites.push_back(last_subexpr_str ? std::move(*last_subexpr_str) : std::move(*fallback));
         return std::nullopt;
     }
 
@@ -605,15 +531,18 @@ struct ChainFormatterBlock {
             connector = child_shape_.to_string_with_newline(*context.config);
         }
 
-        std::string result = rewrites[0];
-        for (size_t k = 1; k < rewrites.size() && k - 1 < n_children(); k++) {
-            const ChainItem& chain_item = child(k - 1);
-            if (chain_item.kind.tag == ChainItemKindTag::Comment && chain_item.kind.pos == CommentPosition::Back)
-                result.push_back(' ');
-            else
-                result += connector;
-            result += rewrites[k];
-        }
+        Str out = STR_INIT;
+        rust_format_chain_join(&out, rewrites.size(), n_children(), sv_make(connector.data(), connector.size()),
+            fits_single_line, [](const void* opaque, size_t index) {
+                const auto& text = static_cast<const ChainFormatterBlock*>(opaque)->rewrites[index];
+                return sv_make(text.data(), text.size());
+            },
+            [](const void* opaque, size_t index) {
+                const ChainItem& item = static_cast<const ChainFormatterBlock*>(opaque)->child(index);
+                return item.kind.tag == ChainItemKindTag::Comment && item.kind.pos == CommentPosition::Back;
+            }, this);
+        std::string result(out.ptr ? out.ptr : "", out.len);
+        str_free(&out);
         return result;
     }
 };

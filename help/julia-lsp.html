@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Julia language server</title>
+<style>body{max-width:48em;margin:2em auto;padding:0 1em;background:#fff;font-family:sans-serif;line-height:1.5;color:#222}pre{background:#f2f2f2;padding:0.6em;overflow:auto;border-radius:3px}code{background:#f2f2f2;padding:0.1em 0.3em;border-radius:3px}img{max-width:100%}h1,h2,h3{line-height:1.25}table{border-collapse:collapse;margin:1.2em 0;width:100%}th{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top;background:#f6f8fa;font-weight:600}td{border:1px solid #d0d7de;padding:0.4em 0.7em;text-align:left;vertical-align:top}.org-code-block{margin:1.2em 0;border-top:1px solid #d0d7de;border-right:1px solid #d0d7de;border-bottom:1px solid #d0d7de;border-left:4px solid #6b8afd;border-radius:4px;overflow:hidden;background:#fff;color:#24292e;font-size:0.95em}.org-code-header{display:flex;justify-content:space-between;align-items:center;gap:0.6em;padding:0.35em 0.8em;background:#f6f8fa;border-bottom:1px solid #d0d7de;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.8em;color:#57606a}.org-code-lang{text-transform:lowercase;letter-spacing:0.02em}.org-code-copy{background:#eaeef2;color:#24292e;border:none;border-radius:3px;padding:0.2em 0.7em;font-size:0.85em;cursor:pointer;font-family:inherit}.org-code-copy:hover{background:#d0d7de}.org-code-pre{margin:0;padding:0.8em 1em;background:#fff;border-radius:0;overflow:auto}.org-code-body{background:#fff;padding:0;border-radius:0;color:#24292e;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:0.9em;line-height:1.5}.tok-comment{color:#6b7280;font-style:italic}.tok-green{color:#1a7f37}.tok-cyan{color:#0b7285}.tok-purple{color:#8250df}.tok-blue{color:#0550ae}.tok-orange{color:#953800}.tok-red{color:#cf222e}.tok-yellow{color:#9a6700}.hl-red{color:#cf222e;font-weight:bold}.hl-orange{color:#953800;font-weight:bold}.hl-yellow{color:#9a6700;font-weight:bold}.hl-green{color:#1a7f37;font-weight:bold}.hl-cyan{color:#0b7285;font-weight:bold}.hl-blue{color:#0550ae;font-weight:bold}.hl-purple{color:#8250df;font-weight:bold}</style>
+<script>function mepCopyCode(btn){var block=btn.closest(".org-code-block");var code=block&&block.querySelector("code");if(!code)return;var text=code.innerText;var restore=function(){setTimeout(function(){btn.textContent="Copy";},1200);};btn.textContent="Copied!";if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(restore,restore);}else{var ta=document.createElement("textarea");ta.value=text;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy");}catch(e){}document.body.removeChild(ta);restore();}}</script>
+<meta name="help-section" content="Code">
+<meta name="help-order" content="14">
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<h1>The Julia language server</h1>
+<h1>What it is</h1>
+<p>Julia files get a language server of their own, <code>mep-julia-lsp</code>, built
+and shipped with mep. Open a <code>.jl</code> file and it attaches by itself --
+nothing to install, no Julia needed, and nothing in the file is ever run.
+It knows the names Julia exports from <code>Base</code>, <code>Core</code> and the standard
+libraries (<code>LinearAlgebra</code>, <code>Statistics</code>, <code>Dates</code>, <code>Printf</code>, <code>Test</code>, ...),
+with their signatures and docstrings.</p>
+<p>The same binary is a command-line linter; see <i>Linting from the command line</i> below.</p>
+<p>Julia's own <code>LanguageServer.jl</code> is still supported as an alternative: set
+<code>mep.lsp_servers.julials.filetypes = {'jl'}</code> (and
+<code>mep.lsp_servers.julia_ls.filetypes = {}</code>) in your config, after
+=julia -e 'using Pkg; Pkg.add("LanguageServer")'=.</p>
+<h1>The same errors as Julia</h1>
+<p>Its parser is a port of JuliaSyntax (the parser Julia itself uses since
+1.10) -- the same tokens, the same tree and the same diagnostics -- so a
+syntax error is the one Julia reports, in its words and at its place:</p>
+<pre>Expected `end`
+invalid identifier
+unexpected `)`</pre>
+<p>It is checked against <code>Base.JuliaSyntax</code> (Julia 1.12) over Julia's own
+base, standard libraries and tests and eleven packages -- 8,216 files --
+and damaged copies of each (<code>tools/julia_parse_check.py</code>): see the
+numbers in <code>plans/LANGUAGE_PARITY_PLAN.md</code>.</p>
+<p>Like JuliaSyntax it keeps going after an error, so completion and
+navigation keep working in a half-typed file.</p>
+<p>Some errors Julia only finds when it lowers the code -- it would refuse
+the method or the block when the line runs. Those are reported too, in
+the words lowering uses:</p>
+<pre>function argument name not unique: "x"
+break or continue outside loop
+variable "x" declared both local and global
+duplicate field name: "a" is not unique</pre>
+<h1>What it reports</h1>
+<table>
+<tr><th>Code</th><th>Severity</th><th>What it means</th></tr>
+<tr><td><code>syntax-error</code></td><td>error</td><td>what Julia's parser says, in its words</td></tr>
+<tr><td><code>syntax-warning</code></td><td>warning</td><td>JuliaSyntax's warnings (<code>import Base.(:)</code>: parentheses not required)</td></tr>
+<tr><td><code>duplicate-argument</code></td><td>error</td><td><code>f(x, x) = ...</code></td></tr>
+<tr><td><code>duplicate-keyword-argument</code></td><td>error</td><td><code>f(a = 1, a = 2)</code></td></tr>
+<tr><td><code>duplicate-field</code></td><td>error</td><td>a <code>struct</code> with the same field twice</td></tr>
+<tr><td><code>break-outside-loop</code></td><td>error</td><td><code>break</code> or <code>continue</code> with no loop around it</td></tr>
+<tr><td><code>local-global-conflict</code></td><td>error</td><td><code>local x</code> and <code>global x</code> in one scope</td></tr>
+<tr><td><code>local-argument-conflict</code></td><td>error</td><td><code>local x</code> where <code>x</code> is an argument</td></tr>
+<tr><td><code>global-argument</code></td><td>error</td><td><code>global x</code> where <code>x</code> is an argument</td></tr>
+<tr><td><code>local-const</code></td><td>error</td><td><code>const</code> on a local variable</td></tr>
+<tr><td><code>unused-type-parameter</code></td><td>warning</td><td>Julia's own warning: a <code>where T</code> no argument type mentions</td></tr>
+<tr><td><code>soft-scope</code></td><td>warning</td><td>Julia's own warning: a top-level loop assigns a global's name</td></tr>
+<tr><td><code>unused-local</code></td><td>warning</td><td>a local variable assigned and never read (greyed)</td></tr>
+<tr><td><code>undefined-name</code></td><td>warning</td><td>a name defined nowhere that is one slip from one in scope, with a "did you mean"</td></tr>
+<tr><td><code>compare-nothing</code></td><td>info</td><td><code>x =</code> nothing=: <code>x ==</code> nothing= or <code>isnothing(x)</code> is what's meant</td></tr>
+<tr><td><code>unused-argument</code></td><td>hint</td><td>an untyped argument the body never reads (greyed)</td></tr>
+<tr><td><code>unreachable</code></td><td>hint</td><td>statements after <code>return</code>, <code>throw</code>, <code>break</code> or <code>continue</code> in a block (greyed)</td></tr>
+</table>
+<h2>Calibration</h2>
+<p>Every check was run over the same 8,216-file corpus. The errors fire
+nowhere in it: Julia's base and packages lower cleanly
+(<code>tools/julia_lower_check.jl</code> agrees), so any report there would be a
+false one. The two <code>unused-type-parameter</code> reports are both ones Julia
+prints itself. The <code>soft-scope</code> reports are the warning Julia prints
+when it runs those test scripts.</p>
+<p><code>undefined-name</code> is careful on purpose: a file's top level may be
+<code>include=d from anywhere, and a module with a package =using</code> or an
+<code>include</code> gets names from places a single file can't see, so it only
+reports inside an explicit <code>module ... end</code> that has neither, and only a
+name that is a near miss of one in scope. On the corpus it fires 3 times,
+and two of those are real bugs in Julia's standard library (<code>nargs</code> for
+<code>args</code> in <code>Base.Cartesian</code>, <code>_capturescalars</code> in <code>SparseArrays</code>).</p>
+<p><code>unused-local</code> fires 1,017 times in 483 files; a sample read by hand
+was all real: results kept "just in case" in tests, a value overwritten
+before it is read, a <code>let</code> binding listed twice. It counts a <code>$x</code> inside
+a command literal or a string macro (<code>`run $x`</code>, =styled"{$x}"=) as a
+use, and stays quiet about names a macro call binds.</p>
+<p><code>unused-argument</code> skips arguments with a type (<code>::T</code> arguments are there
+for dispatch), <code>kw...</code> catch-alls and anonymous functions; it is a hint,
+shown greyed, not a warning.</p>
+<h1>What else it does</h1>
+<ul>
+<li><b>Hover</b> on a name shows where it is defined -- a variable's assignment and type, a function's methods with the docstring above them -- or, for a =Base=/stdlib name, its signatures and docstring. <code>Base.Threads.nthreads</code> and other qualified names work too.</li>
+<li><b>Completion</b> offers the variables in scope, the file's functions and types, keywords, the exports of <code>Base</code>, <code>Core</code> and the =using=ed standard libraries, <code>@=macros, and the members after =Module.</code>.</li>
+<li><b>Signature help</b> shows the signatures of the function being called.</li>
+<li><b>Go to definition</b>, <b>references</b> and <b>rename</b> follow Julia's scoping: hard scopes (<code>function</code>, <code>-&gt;</code>, <code>do</code>, <code>macro</code>, <code>struct</code>), soft scopes (<code>for</code>, <code>while</code>, <code>try</code>, comprehensions), <code>let</code>, <code>global</code> and <code>local</code>. Rename refuses imported names, macros, =var"..."= names and keyword arguments.</li>
+<li>The <b>outline</b> lists modules, functions, macros, structs, abstract and primitive types, and constants.</li>
+<li><b>Folding</b> covers blocks (<code>function</code>, <code>struct</code>, <code>module</code>, <code>if</code>, <code>for</code>, <code>let</code>, <code>begin</code>, ...), runs of comments and <code>#</code> ... <code>#</code> block comments.</li>
+<li><b>Formatting</b> is mep's own Julia formatter, the one <code>gf</code> runs: Runic's layout, with no Julia installed. Only the lines that change are edited. See <a href="formatting.html">Formatting</a>.</li>
+</ul>
+<h1>Linting from the command line</h1>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">sh</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="sh"><span class="tok-blue">mep-julia-lsp</span> <span class="tok-red">--lint</span> src/*.jl
+<span class="tok-blue">cat</span> script.jl | <span class="tok-blue">mep-julia-lsp</span> <span class="tok-red">--lint</span> -</code></pre></div>
+<p>prints every diagnostic as</p>
+<pre>script.jl:3:5: error: break or continue outside loop [break-outside-loop]</pre>
+<p>-- 1-based line and column, then the severity (<code>error</code>, <code>warning</code>,
+<code>info</code>, <code>hint</code>), the message and the code. It exits 1 if anything printed
+is an error or a warning, 2 if a file could not be read, and 0 otherwise.
+<code>mep-julia-lsp --julia-check FILE...</code> prints just Julia's first syntax
+error for each file, as <code>line:col: message</code>, or <code>ok</code>. With no arguments,
+<code>mep-julia-lsp</code> is the language server on stdio.</p>
+<h1>See also</h1>
+<ul>
+<li><a href="lsp.html">Language servers</a> -- the keys, the diagnostics popup, and the other servers.</li>
+<li><a href="formatting.html">Formatting</a>.</li>
+</ul>
+</body>
+</html>

@@ -2,7 +2,8 @@
 // defined in csharp_doc_parser.cpp. Included inside `class DocumentationCommentParser`
 // (csharp_parser_internal.h).
 
-    void ParseRemainder(SyntaxListBuilder nodes);
+    void ParseTextRun(CsDocTextRun run, SyntaxListBuilder tokens);
+    void ParseRemainder(SyntaxListBuilder nodes, bool endTag);
 
     /**
      * @brief DocumentationCommentXmlTokens (DocumentationCommentXmlTokens.cs): the shared well-known XML tag and
@@ -53,7 +54,6 @@ private:
     void ResetMode(LexerMode mode);
 
     void ParseXmlNodes(SyntaxListBuilder nodes);
-    GreenNode *ParseXmlNode();
     bool IsXmlNodeStartOrStop();
     GreenNode *ParseXmlText();
     GreenNode *ParseXmlElement();
@@ -62,19 +62,13 @@ private:
     SkipResult SkipBadTokens(GreenNode *&startNode, SyntaxListBuilder list, ParserPredicate isNotExpectedFunction,
                              ParserPredicate abortFunction, XmlParseErrorCode error);
     GreenNode *ParseXmlAttribute(GreenNode *elementName);
-    static bool XmlElementSupportsNameAttribute(GreenNode *elementName);
     bool IsVerbatimCref();
-    void ParseCrefAttribute(GreenNode *&startQuote, GreenNode *&cref, GreenNode *&endQuote);
-    void ParseNameAttribute(GreenNode *&startQuote, GreenNode *&identifier, GreenNode *&endQuote);
-    void ParseXmlAttributeText(GreenNode *&startQuote, SyntaxListBuilder textTokens, GreenNode *&endQuote);
     GreenNode *ParseXmlAttributeStartQuote();
     GreenNode *ParseXmlAttributeEndQuote(SyntaxKind quoteKind);
     GreenNode *SkipNonAsciiQuotationMark();
     static bool IsNonAsciiQuotationMark(GreenNode *token);
     GreenNode *ParseXmlName();
-    GreenNode *ParseXmlComment();
-    GreenNode *ParseXmlCDataSection();
-    GreenNode *ParseXmlProcessingInstruction();
+    GreenNode *ParseXmlSection(CsDocNodeKind section);
     GreenNode *WithXmlParseError(GreenNode *node, XmlParseErrorCode code, std::initializer_list<Text> args = {});
 
     // Cref.
@@ -84,12 +78,12 @@ private:
     GreenNode *ParseIndexerMemberCref();
     GreenNode *ParsePossibleExtensionMemberCref();
     GreenNode *ParseOperatorMemberCref();
-    GreenNode *TryEatCheckedKeyword(bool isConversion, GreenNode *&operatorKeyword);
+    static const CsDocConversionOps &ConversionOps();
+    GreenNode *TryEatCheckedKeyword(GreenNode *&operatorKeyword);
     GreenNode *ParseConversionOperatorMemberCref();
     GreenNode *ParseCrefParameterList();
     GreenNode *ParseBracketedCrefParameterList();
     GreenNode *ParseBaseCrefParameterList(bool useSquareBrackets);
-    bool IsPossibleCrefParameter();
     GreenNode *ParseCrefParameter();
     GreenNode *ParseCrefName(bool typeArgumentsMustBeIdentifiers);
     GreenNode *ParseTypeArguments(bool typeArgumentsMustBeIdentifiers);
@@ -100,6 +94,7 @@ private:
     bool InCref() const;
 
     // Name attribute values.
+    GreenNode *RecoverAttributeValue(GreenNode *node, bool cref);
     GreenNode *ParseNameAttributeValue();
     bool IsEndOfNameAttribute();
 

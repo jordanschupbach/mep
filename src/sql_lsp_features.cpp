@@ -9,33 +9,21 @@
 #include "sql_format.h"
 #include "sql_lsp.h"
 #include "sql_lsp_index.h"
+#include "base/cxx_shim.h"
 
 namespace {
 
 bool IsIdent(SqlTok t) { return t == SqlTok::Id || SqlIsKeyword(t); }
 
 bool IsNameTok(const SqlParse &p, int tok) {
-    if (tok < 0) return false;
-    const SqlTok t = p.tokens[static_cast<size_t>(tok)].type;
-    return t == SqlTok::Id || t == SqlTok::String || SqlIsKeyword(t);
+    return sql_index_name_token(&p.tokens, tok);
 }
 
 /** @brief A name as SQL text: bare when it is a plain identifier that is not a keyword, else "double-quoted". */
 std::string QuoteName(const std::string &n) {
-    bool plain = !n.empty() && !(n[0] >= '0' && n[0] <= '9');
-    for (char c : n) {
-        const unsigned char u = static_cast<unsigned char>(c);
-        if (!(u == '_' || u >= 0x80 || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) {
-            plain = false;
-        }
-    }
-    if (plain && SqlKeywordType(n) == SqlTok::Id) return n;
-    std::string out = "\"";
-    for (char c : n) {
-        if (c == '"') out += '"';
-        out += c;
-    }
-    return out + "\"";
+    mepc::OwnedStr out;
+    sql_index_quote_name(out.get(), mepc::sv(n));
+    return out.str();
 }
 
 std::vector<SqlLspObject> AllObjects(const SqlIndex &idx, const SqlLspContext &ctx) {
@@ -57,6 +45,7 @@ const char *KindName(SqlLspObject::Kind k) {
         case SqlLspObject::Index: return "index";
         case SqlLspObject::Trigger: return "trigger";
         case SqlLspObject::VirtualTable: return "virtual table";
+        case SQL_SCHEMA_NO_OBJECT: break;
     }
     return "table";
 }
@@ -86,71 +75,23 @@ std::string ObjectHover(const SqlLspObject &o) {
     return out;
 }
 
-// SQLite's column affinity for a declared type name (datatype3.html, section 3.1): the first rule that
-// matches wins.
-std::string SqlUpper(std::string s) {
-    for (char &c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return s;
-}
-
-const char *TypeAffinity(const std::string &upper) {
-    if (upper.find("INT") != std::string::npos) return "INTEGER";
-    if (upper.find("CHAR") != std::string::npos || upper.find("CLOB") != std::string::npos ||
-        upper.find("TEXT") != std::string::npos)
-        return "TEXT";
-    if (upper.empty() || upper.find("BLOB") != std::string::npos) return "BLOB";
-    if (upper.find("REAL") != std::string::npos || upper.find("FLOA") != std::string::npos ||
-        upper.find("DOUB") != std::string::npos)
-        return "REAL";
-    return "NUMERIC";
-}
-
 std::string TypeHover(const SqlParse &p, int first, int last) {
-    std::string name, upper;
-    for (int t = first; t <= last; t++) {
-        const SqlTok tt = p.tokens[static_cast<size_t>(t)].type;
-        if (tt == SqlTok::Comment) continue;
-        const std::string text(p.Text(t));
-        if (!name.empty() && tt != SqlTok::LP && tt != SqlTok::RP && tt != SqlTok::Comma &&
-            p.tokens[static_cast<size_t>(t - 1)].type != SqlTok::LP && p.tokens[static_cast<size_t>(t - 1)].type != SqlTok::Comma)
-            name += ' ';
-        name += text;
-        if (tt != SqlTok::LP && tt != SqlTok::RP && tt != SqlTok::Comma) upper += SqlUpper(SqlDequote(text)) + " ";
-    }
-    const std::string affinity = TypeAffinity(upper);
-    std::string out = "```sql\n" + name + "\n```\n\n**type** with " + affinity + " affinity. ";
-    static const struct {
-        const char *affinity, *doc;
-    } kDocs[] = {
-        {"INTEGER", "Values that look like numbers are stored as integers when that loses nothing, else as REAL; "
-                    "other text and blobs are stored as they are."},
-        {"TEXT", "Numbers are converted to text before being stored; NULL and blobs are stored as they are."},
-        {"BLOB", "Values are stored exactly as given, with no conversion."},
-        {"REAL", "Numbers, and text that looks like one, are stored as floating point."},
-        {"NUMERIC", "Text that looks like a number is converted to INTEGER or REAL, whichever keeps it exactly; "
-                    "anything else is stored as it is."},
-    };
-    for (const auto &k : kDocs) {
-        if (std::string(k.affinity) == affinity) out += k.doc;
-    }
-    out += "\n\nSQLite does not enforce a declared type: it picks the affinity from the name (INT anywhere "
-           "gives INTEGER; else CHAR, CLOB or TEXT gives TEXT; BLOB or no type gives BLOB; REAL, FLOA or DOUB "
-           "gives REAL; anything else NUMERIC), and any column can still hold any value -- unless the table is "
-           "STRICT, where only INT, INTEGER, REAL, TEXT, BLOB and ANY are allowed and are enforced.";
+    size_t rowid_notes = 0;
     for (const SqlStmt &st : p.stmts) {
-        for (const SqlColumnDef &c : st.coldefs) {
-            if (c.type_first == first && c.primary_key && SqlUpper(c.type) == "INTEGER")
-                out += "\n\nDeclared exactly INTEGER PRIMARY KEY, this column is an alias for the rowid.";
+        for (const SqlColumnDef &column : st.coldefs) {
+            if (column.type_first == first && column.primary_key &&
+                sql_index_type_is_integer(str_view(column.type.c()))) ++rowid_notes;
         }
     }
-    return out;
+    mepc::OwnedStr out;
+    sql_index_type_hover(out.get(), &p.tokens, str_view(p.text.c()), {first, last}, rowid_notes);
+    return out.str();
 }
 
-std::string FunctionHover(const SqlLspFunction &f) {
-    std::string out = "```sql\n" + std::string(f.signatures) + "\n```\n\n";
-    out += std::string("*") + f.kind + " function*";
-    if (*f.doc) out += "\n\n" + std::string(f.doc);
-    return out;
+std::string FunctionHover(const SqlLspFunction &function) {
+    mepc::OwnedStr out;
+    sql_index_function_hover(out.get(), &function);
+    return out.str();
 }
 
 }  // namespace
@@ -163,12 +104,7 @@ std::vector<SqlLspDiagnostic> SqlLspDiagnostics(const std::vector<std::string> &
     for (const SqlSyntaxError &e : idx.parse.errors) {
         SqlLspDiagnostic d;
         int tok = e.tok;
-        if (tok >= 0 && idx.parse.tokens[static_cast<size_t>(tok)].type == SqlTok::Eof) {
-            // incomplete input: point at the statement's last token
-            int t = tok - 1;
-            while (t >= 0 && idx.parse.tokens[static_cast<size_t>(t)].type == SqlTok::Comment) t--;
-            if (t >= 0) tok = t;
-        }
+        tok = sql_index_diagnostic_token(&idx.parse.tokens, tok);
         d.range = idx.RangeOf(tok);
         if (d.range.end_line == d.range.line && d.range.end_col == d.range.col) d.range.end_col++;
         d.severity = SqlLspSeverity::Error;
@@ -190,32 +126,28 @@ std::vector<SqlLspDiagnostic> SqlLspDiagnostics(const std::vector<std::string> &
             out.push_back(d);
         }
     }
-    std::stable_sort(out.begin(), out.end(), [](const SqlLspDiagnostic &a, const SqlLspDiagnostic &b) {
-        if (a.range.line != b.range.line) return a.range.line < b.range.line;
-        return a.range.col < b.range.col;
-    });
-    std::vector<SqlLspDiagnostic> uniq;
-    for (const SqlLspDiagnostic &d : out) {
-        bool dup = false;
-        for (const SqlLspDiagnostic &u : uniq) {
-            dup = dup || (u.range.line == d.range.line && u.range.col == d.range.col && u.message == d.message);
-        }
-        if (!dup) uniq.push_back(d);
+    std::vector<SqlDiagnosticOrder> order;
+    order.reserve(out.size());
+    for (size_t i = 0; i < out.size(); ++i) {
+        const auto &d = out[i];
+        order.push_back({d.range.line, d.range.col, mepc::sv(d.message), i});
     }
+    const size_t count = sql_index_order_diagnostics(order.data(), order.size());
+    std::vector<SqlLspDiagnostic> uniq;
+    uniq.reserve(count);
+    for (size_t i = 0; i < count; ++i) uniq.push_back(std::move(out[order[i].index]));
     return uniq;
 }
 
 std::string SqlLspFormatDiagnostic(const std::string &path, const SqlLspDiagnostic &d) {
-    const char *sev = d.severity == SqlLspSeverity::Error     ? "error"
-                      : d.severity == SqlLspSeverity::Warning ? "warning"
-                      : d.severity == SqlLspSeverity::Information ? "info"
-                                                                  : "hint";
-    return path + ":" + std::to_string(d.range.line + 1) + ":" + std::to_string(d.range.col + 1) + ": " + sev + ": " +
-           d.message + " [" + d.code + "]";
+    mepc::OwnedStr out;
+    sql_index_format_diagnostic(out.get(), mepc::sv(path), d.range, static_cast<int>(d.severity),
+                                mepc::sv(d.code), mepc::sv(d.message));
+    return out.str();
 }
 
 bool SqlLspDiagnosticFails(const SqlLspDiagnostic &d) {
-    return d.severity == SqlLspSeverity::Error || d.severity == SqlLspSeverity::Warning;
+    return sql_index_diagnostic_fails(static_cast<int>(d.severity));
 }
 
 // --- Completion --------------------------------------------------------------
@@ -229,84 +161,26 @@ struct CompletionScope {
     std::vector<std::pair<std::string, std::vector<std::string>>> ctes;
 };
 
-/** @brief The chunk (statement) containing a byte offset. */
-int ChunkAt(const SqlParse &p, int off) {
-    for (size_t i = 0; i < p.chunks.size(); i++) {
-        if (off >= p.chunks[i].start && off <= p.chunks[i].end) return static_cast<int>(i);
-    }
-    return p.chunks.empty() ? -1 : static_cast<int>(p.chunks.size()) - 1;
-}
-
-/** @brief Token-level scan of a statement for its tables and aliases (works on half-typed statements too). */
+/** @brief Token-level scan of a statement for its tables and aliases, including incomplete SQL. */
 CompletionScope ScanScope(const SqlParse &p, int first, int end) {
-    CompletionScope sc;
-    auto type = [&](int i) { return i < end ? p.tokens[static_cast<size_t>(i)].type : SqlTok::Eof; };
-    auto next_sig = [&](int i) {
-        i++;
-        while (i < end && type(i) == SqlTok::Comment) i++;
-        return i;
-    };
-    for (int i = first; i < end; i = next_sig(i)) {
-        const SqlTok t = type(i);
-        if (t == SqlTok::With || (t == SqlTok::Comma && !sc.ctes.empty())) {
-            int n = next_sig(i);
-            if (type(n) == SqlTok::Recursive) n = next_sig(n);
-            if (!IsNameTok(p, n)) continue;
-            int k = next_sig(n);
-            std::vector<std::string> cols;
-            if (type(k) == SqlTok::LP) {
-                k = next_sig(k);
-                while (k < end && type(k) != SqlTok::RP) {
-                    if (IsNameTok(p, k)) cols.push_back(SqlDequote(p.Text(k)));
-                    k = next_sig(k);
-                }
-                k = next_sig(k);
-            }
-            if (type(k) == SqlTok::As) sc.ctes.emplace_back(SqlDequote(p.Text(n)), cols);
-            continue;
-        }
-        if (t == SqlTok::From || t == SqlTok::Join || t == SqlTok::Comma || t == SqlTok::Update ||
-            t == SqlTok::Into) {
-            if (t == SqlTok::Comma) {
-                // only a comma inside a FROM clause: look back for FROM at depth 0 before any other clause keyword
-                bool in_from = false;
-                int depth = 0;
-                for (int b = i - 1; b >= first; b--) {
-                    const SqlTok bt = type(b);
-                    if (bt == SqlTok::RP) depth++;
-                    if (bt == SqlTok::LP) {
-                        if (depth == 0) break;
-                        depth--;
-                    }
-                    if (depth) continue;
-                    if (bt == SqlTok::From) {
-                        in_from = true;
-                        break;
-                    }
-                    if (bt == SqlTok::Select || bt == SqlTok::Where || bt == SqlTok::Group || bt == SqlTok::Order ||
-                        bt == SqlTok::Set || bt == SqlTok::Values || bt == SqlTok::On)
-                        break;
-                }
-                if (!in_from) continue;
-            }
-            int n = next_sig(i);
-            if (!IsNameTok(p, n) || type(n) == SqlTok::Select || type(n) == SqlTok::LP) continue;
-            if (type(n) == SqlTok::Or) continue;  // UPDATE OR ...
-            std::string name = SqlDequote(p.Text(n));
-            int k = next_sig(n);
-            if (type(k) == SqlTok::Dot) {
-                k = next_sig(k);
-                if (!IsNameTok(p, k)) continue;
-                name = SqlDequote(p.Text(k));
-                k = next_sig(k);
-            }
-            std::string alias = name;
-            if (type(k) == SqlTok::As) k = next_sig(k);
-            if (k < end && type(k) == SqlTok::Id) alias = SqlDequote(p.Text(k));
-            sc.sources.emplace_back(SqlLower(alias), name);
-        }
+    struct Scan {
+        SqlCompletionScope scope{};
+        ~Scan() { sql_index_completion_free(&scope); }
+    } scan;
+    sql_index_completion_scan(&p.tokens, first, end, &scan.scope);
+    CompletionScope result;
+    for (size_t i = 0; i < scan.scope.sources.len; ++i) {
+        const SqlCompletionSource entry = scan.scope.sources.items[i];
+        result.sources.emplace_back(SqlLower(SqlDequote(p.Text(entry.alias))), SqlDequote(p.Text(entry.name)));
     }
-    return sc;
+    for (size_t i = 0; i < scan.scope.ctes.len; ++i) {
+        const SqlCompletionCte entry = scan.scope.ctes.items[i];
+        std::vector<std::string> columns;
+        for (size_t j = 0; j < entry.column_count; ++j)
+            columns.push_back(SqlDequote(p.Text(scan.scope.columns.items[entry.first_column + j])));
+        result.ctes.emplace_back(SqlDequote(p.Text(entry.name)), std::move(columns));
+    }
+    return result;
 }
 
 const char *const kStatementStarts[] = {
@@ -358,7 +232,7 @@ std::vector<SqlLspCompletionItem> SqlLspCompletions(const std::vector<std::strin
             return out;
         }
     }
-    const int chunk = ChunkAt(p, off);
+    const int chunk = sql_index_chunk_at(&p.chunks, off);
     int first = 0, end = static_cast<int>(p.tokens.size()) - 1;
     if (chunk >= 0) {
         first = p.chunks[static_cast<size_t>(chunk)].first_tok;
@@ -718,91 +592,29 @@ SqlLspHoverInfo SqlLspHover(const std::vector<std::string> &lines, int line, int
 
 // --- Signature help ------------------------------------------------------------
 
-namespace {
-
-std::vector<std::string> ParamsOf(const std::string &label) {
-    std::vector<std::string> out;
-    const size_t lp = label.find('(');
-    const size_t rp = label.rfind(')');
-    if (lp == std::string::npos || rp == std::string::npos || rp <= lp + 1) return out;
-    int depth = 0;
-    size_t s = lp + 1;
-    for (size_t i = lp + 1; i <= rp; i++) {
-        const char c = label[i];
-        if (c == '(' || c == '[') depth++;
-        if ((c == ')' || c == ']') && i < rp) depth--;
-        if ((c == ',' && depth == 0) || i == rp) {
-            size_t a = s, b = i;
-            while (a < b && label[a] == ' ') a++;
-            while (b > a && label[b - 1] == ' ') b--;
-            if (b > a) out.push_back(label.substr(a, b - a));
-            s = i + 1;
-        }
-    }
-    return out;
-}
-
-}  // namespace
-
 SqlLspSignatureHelp SqlLspSignatureAt(const std::vector<std::string> &lines, int line, int col) {
-    SqlLspSignatureHelp sh;
+    SqlLspSignatureHelp help;
     const std::string text = SqlJoinLines(lines);
-    SqlLineIndex li(text);
-    const int off = li.Offset(line, col);
-    std::vector<SqlToken> toks = SqlTokenize(std::string_view(text).substr(0, static_cast<size_t>(off)));
-    std::vector<SqlToken> sig;
-    for (const SqlToken &t : toks) {
-        if (t.type != SqlTok::Space && t.type != SqlTok::Comment && t.type != SqlTok::Eof) sig.push_back(t);
-    }
-    int depth = 0, commas = 0;
-    for (int i = static_cast<int>(sig.size()) - 1; i >= 0; i--) {
-        const SqlTok t = sig[static_cast<size_t>(i)].type;
-        if (t == SqlTok::Semi) return sh;
-        if (t == SqlTok::RP) depth++;
-        if (t == SqlTok::Comma && depth == 0) commas++;
-        if (t == SqlTok::LP) {
-            if (depth > 0) {
-                depth--;
-                continue;
-            }
-            if (i == 0 || !IsIdent(sig[static_cast<size_t>(i - 1)].type)) {
-                commas = 0;  // a parenthesized list, not a call: keep looking outwards
-                continue;
-            }
-            const SqlToken &n = sig[static_cast<size_t>(i - 1)];
-            const std::string name = text.substr(static_cast<size_t>(n.start), static_cast<size_t>(n.len));
-            const SqlLspFunction *f = SqlLspFindFunction(name);
-            if (!f) {
-                commas = 0;
-                continue;
-            }
-            std::string sigs = f->signatures;
-            size_t s = 0;
-            while (s <= sigs.size()) {
-                size_t e = sigs.find('\n', s);
-                if (e == std::string::npos) e = sigs.size();
-                SqlLspSignature one;
-                one.label = sigs.substr(s, e - s);
-                one.params = ParamsOf(one.label);
-                if (!one.label.empty()) sh.signatures.push_back(one);
-                s = e + 1;
-            }
-            sh.documentation = f->doc;
-            sh.active_param = commas;
-            sh.active_signature = 0;
-            for (size_t k = 0; k < sh.signatures.size(); k++) {
-                const auto &ps = sh.signatures[k].params;
-                const bool variadic = !ps.empty() && ps.back().find("...") != std::string::npos;
-                if (static_cast<int>(ps.size()) > commas || variadic) {
-                    sh.active_signature = static_cast<int>(k);
-                    break;
-                }
-            }
-            sh.found = !sh.signatures.empty();
-            return sh;
+    const int offset = SqlLineIndex(text).Offset(line, col);
+    struct Scan {
+        SqlSignatureScan value{};
+        ~Scan() { sql_index_signature_free(&value); }
+    } scan;
+    help.found = sql_index_signature(sv_make(text.data(), static_cast<size_t>(offset)), &scan.value);
+    if (scan.value.documentation) help.documentation = scan.value.documentation;
+    help.active_param = scan.value.active_param;
+    help.active_signature = scan.value.active_signature;
+    for (size_t i = 0; i < scan.value.signatures.len; ++i) {
+        const SqlSignatureLine signature = scan.value.signatures.items[i];
+        SqlLspSignature entry;
+        entry.label.assign(signature.label.ptr, signature.label.len);
+        for (size_t j = 0; j < signature.parameter_count; ++j) {
+            const StrView parameter = scan.value.parameters.items[signature.first_parameter + j];
+            entry.params.emplace_back(parameter.ptr, parameter.len);
         }
+        help.signatures.push_back(std::move(entry));
     }
-    return sh;
+    return help;
 }
 
 // --- Navigation --------------------------------------------------------------
@@ -849,26 +661,16 @@ std::vector<SqlLspReference> SqlLspReferences(const std::vector<std::string> &li
     const int o = idx.OccAt(line, col);
     if (o < 0) return out;
     const int target = idx.occs[static_cast<size_t>(o)].target;
-    const std::string &key = idx.targets[static_cast<size_t>(target)].key;
-    std::set<int> toks;
-    for (const SqlIdxOcc &oc : idx.occs) {
-        if (idx.targets[static_cast<size_t>(oc.target)].key != key || !toks.insert(oc.tok).second) continue;
-        SqlLspReference r;
-        r.range = idx.RangeOf(oc.tok);
-        r.is_definition = oc.is_def || oc.tok == idx.targets[static_cast<size_t>(target)].decl_tok;
-        r.is_write = oc.is_write;
-        out.push_back(r);
+    SqlParseArray<SqlIdxOccurrences> references;
+    sql_index_references(&idx.occs, target, idx.targets[static_cast<size_t>(target)].decl_tok, &references);
+    out.reserve(references.size());
+    for (const SqlIdxOcc &entry : references) {
+        SqlLspReference reference;
+        reference.range = idx.RangeOf(entry.tok);
+        reference.is_definition = entry.is_def;
+        reference.is_write = entry.is_write;
+        out.push_back(reference);
     }
-    const int decl = idx.targets[static_cast<size_t>(target)].decl_tok;
-    if (decl >= 0 && !toks.count(decl)) {
-        SqlLspReference r;
-        r.range = idx.RangeOf(decl);
-        r.is_definition = true;
-        out.push_back(r);
-    }
-    std::sort(out.begin(), out.end(), [](const SqlLspReference &a, const SqlLspReference &b) {
-        return a.range.line != b.range.line ? a.range.line < b.range.line : a.range.col < b.range.col;
-    });
     return out;
 }
 
@@ -929,16 +731,14 @@ std::vector<SqlLspTextEdit> SqlLspRename(const std::vector<std::string> &lines, 
         return edits;
     }
     const std::string text = QuoteName(new_name);
-    std::set<int> toks;
-    for (const SqlIdxOcc &oc : idx.occs) {
-        if (idx.targets[static_cast<size_t>(oc.target)].key == t.key) toks.insert(oc.tok);
-    }
-    toks.insert(t.decl_tok);
-    for (int tok : toks) {
+    SqlParseArray<SqlIdxOccurrences> references;
+    sql_index_references(&idx.occs, target, t.decl_tok, &references);
+    edits.reserve(references.size());
+    for (const SqlIdxOcc &entry : references) {
         SqlLspTextEdit e;
-        e.range = idx.RangeOf(tok);
+        e.range = idx.RangeOf(entry.tok);
         e.new_text = text;
-        edits.push_back(e);
+        edits.push_back(std::move(e));
     }
     return edits;
 }
@@ -950,63 +750,32 @@ std::vector<SqlLspSymbol> SqlLspSymbols(const std::vector<std::string> &lines) {
     SqlParse p = SqlParseScript(SqlBlankDotCommands(SqlJoinLines(lines)));
     SqlLineIndex li(p.text);
     auto range = [&](int a, int b) {
-        SqlLspRange r;
         const SqlToken &ta = p.tokens[static_cast<size_t>(a)];
         const SqlToken &tb = p.tokens[static_cast<size_t>(b)];
-        r.line = li.Line(ta.start);
-        r.col = li.Col(ta.start);
-        r.end_line = li.Line(tb.start + tb.len);
-        r.end_col = li.Col(tb.start + tb.len);
-        return r;
+        return li.Range(ta.start, tb.start + tb.len);
     };
     for (const SqlStmt &st : p.stmts) {
         if (st.kind == SqlStmt::Empty || st.first < 0) continue;
         SqlLspSymbol s;
         s.range = range(st.first, std::max(st.first, st.last));
-        int sel = st.name.ok() ? st.name.tok : st.first;
-        switch (st.kind) {
-            case SqlStmt::CreateTable: s.kind = SqlLspSymbolKind::Struct; s.detail = "table"; break;
-            case SqlStmt::CreateVirtualTable:
-                s.kind = SqlLspSymbolKind::Struct;
-                s.detail = "virtual table using " + st.module.text;
-                break;
-            case SqlStmt::CreateView: s.kind = SqlLspSymbolKind::Interface; s.detail = "view"; break;
-            case SqlStmt::CreateIndex: s.kind = SqlLspSymbolKind::Key; s.detail = "index on " + st.on_table.text; break;
-            case SqlStmt::CreateTrigger: s.kind = SqlLspSymbolKind::Event; s.detail = "trigger on " + st.on_table.text; break;
-            case SqlStmt::Select: s.kind = SqlLspSymbolKind::Function; break;
-            case SqlStmt::Insert: case SqlStmt::Update: case SqlStmt::Delete: s.kind = SqlLspSymbolKind::Method; break;
-            default: s.kind = SqlLspSymbolKind::Key; break;
+        StrView related{};
+        const bool has_select_source = st.kind == SqlStmt::Select && st.select && !st.select->cores.empty() &&
+                                       !st.select->cores.front().from.empty();
+        if (has_select_source) {
+            related = mepc::sv(st.select->cores.front().from.front().name.text.view());
+        } else if (st.kind == SqlStmt::CreateVirtualTable) {
+            related = mepc::sv(st.module.text.view());
+        } else if (st.kind == SqlStmt::CreateIndex || st.kind == SqlStmt::CreateTrigger) {
+            related = mepc::sv(st.on_table.text.view());
         }
-        const bool ddl = st.kind == SqlStmt::CreateTable || st.kind == SqlStmt::CreateVirtualTable ||
-                         st.kind == SqlStmt::CreateView || st.kind == SqlStmt::CreateIndex ||
-                         st.kind == SqlStmt::CreateTrigger;
-        if (ddl && st.name.ok()) {
-            s.name = st.name.text;
-        } else {
-            // "SELECT ... FROM t", "INSERT INTO t", "PRAGMA foreign_keys", "DROP TABLE t" ...
-            std::string head;
-            int words = 0;
-            for (int t = st.first; t <= st.last && words < 4; t++) {
-                const SqlTok ty = p.tokens[static_cast<size_t>(t)].type;
-                if (ty == SqlTok::Comment) continue;
-                if (ty == SqlTok::Semi || ty == SqlTok::LP) break;
-                if (!head.empty()) head += ' ';
-                head += SqlIsKeyword(ty) ? p.Upper(t) : std::string(p.Text(t));
-                words++;
-                if (st.kind == SqlStmt::Select || st.kind == SqlStmt::Insert) break;
-            }
-            s.name = head;
-            if (st.kind == SqlStmt::Select && st.select && !st.select->cores.empty() &&
-                !st.select->cores.front().from.empty()) {
-                s.detail = "from " + st.select->cores.front().from.front().name.text;
-            }
-            if ((st.kind == SqlStmt::Insert || st.kind == SqlStmt::Update || st.kind == SqlStmt::Delete) &&
-                st.name.ok()) {
-                s.name = head + " " + st.name.text;
-            }
-            sel = st.first;
-        }
-        if (s.name.empty()) continue;
+        mepc::OwnedStr label, detail;
+        int sel = st.first;
+        s.kind = static_cast<SqlLspSymbolKind>(sql_index_outline_statement(
+            &p.tokens, str_view(p.text.c()), &st, st.name.ok() ? st.name.tok : -1,
+            mepc::sv(st.name.text.view()), related, has_select_source, label.get(), detail.get(), &sel));
+        if (!label.get()->len) continue;
+        s.name = label.str();
+        s.detail = detail.str();
         s.sel_range = range(sel, sel);
         out.push_back(s);
         const int parent = static_cast<int>(out.size()) - 1;
@@ -1040,70 +809,13 @@ std::vector<SqlLspSymbol> SqlLspSymbols(const std::vector<std::string> &lines) {
 }
 
 std::vector<SqlLspFold> SqlLspFolds(const std::vector<std::string> &lines) {
+    const std::string text = SqlBlankDotCommands(SqlJoinLines(lines));
+    SqlParseArray<SqlFoldRanges> ranges;
+    sql_index_folds(mepc::sv(text), &ranges);
     std::vector<SqlLspFold> out;
-    SqlParse p = SqlParseScript(SqlBlankDotCommands(SqlJoinLines(lines)));
-    SqlLineIndex li(p.text);
-    auto line_of = [&](int tok, bool end) {
-        const SqlToken &t = p.tokens[static_cast<size_t>(tok)];
-        return li.Line(end ? t.start + t.len : t.start);
-    };
-    std::map<int, int> best;  // start line -> end line (the largest)
-    std::map<int, std::string> kind;
-    auto add = [&](int a, int b, const std::string &k) {
-        if (b <= a) return;
-        auto it = best.find(a);
-        if (it == best.end() || it->second < b) {
-            best[a] = b;
-            kind[a] = k;
-        }
-    };
-    for (const SqlChunk &c : p.chunks) {
-        int first = c.first_tok, last = -1;
-        for (int t = c.first_tok; t < c.end_tok; t++) {
-            if (p.tokens[static_cast<size_t>(t)].type == SqlTok::Comment) {
-                if (last < 0) first = t + 1;
-                continue;
-            }
-            if (p.tokens[static_cast<size_t>(t)].type == SqlTok::Eof) break;
-            last = t;
-        }
-        if (last >= first && first < c.end_tok) add(line_of(first, false), line_of(last, true), "");
-        std::vector<int> stack;
-        for (int t = c.first_tok; t < c.end_tok; t++) {
-            const SqlTok ty = p.tokens[static_cast<size_t>(t)].type;
-            if (ty == SqlTok::LP || ty == SqlTok::Begin) stack.push_back(t);
-            if ((ty == SqlTok::RP || (ty == SqlTok::End && !stack.empty() &&
-                                      p.tokens[static_cast<size_t>(stack.back())].type == SqlTok::Begin)) &&
-                !stack.empty()) {
-                add(line_of(stack.back(), false), line_of(t, true) - (ty == SqlTok::End ? 1 : 0), "");
-                stack.pop_back();
-            }
-        }
-    }
-    // Comment runs: a multi-line block comment, or two or more line comments in a row.
-    int run_start = -1, run_end = -1;
-    for (const SqlToken &t : p.tokens) {
-        if (t.type != SqlTok::Comment) continue;
-        const int a = li.Line(t.start), b = li.Line(t.start + t.len - 1);
-        if (p.text.compare(static_cast<size_t>(t.start), 2, "/*") == 0) {
-            add(a, b, "comment");
-            continue;
-        }
-        if (run_start >= 0 && a == run_end + 1) {
-            run_end = a;
-        } else {
-            if (run_start >= 0) add(run_start, run_end, "comment");
-            run_start = run_end = a;
-        }
-    }
-    if (run_start >= 0) add(run_start, run_end, "comment");
-    for (const auto &b : best) {
-        SqlLspFold f;
-        f.start_line = b.first;
-        f.end_line = b.second;
-        f.kind = kind[b.first];
-        out.push_back(f);
-    }
+    out.reserve(ranges.size());
+    for (const SqlFoldRange &range : ranges)
+        out.push_back({range.start_line, range.end_line, range.comment ? "comment" : ""});
     return out;
 }
 
@@ -1122,52 +834,15 @@ std::vector<SqlLspTextEdit> SqlLspFormat(const std::vector<std::string> &lines, 
         }
         return edits;
     }
-    std::vector<std::string> now;
-    size_t s = 0;
-    while (true) {
-        const size_t e = r.text.find('\n', s);
-        if (e == std::string::npos) {
-            now.push_back(r.text.substr(s));
-            break;
-        }
-        now.push_back(r.text.substr(s, e - s));
-        s = e + 1;
+    std::vector<StrView> original;
+    original.reserve(lines.size());
+    for (const std::string &line : lines) original.push_back(mepc::sv(line));
+    SqlLspTextEdit edit;
+    mepc::OwnedStr replacement;
+    if (sql_index_format_edit(original.data(), original.size(), mepc::sv(r.text),
+                              &edit.range, replacement.get())) {
+        edit.new_text = replacement.str();
+        edits.push_back(std::move(edit));
     }
-    // The changed span only: common leading and trailing lines stay.
-    size_t a = 0;
-    while (a < lines.size() && a < now.size() && lines[a] == now[a]) a++;
-    if (a == lines.size() && a == now.size()) return edits;
-    size_t bl = lines.size(), bn = now.size();
-    while (bl > a && bn > a && lines[bl - 1] == now[bn - 1]) {
-        bl--;
-        bn--;
-    }
-    SqlLspTextEdit e;
-    e.range.line = static_cast<int>(a);
-    e.range.col = 0;
-    std::string text;
-    for (size_t i = a; i < bn; i++) text += now[i] + "\n";
-    if (bl < lines.size()) {
-        e.range.end_line = static_cast<int>(bl);
-        e.range.end_col = 0;
-    } else {
-        // to the end of the document
-        e.range.end_line = static_cast<int>(lines.size()) - 1;
-        e.range.end_col = static_cast<int>(lines.back().size());
-        if (!text.empty()) text.pop_back();
-        if (bn == a && a > 0) {
-            // only lines removed at the end: delete from the end of the last kept line
-            e.range.line = static_cast<int>(a) - 1;
-            e.range.col = static_cast<int>(lines[a - 1].size());
-            text.clear();
-        } else if (a > 0 && a == lines.size()) {
-            // appending lines after the last one
-            e.range.line = static_cast<int>(lines.size()) - 1;
-            e.range.col = static_cast<int>(lines.back().size());
-            text = "\n" + text;
-        }
-    }
-    e.new_text = text;
-    edits.push_back(e);
     return edits;
 }

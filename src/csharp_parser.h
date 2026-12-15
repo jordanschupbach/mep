@@ -16,23 +16,25 @@
 // Positions are UTF-16 offsets, as Roslyn's; Utf8Offset / Utf16Offset and
 // LineCol translate for callers working in UTF-8.
 
+#ifndef __cplusplus
+#include "csharp_parse_driver.h"
+#else
+// --- C++ shim
+
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "csharp_syntax.h"
+#include "csharp_tree_positions.h"
+#include "csharp_text_span.h"
+#include "csharp_parse_driver.h"
 #include "csharp_syntax_factory.h"
 
 namespace csharp {
 
-struct TextSpan {
-    int start = 0;
-    int end = 0;
-    int Length() const { return end - start; }
-    bool Contains(int pos) const { return pos >= start && pos < end; }
-    bool IntersectsOrTouches(int pos) const { return pos >= start && pos <= end; }
-};
+using TextSpan = CsTextSpan;
 
 /** @brief One syntax diagnostic, as Roslyn's SyntaxTree.GetDiagnostics reports it. */
 struct Diagnostic {
@@ -43,67 +45,20 @@ struct Diagnostic {
     std::string Id() const { return ErrorId(code); }
 };
 
-struct SyntaxNode;
-
-/** @brief A trivia with its position; `structure` is set for structured trivia (directives, skipped tokens,
- *         doc comments), whose nodes are part of the red tree. */
-struct SyntaxTrivia {
-    const GreenNode *green = nullptr;
-    int position = 0;
-    const SyntaxNode *token = nullptr;  // the token it belongs to
-    const SyntaxNode *structure = nullptr;
-    SyntaxKind Kind() const { return green->kind; }
-    TextSpan Span() const { return {position, position + green->full_width}; }
-};
-
-/**
- * @brief A node or a token of the red tree (Roslyn's SyntaxNode / SyntaxToken in one type). Children are
- *        ChildNodesAndTokens(): lists are flattened, absent fields skipped. A token has no children but trivia.
- */
-struct SyntaxNode {
-    const GreenNode *green = nullptr;
-    const SyntaxNode *parent = nullptr;  // for a structured trivia's root: nullptr (see parent_trivia)
-    const SyntaxTrivia *parent_trivia = nullptr;
-    int position = 0;  // full start
-    int index = 0;     // in parent's children
-    std::vector<const SyntaxNode *> children;
-    std::vector<SyntaxTrivia> leading;  // tokens only
-    std::vector<SyntaxTrivia> trailing;
-
-    SyntaxKind Kind() const { return green->kind; }
-    bool IsToken() const { return green->IsToken(); }
-    bool IsMissing() const { return green->IsMissing(); }
-    TextSpan FullSpan() const { return {position, position + green->full_width}; }
-    /** @brief The span without leading trivia of the first token and trailing trivia of the last. */
-    TextSpan Span() const;
-    /** @brief A token's text (empty for missing tokens and nodes). */
-    Text TokenText() const { return green->text; }
-    Text ValueText() const { return green->value_text; }
-    SyntaxKind ContextualKind() const { return green->contextual_kind; }
-    /** @brief The child holding field `f` of this node's kind (nullptr when absent); lists come back as the
-     *         first child of the list -- use FieldItems for those. */
-    const SyntaxNode *Field(csharp::Field f) const;
-    /** @brief The children that make up list field `f` (separators included for separated lists). */
-    std::vector<const SyntaxNode *> FieldItems(csharp::Field f) const;
-    /** @brief The first / last token at or below this node (missing ones included). */
-    const SyntaxNode *FirstToken() const;
-    const SyntaxNode *LastToken() const;
-    /** @brief The previous / next token in the tree (not into structured trivia), skipping missing ones. */
-    const SyntaxNode *PreviousToken() const;
-    const SyntaxNode *NextToken() const;
-};
-
 class SyntaxTree {
 public:
     /** @brief Parses UTF-8 source (a leading BOM dropped, invalid bytes decoded as U+FFFD, as .NET's
      *         File.ReadAllText does). Never fails: errors are in Diagnostics(). */
     static std::unique_ptr<SyntaxTree> Parse(std::string_view utf8);
-    static std::unique_ptr<SyntaxTree> ParseUtf16(std::u16string text);
+    static std::unique_ptr<SyntaxTree> ParseUtf16(std::u16string_view text);
     ~SyntaxTree();
 
-    const std::u16string &Text16() const { return text_; }
-    const GreenNode *GreenRoot() const { return green_root_; }
-    const SyntaxNode *Root() const { return root_; }
+    std::u16string_view Text16() const { return {parsed_.source.text, parsed_.source.length}; }
+    const CsSourceIndex &SourceIndex() const { return parsed_.source.index; }
+    const GreenNode *GreenRoot() const { return parsed_.green_root; }
+    const SyntaxNode *Root() const { return parsed_.root; }
+    const CsSyntaxBuilder& TokenIndex() const { return parsed_.tokens; }
+    const CsParsedTree& ParsedTree() const { return parsed_; }
     /** @brief Every diagnostic in the tree, in Roslyn's order (tree order). */
     const std::vector<Diagnostic> &Diagnostics() const { return diagnostics_; }
 
@@ -127,21 +82,14 @@ public:
 
 private:
     SyntaxTree() = default;
-    void Build();
-    const SyntaxNode *BuildNode(const GreenNode *g, const SyntaxNode *parent, const SyntaxTrivia *ptrivia, int pos,
-                                int index);
+    void ParseSource();
 
-    std::u16string text_;
-    std::unique_ptr<Arena> arena_;
-    const GreenNode *green_root_ = nullptr;
-    const SyntaxNode *root_ = nullptr;
-    std::vector<std::unique_ptr<SyntaxNode>> nodes_;
-    std::vector<const SyntaxNode *> tokens_;  // every token of the main tree, in order
+    CsParsedTree parsed_{};
     std::vector<Diagnostic> diagnostics_;
-    std::vector<int> utf8_of_utf16_;  // utf16 offset -> utf8 offset (size text_.size()+1)
-    std::vector<int> line_starts_;    // utf16 offsets
 };
 
 }  // namespace csharp
+
+#endif  // __cplusplus
 
 #endif  // MEP_CSHARP_PARSER_H

@@ -1,0 +1,85 @@
+// Exercise the C editor and its Lua bindings without a window.
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#include <unistd.h>
+#endif
+#include <stdlib.h>
+#include "pure_c/startup.h"
+#include "pure_c/ui_state.h"
+#include "editor_bridge.h"
+#include "gfx/backend_native.h"
+#include "lua_env.h"
+#include <stdio.h>
+
+#define CHECK(expr)                                                                                                    \
+    do {                                                                                                               \
+        if (!(expr)) {                                                                                                 \
+            fprintf(stderr, "failed at line %d: %s\n", __LINE__, #expr);                                               \
+            failed = 1;                                                                                                \
+            goto done;                                                                                                 \
+        }                                                                                                              \
+    } while (0)
+
+int main(void) {
+    int failed = 0;
+    GfxBackends backends = gfx_native_backend_set_backends(gfx_native_backend_set_new());
+    gfx_set_backends(&backends);
+    EditorState *e = editor_new();
+    LuaEnvState env;
+    lua_env_init(&env, e);
+    ed_set_lua_env(e, &env);
+    lua_bind_register(env.L);
+#ifndef _WIN32
+    char path[] = "/tmp/mep-editor-XXXXXX";
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    close(fd);
+    ed_load_file(e, sv_from_cstr(path), true);
+#endif
+    CHECK(ed_load_builtin_scripts(e, &env, SV_LIT("assets/spell/en_US.words")));
+    int ns = ed_create_namespace(e, SV_LIT("owned-decorations"));
+    Decoration mark;
+    editor_decoration_init(&mark);
+    mark.hl_group = str_from_cstr("SpellBad");
+    mark.underline = true;
+    mark.col_end = 1;
+    editor_decoration_add(e, ns, &mark);
+    editor_decoration_add_to_buffer(e, ed_current_buffer_id(e), ns, &mark);
+    const DecorationList *marks = editor_decorations_find(editor_current_buffer_decorations(e), ns);
+    CHECK(marks && marks->len == 2);
+    CHECK(marks->items[0].hl_group.ptr != mark.hl_group.ptr);
+    CHECK(marks->items[1].hl_group.ptr != mark.hl_group.ptr);
+    editor_decoration_free(&mark);
+    CHECK(sv_eq_cstr(str_view(&marks->items[0].hl_group), "SpellBad"));
+    CHECK(sv_eq_cstr(str_view(&marks->items[1].hl_group), "SpellBad"));
+    ed_clear_namespace(e, ns);
+    CHECK(lua_env_do_string(&env,
+                            "assert(mep.line_count()==1); mep.set_line(1,'hello'); assert(mep.get_line(1)=='hello')"));
+    ed_run_normal_keys(e, SV_LIT("A world\033"));
+    CHECK(lua_env_do_string(&env, "assert(mep.get_line(1)=='hello world')"));
+#ifndef _WIN32
+    CHECK(ed_save_file(e, sv_from_cstr(path), true));
+#endif
+    ed_run_normal_keys(e, SV_LIT("u"));
+    CHECK(lua_env_do_string(&env, "assert(mep.get_line(1)=='hello')"));
+#ifndef _WIN32
+    ed_reload_current_buffer(e, true);
+    CHECK(lua_env_do_string(&env, "assert(mep.get_line(1)=='hello world')"));
+#endif
+    int pane = ed_active_pane_id(e);
+    ed_split_pane_right(e, SV_LIT(""));
+    CHECK(ed_active_pane_id(e) != pane);
+    ed_open_mail_now(e, SV_LIT(""));
+    CHECK(sv_eq_cstr(ed_status_message(e), "Mail is not in the pure-C build yet"));
+    CHECK(ed_html_toggle_view(e) == -1);
+    CHECK(sv_eq_cstr(ed_status_message(e), "The HTML pane is not in the pure-C build yet"));
+done:
+    ed_set_lua_env(e, NULL);
+    lua_env_free(&env);
+    editor_free(e);
+#ifndef _WIN32
+    if (fd >= 0)
+        remove(path);
+#endif
+    return failed;
+}

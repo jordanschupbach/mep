@@ -94,7 +94,7 @@ static void file_uri(const char *path, Str *out) {
 static bool sv_starts_with_cstr(StrView s, const char *prefix) { return sv_starts_with(s, sv_from_cstr(prefix)); }
 
 // What the address bar (and `load`) makes of what was typed -- the same
-// reading as gui_embed_webkit_macos.mm's UrlFor. Into `*out` (replaced).
+// reading as gui_embed_webkit_macos.m's url_for. Into `*out` (replaced).
 static void url_for(StrView typed, Str *out) {
     Str t = str_from(trim(typed));
     if (t.len == 0) {

@@ -7,16 +7,11 @@
 #include <algorithm>
 
 #include "csharp_format_internal.h"
+#include "csharp_format_trivia_analysis.h"
 
 namespace csfmt {
 
 namespace {
-
-bool IsNullOrWhitespace(U16View text) {
-    // AbstractTriviaFormatter.IsNullOrWhitespace: its test (`!IsWhitespace(c) || !IsNewLine(c)`) fails for
-    // every character, so only the empty string passes. Kept as Roslyn has it.
-    return text.empty();
-}
 
 int TriviaSpanStart(Trivia t) {
     return t->position + (t->structure ? t->green->GetLeadingTriviaWidth() : 0);
@@ -30,8 +25,9 @@ struct LineColumnDelta {
     bool whitespace_only = true;
     bool force_update = false;
     LineColumnDelta With(LineColumnDelta d) const {
-        if (d.lines <= 0) return {lines, spaces + d.spaces, whitespace_only && d.whitespace_only, force_update || d.force_update};
-        return {lines + d.lines, d.spaces, d.whitespace_only, force_update || d.force_update || spaces > 0};
+        const auto result = cs_format_combine_line_delta({lines, spaces, whitespace_only, force_update},
+                                                         {d.lines, d.spaces, d.whitespace_only, d.force_update});
+        return {result.lines, result.spaces, result.whitespace_only, result.force_update};
     }
 };
 
@@ -40,97 +36,22 @@ struct LineColumn {
     int column = 0;
     bool whitespace_only = true;
     LineColumn With(LineColumnDelta d) const {
-        if (d.lines <= 0) return {line, column + d.spaces, whitespace_only && d.whitespace_only};
-        return {line + d.lines, d.spaces, d.whitespace_only};
-    }
-};
-
-struct LineColumnRule {
-    enum class SpaceOp { Preserve, Force };
-    enum class LineOp { Preserve, Force };
-    enum class IndentOp { Absolute, Default, Given, Follow, Preserve };
-    SpaceOp space_op = SpaceOp::Preserve;
-    LineOp line_op = LineOp::Preserve;
-    IndentOp indent_op = IndentOp::Preserve;
-    int lines = 0;
-    int spaces = 0;
-    int indentation = 0;
-
-    static LineColumnRule Preserve() { return {}; }
-    static LineColumnRule PreserveWithGivenSpaces(int spaces) {
-        return {SpaceOp::Preserve, LineOp::Preserve, IndentOp::Given, 0, spaces, 0};
-    }
-    static LineColumnRule PreserveLinesWithDefaultIndentation(int lines) {
-        return {SpaceOp::Preserve, LineOp::Preserve, IndentOp::Default, lines, 0, -1};
-    }
-    static LineColumnRule PreserveLinesWithGivenIndentation(int lines) {
-        return {SpaceOp::Preserve, LineOp::Preserve, IndentOp::Given, lines, 0, -1};
-    }
-    static LineColumnRule PreserveLinesWithAbsoluteIndentation(int lines, int indentation) {
-        return {SpaceOp::Preserve, LineOp::Preserve, IndentOp::Absolute, lines, 0, indentation};
-    }
-    static LineColumnRule PreserveLinesWithFollowingPrecedingIndentation() {
-        return {SpaceOp::Preserve, LineOp::Preserve, IndentOp::Follow, -1, 0, -1};
+        const auto result = cs_format_apply_line_delta({line, column, whitespace_only},
+                                                       {d.lines, d.spaces, d.whitespace_only, d.force_update});
+        return {result.line, result.column, result.whitespace_only};
     }
 };
 
 // --- Analyzer --------------------------------------------------------------------------------------
 
-struct AnalysisResult {
-    int line_breaks = 0;
-    int space = 0;
-    int tab = 0;
-    bool has_tab_after_space = false;
-    bool has_unknown_whitespace = false;
-    bool has_trailing_space = false;
-    bool has_skipped_tokens = false;
-    bool has_skipped_or_disabled_text = false;
-    bool has_conflict_marker = false;
-    bool has_comments = false;
-    bool has_preprocessor = false;
-};
+using AnalysisResult = CsFormatTriviaAnalysis;
 
-void AnalyzeList(const Tree &tree, const std::vector<csharp::SyntaxTrivia> &list, AnalysisResult &r) {
-    for (const csharp::SyntaxTrivia &t : list) {
-        SyntaxKind k = t.Kind();
-        if (k == SyntaxKind::WhitespaceTrivia) {
-            int space = 0, tab = 0, unknown = 0;
-            for (char16_t c : TriviaText(tree, &t)) {
-                if (c == u' ') {
-                    space++;
-                } else if (c == u'\t') {
-                    if (r.space > 0) r.has_tab_after_space = true;
-                    tab++;
-                } else {
-                    unknown++;
-                }
-            }
-            r.space += space;
-            r.tab += tab;
-            r.has_unknown_whitespace |= unknown > 0;
-        } else if (k == SyntaxKind::EndOfLineTrivia) {
-            if (r.space > 0 || r.tab > 0) r.has_trailing_space = true;
-            r.line_breaks++;
-            r.has_tab_after_space = false;
-            r.space = 0;
-            r.tab = 0;
-        } else if (IsRegularOrDocComment(k)) {
-            r.has_comments = true;
-        } else if (k == SyntaxKind::SkippedTokensTrivia) {
-            r.has_skipped_tokens = true;
-        } else if (k == SyntaxKind::DisabledTextTrivia || k == SyntaxKind::PreprocessingMessageTrivia) {
-            r.has_skipped_or_disabled_text = true;
-        } else if (k == SyntaxKind::ConflictMarkerTrivia) {
-            r.has_conflict_marker = true;
-        } else {
-            r.has_preprocessor = true;
-        }
+void AnalyzeList(const Tree &tree, const CsPositionedTriviaRange& list, AnalysisResult &result) {
+    for (const auto& trivia : list) {
+        const auto kind = trivia.Kind();
+        const U16View text = kind == SyntaxKind::WhitespaceTrivia ? TriviaText(tree, &trivia) : U16View();
+        cs_format_analyze_trivia(&result, static_cast<CsSyntaxKind>(kind), text.data(), text.size());
     }
-}
-
-bool ContainsOnlyWhitespace(const AnalysisResult &r) {
-    return !r.has_comments && !r.has_preprocessor && !r.has_skipped_tokens && !r.has_skipped_or_disabled_text &&
-           !r.has_conflict_marker;
 }
 
 bool ContainsSkippedTokensOrText(const std::vector<Trivia> &list) {
@@ -147,31 +68,23 @@ struct Whitespace : TriviaData {
         line_breaks = lines;
         spaces = indentation;
     }
-    TriviaData *WithSpace(int space, FormattingContext &context) override;
-    TriviaData *WithLine(int line, int indentation, FormattingContext &context) override;
-    TriviaData *WithIndentation(int indentation, FormattingContext &context) override;
+    TriviaData *WithSpace(int space, FormattingContext &context) override {
+        return Change(0, space, line_breaks, context);
+    }
+    TriviaData *WithLine(int line, int indentation, FormattingContext &context) override {
+        return Change(line, indentation, line, context);
+    }
+    TriviaData *WithIndentation(int indentation, FormattingContext &context) override {
+        return Change(line_breaks, indentation, line_breaks, context);
+    }
+    TriviaData *Change(int lines, int columns, int original_lines, FormattingContext &context);
+    Whitespace *original = nullptr;
     void Format(FormattingContext &, int) override {}
 };
 
 struct ModifiedWhitespace : Whitespace {
     ModifiedWhitespace(Whitespace *orig, int lines, int indentation)
-        : Whitespace(lines, indentation, Type::ModifiedWhitespace), original(orig) {}
-    Whitespace *original;
-    TriviaData *WithSpace(int space, FormattingContext &context) override {
-        if (!original) return Whitespace::WithSpace(space, context);
-        if (line_breaks == original->line_breaks && original->spaces == space) return original;
-        return Whitespace::WithSpace(space, context);
-    }
-    TriviaData *WithLine(int line, int indentation, FormattingContext &context) override {
-        if (!original) return Whitespace::WithLine(line, indentation, context);
-        if (original->line_breaks == line && original->spaces == indentation) return original;
-        return Whitespace::WithLine(line, indentation, context);
-    }
-    TriviaData *WithIndentation(int indentation, FormattingContext &context) override {
-        if (!original) return Whitespace::WithIndentation(indentation, context);
-        if (line_breaks == original->line_breaks && original->spaces == indentation) return original;
-        return Whitespace::WithIndentation(indentation, context);
-    }
+        : Whitespace(lines, indentation, Type::ModifiedWhitespace) { original = orig; }
     void Format(FormattingContext &context, int pair_index) override;
 };
 
@@ -195,19 +108,12 @@ struct FormattedWhitespace : TriviaData {
     void Format(FormattingContext &, int) override {}
 };
 
-TriviaData *Whitespace::WithSpace(int space, FormattingContext &context) {
-    if (line_breaks == 0 && spaces == space) return this;
-    return context.engine.New<ModifiedWhitespace>(this, 0, space);
-}
-
-TriviaData *Whitespace::WithLine(int line, int indentation, FormattingContext &context) {
-    if (line_breaks == line && spaces == indentation) return this;
-    return context.engine.New<ModifiedWhitespace>(this, line, indentation);
-}
-
-TriviaData *Whitespace::WithIndentation(int indentation, FormattingContext &context) {
-    if (spaces == indentation) return this;
-    return context.engine.New<ModifiedWhitespace>(this, line_breaks, indentation);
+TriviaData *Whitespace::Change(int lines, int columns, int original_lines, FormattingContext &context) {
+    switch (cs_format_whitespace_change(this, original, lines, columns, original_lines)) {
+    case CS_FORMAT_TRIVIA_REUSE_ORIGINAL: return original;
+    case CS_FORMAT_TRIVIA_REPLACE: return context.engine.New<ModifiedWhitespace>(this, lines, columns);
+    default: return this;
+    }
 }
 
 void ModifiedWhitespace::Format(FormattingContext &context, int pair_index) {
@@ -245,13 +151,8 @@ private:
     int EndPosition() const { return token2_ ? SpanStart(token2_) : context_.engine.end_position; }
 
     LineColumnDelta GetLineColumnDelta(int initial_column, U16View text) const {
-        U16View line = GetLastLineText(text);
-        if (line.size() != text.size()) {
-            return {GetNumberOfLineBreaks(text), GetColumnFromLineOffset(line, static_cast<int>(line.size()), opt_.tab_size),
-                    IsNullOrWhitespace(line), false};
-        }
-        return {0, ConvertTabToSpace(text, opt_.tab_size, initial_column, static_cast<int>(text.size())),
-                IsNullOrWhitespace(line), false};
+        const auto delta = cs_format_trivia_delta(text.data(), text.size(), initial_column, opt_.tab_size);
+        return {delta.lines, delta.spaces, delta.whitespace_only, delta.force_update};
     }
 
     LineColumn GetInitialLineColumn() const {
@@ -262,28 +163,11 @@ private:
     }
 
     int GetIndentation() const {
-        U16View last = GetLastLineText(original_);
-        int initial = last.size() == original_.size() ? initial_.column : 0;
-        int index = GetFirstNonWhitespaceIndexInString(last);
-        if (index < 0) return spaces_;
-        int position = ConvertTabToSpace(last, opt_.tab_size, initial, index);
-        int token_position = ConvertTabToSpace(last, opt_.tab_size, initial, static_cast<int>(last.size()));
-        return spaces_ - (token_position - position);
+        return cs_format_trivia_indentation(original_.data(), original_.size(), initial_.column, opt_.tab_size, spaces_);
     }
 
     bool FirstLineBlank() const {
-        size_t index = U16View::npos;
-        for (size_t i = 0; i < original_.size(); i++) {
-            if (IsCSharpNewLine(original_[i])) {
-                index = i;
-                break;
-            }
-        }
-        if (index == U16View::npos) return IsNullOrWhitespace(original_);
-        for (size_t i = 0; i < index; i++) {
-            if (!IsCSharpWhitespace(original_[i])) return false;
-        }
-        return true;
+        return cs_format_trivia_first_line_blank(original_.data(), original_.size());
     }
 
     int GetExistingIndentation(Trivia trivia) const {
@@ -293,31 +177,34 @@ private:
     }
 
     LineColumn FormatTrivia(std::vector<OutTrivia> &changes) {
-        LineColumn lc = initial_;
-        LineColumnDelta existing;
-        Trivia previous = nullptr;
-        bool implicit_line_break = false;
-        for (Trivia trivia : TriviaListBetween(token1_, token2_)) {
-            SyntaxKind k = trivia->Kind();
-            if (k == SyntaxKind::WhitespaceTrivia || k == SyntaxKind::EndOfLineTrivia) {
-                LineColumnDelta d;
-                if (k == SyntaxKind::EndOfLineTrivia) {
-                    d = {1, 0, true, false};
-                    implicit_line_break = false;
-                } else {
-                    U16View text = TriviaText(tree_, trivia);
-                    d = {0, ConvertTabToSpace(text, opt_.tab_size, lc.With(existing).column, static_cast<int>(text.size())),
-                         true, false};
-                }
-                existing = existing.With(d);
-                continue;
-            }
-            lc = FormatFirstTriviaAndWhitespaceAfter(lc, previous, existing, trivia, changes, implicit_line_break);
-            implicit_line_break = implicit_line_break || ContainsImplicitLineBreak(trivia);
-            existing = LineColumnDelta();
-            previous = trivia;
-        }
-        return FormatFirstTriviaAndWhitespaceAfter(lc, previous, existing, nullptr, changes, implicit_line_break);
+        const auto list = TriviaListBetween(token1_, token2_);
+        struct Rewrite {
+            TriviaFormatter& formatter;
+            const std::vector<Trivia>& list;
+            std::vector<OutTrivia>& changes;
+        } job{*this, list, changes};
+        static const CsFormatTriviaRewriteOps ops{
+            [](const void* data, size_t index) {
+                const auto& rewrite = *static_cast<const Rewrite*>(data);
+                Trivia trivia = rewrite.list[index];
+                const auto kind = trivia->Kind();
+                const U16View text = kind == SyntaxKind::WhitespaceTrivia ? TriviaText(rewrite.formatter.tree_, trivia) : U16View();
+                return CsFormatTriviaView{static_cast<CsSyntaxKind>(kind), text.data(), text.size(), trivia};
+            },
+            [](const void* trivia) { return ContainsImplicitLineBreak(static_cast<Trivia>(trivia)); },
+            [](void* data, CsFormatLineColumn before, const void* left,
+               CsFormatLineDelta existing, const void* right, bool implicit_break) {
+                auto& rewrite = *static_cast<Rewrite*>(data);
+                const auto column = rewrite.formatter.FormatFirstTriviaAndWhitespaceAfter(
+                    {before.line, before.column, before.whitespace_only}, static_cast<Trivia>(left),
+                    {existing.lines, existing.spaces, existing.whitespace_only, existing.force_update},
+                    static_cast<Trivia>(right), rewrite.changes, implicit_break);
+                return CsFormatLineColumn{column.line, column.column, column.whitespace_only};
+            },
+        };
+        const auto column = cs_format_rewrite_trivia(&job, &ops, list.size(),
+            {initial_.line, initial_.column, initial_.whitespace_only}, opt_.tab_size);
+        return {column.line, column.column, column.whitespace_only};
     }
 
     static bool ContainsImplicitLineBreak(Trivia trivia) {
@@ -334,15 +221,15 @@ private:
                                                    Trivia trivia2, std::vector<OutTrivia> &changes,
                                                    bool implicit_line_break) {
         LineColumn after1 = trivia1 ? before.With(Format(before, trivia1, changes)) : before;
-        LineColumnRule rule = GetOverallLineColumnRuleBetween(trivia1, existing, implicit_line_break, trivia2);
+        CsFormatTriviaRule rule = GetOverallLineColumnRuleBetween(trivia1, existing, implicit_line_break, trivia2);
         LineColumnDelta delta = Apply(before, trivia1, after1, existing, trivia2, rule);
         AddWhitespaceTrivia(after1, delta, changes);
         return after1.With(delta);
     }
 
-    LineColumnRule GetOverallLineColumnRuleBetween(Trivia trivia1, LineColumnDelta existing, bool implicit_line_break,
+    CsFormatTriviaRule GetOverallLineColumnRuleBetween(Trivia trivia1, LineColumnDelta existing, bool implicit_line_break,
                                                    Trivia trivia2) {
-        LineColumnRule rule = GetLineColumnRuleBetween(trivia1, existing, implicit_line_break, trivia2);
+        CsFormatTriviaRule rule = GetLineColumnRuleBetween(trivia1, existing, implicit_line_break, trivia2);
         Token t1 = nullptr;
         Token t2 = nullptr;
         if (!trivia1) {
@@ -360,33 +247,12 @@ private:
         if (!t1 || !t2) return rule;
 
         NewLinesOp line_op = rules_.GetAdjustNewLinesOperation(t1, t2);
-        if (existing.lines != 0 && !line_op.valid) return rule;
-        if (line_op.valid) {
-            switch (line_op.option) {
-            case NewLinesOption::PreserveLines:
-                if (existing.lines != 0) {
-                    rule.lines = line_op.line;
-                    rule.line_op = LineColumnRule::LineOp::Preserve;
-                    return rule;
-                }
-                break;
-            case NewLinesOption::ForceLines:
-                rule.lines = line_op.line;
-                rule.line_op = LineColumnRule::LineOp::Force;
-                return rule;
-            case NewLinesOption::ForceLinesIfOnSingleLine:
-                if (context_.Stream().TwoTokensOnSameLine(t1, t2)) {
-                    rule.lines = line_op.line;
-                    rule.line_op = LineColumnRule::LineOp::Force;
-                    return rule;
-                }
-                break;
-            }
+        const bool same_line = line_op.valid && line_op.option == NewLinesOption::ForceLinesIfOnSingleLine &&
+                               context_.Stream().TwoTokensOnSameLine(t1, t2);
+        if (cs_format_trivia_overlay_lines(&rule, &line_op, existing.lines, same_line)) {
+            const SpacesOp space_op = rules_.GetAdjustSpacesOperation(t1, t2);
+            cs_format_trivia_overlay_spaces(&rule, &space_op);
         }
-        SpacesOp space_op = rules_.GetAdjustSpacesOperation(t1, t2);
-        if (!space_op.valid) return rule;
-        if (space_op.option == SpacesOption::DefaultSpacesIfOnSingleLine && space_op.space == 1) return rule;
-        rule.spaces = space_op.space;
         return rule;
     }
 
@@ -406,129 +272,85 @@ private:
         return start_or_end || at_eof;
     }
 
-    LineColumnRule GetLineColumnRuleBetween(Trivia trivia1, LineColumnDelta existing, bool implicit_line_break,
+    CsFormatTriviaRule GetLineColumnRuleBetween(Trivia trivia1, LineColumnDelta existing, bool implicit_line_break,
                                             Trivia trivia2) {
-        if (IsStartOrEndOfFile(trivia1, trivia2)) return LineColumnRule::PreserveLinesWithAbsoluteIndentation(0, 0);
-
-        SyntaxKind k1 = trivia1 ? trivia1->Kind() : SyntaxKind::None;
-        if (!trivia2) {
-            if (k1 == SyntaxKind::MultiLineCommentTrivia || k1 == SyntaxKind::MultiLineDocumentationCommentTrivia) {
-                bool insert = rules_.GetAdjustNewLinesOperation(token1_, token2_).valid;
-                return LineColumnRule::PreserveLinesWithGivenIndentation(insert ? 1 : 0);
-            }
-            if (existing.spaces != spaces_) return LineColumnRule::PreserveWithGivenSpaces(spaces_);
-            return LineColumnRule::Preserve();
-        }
-
-        SyntaxKind k2 = trivia2->Kind();
-        if (csharp::SyntaxFacts::IsPreprocessorDirective(k2)) {
-            if (k2 == SyntaxKind::BadDirectiveTrivia && existing.lines == 0 && !implicit_line_break) {
-                succeeded_ = false;
-                return LineColumnRule::Preserve();
-            }
-            int lines = (!trivia1 && !token1_) ? 0 : 1;
-            if (k2 == SyntaxKind::RegionDirectiveTrivia || k2 == SyntaxKind::EndRegionDirectiveTrivia) {
-                Trivia previous = trivia2;
-                while (true) {
-                    int start = previous->position;
-                    if (start == 0) break;
-                    previous = tree_.FindTrivia(start - 1);
-                    if (!previous) break;
-                    if (previous->Kind() == SyntaxKind::DisabledTextTrivia) return LineColumnRule::Preserve();
-                    if (previous->Kind() == SyntaxKind::EndIfDirectiveTrivia) break;
-                    if (previous->structure && Is(previous->structure, kBranchingDirective)) {
-                        if (!csharp::BranchTaken(previous->structure->green)) return LineColumnRule::Preserve();
-                        break;
-                    }
-                }
-                if (k2 == SyntaxKind::EndRegionDirectiveTrivia && trivia2->structure) {
-                    const Node *region = tree_.MatchingRegion(trivia2->structure);
-                    if (region) {
-                        int ind = context_.GetBaseIndentation(region->Span().start);
-                        return LineColumnRule::PreserveLinesWithAbsoluteIndentation(lines, ind);
-                    }
-                }
-                return LineColumnRule::PreserveLinesWithDefaultIndentation(lines);
-            }
-            return LineColumnRule::PreserveLinesWithAbsoluteIndentation(lines, 0);
-        }
-
-        if (IsRegularOrDocComment(k2)) {
-            if (k1 != k2 || k2 == SyntaxKind::MultiLineCommentTrivia || k2 == SyntaxKind::MultiLineDocumentationCommentTrivia ||
-                existing.lines > 1) {
-                if (rules_.GetAdjustNewLinesOperation(token1_, token2_).valid) {
-                    return LineColumnRule::PreserveLinesWithDefaultIndentation(0);
-                }
-                return LineColumnRule::PreserveLinesWithGivenIndentation(0);
-            }
-            if (existing.lines == 0) return LineColumnRule::PreserveLinesWithGivenIndentation(0);
-            return LineColumnRule::PreserveLinesWithFollowingPrecedingIndentation();
-        }
-
-        if (k2 == SyntaxKind::SkippedTokensTrivia) succeeded_ = false;
-        return LineColumnRule::Preserve();
+        struct Inputs {
+            TriviaFormatter& formatter;
+            Trivia right;
+        } inputs{*this, trivia2};
+        static const CsFormatTriviaRuleOps ops{
+            [](const void* data) {
+                const auto& formatter = static_cast<const Inputs*>(data)->formatter;
+                return formatter.rules_.GetAdjustNewLinesOperation(formatter.token1_, formatter.token2_).valid;
+            },
+            [](const void* data, int position, CsFormatDirectiveTrivia* result) {
+                const auto& formatter = static_cast<const Inputs*>(data)->formatter;
+                Trivia trivia = formatter.tree_.FindTrivia(position);
+                if (!trivia) return false;
+                bool branching = trivia->structure && Is(trivia->structure, kBranchingDirective);
+                *result = {static_cast<CsSyntaxKind>(trivia->Kind()), trivia->position, branching,
+                           branching && csharp::BranchTaken(trivia->structure->green)};
+                return true;
+            },
+            [](const void* data, int* indentation) {
+                const auto& input = *static_cast<const Inputs*>(data);
+                if (!input.right->structure) return false;
+                const Node* region = input.formatter.tree_.MatchingRegion(input.right->structure);
+                if (!region) return false;
+                *indentation = input.formatter.context_.GetBaseIndentation(region->Span().start);
+                return true;
+            },
+        };
+        const auto left = trivia1 ? trivia1->Kind() : SyntaxKind::None;
+        const auto right = trivia2 ? trivia2->Kind() : SyntaxKind::None;
+        return cs_format_trivia_base_rule(static_cast<CsSyntaxKind>(left), static_cast<CsSyntaxKind>(right),
+            IsStartOrEndOfFile(trivia1, trivia2), token1_ != nullptr, trivia2 ? trivia2->position : 0,
+            {existing.lines, existing.spaces, existing.whitespace_only, existing.force_update},
+            implicit_line_break, spaces_, &succeeded_, &ops, &inputs);
     }
 
     LineColumnDelta Apply(LineColumn before, Trivia trivia1, LineColumn after1, LineColumnDelta existing, Trivia trivia2,
-                          const LineColumnRule &rule) {
-        if ((IsMissing(token1_) && !trivia1) || (!trivia2 && IsMissing(token2_))) return existing;
-        int adjusted = std::max(0, rule.lines - ((after1.column == 0 && after1.line > 0) ? 1 : 0));
-        int lines = rule.line_op == LineColumnRule::LineOp::Preserve ? std::max(adjusted, existing.lines) : adjusted;
-
-        int spaces = 0;
-        LineColumn after_existing = after1.With(existing);
-        if (rule.lines > 0 || after_existing.whitespace_only) {
-            switch (rule.indent_op) {
-            case LineColumnRule::IndentOp::Absolute: spaces = std::max(0, rule.indentation); break;
-            case LineColumnRule::IndentOp::Default:
-                spaces = context_.GetBaseIndentation(trivia2 ? TriviaSpanStart(trivia2) : EndPosition());
-                break;
-            case LineColumnRule::IndentOp::Given: spaces = !trivia2 ? spaces_ : std::max(0, indentation_); break;
-            case LineColumnRule::IndentOp::Follow: spaces = std::max(0, before.column); break;
-            case LineColumnRule::IndentOp::Preserve: spaces = existing.spaces; break;
-            }
-        } else {
-            spaces = rule.space_op == LineColumnRule::SpaceOp::Preserve ? std::max(rule.spaces, existing.spaces)
-                                                                         : std::max(rule.spaces, 0);
-        }
-        return {lines, spaces, true, existing.force_update};
+                          const CsFormatTriviaRule &rule) {
+        const auto delta = cs_format_apply_trivia_rule(
+            {before.line, before.column, before.whitespace_only},
+            {after1.line, after1.column, after1.whitespace_only},
+            {existing.lines, existing.spaces, existing.whitespace_only, existing.force_update},
+            rule,
+            (IsMissing(token1_) && !trivia1) || (!trivia2 && IsMissing(token2_)),
+            trivia2 ? std::max(0, indentation_) : spaces_, trivia2 ? TriviaSpanStart(trivia2) : EndPosition(),
+            [](const void* data, int position) { return static_cast<const FormattingContext*>(data)->GetBaseIndentation(position); },
+            &context_);
+        return {delta.lines, delta.spaces, delta.whitespace_only, delta.force_update};
     }
 
     void AddWhitespaceTrivia(LineColumn lc, LineColumnDelta delta, std::vector<OutTrivia> &changes) const {
-        if (delta.lines == 0 && delta.spaces == 0) return;
-        for (int i = 0; i < delta.lines; i++) changes.push_back({SyntaxKind::EndOfLineTrivia, opt_.new_line});
-        if (delta.spaces == 0) return;
-        if (delta.lines > 0 || lc.column == 0) {
-            changes.push_back({SyntaxKind::WhitespaceTrivia, CreateIndentationString(delta.spaces, opt_.use_tabs, opt_.tab_size)});
-            return;
-        }
-        changes.push_back({SyntaxKind::WhitespaceTrivia, U16(static_cast<size_t>(std::max(0, delta.spaces)), u' ')});
+        struct Output {
+            const LineOptions& options;
+            std::vector<OutTrivia>& changes;
+        } output{opt_, changes};
+        cs_format_emit_trivia_whitespace(lc.column, delta.lines, delta.spaces, opt_.use_tabs, opt_.tab_size,
+            &output,
+            [](void* data) {
+                auto& out = *static_cast<Output*>(data);
+                out.changes.push_back({SyntaxKind::EndOfLineTrivia, out.options.new_line});
+            },
+            [](void* data, int tabs, int spaces) {
+                auto& out = *static_cast<Output*>(data);
+                out.changes.push_back({SyntaxKind::WhitespaceTrivia,
+                    U16(static_cast<size_t>(tabs), u'\t') + U16(static_cast<size_t>(std::max(0, spaces)), u' ')});
+            });
     }
 
     void AddExtraLines(int lines_between_tokens, std::vector<OutTrivia> &changes) const {
         if (lines_between_tokens >= line_breaks_) return;
-        std::vector<OutTrivia> breaks;
-        AddWhitespaceTrivia(LineColumn{}, LineColumnDelta{line_breaks_ - lines_between_tokens, 0, true, false}, breaks);
-        size_t at = 0;
-        if (!first_line_blank_ && !changes.empty()) {
-            bool found = false;
-            for (size_t i = changes.size(); i-- > 0;) {
-                if (changes[i].kind == SyntaxKind::EndOfLineTrivia) {
-                    at = i + 1;
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) {
-                for (size_t i = changes.size(); i-- > 0;) {
-                    if (ContainsLineBreak(changes[i].text)) {
-                        at = i + 1;
-                        break;
-                    }
-                }
-            }
-        }
-        changes.insert(changes.begin() + static_cast<long>(at), breaks.begin(), breaks.end());
+        const size_t at = cs_format_extra_line_position(first_line_blank_, changes.size(), &changes,
+            [](const void* data, size_t index) {
+                const auto& trivia = (*static_cast<const std::vector<OutTrivia>*>(data))[index];
+                return CsFormatTriviaView{static_cast<CsSyntaxKind>(trivia.kind), trivia.text.data(), trivia.text.size(), nullptr};
+            });
+        changes.insert(changes.begin() + static_cast<std::ptrdiff_t>(at),
+                       static_cast<size_t>(line_breaks_ - lines_between_tokens),
+                       OutTrivia{SyntaxKind::EndOfLineTrivia, opt_.new_line});
     }
 
     LineColumnDelta Format(LineColumn lc, Trivia trivia, std::vector<OutTrivia> &changes) {
@@ -538,7 +360,7 @@ private:
             int indentation = lc.column;
             int delta = indentation - GetExistingIndentation(trivia);
             if (delta != 0) {
-                U16 comment = ReindentStartOfComment(text, indentation, delta);
+                U16 comment = ReindentStartOfComment(text, delta);
                 LineColumnDelta d = GetLineColumnDelta(lc.column, comment);
                 changes.push_back({trivia->Kind(), std::move(comment)});
                 return d;
@@ -569,93 +391,41 @@ private:
     }
 
     /** @brief FormattingExtensions.ReindentStartOfXmlDocumentationComment with forceIndentation false. */
-    U16 ReindentStartOfComment(U16View text, int indentation, int delta) const {
-        (void)indentation;
-        std::vector<U16View> lines;
-        size_t start = 0;
-        while (true) {
-            size_t nl = text.find(u'\n', start);
-            if (nl == U16View::npos) {
-                lines.push_back(text.substr(start));
-                break;
-            }
-            lines.push_back(text.substr(start, nl - start));
-            start = nl + 1;
-        }
-        auto trim_crlf_end = [](U16View s) {
-            while (!s.empty() && (s.back() == u'\r' || s.back() == u'\n')) s.remove_suffix(1);
-            return s;
-        };
+    CsFormatCommentOptions CommentOptions() const {
+        return {opt_.use_tabs, opt_.tab_size, opt_.new_line.data(), opt_.new_line.size()};
+    }
+
+    static void AppendComment(void* output, const char16_t* text, size_t length) {
+        static_cast<U16*>(output)->append(text, length);
+    }
+
+    U16 ReindentStartOfComment(U16View text, int delta) const {
         U16 out;
-        U16View first = trim_crlf_end(lines[0]);
-        while (!first.empty() && (first.front() == u'\r' || first.front() == u'\n')) first.remove_prefix(1);
-        out.append(first);
-        if (lines.size() > 1) out += opt_.new_line;
-        for (size_t i = 1; i < lines.size(); i++) {
-            U16View line = trim_crlf_end(lines[i]);
-            int nonws = GetFirstNonWhitespaceIndexInString(line);
-            if (nonws >= 0) {
-                int current = GetColumnFromLineOffset(line, nonws, opt_.tab_size);
-                int new_indentation = std::max(current + delta, 0);
-                out += CreateIndentationString(new_indentation, opt_.use_tabs, opt_.tab_size);
-                out.append(line.substr(static_cast<size_t>(nonws)));
-            }
-            if (i < lines.size() - 1) out += opt_.new_line;
-        }
+        const auto options = CommentOptions();
+        cs_format_reindent_comment(text.data(), text.size(), delta, &options, AppendComment, &out);
         return out;
     }
 
-    /** @brief FormattingExtensions.AdjustIndentForXmlDocExteriorTrivia. */
-    U16 AdjustIndentForXmlDocExteriorTrivia(U16View text, bool force, int indentation, int delta) const {
-        bool empty = false;
-        int nonws = GetFirstNonWhitespaceIndexInString(text);
-        if (nonws == -1) {
-            empty = true;
-            nonws = static_cast<int>(text.size());
-        }
-        int new_indentation =
-            force ? indentation : std::max(GetColumnFromLineOffset(text, nonws, opt_.tab_size) + delta, 0);
-        U16 out = CreateIndentationString(new_indentation, opt_.use_tabs, opt_.tab_size);
-        if (!empty) out.append(text.substr(static_cast<size_t>(nonws)));
-        return out;
-    }
-
-    /** @brief DocumentationCommentExteriorCommentRewriter over a doc comment: its text with exteriors re-indented. */
+    /** @brief DocumentationCommentExteriorCommentRewriter over a doc comment. */
     U16 RewriteDocComment(Trivia trivia, bool force, int indentation, int delta) const {
         const Node *doc = trivia->structure;
-        TextSpan doc_span = doc->Span();
-        U16 out;
-        int pos = trivia->position;
-        int end = trivia->position + trivia->green->full_width;
-        std::vector<Token> tokens;
-        std::vector<const Node *> stack{doc};
-        // Tokens of the structure, in order.
-        struct Walk {
-            static void Collect(const Node *n, std::vector<Token> &out) {
-                if (n->IsToken()) {
-                    out.push_back(n);
-                    return;
-                }
-                for (const Node *c : n->children) Collect(c, out);
-            }
+        std::vector<TextSpan> exteriors;
+        const auto visit = [&](const csharp::SyntaxTrivia& item) {
+            if (item.Kind() == SyntaxKind::DocumentationCommentExteriorTrivia) exteriors.push_back(item.Span());
         };
-        Walk::Collect(doc, tokens);
-        auto visit = [&](const csharp::SyntaxTrivia &t) {
-            if (t.Kind() != SyntaxKind::DocumentationCommentExteriorTrivia) return;
-            int span_end = t.position + t.green->full_width;
-            if (span_end == doc_span.start || span_end == doc_span.end) return;
-            U16View text = TriviaText(tree_, &t);
-            U16 replaced = AdjustIndentForXmlDocExteriorTrivia(text, force, indentation, delta);
-            if (replaced == text) return;
-            out.append(tree_.TextOf(FromBounds(pos, t.position)));
-            out += replaced;
-            pos = span_end;
-        };
-        for (Token tok : tokens) {
-            for (const csharp::SyntaxTrivia &t : tok->leading) visit(t);
-            for (const csharp::SyntaxTrivia &t : tok->trailing) visit(t);
+        const Token last = LastToken(doc, true);
+        for (Token tok = FirstToken(doc, true); tok;) {
+            for (const auto& item : tok->leading) visit(item);
+            for (const auto& item : tok->trailing) visit(item);
+            if (tok == last) break;
+            tok = tok->StepToken(1, true);
         }
-        out.append(tree_.TextOf(FromBounds(pos, end)));
+        U16 out;
+        const auto text = TriviaText(tree_, trivia);
+        const auto options = CommentOptions();
+        cs_format_rewrite_doc_exteriors(text.data(), text.size(), trivia->position, doc->Span(),
+                                         exteriors.data(), exteriors.size(), force, indentation, delta,
+                                         &options, AppendComment, &out);
         return out;
     }
 
@@ -663,9 +433,7 @@ private:
         int indentation = lc.column;
         U16View text = TriviaText(tree_, trivia);
         if (trivia->Kind() == SyntaxKind::SingleLineDocumentationCommentTrivia) {
-            U16View trimmed = text;
-            while (!trimmed.empty() && IsDotNetWhiteSpace(trimmed.back())) trimmed.remove_suffix(1);
-            if (!ContainsLineBreak(trimmed)) return U16(text);
+            if (!cs_format_doc_has_multiple_lines(text.data(), text.size())) return U16(text);
             return RewriteDocComment(trivia, true, indentation, 0);
         }
         int delta = indentation - GetExistingIndentation(trivia);
@@ -714,15 +482,10 @@ struct FormattedComplexTrivia : TriviaData {
 
 /** @brief ProcessTextBetweenTokens (ComplexTrivia.ExtractLineAndSpace). */
 void ExtractLineAndSpace(const Engine &engine, U16View text, Token token1, int *lines, int *spaces) {
-    int tab = engine.options.tab_size;
-    *lines = GetNumberOfLineBreaks(text);
-    if (*lines > 0) {
-        U16View line = GetLastLineText(text);
-        *spaces = GetColumnFromLineOffset(line, static_cast<int>(line.size()), tab);
-        return;
-    }
-    int initial = token1 ? engine.GetOriginalColumn(token1) : 0;
-    *spaces = ConvertTabToSpace(text, tab, GetTextColumn(TokenText(token1), tab, initial), static_cast<int>(text.size()));
+    const U16View previous = TokenText(token1);
+    const int initial = token1 && !ContainsLineBreak(text) ? engine.GetOriginalColumn(token1) : 0;
+    cs_format_measure_trivia(text.data(), text.size(), previous.data(), previous.size(), initial,
+                             engine.options.tab_size, lines, spaces);
 }
 
 struct ModifiedComplexTrivia : TriviaData {
@@ -737,142 +500,55 @@ struct ModifiedComplexTrivia : TriviaData {
     void Format(FormattingContext &context, int pair_index) override;
 };
 
-/** @brief The CodeShapeAnalyzer: does a multi-line complex trivia need formatting? */
-class CodeShapeAnalyzer {
-public:
-    CodeShapeAnalyzer(FormattingContext &context, bool first_trivia_in_tree, const std::vector<Trivia> &list)
-        : context_(context), list_(list), last_line_break_index_(first_trivia_in_tree ? 0 : -1) {}
-
-    bool ShouldFormat() {
-        int index = -1;
-        for (Trivia t : list_) {
-            index++;
-            if (OnWhitespace(t) || OnEndOfLine(t, index) || OnTouchedNoisyCharacter(t) || OnComment(t) ||
-                OnRegion(t, index) || OnPreprocessor(t, index) || OnDisabledTextTrivia(t, index)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-private:
-    bool UseIndentation() const { return last_line_break_index_ >= 0; }
-    const Tree &tree() const { return context_.engine.tree; }
-
-    bool OnWhitespace(Trivia t) {
-        if (t->Kind() != SyntaxKind::WhitespaceTrivia) return false;
-        if (!UseIndentation() || touched_noisy_) {
-            has_trailing_space_ = true;
-            return false;
-        }
-        U16View text = TriviaText(tree(), t);
-        if (text.find(u'\t') != U16View::npos) return true;
-        indentation_ += ConvertTabToSpace(text, context_.Options().tab_size, indentation_, static_cast<int>(text.size()));
-        return false;
-    }
-
-    bool OnEndOfLine(Trivia t, int index) {
-        if (t->Kind() != SyntaxKind::EndOfLineTrivia) return false;
-        if (has_trailing_space_) return true;
-        if (indentation_ > 0 && !touched_noisy_) return true;
-        Reset(index);
-        return false;
-    }
-
-    void Reset(int index) {
-        indentation_ = 0;
-        touched_noisy_ = false;
-        has_trailing_space_ = false;
-        last_line_break_index_ = index;
-    }
-
-    bool OnComment(Trivia t) {
-        if (!IsRegularOrDocComment(t->Kind())) return false;
-        if (UseIndentation() && indentation_ != context_.GetBaseIndentation(TriviaSpanStart(t))) return true;
-        if (t->Kind() == SyntaxKind::SingleLineDocumentationCommentTrivia && ShouldFormatSingleLineDoc(t)) return true;
-        return false;
-    }
-
-    bool ShouldFormatSingleLineDoc(Trivia t) const {
-        bool saw_first = false;
-        std::vector<Token> tokens;
-        struct Walk {
-            static void Collect(const Node *n, std::vector<Token> &out) {
-                if (n->IsToken()) {
-                    out.push_back(n);
-                    return;
-                }
-                for (const Node *c : n->children) Collect(c, out);
-            }
-        };
-        Walk::Collect(t->structure, tokens);
-        for (Token tok : tokens) {
-            for (const csharp::SyntaxTrivia &x : tok->leading) {
-                if (x.Kind() == SyntaxKind::DocumentationCommentExteriorTrivia) {
-                    if (!saw_first) {
-                        saw_first = true;
-                        break;
-                    }
-                    U16View text = TriviaText(tree(), &x);
-                    int offset = static_cast<int>(text.size()) - 3;
-                    if (offset < 0) offset = 0;
-                    if (GetColumnFromLineOffset(text, offset, context_.Options().tab_size) != indentation_) return true;
+bool DocCommentNeedsIndent(FormattingContext& context, Trivia t, int indentation) {
+    bool saw_first = false;
+    const Token last = LastToken(t->structure, true);
+    for (Token tok = FirstToken(t->structure, true); tok;) {
+        for (const csharp::SyntaxTrivia &x : tok->leading) {
+            if (x.Kind() == SyntaxKind::DocumentationCommentExteriorTrivia) {
+                if (!saw_first) {
+                    saw_first = true;
                     break;
                 }
+                U16View text = TriviaText(context.engine.tree, &x);
+                if (!cs_format_doc_exterior_aligned(text.data(), text.size(), context.Options().tab_size, indentation)) {
+                    return true;
+                }
+                break;
             }
         }
-        return false;
+        if (tok == last) break;
+        tok = tok->StepToken(1, true);
     }
+    return false;
+}
 
-    bool OnRegion(Trivia t, int index) {
-        if (t->Kind() != SyntaxKind::RegionDirectiveTrivia && t->Kind() != SyntaxKind::EndRegionDirectiveTrivia) return false;
-        if (!UseIndentation()) return true;
-        if (indentation_ != context_.GetBaseIndentation(TriviaSpanStart(t))) return true;
-        Reset(index);
-        return false;
-    }
-
-    bool OnPreprocessor(Trivia t, int index) {
-        if (!csharp::SyntaxFacts::IsPreprocessorDirective(t->Kind())) return false;
-        if (!UseIndentation()) return true;
-        if (indentation_ != 0) return true;
-        Reset(index);
-        return false;
-    }
-
-    bool OnTouchedNoisyCharacter(Trivia t) {
-        if (t->Kind() == SyntaxKind::WhitespaceTrivia || t->Kind() == SyntaxKind::EndOfLineTrivia) return false;
-        touched_noisy_ = true;
-        has_trailing_space_ = false;
-        return false;
-    }
-
-    bool OnDisabledTextTrivia(Trivia t, int index) {
-        if (t->Kind() == SyntaxKind::DisabledTextTrivia) {
-            U16View text = TriviaText(tree(), t);
-            if (!text.empty() && IsCSharpNewLine(text.back())) Reset(index);
-        }
-        return false;
-    }
-
-    FormattingContext &context_;
-    const std::vector<Trivia> &list_;
-    int indentation_ = 0;
-    bool has_trailing_space_ = false;
-    int last_line_break_index_;
-    bool touched_noisy_ = false;
-};
-
-bool ShouldFormatSingleLine(const Tree &tree, const std::vector<Trivia> &list) {
-    for (Trivia t : list) {
-        SyntaxKind k = t->Kind();
-        if (k == SyntaxKind::WhitespaceTrivia) {
-            if (TriviaText(tree, t).find(u'\t') != U16View::npos) return true;
-        }
-        if (IsRegularOrDocComment(k)) return false;
-        if (csharp::SyntaxFacts::IsPreprocessorDirective(k)) return false;
-    }
-    return true;
+bool TriviaNeedsFormat(FormattingContext& context, const std::vector<Trivia>& list,
+                       bool multiline, bool first_trivia_in_tree) {
+    struct Shape {
+        FormattingContext& context;
+        const std::vector<Trivia>& list;
+    } shape{context, list};
+    static const CsFormatShapeOps ops{
+        [](const void* data, size_t index) {
+            const auto& input = *static_cast<const Shape*>(data);
+            Trivia trivia = input.list[index];
+            const auto kind = trivia->Kind();
+            U16View text;
+            if (kind == SyntaxKind::WhitespaceTrivia || kind == SyntaxKind::DisabledTextTrivia) {
+                text = TriviaText(input.context.engine.tree, trivia);
+            }
+            return CsFormatTriviaView{static_cast<CsSyntaxKind>(kind), text.data(), text.size(), trivia};
+        },
+        [](const void* data, const void* trivia) {
+            return static_cast<const Shape*>(data)->context.GetBaseIndentation(TriviaSpanStart(static_cast<Trivia>(trivia)));
+        },
+        [](const void* data, const void* trivia, int indentation) {
+            return DocCommentNeedsIndent(static_cast<const Shape*>(data)->context, static_cast<Trivia>(trivia), indentation);
+        },
+    };
+    return cs_format_trivia_needs_format(&shape, &ops, list.size(), multiline,
+                                         first_trivia_in_tree, context.Options().tab_size);
 }
 
 struct ComplexTrivia : TriviaData {
@@ -887,15 +563,15 @@ struct ComplexTrivia : TriviaData {
     TriviaData *WithSpace(int, FormattingContext &) override { return this; }
 
     TriviaData *WithLine(int line, int indentation, FormattingContext &context) override {
-        if (!SecondTokenIsFirstTokenOnLine()) return context.engine.New<ModifiedComplexTrivia>(this, line, indentation);
-        if (line_breaks < line) return context.engine.New<ModifiedComplexTrivia>(this, line, indentation);
-        if (line_breaks == line) return WithIndentation(indentation, context);
-        return this;
+        switch (cs_format_complex_line_change(this, line)) {
+        case CS_FORMAT_TRIVIA_REPLACE: return context.engine.New<ModifiedComplexTrivia>(this, line, indentation);
+        case CS_FORMAT_TRIVIA_REINDENT: return WithIndentation(indentation, context);
+        default: return this;
+        }
     }
 
     TriviaData *WithIndentation(int indentation, FormattingContext &context) override {
-        if (!SecondTokenIsFirstTokenOnLine()) return this;
-        if (spaces == indentation) return this;
+        if (!cs_format_complex_reindent(this, indentation)) return this;
         std::vector<Trivia> list = TriviaListBetween(token1, token2);
         if (ContainsSkippedTokensOrText(list)) return this;
         FormattedComplexTrivia formatted(context, token1, token2, line_breaks, indentation, original);
@@ -914,10 +590,9 @@ struct ComplexTrivia : TriviaData {
         if (context.IsSpacingSuppressed(span)) return false;
         std::vector<Trivia> list = TriviaListBetween(token1, token2);
         if (ContainsSkippedTokensOrText(list)) return false;
-        if (!SecondTokenIsFirstTokenOnLine()) return ShouldFormatSingleLine(context.engine.tree, list);
-        if (context.Options().use_tabs) return true;
-        CodeShapeAnalyzer analyzer(context, token1 == nullptr, list);
-        return analyzer.ShouldFormat();
+        const bool multiline = SecondTokenIsFirstTokenOnLine();
+        if (multiline && context.Options().use_tabs) return true;
+        return TriviaNeedsFormat(context, list, multiline, token1 == nullptr);
     }
 
     void Format(FormattingContext &context, int pair_index) override {
@@ -975,38 +650,29 @@ TriviaData *TriviaFactory::GetWhitespaceTriviaData(int line_breaks, int indentat
 namespace {
 
 TriviaData *WhitespaceOnlyInfo(TriviaFactory &f, Token t1, Token t2, const AnalysisResult &r) {
-    if (!ContainsOnlyWhitespace(r)) return nullptr;
-    const LineOptions &o = f.engine.options;
-    int space = (r.has_trailing_space || r.has_unknown_whitespace || r.line_breaks > 0 || r.tab > 0) ? -1 : r.space;
-    if (space >= 0) return f.GetSpaceTriviaData(space);
-    if (r.line_breaks == 0 && r.tab > 0) {
+    const auto plan = cs_format_whitespace_plan(&r, f.engine.options.tab_size, f.engine.options.use_tabs);
+    switch (plan.kind) {
+    case CS_FORMAT_TRIVIA_COMPLEX:
+        return nullptr;
+    case CS_FORMAT_TRIVIA_SPACES:
+        return f.GetSpaceTriviaData(plan.columns);
+    case CS_FORMAT_TRIVIA_EXPAND_TABS: {
         int initial = t1 ? f.engine.GetOriginalColumn(t1) + SpanOf(t1).Length() : 0;
         U16View snippet = f.engine.GetTextBetween(t1, t2);
-        int spaces = ConvertTabToSpace(snippet, o.tab_size, initial, static_cast<int>(snippet.size()));
+        int spaces = ConvertTabToSpace(snippet, f.engine.options.tab_size, initial, static_cast<int>(snippet.size()));
         return f.engine.New<ModifiedWhitespace>(nullptr, r.line_breaks, spaces);
     }
-    int indentation = r.tab * o.tab_size + r.space;
-    bool as_is;
-    if (r.has_trailing_space || r.has_unknown_whitespace) {
-        if (r.has_unknown_whitespace && r.line_breaks == 0 && indentation == 0) indentation = 1;
-        as_is = false;
-    } else if (!o.use_tabs) {
-        as_is = r.tab <= 0;
-    } else if (r.has_tab_after_space) {
-        as_is = false;
-    } else if (r.space >= o.tab_size) {
-        as_is = false;
-    } else {
-        as_is = true;
+    case CS_FORMAT_TRIVIA_INDENT:
+        return f.GetWhitespaceTriviaData(r.line_breaks, plan.columns, plan.as_is);
     }
-    return f.GetWhitespaceTriviaData(r.line_breaks, indentation, as_is);
+    return nullptr;
 }
 
 }  // namespace
 
 TriviaData *TriviaFactory::CreateLeadingTrivia(Token token) {
     if (!HasLeadingTrivia(token)) return GetSpaceTriviaData(0);
-    AnalysisResult r;
+    AnalysisResult r{};
     AnalyzeList(engine.tree, token->leading, r);
     if (TriviaData *info = WhitespaceOnlyInfo(*this, nullptr, token, r)) return info;
     return engine.New<ComplexTrivia>(engine, nullptr, token);
@@ -1014,7 +680,7 @@ TriviaData *TriviaFactory::CreateLeadingTrivia(Token token) {
 
 TriviaData *TriviaFactory::CreateTrailingTrivia(Token token) {
     if (!HasTrailingTrivia(token)) return GetSpaceTriviaData(0);
-    AnalysisResult r;
+    AnalysisResult r{};
     AnalyzeList(engine.tree, token->trailing, r);
     if (TriviaData *info = WhitespaceOnlyInfo(*this, token, nullptr, r)) return info;
     return engine.New<ComplexTrivia>(engine, token, nullptr);
@@ -1022,7 +688,7 @@ TriviaData *TriviaFactory::CreateTrailingTrivia(Token token) {
 
 TriviaData *TriviaFactory::Create(Token token1, Token token2) {
     if (!HasTrailingTrivia(token1) && !HasLeadingTrivia(token2)) return GetSpaceTriviaData(0);
-    AnalysisResult r;
+    AnalysisResult r{};
     if (IsMissing(token1) && FullWidth(token1) == 0) {
         for (Token current = token1; current;) {
             Token previous = engine.tree.PreviousToken(current, true);

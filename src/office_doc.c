@@ -88,7 +88,48 @@ Str *office_table_cell(const OfficeTable *t, int r, int c) {
     return &t->cells.items[(size_t)r * (size_t)t->cols + (size_t)c];
 }
 
+void office_table_init(OfficeTable *t) { memset(t, 0, sizeof *t); }
+
+void office_table_free(OfficeTable *t) { strlist_free(&t->cells); }
+
+void office_table_copy(OfficeTable *dst, const OfficeTable *src) {
+    office_table_init(dst);
+    dst->rows = src->rows;
+    dst->cols = src->cols;
+    for (size_t i = 0; i < src->cells.len; i++) strlist_push(&dst->cells, str_view(&src->cells.items[i]));
+}
+
+void office_image_init(OfficeImage *img) { memset(img, 0, sizeof *img); }
+
+void office_image_free(OfficeImage *img) { str_free(&img->bytes); }
+
+void office_image_copy(OfficeImage *dst, const OfficeImage *src) {
+    dst->bytes = str_from(str_view(&src->bytes));
+    dst->natural_w = src->natural_w;
+    dst->natural_h = src->natural_h;
+}
+
 void office_doc_init(OfficeDocument *doc) { memset(doc, 0, sizeof *doc); }
+
+void office_doc_copy(OfficeDocument *dst, const OfficeDocument *src) {
+    office_doc_init(dst);
+    for (size_t i = 0; i < src->paragraphs.len; i++) {
+        OfficePara p;
+        office_para_copy(&p, &src->paragraphs.items[i]);
+        array_push(&dst->paragraphs, p);
+    }
+    for (size_t i = 0; i < src->tables.len; i++) {
+        OfficeTable t;
+        office_table_copy(&t, &src->tables.items[i]);
+        array_push(&dst->tables, t);
+    }
+    for (size_t i = 0; i < src->images.len; i++) {
+        OfficeImage img;
+        office_image_copy(&img, &src->images.items[i]);
+        array_push(&dst->images, img);
+    }
+    dst->source_format = str_from(str_view(&src->source_format));
+}
 
 void office_doc_clear(OfficeDocument *doc) {
     for (size_t i = 0; i < doc->paragraphs.len; i++) office_para_free(&doc->paragraphs.items[i]);

@@ -17,20 +17,43 @@
 extern "C" {
 #endif
 
-bool mepml__is_space(char c);  // ' ', '\t', '\n', '\r'
-bool mepml__is_digit(char c);
-bool mepml__is_alpha(char c);  // ASCII letters
-bool mepml__is_upper(char c);
+// (Inline: the parsers call these per character. The checker compiles
+// this header as C++ too, where C casts warn.)
+#ifdef __cplusplus
+#define MEPML__CAST(T, x) static_cast<T>(x)
+#else
+#define MEPML__CAST(T, x) ((T)(x))
+#endif
+static inline bool mepml__is_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+static inline bool mepml__is_digit(char c) { return c >= '0' && c <= '9'; }
+// ASCII letters.
+static inline bool mepml__is_alpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+static inline bool mepml__is_upper(char c) { return c >= 'A' && c <= 'Z'; }
 
-int mepml__len(StrView s);  // (int) s.len
+// (int) s.len
+static inline int mepml__len(StrView s) { return MEPML__CAST(int, s.len); }
 // s[i], or '\0' outside the string.
-char mepml__at(StrView s, int i);
+static inline char mepml__at(StrView s, int i) { return (i >= 0 && i < mepml__len(s)) ? s.ptr[i] : '\0'; }
 // s[b, e) clamped to the string; empty when e <= b.
-StrView mepml__sub(StrView s, int b, int e);
+static inline StrView mepml__sub(StrView s, int b, int e) {
+    if (b < 0) b = 0;
+    if (e > mepml__len(s)) e = mepml__len(s);
+    if (e <= b) return sv_make("", 0);
+    return sv_make(s.ptr + b, MEPML__CAST(size_t, e - b));
+}
 // Whether s holds `lit` from i on.
-bool mepml__starts_at(StrView s, int i, const char *lit);
+static inline bool mepml__starts_at(StrView s, int i, const char *lit) {
+    for (int k = 0; lit[k]; ++k)
+        if (mepml__at(s, i + k) != lit[k]) return false;
+    return true;
+}
 // Without leading and trailing mepml__is_space.
-StrView mepml__trim(StrView s);
+static inline StrView mepml__trim(StrView s) {
+    size_t b = 0, e = s.len;
+    while (b < e && mepml__is_space(s.ptr[b])) ++b;
+    while (e > b && mepml__is_space(s.ptr[e - 1])) --e;
+    return sv_make(s.ptr ? s.ptr + b : "", e - b);
+}
 // Leading spaces and tabs.
 int mepml__indent(StrView s);
 // ASCII-lowercased (tolower in the C locale), appended to *out.
@@ -67,6 +90,9 @@ bool mepml__parse_assignment(StrView s, MepmlOption *opt);
 // Splits `a=1, b="x, y", c` on top-level commas (quotes respected), each
 // piece trimmed, appended to *out.
 void mepml__split_options(StrView s, StrList *out);
+
+// How many cells mepml_table_cells finds on the line (mepml_doc_files.c).
+size_t mepml__table_cell_count(StrView s);
 
 // The inline parser (mepml_doc.c) over s[b, e) of a longer text -- it
 // looks at the bytes around the range (a comment's `//` needs a blank

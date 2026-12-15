@@ -398,7 +398,7 @@ bool fem_study_material_constitutive_matrix(const FemStudyMaterial *m, double te
 
 void fem_target_init(FemTarget *t) {
     t->kind = FEM_TARGET_FACE;
-    t->name = cad_entity_name_init();
+    cad_entity_name_init(&t->name);
     t->resolved = CAD_NO_ENTITY;
 }
 
@@ -427,15 +427,15 @@ void fem_face_target(const CadModel *model, CadEntityId face, int generating_fea
     out->kind = FEM_TARGET_FACE;
     const CadFace *found = cad_model_face(model, face);
     cad_entity_name_free(&out->name);
-    out->name = cad_capture_face_name(model, face, generating_feature,
-                                      sv_from_cstr(found != NULL && found->name != NULL ? found->name : ""));
+    cad_capture_face_name(model, face, generating_feature,
+                          sv_from_cstr(found != NULL ? str_cstr(&found->name) : ""), &out->name);
 }
 
 void fem_edge_target(const CadModel *model, CadEntityId edge, int generating_feature, FemTarget *out) {
     fem_target_free(out);
     out->kind = FEM_TARGET_EDGE;
     cad_entity_name_free(&out->name);
-    out->name = cad_capture_edge_name(model, edge, generating_feature, sv_from_cstr(""));
+    cad_capture_edge_name(model, edge, generating_feature, sv_from_cstr(""), &out->name);
 }
 
 void fem_support_init(FemSupport *s) {

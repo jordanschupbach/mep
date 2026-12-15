@@ -15,116 +15,116 @@
 // Crystal is Apache-2.0 licensed; this is a derived work (see
 // crystal_syntax.h).
 
-#include <deque>
 #include <map>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "crystal_syntax.h"
+#include "crystal_ast_storage.h"
 
 namespace crystal {
 
 enum class NodeKind : uint8_t {
-    Nop,
-    Expressions,          // exps, keyword
-    NilLiteral,
-    BoolLiteral,          // bool_value
-    NumberLiteral,        // value, number_kind
-    CharLiteral,          // ch
-    StringLiteral,        // value
-    StringInterpolation,  // exps, heredoc_indent
-    SymbolLiteral,        // value
-    ArrayLiteral,         // exps (elements), of, name_node (name)
-    HashLiteral,          // entries, of_key/of_value (has_of), name_node
-    NamedTupleLiteral,    // named_entries
-    RangeLiteral,         // from (left), to (right), exclusive
-    RegexLiteral,         // value_node (value), regex_options
-    TupleLiteral,         // exps (elements)
-    Var,                  // name, doc
-    Block,                // exps (args), body, splat_index, unpacks
-    Call,                 // obj, name, args, block, block_arg, named_args, name_location, global...
-    NamedArgument,        // name, value_node (value)
-    If,                   // cond, then_, else_, ternary, else_location
-    Unless,               // cond, then_, else_, else_location
-    Assign,               // target, value_node (value), doc
-    OpAssign,             // target, op (value), value_node, name_location
-    MultiAssign,          // exps (targets), exps2 (values)
-    InstanceVar,          // name
-    ReadInstanceVar,      // obj, name
-    ClassVar,             // name
-    Global,               // name
-    And,                  // left, right
-    Or,                   // left, right
-    Arg,                  // name, external_name, default_value, restriction, doc, annotations
-    ProcNotation,         // exps (inputs; has_inputs), output (right)
-    Def,                  // free_vars (names; has_names), receiver, name, args, double_splat, body, block_arg,
+    Nop = CRYSTAL_NODE_Nop,
+    Expressions = CRYSTAL_NODE_Expressions,          // exps, keyword
+    NilLiteral = CRYSTAL_NODE_NilLiteral,
+    BoolLiteral = CRYSTAL_NODE_BoolLiteral,          // bool_value
+    NumberLiteral = CRYSTAL_NODE_NumberLiteral,        // value, number_kind
+    CharLiteral = CRYSTAL_NODE_CharLiteral,          // ch
+    StringLiteral = CRYSTAL_NODE_StringLiteral,        // value
+    StringInterpolation = CRYSTAL_NODE_StringInterpolation,  // exps, heredoc_indent
+    SymbolLiteral = CRYSTAL_NODE_SymbolLiteral,        // value
+    ArrayLiteral = CRYSTAL_NODE_ArrayLiteral,         // exps (elements), of, name_node (name)
+    HashLiteral = CRYSTAL_NODE_HashLiteral,          // entries, of_key/of_value (has_of), name_node
+    NamedTupleLiteral = CRYSTAL_NODE_NamedTupleLiteral,    // named_entries
+    RangeLiteral = CRYSTAL_NODE_RangeLiteral,         // from (left), to (right), exclusive
+    RegexLiteral = CRYSTAL_NODE_RegexLiteral,         // value_node (value), regex_options
+    TupleLiteral = CRYSTAL_NODE_TupleLiteral,         // exps (elements)
+    Var = CRYSTAL_NODE_Var,                  // name, doc
+    Block = CRYSTAL_NODE_Block,                // exps (args), body, splat_index, unpacks
+    Call = CRYSTAL_NODE_Call,                 // obj, name, args, block, block_arg, named_args, name_location, global...
+    NamedArgument = CRYSTAL_NODE_NamedArgument,        // name, value_node (value)
+    If = CRYSTAL_NODE_If,                   // cond, then_, else_, ternary, else_location
+    Unless = CRYSTAL_NODE_Unless,               // cond, then_, else_, else_location
+    Assign = CRYSTAL_NODE_Assign,               // target, value_node (value), doc
+    OpAssign = CRYSTAL_NODE_OpAssign,             // target, op (value), value_node, name_location
+    MultiAssign = CRYSTAL_NODE_MultiAssign,          // exps (targets), exps2 (values)
+    InstanceVar = CRYSTAL_NODE_InstanceVar,          // name
+    ReadInstanceVar = CRYSTAL_NODE_ReadInstanceVar,      // obj, name
+    ClassVar = CRYSTAL_NODE_ClassVar,             // name
+    Global = CRYSTAL_NODE_Global,               // name
+    And = CRYSTAL_NODE_And,                  // left, right
+    Or = CRYSTAL_NODE_Or,                   // left, right
+    Arg = CRYSTAL_NODE_Arg,                  // name, external_name, default_value, restriction, doc, annotations
+    ProcNotation = CRYSTAL_NODE_ProcNotation,         // exps (inputs; has_inputs), output (right)
+    Def = CRYSTAL_NODE_Def,                  // free_vars (names; has_names), receiver, name, args, double_splat, body, block_arg,
                           // return_type, block_arity, name_location, splat_index, doc, visibility, flags...
-    Macro,                // name, args, body, double_splat, block_arg, name_location, splat_index, doc, visibility
-    Not,                  // exp
-    PointerOf,            // exp
-    SizeOf,               // exp
-    InstanceSizeOf,       // exp
-    AlignOf,              // exp
-    InstanceAlignOf,      // exp
-    Out,                  // exp
-    OffsetOf,             // left (offsetof_type), right (offset)
-    VisibilityModifier,   // modifier, exp, doc
-    IsA,                  // obj, const_ (right), nil_check
-    RespondsTo,           // obj, name
-    Require,              // value (string)
-    When,                 // exps (conds), body, exhaustive
-    Case,                 // cond, exps (whens), else_, exhaustive
-    Select,               // exps (whens), else_
-    ImplicitObj,
-    Path,                 // names, global, visibility
-    ClassDef,             // name_node (Path), body, superclass, names (type_vars; has_names), name_location, doc,
+    Macro = CRYSTAL_NODE_Macro,                // name, args, body, double_splat, block_arg, name_location, splat_index, doc, visibility
+    Not = CRYSTAL_NODE_Not,                  // exp
+    PointerOf = CRYSTAL_NODE_PointerOf,            // exp
+    SizeOf = CRYSTAL_NODE_SizeOf,               // exp
+    InstanceSizeOf = CRYSTAL_NODE_InstanceSizeOf,       // exp
+    AlignOf = CRYSTAL_NODE_AlignOf,              // exp
+    InstanceAlignOf = CRYSTAL_NODE_InstanceAlignOf,      // exp
+    Out = CRYSTAL_NODE_Out,                  // exp
+    OffsetOf = CRYSTAL_NODE_OffsetOf,             // left (offsetof_type), right (offset)
+    VisibilityModifier = CRYSTAL_NODE_VisibilityModifier,   // modifier, exp, doc
+    IsA = CRYSTAL_NODE_IsA,                  // obj, const_ (right), nil_check
+    RespondsTo = CRYSTAL_NODE_RespondsTo,           // obj, name
+    Require = CRYSTAL_NODE_Require,              // value (string)
+    When = CRYSTAL_NODE_When,                 // exps (conds), body, exhaustive
+    Case = CRYSTAL_NODE_Case,                 // cond, exps (whens), else_, exhaustive
+    Select = CRYSTAL_NODE_Select,               // exps (whens), else_
+    ImplicitObj = CRYSTAL_NODE_ImplicitObj,
+    Path = CRYSTAL_NODE_Path,                 // names, global, visibility
+    ClassDef = CRYSTAL_NODE_ClassDef,             // name_node (Path), body, superclass, names (type_vars; has_names), name_location, doc,
                           // splat_index, abstract, struct, visibility
-    ModuleDef,            // name_node, body, names (type_vars), splat_index, name_location, doc, visibility
-    AnnotationDef,        // name_node, doc, name_location
-    While,                // cond, body
-    Until,                // cond, body
-    Generic,              // name_node, exps (type_vars), named_args, suffix
-    TypeDeclaration,      // doc, var, declared_type, value_node
-    UninitializedVar,     // var, declared_type
-    Rescue,               // body, exps (types; has_exps), name (has_name)
-    ExceptionHandler,     // body, exps (rescues; has_exps), else_, ensure_, implicit, suffix, else_location,
+    ModuleDef = CRYSTAL_NODE_ModuleDef,            // name_node, body, names (type_vars), splat_index, name_location, doc, visibility
+    AnnotationDef = CRYSTAL_NODE_AnnotationDef,        // name_node, doc, name_location
+    While = CRYSTAL_NODE_While,                // cond, body
+    Until = CRYSTAL_NODE_Until,                // cond, body
+    Generic = CRYSTAL_NODE_Generic,              // name_node, exps (type_vars), named_args, suffix
+    TypeDeclaration = CRYSTAL_NODE_TypeDeclaration,      // doc, var, declared_type, value_node
+    UninitializedVar = CRYSTAL_NODE_UninitializedVar,     // var, declared_type
+    Rescue = CRYSTAL_NODE_Rescue,               // body, exps (types; has_exps), name (has_name)
+    ExceptionHandler = CRYSTAL_NODE_ExceptionHandler,     // body, exps (rescues; has_exps), else_, ensure_, implicit, suffix, else_location,
                           // ensure_location
-    ProcLiteral,          // def_
-    ProcPointer,          // obj, name, args, global
-    Union,                // exps (types)
-    Self,
-    Return,               // exp
-    Break,                // exp
-    Next,                 // exp
-    Yield,                // exps, scope, has_parentheses
-    Include,              // name_node
-    Extend,               // name_node
-    LibDef,               // name_node, doc, body, name_location, visibility
-    FunDef,               // name, args, return_type, body, real_name, doc, varargs, name_location
-    TypeDef,              // name, doc, type_spec (restriction), name_location
-    CStructOrUnionDef,    // name, doc, body, union
-    EnumDef,              // name_node, exps (members), base_type (restriction), doc, visibility
-    ExternalVar,          // name, doc, type_spec (restriction), real_name (has_real_name)
-    Alias,                // name_node, value_node, doc, visibility
-    Metaclass,            // name_node
-    Cast,                 // obj, to (right)
-    NilableCast,          // obj, to (right)
-    TypeOf,               // exps
-    Annotation,           // path (name_node), args, named_args, doc
-    MacroExpression,      // exp, output
-    MacroLiteral,         // value
-    MacroVerbatim,        // exp
-    MacroIf,              // cond, then_, else_, is_unless
-    MacroFor,             // exps (vars), exp, body
-    MacroVar,             // name, exps (has_exps)
-    Underscore,
-    Splat,                // exp
-    DoubleSplat,          // exp
-    MagicConstant,        // magic
-    Asm,                  // value (text), exps (outputs; has_exps), exps2 (inputs; has_exps2), names (clobbers;
+    ProcLiteral = CRYSTAL_NODE_ProcLiteral,          // def_
+    ProcPointer = CRYSTAL_NODE_ProcPointer,          // obj, name, args, global
+    Union = CRYSTAL_NODE_Union,                // exps (types)
+    Self = CRYSTAL_NODE_Self,
+    Return = CRYSTAL_NODE_Return,               // exp
+    Break = CRYSTAL_NODE_Break,                // exp
+    Next = CRYSTAL_NODE_Next,                 // exp
+    Yield = CRYSTAL_NODE_Yield,                // exps, scope, has_parentheses
+    Include = CRYSTAL_NODE_Include,              // name_node
+    Extend = CRYSTAL_NODE_Extend,               // name_node
+    LibDef = CRYSTAL_NODE_LibDef,               // name_node, doc, body, name_location, visibility
+    FunDef = CRYSTAL_NODE_FunDef,               // name, args, return_type, body, real_name, doc, varargs, name_location
+    TypeDef = CRYSTAL_NODE_TypeDef,              // name, doc, type_spec (restriction), name_location
+    CStructOrUnionDef = CRYSTAL_NODE_CStructOrUnionDef,    // name, doc, body, union
+    EnumDef = CRYSTAL_NODE_EnumDef,              // name_node, exps (members), base_type (restriction), doc, visibility
+    ExternalVar = CRYSTAL_NODE_ExternalVar,          // name, doc, type_spec (restriction), real_name (has_real_name)
+    Alias = CRYSTAL_NODE_Alias,                // name_node, value_node, doc, visibility
+    Metaclass = CRYSTAL_NODE_Metaclass,            // name_node
+    Cast = CRYSTAL_NODE_Cast,                 // obj, to (right)
+    NilableCast = CRYSTAL_NODE_NilableCast,          // obj, to (right)
+    TypeOf = CRYSTAL_NODE_TypeOf,               // exps
+    Annotation = CRYSTAL_NODE_Annotation,           // path (name_node), args, named_args, doc
+    MacroExpression = CRYSTAL_NODE_MacroExpression,      // exp, output
+    MacroLiteral = CRYSTAL_NODE_MacroLiteral,         // value
+    MacroVerbatim = CRYSTAL_NODE_MacroVerbatim,        // exp
+    MacroIf = CRYSTAL_NODE_MacroIf,              // cond, then_, else_, is_unless
+    MacroFor = CRYSTAL_NODE_MacroFor,             // exps (vars), exp, body
+    MacroVar = CRYSTAL_NODE_MacroVar,             // name, exps (has_exps)
+    Underscore = CRYSTAL_NODE_Underscore,
+    Splat = CRYSTAL_NODE_Splat,                // exp
+    DoubleSplat = CRYSTAL_NODE_DoubleSplat,          // exp
+    MagicConstant = CRYSTAL_NODE_MagicConstant,        // magic
+    Asm = CRYSTAL_NODE_Asm,                  // value (text), exps (outputs; has_exps), exps2 (inputs; has_exps2), names (clobbers;
                           // has_names), volatile_, alignstack, intel, can_throw
-    AsmOperand,           // value (constraint), exp
+    AsmOperand = CRYSTAL_NODE_AsmOperand,           // value (constraint), exp
 };
 
 /** @brief The Crystal class name of a kind ("Call", "StringInterpolation"...). */
@@ -135,9 +135,9 @@ enum class ExpressionsKeyword : uint8_t { None, Paren, Begin };
 enum class GenericSuffix : uint8_t { None, Question, Asterisk, Bracket };
 
 // Regex::CompileOptions bits the parser sets.
-constexpr unsigned kRegexIgnoreCase = 0x1;
-constexpr unsigned kRegexMultiline = 0x6;  // MULTILINE | DOTALL in Crystal's PCRE2 options
-constexpr unsigned kRegexExtended = 0x8;
+constexpr unsigned kRegexIgnoreCase = CRYSTAL_REGEX_IGNORE_CASE;
+constexpr unsigned kRegexMultiline = CRYSTAL_REGEX_MULTILINE;  // MULTILINE | DOTALL in Crystal's PCRE2 options
+constexpr unsigned kRegexExtended = CRYSTAL_REGEX_EXTENDED;
 
 struct Node {
     NodeKind kind = NodeKind::Nop;
@@ -240,14 +240,7 @@ struct Node {
     bool is(NodeKind k) const { return kind == k; }
     bool is_binary_op() const { return kind == NodeKind::And || kind == NodeKind::Or; }
     bool is_unary_expression() const {
-        switch (kind) {
-            case NodeKind::Not: case NodeKind::PointerOf: case NodeKind::SizeOf: case NodeKind::InstanceSizeOf:
-            case NodeKind::AlignOf: case NodeKind::InstanceAlignOf: case NodeKind::Out: case NodeKind::MacroVerbatim:
-            case NodeKind::Splat: case NodeKind::DoubleSplat:
-                return true;
-            default:
-                return false;
-        }
+        return crystal_ast_is_unary(static_cast<CrystalNodeKind>(kind));
     }
     bool is_control_expression() const {
         return kind == NodeKind::Return || kind == NodeKind::Break || kind == NodeKind::Next;
@@ -264,7 +257,7 @@ struct Node {
     void set_doc(const Token &t) {
         if (t.has_doc) {
             has_doc = true;
-            doc = t.doc;
+            doc = t.doc_string();
         }
     }
     /** @brief ASTNode#doc= for the kinds that keep a doc comment. */
@@ -283,15 +276,18 @@ int NameSize(Node *n);
 /** @brief Owns a parse's nodes. */
 class Ast {
 public:
-    Node *make(NodeKind k) {
-        nodes_.emplace_back();
-        nodes_.back().kind = k;
-        return &nodes_.back();
-    }
-    size_t size() const { return nodes_.size(); }
+    Ast() = default;
+    ~Ast();
+    Ast(const Ast&) = delete;
+    Ast& operator=(const Ast&) = delete;
+    Ast(Ast&& other) noexcept;
+    Ast& operator=(Ast&& other) noexcept;
+
+    Node* make(NodeKind kind);
+    size_t size() const { return crystal_ast_storage_size(storage_); }
 
 private:
-    std::deque<Node> nodes_;
+    CrystalAstStorage* storage_ = nullptr;
 };
 
 /** @brief Prints a tree in tools/crystal_ast_dump.cr's format (the oracle the parser is checked against). */

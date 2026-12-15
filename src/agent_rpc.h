@@ -1,188 +1,193 @@
 #ifndef MEP_AGENT_RPC_H
 #define MEP_AGENT_RPC_H
 
-#include <functional>
-#include <string>
-#include <vector>
-
-#include "json.h"
-
-class Editor;
-
 // External AI-agent control channel: a Unix domain socket, one per running
 // native mep instance, speaking Content-Length-framed JSON-RPC 2.0 (see
 // rpc_framing.h) -- lets an external process (an MCP server, a script, a
 // human with `socat`) drive an *already open* editor window: move the
 // cursor, edit buffers, split/focus panes, run any `:` ex-command. Every
-// RPC method is a thin wrapper around an Editor method that already
-// exists for the embedded-Lua `mep.*` API (SetCursorForLua, RunCommand,
-// ...) -- this module adds no new editor behavior, only a second way to
-// reach the same primitives from outside the process.
+// RPC method is a thin wrapper around an editor function that already
+// exists for the embedded-Lua `mep.*` API -- this module adds no new
+// editor behavior, only a second way to reach the same primitives from
+// outside the process.
+//
+// The transport (socket, accept/reader threads, framing, outbound queues,
+// the ui.* registry) is agent_transport.c; the methods are
+// agent_rpc_methods.c (core, dispatch), agent_rpc_dump.c (state.dump's
+// areas), agent_rpc_cad.c, agent_rpc_model.c, agent_rpc_image.c, and
+// agent_rpc_events.c (event.* notifications, start/stop/poll).
 //
 // Threading: a background thread owns accept()/read() per connection and
 // only ever *parses* bytes into JSON-RPC request objects, queuing them for
-// the main thread -- it never touches Editor. PollOnce (called once per
-// frame, same as JobManager::Instance().PollAll()) drains that queue and
-// dispatches into Editor on the main thread, matching this codebase's
-// existing rule (see job.h's own doc comment) that Editor -- a single
-// global with no locking anywhere -- is only ever mutated from the main
-// thread, once per frame.
+// the main thread -- it never touches the editor. agent_rpc_poll_once
+// (called once per frame) drains that queue and dispatches into the
+// editor on the main thread, matching this codebase's rule that the
+// editor -- a single global with no locking anywhere -- is only ever
+// mutated from the main thread, once per frame.
 //
 // Unavailable on the wasm/Emscripten build (no Unix sockets or threads in
 // a browser sandbox) and on Windows for now (no AF_UNIX story wired up
 // here yet) -- every function below is a no-op there, so callers need no
 // #ifdef of their own.
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "agent_transport.h"
+#include "base/str.h"
+#include "json.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct EditorState;
+
+/** @brief Binds this instance's socket (`<agent socket dir>/<pid>.sock`) and starts its accept thread; a bind failure just leaves the feature unavailable. */
+void agent_rpc_start(void);
+/** @brief Closes the listener, joins every connection's reader thread, and unlinks the socket file. */
+void agent_rpc_stop(void);
+/** @brief Dispatches every connected agent's pending requests against `editor`, sends the responses, then pushes event.* notifications; call once per frame. */
+void agent_rpc_poll_once(struct EditorState *editor);
+/** @brief The bound socket's absolute path into `out`, or "" if the socket isn't up. */
+void agent_rpc_socket_path(Str *out);
+
+/**
+ * @brief agent_server_poll_once's dispatcher (`ctx` is the EditorState): runs
+ * one request -- the CAD/FEM kernel's table, the built-in methods, then a
+ * registered ui.* method. False with a JSON-RPC error code and message.
+ */
+bool agent_rpc_dispatch(void *ctx, AgentConn *conn, StrView method, const JsonValue *params, JsonValue *result,
+                        int *error_code, Str *error_message);
+/** @brief agent_server_poll_once's after-hook: the event.* notifications for what changed since the last poll. */
+void agent_rpc_flush_events(void *ctx, AgentConn *const *conns, size_t count);
+
+#ifdef __cplusplus
+}  // extern "C"
+#endif
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+// main.cpp (Start/Stop/PollOnce/RegisterUiMethod), editor.cpp
+// (SocketPath) and editor_collab.cpp (AgentParticipants).
+#ifdef __cplusplus
+#include <exception>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "base/cxx_shim.h"
+
+class Editor;
+
 namespace mep::agent {
 
 // A "ui.*" automation method's handler: takes the request's params,
-// returns the JSON-RPC result. See RegisterUiMethod below. Declared for
-// both platform branches (not just the socket-capable one) so callers
-// need no #ifdef of their own around a RegisterUiMethod call.
+// returns the JSON-RPC result (a thrown std::exception becomes the error).
 using UiMethodHandler = std::function<Json(const Json &params)>;
+
+// One connected agent's identity + its own independent virtual cursor
+// (COLLAB_CURSORS_PLAN.md). `status` is "" (never reported) | "idle" |
+// "thinking" | "writing" | "awaiting_input" | "done"; `terminal_buffer_id`
+// is the `:terminal` buffer the agent said it runs inside, or -1.
+struct AgentParticipant {
+    std::string id;
+    std::string name;
+    int buffer_id = -1;
+    int row = 0, col = 0;
+    bool has_location = false;
+    std::string status;
+    int terminal_buffer_id = -1;
+};
 
 #if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
 
-// Binds this instance's socket (`<MepAgentSocketDir()>/<pid>.sock`) and
-// starts its accept thread. Safe to call once at startup; a bind/listen
-// failure just leaves the feature unavailable (logged to stderr, not
-// fatal -- matches how a missing external tool degrades elsewhere in this
-// codebase, e.g. Job::SpawnFailed).
-/**
- * @brief Binds this instance's agent-control Unix socket and starts its accept thread.
- */
-void Start();
-
-// Closes the listener, joins every connection's reader thread, and
-// unlinks the socket file. Called once from main()'s existing shutdown
-// path, before the process exits.
-/**
- * @brief Shuts down the agent-control socket: stops accepting, closes every connection, and unlinks the socket file.
- */
-void Stop();
-
-// Drains every connection's parsed requests, dispatches each against
-// `editor`, and writes back its JSON-RPC response -- all on the calling
-// (main) thread. Call once per frame, alongside JobManager::Instance().
-// PollAll(). A no-op if Start() was never called or binding failed.
-/**
- * @brief Dispatches every connected agent's pending JSON-RPC requests against the editor and sends their responses; call once per frame.
- * @param editor The editor instance to dispatch RPC requests against.
- */
-void PollOnce(Editor &editor);
-
-// Absolute path of the bound socket, or "" if Start() hasn't run yet or
-// binding failed. Used by main()'s startup log line and the :AgentSocket
-// ex-command.
-/**
- * @brief Returns the absolute path of the bound agent-control socket.
- * @return The socket path, or "" if Start() hasn't run yet or binding failed.
- */
-std::string SocketPath();
-
-// One connected agent's identity + its own independent virtual cursor
-// (COLLAB_CURSORS_PLAN.md) -- a plain snapshot struct, not a reference
-// into agent_rpc.cpp's internal connection state (which is mutex-
-// guarded and only safe to touch from within that file). `Editor::
-// Participants()` (editor.h) wraps this call to merge it with human
-// collaborators for rendering; this type is deliberately kept separate
-// from Editor::ParticipantInfo (same shape, different type) so this
-// header keeps its existing forward-declare-only discipline (no
-// editor.h include here).
-struct AgentParticipant {
-    std::string id;
-    std::string name;
-    int buffer_id = -1;
-    int row = 0, col = 0;
-    bool has_location = false;
-    // "" (never reported) | "idle" | "thinking" | "writing" |
-    // "awaiting_input" | "done" -- see session.setStatus in agent_rpc.cpp
-    // and Connection::status's own comment for how this gets set.
-    // Rendered as a small badge on the agent's tab-bar chip
-    // (COLLAB_CURSORS_PLAN.md Phase 1g, main.cpp's DrawAgentStatusBadge);
-    // "" renders no badge at all, same as an agent predating this field.
-    std::string status;
-    // The `:terminal` buffer this agent is running inside, or -1 if it
-    // didn't say (an agent started outside mep, or one predating this
-    // field). Reported by the agent itself in session.identify
-    // (mep-mcp reads it from $MEP_TERMINAL_BUFFER, which
-    // Editor::TerminalSpawn exports into every terminal it opens) -- what
-    // the AI-agents sidebar (kBuiltinAiTerminal, main.cpp) uses to pair a
-    // connected agent with the pane/tab/workspace to jump to.
-    int terminal_buffer_id = -1;
+namespace shim_detail {
+// The editor methods behind a dispatch are still partly C++ (through
+// editor_bridge.h), and HEAD answered an exception from one -- a
+// std::stoi in a :command, say -- with a -32000 error carrying what().
+// This keeps that until those methods are C.
+inline bool DispatchCatching(void *ctx, AgentConn *conn, StrView method, const JsonValue *params, JsonValue *result,
+                             int *error_code, Str *error_message) {
+    try {
+        return agent_rpc_dispatch(ctx, conn, method, params, result, error_code, error_message);
+    } catch (const std::exception &ex) {
+        json_set_null(result);
+        *error_code = -32000;
+        str_set(error_message, sv_from_cstr(ex.what()));
+    }
+    return false;
+}
+struct UiHandlerBox {
+    UiMethodHandler handler;
 };
-// Snapshots every currently-connected agent's identity/cursor/status.
-// Safe to call from the main thread at any time (including mid-PollOnce,
-// e.g. from Editor::Participants() while rendering).
-/**
- * @brief Snapshots every currently-connected agent's identity, cursor, and status.
- * @return One AgentParticipant per currently-connected agent connection.
- */
-std::vector<AgentParticipant> AgentParticipants();
+inline bool CallUiHandler(void *ctx, const JsonValue *params, JsonValue *result, Str *error) {
+    try {
+        static_cast<UiHandlerBox *>(ctx)->handler(Json::FromC(*params)).FillC(result);
+        return true;
+    } catch (const std::exception &ex) {
+        str_set(error, sv_from_cstr(ex.what()));
+    }
+    return false;
+}
+inline void FreeUiHandler(void *ctx) { delete static_cast<UiHandlerBox *>(ctx); }
+}  // namespace shim_detail
 
-// Registers a handler for a "ui.*" automation RPC method (screenshot,
-// synthetic mouse/keyboard input) that Dispatch() falls through to when
-// no built-in method matches its own name. These methods need raylib/
-// GLFW/X11 -- this file deliberately has zero dependency on any of that
-// (see the top comment) -- so main.cpp registers them once at startup,
-// right after Start(), instead of them living here directly. Safe to
-// call more than once for different names; re-registering the same name
-// overwrites the previous handler.
-/**
- * @brief Registers a handler for a "ui.*" automation RPC method that Dispatch() falls through to.
- * @param name Exact JSON-RPC method name (e.g. "ui.screenshot", "ui.mouse_click").
- * @param handler Callback invoked with the request's params; returns the JSON-RPC result.
- */
-void RegisterUiMethod(const std::string &name, UiMethodHandler handler);
+inline void Start() { agent_rpc_start(); }
+inline void Stop() { agent_rpc_stop(); }
+template <class E>
+inline void PollOnce(E &editor) {
+    agent_server_poll_once(shim_detail::DispatchCatching, agent_rpc_flush_events, static_cast<EditorState *>(&editor));
+}
+inline std::string SocketPath() {
+    Str path = STR_INIT;
+    agent_rpc_socket_path(&path);
+    return mepc::take_std(path);
+}
+inline std::vector<AgentParticipant> AgentParticipants() {
+    AgentParticipantList list = {nullptr, 0, 0};
+    agent_server_participants(&list);
+    std::vector<AgentParticipant> result;
+    result.reserve(list.len);
+    for (size_t i = 0; i < list.len; i++) {
+        const AgentParticipantInfo &c = list.items[i];
+        AgentParticipant p;
+        p.id = mepc::to_std(c.id);
+        p.name = mepc::to_std(c.name);
+        p.buffer_id = c.buffer_id;
+        p.row = c.row;
+        p.col = c.col;
+        p.has_location = c.has_location;
+        p.status = mepc::to_std(c.status);
+        p.terminal_buffer_id = c.terminal_buffer_id;
+        result.push_back(std::move(p));
+    }
+    agent_participant_list_free(&list);
+    return result;
+}
+// Registers a handler for a "ui.*" automation RPC method that dispatch
+// falls through to when no built-in method matches its name. These need
+// the platform/renderer layer, so main.cpp registers them at startup;
+// re-registering a name replaces the previous handler.
+inline void RegisterUiMethod(const std::string &name, UiMethodHandler handler) {
+    agent_ui_method_register(mepc::sv(name), AgentUiMethod{shim_detail::CallUiHandler,
+                                                           new shim_detail::UiHandlerBox{std::move(handler)},
+                                                           shim_detail::FreeUiHandler});
+}
 
 #else
 
-/**
- * @brief No-op stand-in for Start() on platforms without the agent-control socket (wasm/Windows).
- */
 inline void Start() {}
-/**
- * @brief No-op stand-in for Stop() on platforms without the agent-control socket (wasm/Windows).
- */
 inline void Stop() {}
-/**
- * @brief No-op stand-in for PollOnce() on platforms without the agent-control socket (wasm/Windows).
- * @param editor Unused.
- */
 inline void PollOnce(Editor &) {}
-/**
- * @brief No-op stand-in for SocketPath() on platforms without the agent-control socket (wasm/Windows).
- * @return Always "".
- */
 inline std::string SocketPath() { return ""; }
-
-// Field-for-field identical to the real AgentParticipant above -- it is
-// never populated here (AgentParticipants() always returns empty), but
-// Editor::Participants() reads every member unconditionally, so a field
-// added to one copy and not the other breaks this build and not the
-// Linux one. `terminal_buffer_id` was exactly that: added above when the
-// AI-agents sidebar started pairing agents with their terminal, and
-// missing here until the Windows port tried to compile it.
-struct AgentParticipant {
-    std::string id;
-    std::string name;
-    int buffer_id = -1;
-    int row = 0, col = 0;
-    bool has_location = false;
-    std::string status;
-    int terminal_buffer_id = -1;
-};
-/**
- * @brief No-op stand-in for AgentParticipants() on platforms without the agent-control socket (wasm/Windows).
- * @return Always empty.
- */
 inline std::vector<AgentParticipant> AgentParticipants() { return {}; }
-/**
- * @brief No-op stand-in for RegisterUiMethod() on platforms without the agent-control socket (wasm/Windows).
- */
 inline void RegisterUiMethod(const std::string &, UiMethodHandler) {}
 
 #endif
 
 }  // namespace mep::agent
+
+#endif  // __cplusplus
 
 #endif  // MEP_AGENT_RPC_H

@@ -214,7 +214,7 @@ like it to run without previously exisiting linters (i.e. entirely inhouse).
     and the check proves it moved nothing else. The one place whitespace is
     genuinely semantic, `#define X(a)` vs `#define X (a)`, is carried over
     from the source rather than re-derived, because no re-lexing can see it.
-  - Covered by `mep-cpp-format-test` (src/cpp_format_test.cpp, in
+  - Covered by `mep-cpp-format-test` (src/cpp_format_test.c, in
     `just test`): the spacing table, templates/operators/braces, indentation,
     braceless bodies, the splitter, the preprocessor, comments, blank lines,
     lexer corners, refusals, the 20k-nested-paren guard, a token-shape
@@ -405,7 +405,7 @@ I'd like an inhouse LSP engine for C++. Can you implement one? I'd like it to ru
     function-like, with =#=, =##= and =__VA_OPT__=. Only the surviving
     branch reaches the parser, which is what keeps =#ifdef __cplusplus= /
     =extern "C" {= from unbalancing every header.
-  - =src/cpp_parse.cpp= is a recursive-descent parser for C++20:
+  - =src/cpp_parse_tree.c= is a recursive-descent parser for C++20:
     templates with packs and =requires= clauses, concepts, lambdas with
     capture lists, structured bindings, coroutines, attributes,
     =operator= overloads, pointers to members, fold expressions,
@@ -433,7 +433,7 @@ I'd like an inhouse LSP engine for C++. Can you implement one? I'd like it to ru
     =#include= that resolves next to the document is parsed too and
     cached by modification time, so a name from your own header resolves
     and go to definition lands in it.
-  - Diagnostics (=src/cpp_lsp_diagnostics.cpp=) report only what a reader
+  - Diagnostics (=src/cpp_lsp_file_diagnostics.c=) report only what a reader
     could confirm from the file: syntax and preprocessor errors, unused
     local, unused static function, shadowed declaration, assignment in a
     condition, empty =if= body, self-assignment, duplicated condition,
@@ -454,8 +454,8 @@ I'd like an inhouse LSP engine for C++. Can you implement one? I'd like it to ru
     comment above the declaration, document symbols, folding (braces,
     comment runs, the include block, =#if= groups), definition,
     references, document highlight, rename and signature help --
-    all in =src/cpp_lsp_features.cpp=.
-  - =mep-cpp-lsp-test= (src/cpp_lsp_test.cpp) drives every one of those
+    implemented by the C feature modules.
+  - =mep-cpp-lsp-test= (src/cpp_lsp_test.c) drives every one of those
     directly, and asserts as carefully that ordinary C++ produces *no*
     diagnostics as that broken C++ produces them. Documented in
     help/cpp-lsp.org.
@@ -470,7 +470,7 @@ I'd like an inhouse LSP engine for C. Can you implement one? I'd like it to run 
     =$PATH=. clangd keeps its entry and every C++ filetype but no longer
     claims =c=/=h=; swapping them back is a =filetypes= edit in
     =init.lua=.
-  - The front end is =src/c_ast.cpp=: a lexer that follows backslash
+  - The front end is =src/c_ast_frontend.c=: a lexer that follows backslash
     splices, a *model* of the preprocessor, and a recursive-descent
     parser. The preprocessor is the part that has no counterpart in the
     Python server and the part the whole design turns on -- it is never
@@ -507,7 +507,7 @@ I'd like an inhouse LSP engine for C. Can you implement one? I'd like it to run 
     return checking; and a quoted include that does not resolve is only
     mentioned when another one in the same file did.
   - The standard library is *generated*, not remembered
-    (=scripts/gen_c_names.py= -> =src/c_lsp_std_names.cpp=, committed):
+    (=scripts/gen_c_names.py= -> =src/c_lsp_std_names.c=, committed):
     10,738 names and 7,483 real declarations read out of the real
     headers of 92 standard and POSIX headers with =gcc -E -dD
     -D_GNU_SOURCE=. So hover over =memcpy= shows the signature glibc
@@ -519,7 +519,7 @@ I'd like an inhouse LSP engine for C. Can you implement one? I'd like it to run 
     folding, go-to-definition (including into a resolved
     =#include "sibling.h"=), references, and rename that refuses what it
     cannot rename safely.
-  - =mep-c-lsp-test= (=src/c_lsp_test.cpp=, in =just test=) drives all
+  - =mep-c-lsp-test= (=src/c_lsp_test.c=, in =just test=) drives all
     of it directly -- no process, no client, no compiler -- and asserts
     the silence as deliberately as the reports, including that a
     realistic =.c= file and a realistic =.h= file both lint completely
@@ -583,7 +583,7 @@ I'd like an inhouse LSP engine for python. Can you implement one? I'd like it to
     since mid-edit is when invented errors are least welcome; and
     `with pytest.raises(...): a + b` is a test, not a dead expression.
   - Everything the server knows about the standard library is a table
-    compiled into it (src/python_lsp_vocab.cpp, 4,417 entries: builtins,
+    compiled into it (src/python_lsp_vocab.c, 4,417 entries: builtins,
     exceptions, dunders, the members of ~80 modules and of every builtin
     type, each with its signature and a one-line doc). Generated once by
     introspecting CPython 3.13 and committed, which is what lets Python

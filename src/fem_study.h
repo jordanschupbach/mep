@@ -567,13 +567,13 @@ inline void FromC(const FemStudyMaterials &c, std::vector<StudyMaterial> *v) {
 }
 inline void ToC(const Target &t, FemTarget *c) {
     c->kind = t.kind == TargetKind::Edge ? FEM_TARGET_EDGE : FEM_TARGET_FACE;
-    c->name = cad::naming_detail::ToC(t.name);
+    cad_entity_name_copy(&c->name, &t.name);  // c->name may be uninitialised
     c->resolved = t.resolved;
 }
 inline Target FromC(const FemTarget &c) {
     Target t;
     t.kind = c.kind == FEM_TARGET_EDGE ? TargetKind::Edge : TargetKind::Face;
-    t.name = cad::naming_detail::FromC(c.name);
+    t.name = c.name;
     t.resolved = c.resolved;
     return t;
 }

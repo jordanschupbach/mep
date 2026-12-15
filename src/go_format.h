@@ -1,36 +1,61 @@
-#pragma once
+#ifndef MEP_GO_FORMAT_H
+#define MEP_GO_FORMAT_H
 
-// mep's own Go formatter: the builtin behind `gf` in a Go buffer
-// (mep.format_go), and textDocument/formatting in mep-go-lsp. It is a port
-// of cmd/gofmt (Go 1.26) without flags: go_parse.cpp for go/parser,
-// go_printer*.cpp for go/printer and ast.SortImports, go_doc_comment.cpp
-// for doc-comment reformatting, go_tabwriter.cpp for text/tabwriter. The
-// output is gofmt's byte for byte (`just format-compare go`).
-//
-// gofmt has no options, so Options::width and Options::indent are ignored;
-// they exist only because every mep formatter takes them. Like gofmt
-// reading stdin, a fragment that is not a whole file (a list of
-// declarations, or of statements) is formatted too, keeping its leading
-// and trailing white space and its indentation.
+// Go formatting for mep.format_go and the Go language server. Like gofmt
+// reading stdin, it also formats declaration and statement fragments.
 
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct GoFormatResult {
+    bool ok;
+    Str text;
+    Str error;
+    int error_line;
+} GoFormatResult;
+
+/** @brief Formats source into an initialized result. Failure returns the original text. */
+void go_format(StrView source, GoFormatResult *result);
+/** @brief Frees the result's strings and resets it. */
+void go_format_result_free(GoFormatResult *result);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim
 #include <string>
 #include <string_view>
+
+#include "base/cxx_shim.h"
 
 namespace gofmt {
 
 struct Options {
-    int width = 100;  // ignored (gofmt has no line width)
-    int indent = 4;   // ignored (gofmt indents with tabs)
+    int width = 100;  // gofmt does not wrap at a configured width
+    int indent = 4;   // gofmt indents with tabs
 };
 
 struct Result {
     bool ok = false;
     std::string text;
     std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
+    int error_line = 0;
 };
 
-/** @brief Formats Go source; on failure `ok` is false and `text` is the input unchanged. */
-Result Format(std::string_view src, const Options &opts = {});
+inline Result Format(std::string_view source, const Options & = {}) {
+    struct OwnedResult {
+        GoFormatResult value{};
+        ~OwnedResult() { go_format_result_free(&value); }
+    } result;
+    go_format(mepc::sv(source), &result.value);
+    return {result.value.ok, mepc::to_std(result.value.text),
+            mepc::to_std(result.value.error), result.value.error_line};
+}
 
 }  // namespace gofmt
+#endif
+
+#endif

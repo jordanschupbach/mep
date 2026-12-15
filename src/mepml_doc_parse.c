@@ -207,13 +207,7 @@ static bool IsDelimiterRow(StrView s, size_t *cells_out) {
     free(cells.items);
     return ok;
 }
-static size_t CellCount(StrView s) {
-    MepmlIntPairs cells = {NULL, 0, 0};
-    mepml_table_cells(s, &cells);
-    const size_t n = cells.len;
-    free(cells.items);
-    return n;
-}
+static size_t CellCount(StrView s) { return mepml__table_cell_count(s); }
 
 // A list item's marker: "- ", "* ", "+ ", "12. ", "3) ". Returns the byte
 // length of indent+marker+space, 0 if not an item.
@@ -1062,8 +1056,10 @@ static int ParseDirective(Parser *p, int i, StrView name, char sigil) {
         mepml_attrs_copy(&c.fields, &b.fields);
         for (size_t k = 0; k < b.field_order.len; k++) strlist_push(&c.field_order, V(&b.field_order.items[k]));
         c.line = i;
-        mepml_citation_copy(mepml_document_citation_put(&p->doc, V(&c.key)), &c);
-        mepml_citation_free(&c);
+        // (Moved in: what copying it and freeing `c` left there.)
+        MepmlCitation *dst = mepml_document_citation_put(&p->doc, V(&c.key));
+        mepml_citation_free(dst);
+        *dst = c;
     }
     PushBlock(p, &b);
     str_free(&joined);

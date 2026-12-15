@@ -6,9 +6,11 @@
 #include <vector>
 
 #include "sql_ast.h"
+#include "sql_lsp_schema.h"
+#include "sql_lsp_vocab.h"
 
 // The analysis half of mep's own SQL language server (the wire half is
-// sql_lsp_server.cpp, the `mep-sql-lsp` binary; kBuiltinLsp's `sql_ls`
+// sql_lsp_server.c, the `mep-sql-lsp` binary; kBuiltinLsp's `sql_ls`
 // registry entry in main.cpp spawns it). The dialect is SQLite 3's, read by
 // sql_ast.h's parser, whose syntax errors are SQLite's own (checked against
 // sqlite3_prepare by tools/sql_parse_check.py).
@@ -28,41 +30,35 @@
 // Positions are 0-based lines and 0-based byte columns (`positionEncoding:
 // "utf-8"`), as everywhere in mep's own servers.
 
-struct SqlLspRange {
-    int line = 0, col = 0, end_line = 0, end_col = 0;
-};
+using SqlLspRange = SqlByteRange;
 
 // --- Schema ----------------------------------------------------------------
 
-struct SqlLspColumn {
+struct SqlLspColumn : SqlSchemaColumnFields {
+    SqlLspColumn() : SqlSchemaColumnFields SQL_SCHEMA_COLUMN_FIELDS_INIT {}
+
     std::string name;
     std::string type;
-    bool primary_key = false, not_null = false;
-    bool hidden = false;     // a virtual table's hidden column (fts's docid, rank, ...): not in `*`, not inserted
-    bool generated = false;  // GENERATED ALWAYS AS: in `*`, but an INSERT gives it no value
-    std::string uri;  // where it is declared ("" = the document itself); empty range when unknown
-    SqlLspRange range;
-    bool has_range = false;
-    int decl_tok = -1;  // (internal) the declaring token, when declared in the document being analysed
-    int added_at = -1;    // (internal) the ALTER TABLE that added it (ADD / RENAME COLUMN: its first token)
-    int dropped_at = -1;  // (internal) the ALTER TABLE that removed it (DROP / RENAME COLUMN)
+    std::string uri;  // where it is declared ("" = the document itself)
 };
 
-struct SqlLspObject {
-    enum Kind { Table, View, Index, Trigger, VirtualTable } kind = Table;
+struct SqlLspObject : SqlSchemaObjectFields {
+    using Kind = SqlSchemaObjectKind;
+    static constexpr Kind Table = SQL_SCHEMA_TABLE;
+    static constexpr Kind View = SQL_SCHEMA_VIEW;
+    static constexpr Kind Index = SQL_SCHEMA_INDEX;
+    static constexpr Kind Trigger = SQL_SCHEMA_TRIGGER;
+    static constexpr Kind VirtualTable = SQL_SCHEMA_VIRTUAL_TABLE;
+
+    SqlLspObject() : SqlSchemaObjectFields SQL_SCHEMA_OBJECT_FIELDS_INIT {}
+
     std::string name;
     std::string table;   // an index's or trigger's table
     std::string module;  // a virtual table's module
     std::vector<SqlLspColumn> columns;
-    bool columns_known = true;  // false: a virtual table or view whose columns could not be worked out
-    bool without_rowid = false;
     std::string sql;     // the CREATE statement
-    std::string origin;  // "" this document; otherwise the file (or database) it came from
-    std::string uri;     // for go-to-definition ("" when it has no source position, e.g. a database)
-    SqlLspRange range;   // the name in its CREATE statement
-    bool has_range = false;
-    int decl_tok = -1;   // (internal) as SqlLspColumn::decl_tok
-    bool redeclared = false;  // created more than once (DROP + CREATE): `columns` is the union
+    std::string origin;  // "" this document; otherwise the file or database
+    std::string uri;     // for go-to-definition ("" when it has no source position)
 };
 
 struct SqlLspContext {
@@ -239,33 +235,7 @@ std::vector<SqlLspFold> SqlLspFolds(const std::vector<std::string> &lines);
 std::vector<SqlLspTextEdit> SqlLspFormat(const std::vector<std::string> &lines, int indent_width, bool tabs,
                                          std::string *error);
 
-// --- Vocabulary (sql_lsp_names.cpp is generated; sql_lsp_vocab.cpp hand-written) ---
-
-struct SqlLspFunction {
-    const char *name;        // lower case
-    const char *kind;        // scalar, aggregate, window, math, date, json, extension
-    const char *signatures;  // one per line
-    const char *doc;         // SQLite's documentation (public domain), "" when it has none
-    int min_args;
-    int max_args;            // -1: no upper bound
-    const char *counts;      // the accepted counts when bounded ("1,3": not 2), "" otherwise
-};
-
-struct SqlLspPragma {
-    const char *name;
-    const char *signatures;
-    const char *doc;
-};
-
-struct SqlLspKeywordDoc {
-    const char *name;      // "SELECT", "CREATE TABLE", "ON CONFLICT", ...
-    const char *synopsis;  // lines
-    const char *doc;
-};
-
-const SqlLspFunction *SqlLspFunctionTable(size_t *count);
-const SqlLspPragma *SqlLspPragmaTable(size_t *count);
-const SqlLspKeywordDoc *SqlLspKeywordDocTable(size_t *count);
+// --- Vocabulary (sql_lsp_names.c is generated; sql_lsp_vocab.c hand-written) ---
 
 /** @brief A function by name (case-insensitive), or null. */
 const SqlLspFunction *SqlLspFindFunction(const std::string &name);

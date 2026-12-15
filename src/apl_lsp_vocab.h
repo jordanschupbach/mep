@@ -7,13 +7,14 @@
 // )commands and the Dyalog control words. Hand-written from the GNU APL
 // 1.9 info manual and Dyalog APL 19/20's Language Reference.
 
-#include <string>
-#include <vector>
+#include "base/str.h"
 
-namespace apl {
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 /** @brief A primitive glyph: function, operator or syntax. */
-struct Glyph {
+typedef struct AplGlyph {
     const char *glyph;      // UTF-8, one code point
     const char *kind;       // "function", "operator", "syntax", "constant"
     const char *monadic;    // name of the monadic form ("" when there is none)
@@ -21,47 +22,56 @@ struct Glyph {
     const char *names;      // space-separated completion names: rho reshape shape
     const char *key;        // the backtick key that types it (Dyalog US layout), "" if none
     const char *doc;        // one or two sentences
-};
+} AplGlyph;
 
 /** @brief A system name (⎕X): function or variable. */
-struct SystemName {
+typedef struct AplSystemName {
     const char *name;     // with ⎕, canonical case: "⎕IO"
     const char *kind;     // "variable", "function", "constant", "namespace"
     const char *dialect;  // "both", "gnu", "dyalog"
     const char *syntax;   // e.g. "R←⎕NA 'decl'"
     const char *doc;
-};
+} AplSystemName;
 
-struct SystemCommand {
+typedef struct AplSystemCommand {
     const char *name;     // ")LOAD"
     const char *dialect;  // "both", "gnu", "dyalog"
     const char *doc;
-};
+} AplSystemCommand;
 
-struct ControlWord {
+typedef struct AplControlWord {
     const char *name;  // ":If"
     const char *doc;
-};
+} AplControlWord;
 
-const std::vector<Glyph> &Glyphs();
-const std::vector<SystemName> &SystemNames();
-const std::vector<SystemCommand> &SystemCommands();
-const std::vector<ControlWord> &ControlWords();
+extern const AplGlyph apl_glyphs[];
+extern const size_t apl_glyph_count;
+extern const AplSystemName apl_system_names[];
+extern const size_t apl_system_name_count;
+extern const AplSystemCommand apl_system_commands[];
+extern const size_t apl_system_command_count;
+extern const AplControlWord apl_control_words[];
+extern const size_t apl_control_word_count;
 
-/** @brief The glyph entry for a UTF-8 glyph, or nullptr. */
-const Glyph *FindGlyph(const std::string &glyph);
-/** @brief The system name entry (case-insensitive, with or without ⎕), or nullptr. */
-const SystemName *FindSystemName(const std::string &name);
-const ControlWord *FindControlWord(const std::string &name);  // case-insensitive, with the ':'
-const SystemCommand *FindSystemCommand(const std::string &name);  // case-insensitive, with the ')'
+/** @brief Looks up a UTF-8 glyph by its exact spelling. */
+const AplGlyph *apl_find_glyph(StrView glyph);
+/** @brief Looks up a system name case-insensitively, with or without ⎕. */
+const AplSystemName *apl_find_system_name(StrView name);
+/** @brief Looks up a control word case-insensitively, including the ':'. */
+const AplControlWord *apl_find_control_word(StrView name);
+/** @brief Looks up a system command case-insensitively, including the ')'. */
+const AplSystemCommand *apl_find_system_command(StrView name);
 
-/** @brief Markdown documentation of a glyph (hover, completion, --doc). */
-std::string GlyphMarkdown(const Glyph &g);
-std::string SystemNameMarkdown(const SystemName &s);
+/** @brief Returns owned Markdown for hover, completion or --doc. */
+Str apl_glyph_markdown(const AplGlyph *glyph);
+Str apl_system_name_markdown(const AplSystemName *name);
 
-/** @brief The glyph a backtick key types (`r -> ⍴), or "" when none. */
-std::string GlyphForKey(char key);
+/** @brief Returns the static glyph for a backtick key, or the empty string. */
+const char *apl_glyph_for_key(char key);
 
-}  // namespace apl
+#ifdef __cplusplus
+}
+
+#endif
 
 #endif  // MEP_APL_LSP_VOCAB_H

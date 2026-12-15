@@ -8,6 +8,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "base/str.h"
+
 // The boundary representation (plans/CAD_FEM_PLAN.md Part B.1).
 //
 // A solid is described by its boundary: which surfaces bound it, which
@@ -45,10 +47,45 @@
 //
 // OWNERSHIP. Every array in a CadModel follows one rule: cap > 0 means
 // the model owns it, cap == 0 means it is borrowed (a view of storage
-// held elsewhere, which cad_model_free leaves alone). An owned face or
-// body table owns its entries' names and id arrays; a borrowed one does
-// not. The C++ Model builds borrowed views of itself to run the queries
-// here, which is the only reason the rule exists.
+// held elsewhere, which cad_model_free leaves alone). An owned loop,
+// face, shell or body table owns its entries' names and id arrays; a
+// borrowed one does not.
+//
+// C++ (cad::Model, cad::Vertex ... cad::Body) sees the same structs
+// (C_MIGRATION_PLAN.md, the shared-struct pattern): the tables and id
+// lists read like HEAD's std::vectors (mep_cxx::ListField), names like
+// std::string (StrField), points as Vec3d and orientations as HEAD's enum
+// class, with HEAD's default member values; loops, faces, shells, bodies
+// and the model have value semantics through their C init/copy/free.
+// Geometry is C (each curve and surface a heap object the model owns);
+// CurveAt/SurfaceAt/PCurveAt hand out C++ Curve3/Surface objects built
+// from it on first use and kept in a cache the model owns (`cxx_cache`,
+// which C never reads: a C copy starts without one, cad_model_free frees
+// it through `cxx_cache_free`).
+
+#ifdef __cplusplus
+#include <functional>
+
+#include "base/cxx_fields.h"
+namespace cad {
+enum class Orientation { Forward, Reversed };
+struct TopologyCounts {
+    int vertices = 0;
+    int edges = 0;
+    int faces = 0;
+    int loops = 0;
+    int shells = 0;
+    int holes = 0;
+};
+}  // namespace cad
+#define CAD_TOPOLOGY_FIELD(cxx, c) cxx
+#define CAD_TOPOLOGY_INIT(...) = __VA_ARGS__
+#define CAD_TOPOLOGY_MUTABLE mutable
+#else
+#define CAD_TOPOLOGY_FIELD(cxx, c) c
+#define CAD_TOPOLOGY_INIT(...)
+#define CAD_TOPOLOGY_MUTABLE
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -77,25 +114,28 @@ typedef struct CadEntityIds {
 #define CAD_ENTITY_IDS_INIT {NULL, 0, 0}
 
 typedef struct CadVertex {
-    CadEntityId id;
-    CadVec3 point;
+    CadEntityId id CAD_TOPOLOGY_INIT(CAD_NO_ENTITY);
+    CAD_TOPOLOGY_FIELD(cad::Vec3d, CadVec3) point;
     // Per-entity, not global. A vertex where three imported faces almost
     // meet legitimately has a looser tolerance than one this kernel just
     // constructed; see CadTolerance's own note in cad_math.h for why one
     // global epsilon cannot serve both.
-    double tolerance;
+    double tolerance CAD_TOPOLOGY_INIT(1e-7);
 } CadVertex;
 
 typedef struct CadEdge {
-    CadEntityId id;
-    int curve;  // index into the model's curves
-    CadEntityId start_vertex;
-    CadEntityId end_vertex;
+    CadEntityId id CAD_TOPOLOGY_INIT(CAD_NO_ENTITY);
+    int curve CAD_TOPOLOGY_INIT(-1);  // index into the model's curves
+    CadEntityId start_vertex CAD_TOPOLOGY_INIT(CAD_NO_ENTITY);
+    CadEntityId end_vertex CAD_TOPOLOGY_INIT(CAD_NO_ENTITY);
     // The piece of the curve this edge is, which need not be the curve's
     // whole domain -- one circle can carry several arcs.
-    double t_start;
-    double t_end;
-    double tolerance;
+    double t_start CAD_TOPOLOGY_INIT(0.0);
+    double t_end CAD_TOPOLOGY_INIT(1.0);
+    double tolerance CAD_TOPOLOGY_INIT(1e-7);
+#ifdef __cplusplus
+    bool IsClosed() const { return start_vertex == end_vertex && start_vertex != CAD_NO_ENTITY; }
+#endif
 } CadEdge;
 
 // A closed edge (a full circle bounding a disc) has the same vertex at
@@ -108,50 +148,79 @@ static inline bool cad_edge_is_closed(const CadEdge *e) {
 #endif
 
 typedef struct CadCoEdge {
-    CadEntityId id;
-    CadEntityId edge;
-    CadOrientation orientation;
+    CadEntityId id CAD_TOPOLOGY_INIT(CAD_NO_ENTITY);
+    CadEntityId edge CAD_TOPOLOGY_INIT(CAD_NO_ENTITY);
+    CAD_TOPOLOGY_FIELD(cad::Orientation, CadOrientation) orientation CAD_TOPOLOGY_INIT(cad::Orientation::Forward);
     // Index into the model's pcurves, or -1 if none has been built yet.
     // See cad_pcurve.h -- a p-curve is a curve confined to the z = 0
     // plane, where x is the face's u and y its v.
-    int pcurve;
-    CadEntityId loop;
+    int pcurve CAD_TOPOLOGY_INIT(-1);
+    CadEntityId loop CAD_TOPOLOGY_INIT(CAD_NO_ENTITY);
 } CadCoEdge;
 
+// Loops, faces, shells and bodies own their id lists (and names):
+// cad_loop_init/_copy/_free and so on.
 typedef struct CadLoop {
     CadEntityId id;
     // In traversal order: each coedge's end meets the next one's start.
-    CadEntityIds coedges;
+    CAD_TOPOLOGY_FIELD(mep_cxx::ListField<CadEntityId>, CadEntityIds) coedges;
     CadEntityId face;
     // Exactly one loop per face is the outer boundary; the rest bound
     // holes in it.
     bool is_outer;
+#ifdef __cplusplus
+    CAD_VALUE_MEMBERS(CadLoop)
+#endif
 } CadLoop;
 
 typedef struct CadFace {
     CadEntityId id;
     int surface;  // index into the model's surfaces
-    CadOrientation orientation;
-    CadEntityIds loops;
+    CAD_TOPOLOGY_FIELD(cad::Orientation, CadOrientation) orientation;
+    CAD_TOPOLOGY_FIELD(mep_cxx::ListField<CadEntityId>, CadEntityIds) loops;
     CadEntityId shell;
     double tolerance;
-    char *name;  // optional (NULL is ""), for diagnostics and Part B.4
+    CAD_TOPOLOGY_FIELD(mep_cxx::StrField, Str) name;  // optional, for diagnostics and Part B.4
+#ifdef __cplusplus
+    CAD_VALUE_MEMBERS(CadFace)
+#endif
 } CadFace;
 
 typedef struct CadShell {
     CadEntityId id;
-    CadEntityIds faces;
+    CAD_TOPOLOGY_FIELD(mep_cxx::ListField<CadEntityId>, CadEntityIds) faces;
     // The outer shell bounds the material; an inner shell bounds a void
     // inside it (a bubble). A body has exactly one outer shell.
     bool is_outer;
     CadEntityId body;
+#ifdef __cplusplus
+    CAD_VALUE_MEMBERS(CadShell)
+#endif
 } CadShell;
 
 typedef struct CadBody {
     CadEntityId id;
-    CadEntityIds shells;
-    char *name;  // NULL is ""
+    CAD_TOPOLOGY_FIELD(mep_cxx::ListField<CadEntityId>, CadEntityIds) shells;
+    CAD_TOPOLOGY_FIELD(mep_cxx::StrField, Str) name;
+#ifdef __cplusplus
+    CAD_VALUE_MEMBERS(CadBody)
+#endif
 } CadBody;
+
+// Defaults: no id, no references, outer, tolerance 1e-7, empty lists and
+// name. The copies initialise `dst`.
+void cad_loop_init(CadLoop *l);
+void cad_loop_copy(CadLoop *dst, const CadLoop *src);
+void cad_loop_free(CadLoop *l);
+void cad_face_init(CadFace *f);
+void cad_face_copy(CadFace *dst, const CadFace *src);
+void cad_face_free(CadFace *f);
+void cad_shell_init(CadShell *s);
+void cad_shell_copy(CadShell *dst, const CadShell *src);
+void cad_shell_free(CadShell *s);
+void cad_body_init(CadBody *b);
+void cad_body_copy(CadBody *dst, const CadBody *src);
+void cad_body_free(CadBody *b);
 
 // Topological counts, as the Euler-Poincare check and most diagnostics
 // want them.
@@ -178,22 +247,119 @@ typedef struct CadCurvePtrs { CadCurve3 **items; size_t len, cap; } CadCurvePtrs
 typedef struct CadSurfacePtrs { CadSurface **items; size_t len, cap; } CadSurfacePtrs;
 
 typedef struct CadModel {
-    CadVertices vertices;
-    CadEdges edges;
-    CadCoEdges coedges;
-    CadLoops loops;
-    CadFaces faces;
-    CadShells shells;
-    CadBodies bodies;
+    CAD_TOPOLOGY_FIELD(mep_cxx::ListField<CadVertex>, CadVertices) vertices;
+    CAD_TOPOLOGY_FIELD(mep_cxx::ListField<CadEdge>, CadEdges) edges;
+    CAD_TOPOLOGY_FIELD(mep_cxx::ListField<CadCoEdge>, CadCoEdges) coedges;
+    CAD_TOPOLOGY_FIELD(mep_cxx::ListField<CadLoop>, CadLoops) loops;
+    CAD_TOPOLOGY_FIELD(mep_cxx::ListField<CadFace>, CadFaces) faces;
+    CAD_TOPOLOGY_FIELD(mep_cxx::ListField<CadShell>, CadShells) shells;
+    CAD_TOPOLOGY_FIELD(mep_cxx::ListField<CadBody>, CadBodies) bodies;
     CadCurvePtrs curves;
     CadSurfacePtrs surfaces;
     // P-curves: curves in the z = 0 plane, x = u, y = v.
     CadCurvePtrs pcurves;
+    // C++ only (see the note at the top): the Curve3/Surface objects
+    // handed out for the geometry above. NULL until C++ asks; C leaves it
+    // alone except that a copy starts without one and cad_model_free calls
+    // cxx_cache_free on it.
+    CAD_TOPOLOGY_MUTABLE void *cxx_cache;
+    CAD_TOPOLOGY_MUTABLE void (*cxx_cache_free)(void *cache);
+#ifdef __cplusplus
+    // C++: cad::Model is this struct, with HEAD's Model API (defined in the
+    // shim at the bottom). Value semantics through cad_model_init/_copy/
+    // _free; a copy deep-copies the geometry.
+    CAD_VALUE_MEMBERS(CadModel)
+
+    // --- Geometry ------------------------------------------------------
+    // The model keeps a C copy; CurveAt(index) then hands back `curve`
+    // itself.
+    int AddCurve(std::shared_ptr<const cad::Curve3> curve);
+    int AddSurface(std::shared_ptr<const cad::Surface> surface);
+    // A p-curve: a Curve3 in the z = 0 plane, x = u, y = v.
+    int AddPCurve(std::shared_ptr<const cad::Curve3> pcurve);
+    // Valid while the model lives (copies and assignments make new ones).
+    const cad::Curve3 *CurveAt(int index) const;
+    const cad::Surface *SurfaceAt(int index) const;
+    const cad::Curve3 *PCurveAt(int index) const;
+    int CurveCount() const { return static_cast<int>(curves.len); }
+    int SurfaceCount() const { return static_cast<int>(surfaces.len); }
+    int PCurveCount() const { return static_cast<int>(pcurves.len); }
+
+    // --- Topology creation ---------------------------------------------
+    CadEntityId AddVertex(const cad::Vec3d &point, double tolerance = 1e-7);
+    CadEntityId AddEdge(int curve, CadEntityId start_vertex, CadEntityId end_vertex, double t_start, double t_end,
+                        double tolerance = 1e-7);
+    CadEntityId AddCoEdge(CadEntityId edge, cad::Orientation orientation, int pcurve = -1);
+    CadEntityId AddLoop(const std::vector<CadEntityId> &coedges, bool is_outer = true);
+    CadEntityId AddFace(int surface, cad::Orientation orientation, const std::vector<CadEntityId> &loops,
+                        const std::string &name = "", double tolerance = 1e-7);
+    CadEntityId AddShell(const std::vector<CadEntityId> &faces, bool is_outer = true);
+    CadEntityId AddBody(const std::vector<CadEntityId> &shells, const std::string &name = "");
+
+    // --- Access ---------------------------------------------------------
+    // Return nullptr for an unknown id (see cad_model_vertex).
+    const CadVertex *GetVertex(CadEntityId id) const { return Has(vertices.len, id) ? &vertices.items[id] : nullptr; }
+    const CadEdge *GetEdge(CadEntityId id) const { return Has(edges.len, id) ? &edges.items[id] : nullptr; }
+    const CadCoEdge *GetCoEdge(CadEntityId id) const { return Has(coedges.len, id) ? &coedges.items[id] : nullptr; }
+    const CadLoop *GetLoop(CadEntityId id) const { return Has(loops.len, id) ? &loops.items[id] : nullptr; }
+    const CadFace *GetFace(CadEntityId id) const { return Has(faces.len, id) ? &faces.items[id] : nullptr; }
+    const CadShell *GetShell(CadEntityId id) const { return Has(shells.len, id) ? &shells.items[id] : nullptr; }
+    const CadBody *GetBody(CadEntityId id) const { return Has(bodies.len, id) ? &bodies.items[id] : nullptr; }
+    CadVertex *GetVertex(CadEntityId id) { return Has(vertices.len, id) ? &vertices.items[id] : nullptr; }
+    CadEdge *GetEdge(CadEntityId id) { return Has(edges.len, id) ? &edges.items[id] : nullptr; }
+    CadCoEdge *GetCoEdge(CadEntityId id) { return Has(coedges.len, id) ? &coedges.items[id] : nullptr; }
+    CadLoop *GetLoop(CadEntityId id) { return Has(loops.len, id) ? &loops.items[id] : nullptr; }
+    CadFace *GetFace(CadEntityId id) { return Has(faces.len, id) ? &faces.items[id] : nullptr; }
+    CadShell *GetShell(CadEntityId id) { return Has(shells.len, id) ? &shells.items[id] : nullptr; }
+    CadBody *GetBody(CadEntityId id) { return Has(bodies.len, id) ? &bodies.items[id] : nullptr; }
+
+    const mep_cxx::ListField<CadVertex> &Vertices() const { return vertices; }
+    const mep_cxx::ListField<CadEdge> &Edges() const { return edges; }
+    const mep_cxx::ListField<CadCoEdge> &CoEdges() const { return coedges; }
+    const mep_cxx::ListField<CadLoop> &Loops() const { return loops; }
+    const mep_cxx::ListField<CadFace> &Faces() const { return faces; }
+    const mep_cxx::ListField<CadShell> &Shells() const { return shells; }
+    const mep_cxx::ListField<CadBody> &Bodies() const { return bodies; }
+
+    // --- Derived queries (see the cad_model_* functions) -----------------
+    std::vector<CadEntityId> CoEdgesOfEdge(CadEntityId edge) const;
+    std::vector<CadEntityId> FacesOfEdge(CadEntityId edge) const;
+    std::vector<CadEntityId> EdgesOfFace(CadEntityId face) const;
+    std::vector<CadEntityId> EdgesOfShell(CadEntityId shell) const;
+    std::vector<CadEntityId> VerticesOfShell(CadEntityId shell) const;
+    cad::TopologyCounts CountsOfShell(CadEntityId shell) const;
+    cad::TopologyCounts CountsOfBody(CadEntityId body) const;
+    cad::Vec3d EdgePoint(CadEntityId edge, double t) const;
+    cad::Vec3d EdgeStartPoint(CadEntityId edge) const;
+    cad::Vec3d EdgeEndPoint(CadEntityId edge) const;
+    cad::Vec3d CoEdgeStartPoint(CadEntityId coedge) const;
+    cad::Vec3d CoEdgeEndPoint(CadEntityId coedge) const;
+    CadEntityId CoEdgeStartVertex(CadEntityId coedge) const;
+    CadEntityId CoEdgeEndVertex(CadEntityId coedge) const;
+    cad::Vec3d FaceNormal(CadEntityId face, double u, double v) const;
+    cad::Box3d Bounds() const;
+    cad::Box3d BoundsOfFace(CadEntityId face) const;
+
+    // Runs a C builder that only appends (the primitives, CopyBodyInto)
+    // on this model; on failure what it appended is dropped again.
+    bool BuildInC(const std::function<bool(CadModel *)> &build);
+    // Runs a C editor that may also change existing entities (a boolean
+    // builds p-curves over the whole model) on this model.
+    bool EditInC(const std::function<bool(CadModel *)> &edit) { return edit(this); }
+
+private:
+    static bool Has(size_t len, CadEntityId id) { return id >= 0 && static_cast<size_t>(id) < len; }
+#endif
 } CadModel;
 
 void cad_model_init(CadModel *m);
-// Frees what the model owns (see OWNERSHIP above) and leaves it empty.
+// Frees what the model owns (see OWNERSHIP above), and its C++ cache,
+// and leaves it empty.
 void cad_model_free(CadModel *m);
+// An owned deep copy of `src` (owned or borrowed) into `dst`, which is
+// initialised here: names, id arrays and every curve and surface are
+// copied, a NULL geometry entry stays NULL.
+void cad_model_copy(CadModel *dst, const CadModel *src);
 
 // --- Geometry ------------------------------------------------------------
 // Each takes ownership of the value's storage (a NURBS curve's arrays, a
@@ -315,171 +481,134 @@ bool cad_make_sphere(CadVec3 center, double radius, CadModel *model, CadEntityId
 bool cad_make_torus(CadVec3 center, CadVec3 axis, double major_radius, double minor_radius, CadModel *model,
                     CadEntityId *out_body);
 
-// --- Growing an existing model --------------------------------------------
-// How many entries each table holds. A builder that must give new
-// entities ids following some other model's (the C++ shim's primitives)
-// pads an owned model to that model's sizes with placeholder entries
-// (ids set, everything else empty and NULL geometry), builds, and then
-// reads back the entries past the padding.
+// --- Undoing an append ----------------------------------------------------
+// How many entries each table holds. A caller that lets a builder append
+// to an owned model and wants it unchanged when the builder fails takes
+// the sizes first and truncates back to them afterwards (the entries
+// past them are freed; the C++ shim drops its cache's wrappers for them).
 typedef struct CadModelSizes {
     size_t vertices, edges, coedges, loops, faces, shells, bodies, curves, surfaces, pcurves;
 } CadModelSizes;
 
 CadModelSizes cad_model_sizes(const CadModel *m);
-void cad_model_pad_to(CadModel *m, const CadModelSizes *sizes);
+void cad_model_truncate(CadModel *m, const CadModelSizes *sizes);
 
 #ifdef __cplusplus
 }
 
 // --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// Model keeps HEAD's storage: callers read Vertices()/Faces()/... as
-// `const std::vector<T>&`, use Loop::coedges, Face::loops and
-// Shell::faces as vectors and Face::name as a std::string, and write
-// through the non-const Get* pointers (is_outer, coedge->pcurve). The
-// queries run in C on a borrowed CadModel view (ModelCView):
-//   * Vertex, Edge and CoEdge are layout-compatible with their C structs,
-//     so the view points straight at the vectors.
-//   * Loop, Face, Shell and Body get per-query view arrays whose id lists
-//     and names point into the C++ members (cap = 0: borrowed), built
-//     only for the tables a query reads.
-//   * Geometry is immutable once added (shared_ptr<const>), so each curve
-//     and surface gets its C view when it is added, kept beside it and
-//     shared by copies of the Model; a query passes those tables as is.
-// The primitives build into an owned CadModel padded to this model's
-// sizes, then copy the new entries back. Callers change nothing.
+// cad::Model and its entities are the C structs above (see the note at
+// the top); the queries run the C on the model itself. Callers change
+// nothing: the tables and id lists read like HEAD's vectors, names like
+// its strings, and the non-const Get* pointers write in place.
 #include <cstddef>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
+
+static_assert(sizeof(mep_cxx::ListField<CadEntityId>) == sizeof(CadEntityIds), "ListField must match CadEntityIds");
+static_assert(sizeof(mep_cxx::ListField<CadVertex>) == sizeof(CadVertices), "ListField must match CadVertices");
+static_assert(sizeof(mep_cxx::StrField) == sizeof(Str), "StrField must match Str");
+static_assert(sizeof(cad::Orientation) == sizeof(CadOrientation), "Orientation must match CadOrientation");
+static_assert(sizeof(cad::Vec3d) == sizeof(CadVec3), "Vec3d must match CadVec3");
+
+CAD_VALUE_DEFS(CadLoop, cad_loop)
+CAD_VALUE_DEFS(CadFace, cad_face)
+CAD_VALUE_DEFS(CadShell, cad_shell)
+CAD_VALUE_DEFS(CadBody, cad_body)
+CAD_VALUE_DEFS(CadModel, cad_model)
 
 namespace cad {
 
 using EntityId = int;
 inline constexpr EntityId kNoEntity = -1;
 
-enum class Orientation { Forward, Reversed };
-
 inline Orientation Flip(Orientation o) {
     return o == Orientation::Forward ? Orientation::Reversed : Orientation::Forward;
 }
 
-struct Vertex {
-    EntityId id = kNoEntity;
-    Vec3d point;
-    double tolerance = 1e-7;
-};
-
-struct Edge {
-    EntityId id = kNoEntity;
-    int curve = -1;  // index into Model::curves
-    EntityId start_vertex = kNoEntity;
-    EntityId end_vertex = kNoEntity;
-    double t_start = 0.0;
-    double t_end = 1.0;
-    double tolerance = 1e-7;
-    bool IsClosed() const { return start_vertex == end_vertex && start_vertex != kNoEntity; }
-};
-
-struct CoEdge {
-    EntityId id = kNoEntity;
-    EntityId edge = kNoEntity;
-    Orientation orientation = Orientation::Forward;
-    int pcurve = -1;
-    EntityId loop = kNoEntity;
-};
-
-struct Loop {
-    EntityId id = kNoEntity;
-    std::vector<EntityId> coedges;
-    EntityId face = kNoEntity;
-    bool is_outer = true;
-};
-
-struct Face {
-    EntityId id = kNoEntity;
-    int surface = -1;  // index into Model::surfaces
-    Orientation orientation = Orientation::Forward;
-    std::vector<EntityId> loops;
-    EntityId shell = kNoEntity;
-    double tolerance = 1e-7;
-    std::string name;  // optional, for diagnostics and Part B.4
-};
-
-struct Shell {
-    EntityId id = kNoEntity;
-    std::vector<EntityId> faces;
-    bool is_outer = true;
-    EntityId body = kNoEntity;
-};
-
-struct Body {
-    EntityId id = kNoEntity;
-    std::vector<EntityId> shells;
-    std::string name;
-};
-
-struct TopologyCounts {
-    int vertices = 0;
-    int edges = 0;
-    int faces = 0;
-    int loops = 0;
-    int shells = 0;
-    int holes = 0;
-};
-
-static_assert(sizeof(Vertex) == sizeof(CadVertex) && offsetof(Vertex, point) == offsetof(CadVertex, point) &&
-                  offsetof(Vertex, tolerance) == offsetof(CadVertex, tolerance),
-              "Vertex must stay layout-compatible with CadVertex");
-static_assert(sizeof(Edge) == sizeof(CadEdge) && offsetof(Edge, t_start) == offsetof(CadEdge, t_start) &&
-                  offsetof(Edge, tolerance) == offsetof(CadEdge, tolerance),
-              "Edge must stay layout-compatible with CadEdge");
-static_assert(sizeof(CoEdge) == sizeof(CadCoEdge) && sizeof(Orientation) == sizeof(CadOrientation) &&
-                  offsetof(CoEdge, orientation) == offsetof(CadCoEdge, orientation) &&
-                  offsetof(CoEdge, loop) == offsetof(CadCoEdge, loop),
-              "CoEdge must stay layout-compatible with CadCoEdge");
-
-class Model;
+using Vertex = ::CadVertex;
+using Edge = ::CadEdge;
+using CoEdge = ::CadCoEdge;
+using Loop = ::CadLoop;
+using Face = ::CadFace;
+using Shell = ::CadShell;
+using Body = ::CadBody;
+using Model = ::CadModel;
 
 namespace topology_detail {
-// The C view of one surface: its children's views live in the scratch.
-struct SurfaceView {
-    SurfaceViewScratch scratch;
-    CadSurface view{};
+// The Curve3/Surface objects handed out for a model's geometry, by index
+// and by the C object each was made from (so a replaced entry gets a new
+// one). Superseded objects stay alive with the model: a caller may still
+// hold one, as HEAD's shared_ptr storage allowed.
+struct GeometryCache {
+    std::vector<std::pair<const CadCurve3 *, std::shared_ptr<const Curve3>>> curves;
+    std::vector<std::pair<const CadSurface *, std::shared_ptr<const Surface>>> surfaces;
+    std::vector<std::pair<const CadCurve3 *, std::shared_ptr<const Curve3>>> pcurves;
+    std::vector<std::shared_ptr<const void>> retired;
 };
-// A geometry table's C views, shared by copies of the Model that owns
-// the geometry (both point at the same immutable objects).
-struct CurveViews {
-    std::vector<std::shared_ptr<CadCurve3>> keep;
-    std::vector<CadCurve3 *> table;
-    void Add(const Curve3 *c) {
-        std::shared_ptr<CadCurve3> v;
-        if (c != nullptr) v = std::make_shared<CadCurve3>(c->View());
-        table.push_back(v.get());
-        keep.push_back(std::move(v));
+inline void FreeGeometryCache(void *cache) { delete static_cast<GeometryCache *>(cache); }
+inline GeometryCache &CacheOf(const Model &m) {
+    if (m.cxx_cache == nullptr) {
+        m.cxx_cache = new GeometryCache;
+        m.cxx_cache_free = FreeGeometryCache;
     }
-};
-struct SurfaceViews {
-    std::vector<std::shared_ptr<SurfaceView>> keep;
-    std::vector<CadSurface *> table;
-    void Add(const Surface *s) {
-        std::shared_ptr<SurfaceView> v;
-        if (s != nullptr) {
-            v = std::make_shared<SurfaceView>();
-            v->view = s->View(&v->scratch);
-        }
-        table.push_back(v ? &v->view : nullptr);
-        keep.push_back(std::move(v));
+    return *static_cast<GeometryCache *>(m.cxx_cache);
+}
+template <class C, class T>
+void SetSlot(std::vector<std::pair<const C *, std::shared_ptr<const T>>> &slots, GeometryCache &cache,
+             std::size_t index, const C *c, std::shared_ptr<const T> object) {
+    if (slots.size() <= index) slots.resize(index + 1);
+    auto &slot = slots[index];
+    if (slot.second) cache.retired.push_back(std::move(slot.second));
+    slot.first = c;
+    slot.second = std::move(object);
+}
+template <class C, class T, class Make>
+const T *Wrapper(std::vector<std::pair<const C *, std::shared_ptr<const T>>> &slots, GeometryCache &cache,
+                 std::size_t index, const C *c, Make make) {
+    if (index < slots.size() && slots[index].first == c && slots[index].second) return slots[index].second.get();
+    SetSlot(slots, cache, index, c, std::shared_ptr<const T>(make(*c)));
+    return slots[index].second.get();
+}
+// Drops the wrappers of entries past the table's end (cad_model_truncate).
+template <class C, class T>
+void DropPast(std::vector<std::pair<const C *, std::shared_ptr<const T>>> &slots, GeometryCache &cache,
+              std::size_t len) {
+    for (std::size_t i = len; i < slots.size(); ++i)
+        if (slots[i].second) cache.retired.push_back(std::move(slots[i].second));
+    if (slots.size() > len) slots.resize(len);
+}
+inline CadCurve3 *CopyCurve(const Curve3 &curve) {
+    const CadCurve3 v = curve.View();
+    CadCurve3 *heap = static_cast<CadCurve3 *>(xcalloc(1, sizeof(CadCurve3)));  // (the copy assigns)
+    cad_curve3_copy(heap, &v);
+    return heap;
+}
+// Appends to a C pointer table (array_push's growth, in C++).
+template <class Table, class P>
+void PushPtr(Table *t, P p) {
+    if (t->len == t->cap) {
+        const std::size_t cap = t->cap ? t->cap * 2 : 8;
+        t->items = static_cast<P *>(xrealloc(static_cast<void *>(t->items), xmul(cap, sizeof(P))));
+        t->cap = cap;
     }
-};
-inline CadEntityIds Ids(const std::vector<EntityId> &v) {
-    return CadEntityIds{const_cast<EntityId *>(v.data()), v.size(), 0};
+    t->items[t->len++] = p;
 }
 inline std::vector<EntityId> Take(CadEntityIds &ids) {
     std::vector<EntityId> out(ids.items, ids.items + ids.len);
     std::free(ids.items);
     ids = CadEntityIds{nullptr, 0, 0};
     return out;
+}
+template <class F>
+std::vector<EntityId> Ids(F query) {
+    CadEntityIds out{nullptr, 0, 0};
+    query(&out);
+    return Take(out);
 }
 inline TopologyCounts FromC(const CadTopologyCounts &c) {
     TopologyCounts t;
@@ -493,417 +622,192 @@ inline TopologyCounts FromC(const CadTopologyCounts &c) {
 }
 }  // namespace topology_detail
 
-// A borrowed C view of a Model, valid while it lives and the Model is
-// unchanged. `tables` picks which of the per-query arrays to build (the
-// others stay empty); the vertex, edge, coedge and geometry tables are
-// always there, as they cost nothing.
+// What the C functions take for a Model: the model itself. (It was a
+// borrowed view while the C++ Model kept its own storage; callers still
+// spell it this way.)
 class ModelCView {
 public:
     enum : unsigned { kLoops = 1, kFaces = 2, kShells = 4, kBodies = 8, kAll = 15 };
-    inline explicit ModelCView(const Model &model, unsigned tables = kAll);
+    explicit ModelCView(const Model &model, unsigned = kAll) : m_(&model) {}
     ModelCView(const ModelCView &) = delete;
     ModelCView &operator=(const ModelCView &) = delete;
-    const CadModel *get() const { return &m_; }
+    const CadModel *get() const { return m_; }
 
 private:
-    CadModel m_{};
-    std::vector<CadLoop> loops_;
-    std::vector<CadFace> faces_;
-    std::vector<CadShell> shells_;
-    std::vector<CadBody> bodies_;
+    const CadModel *m_;
 };
 
-class Model {
+// For a C call that reads `input` and writes `out`: `input` itself, or a
+// copy of it when the two are one model (the C would otherwise read what
+// it is writing).
+class ModelInput {
 public:
-    Model() = default;
-
-    // --- Geometry ------------------------------------------------------
-    int AddCurve(std::shared_ptr<const Curve3> curve) {
-        curve_views_.Add(curve.get());
-        curves_.push_back(std::move(curve));
-        return static_cast<int>(curves_.size()) - 1;
-    }
-    int AddSurface(std::shared_ptr<const Surface> surface) {
-        surface_views_.Add(surface.get());
-        surfaces_.push_back(std::move(surface));
-        return static_cast<int>(surfaces_.size()) - 1;
-    }
-    // A p-curve: a Curve3 in the z = 0 plane, x = u, y = v.
-    int AddPCurve(std::shared_ptr<const Curve3> pcurve) {
-        pcurve_views_.Add(pcurve.get());
-        pcurves_.push_back(std::move(pcurve));
-        return static_cast<int>(pcurves_.size()) - 1;
-    }
-
-    const Curve3 *CurveAt(int index) const { return At(curves_, index); }
-    const Surface *SurfaceAt(int index) const { return At(surfaces_, index); }
-    const Curve3 *PCurveAt(int index) const { return At(pcurves_, index); }
-    int CurveCount() const { return static_cast<int>(curves_.size()); }
-    int SurfaceCount() const { return static_cast<int>(surfaces_.size()); }
-    int PCurveCount() const { return static_cast<int>(pcurves_.size()); }
-
-    // --- Topology creation ---------------------------------------------
-    EntityId AddVertex(const Vec3d &point, double tolerance = 1e-7) {
-        Vertex v;
-        v.id = static_cast<EntityId>(vertices_.size());
-        v.point = point;
-        v.tolerance = tolerance;
-        vertices_.push_back(v);
-        return v.id;
-    }
-    EntityId AddEdge(int curve, EntityId start_vertex, EntityId end_vertex, double t_start, double t_end,
-                     double tolerance = 1e-7) {
-        Edge e;
-        e.id = static_cast<EntityId>(edges_.size());
-        e.curve = curve;
-        e.start_vertex = start_vertex;
-        e.end_vertex = end_vertex;
-        e.t_start = t_start;
-        e.t_end = t_end;
-        e.tolerance = tolerance;
-        edges_.push_back(e);
-        return e.id;
-    }
-    EntityId AddCoEdge(EntityId edge, Orientation orientation, int pcurve = -1) {
-        CoEdge c;
-        c.id = static_cast<EntityId>(coedges_.size());
-        c.edge = edge;
-        c.orientation = orientation;
-        c.pcurve = pcurve;
-        coedges_.push_back(c);
-        return c.id;
-    }
-    EntityId AddLoop(const std::vector<EntityId> &coedges, bool is_outer = true) {
-        Loop l;
-        l.id = static_cast<EntityId>(loops_.size());
-        l.coedges = coedges;
-        l.is_outer = is_outer;
-        loops_.push_back(l);
-        // Back-link, so a coedge can find its loop without a search.
-        for (EntityId c : coedges) {
-            if (CoEdge *coedge = GetCoEdge(c)) coedge->loop = l.id;
+    ModelInput(const Model &input, const Model *out) : m_(&input) {
+        if (&input == out) {
+            copy_ = std::make_unique<Model>(input);
+            m_ = copy_.get();
         }
-        return l.id;
     }
-    EntityId AddFace(int surface, Orientation orientation, const std::vector<EntityId> &loops,
-                     const std::string &name = "", double tolerance = 1e-7) {
-        Face f;
-        f.id = static_cast<EntityId>(faces_.size());
-        f.surface = surface;
-        f.orientation = orientation;
-        f.loops = loops;
-        f.name = name;
-        f.tolerance = tolerance;
-        faces_.push_back(f);
-        for (EntityId l : loops) {
-            if (Loop *loop = GetLoop(l)) loop->face = f.id;
-        }
-        return f.id;
-    }
-    EntityId AddShell(const std::vector<EntityId> &faces, bool is_outer = true) {
-        Shell s;
-        s.id = static_cast<EntityId>(shells_.size());
-        s.faces = faces;
-        s.is_outer = is_outer;
-        shells_.push_back(s);
-        for (EntityId f : faces) {
-            if (Face *face = GetFace(f)) face->shell = s.id;
-        }
-        return s.id;
-    }
-    EntityId AddBody(const std::vector<EntityId> &shells, const std::string &name = "") {
-        Body b;
-        b.id = static_cast<EntityId>(bodies_.size());
-        b.shells = shells;
-        b.name = name;
-        bodies_.push_back(b);
-        for (EntityId s : shells) {
-            if (Shell *shell = GetShell(s)) shell->body = b.id;
-        }
-        return b.id;
-    }
-
-    // --- Access ---------------------------------------------------------
-    // Return nullptr for an unknown id (see cad_model_vertex).
-    const Vertex *GetVertex(EntityId id) const { return Lookup(vertices_, id); }
-    const Edge *GetEdge(EntityId id) const { return Lookup(edges_, id); }
-    const CoEdge *GetCoEdge(EntityId id) const { return Lookup(coedges_, id); }
-    const Loop *GetLoop(EntityId id) const { return Lookup(loops_, id); }
-    const Face *GetFace(EntityId id) const { return Lookup(faces_, id); }
-    const Shell *GetShell(EntityId id) const { return Lookup(shells_, id); }
-    const Body *GetBody(EntityId id) const { return Lookup(bodies_, id); }
-    Vertex *GetVertex(EntityId id) { return Lookup(vertices_, id); }
-    Edge *GetEdge(EntityId id) { return Lookup(edges_, id); }
-    CoEdge *GetCoEdge(EntityId id) { return Lookup(coedges_, id); }
-    Loop *GetLoop(EntityId id) { return Lookup(loops_, id); }
-    Face *GetFace(EntityId id) { return Lookup(faces_, id); }
-    Shell *GetShell(EntityId id) { return Lookup(shells_, id); }
-    Body *GetBody(EntityId id) { return Lookup(bodies_, id); }
-
-    const std::vector<Vertex> &Vertices() const { return vertices_; }
-    const std::vector<Edge> &Edges() const { return edges_; }
-    const std::vector<CoEdge> &CoEdges() const { return coedges_; }
-    const std::vector<Loop> &Loops() const { return loops_; }
-    const std::vector<Face> &Faces() const { return faces_; }
-    const std::vector<Shell> &Shells() const { return shells_; }
-    const std::vector<Body> &Bodies() const { return bodies_; }
-
-    // --- Derived queries (see the cad_model_* functions) -----------------
-    std::vector<EntityId> CoEdgesOfEdge(EntityId edge) const {
-        return Ids(0, [&](const CadModel *m, CadEntityIds *o) { cad_model_coedges_of_edge(m, edge, o); });
-    }
-    std::vector<EntityId> FacesOfEdge(EntityId edge) const {
-        return Ids(ModelCView::kLoops,
-                   [&](const CadModel *m, CadEntityIds *o) { cad_model_faces_of_edge(m, edge, o); });
-    }
-    std::vector<EntityId> EdgesOfFace(EntityId face) const {
-        return Ids(ModelCView::kLoops | ModelCView::kFaces,
-                   [&](const CadModel *m, CadEntityIds *o) { cad_model_edges_of_face(m, face, o); });
-    }
-    std::vector<EntityId> EdgesOfShell(EntityId shell) const {
-        return Ids(ModelCView::kLoops | ModelCView::kFaces | ModelCView::kShells,
-                   [&](const CadModel *m, CadEntityIds *o) { cad_model_edges_of_shell(m, shell, o); });
-    }
-    std::vector<EntityId> VerticesOfShell(EntityId shell) const {
-        return Ids(ModelCView::kLoops | ModelCView::kFaces | ModelCView::kShells,
-                   [&](const CadModel *m, CadEntityIds *o) { cad_model_vertices_of_shell(m, shell, o); });
-    }
-
-    TopologyCounts CountsOfShell(EntityId shell) const {
-        const ModelCView v(*this, ModelCView::kLoops | ModelCView::kFaces | ModelCView::kShells);
-        return topology_detail::FromC(cad_model_counts_of_shell(v.get(), shell));
-    }
-    TopologyCounts CountsOfBody(EntityId body) const {
-        const ModelCView v(*this);
-        return topology_detail::FromC(cad_model_counts_of_body(v.get(), body));
-    }
-
-    Vec3d EdgePoint(EntityId edge, double t) const {
-        const ModelCView v(*this, 0);
-        return FromC(cad_model_edge_point(v.get(), edge, t));
-    }
-    Vec3d EdgeStartPoint(EntityId edge) const {
-        const ModelCView v(*this, 0);
-        return FromC(cad_model_edge_start_point(v.get(), edge));
-    }
-    Vec3d EdgeEndPoint(EntityId edge) const {
-        const ModelCView v(*this, 0);
-        return FromC(cad_model_edge_end_point(v.get(), edge));
-    }
-    Vec3d CoEdgeStartPoint(EntityId coedge) const {
-        const ModelCView v(*this, 0);
-        return FromC(cad_model_coedge_start_point(v.get(), coedge));
-    }
-    Vec3d CoEdgeEndPoint(EntityId coedge) const {
-        const ModelCView v(*this, 0);
-        return FromC(cad_model_coedge_end_point(v.get(), coedge));
-    }
-    EntityId CoEdgeStartVertex(EntityId coedge) const {
-        const ModelCView v(*this, 0);
-        return cad_model_coedge_start_vertex(v.get(), coedge);
-    }
-    EntityId CoEdgeEndVertex(EntityId coedge) const {
-        const ModelCView v(*this, 0);
-        return cad_model_coedge_end_vertex(v.get(), coedge);
-    }
-
-    Vec3d FaceNormal(EntityId face, double u, double v) const {
-        const ModelCView w(*this, ModelCView::kFaces);
-        return FromC(cad_model_face_normal(w.get(), face, u, v));
-    }
-
-    Box3d Bounds() const {
-        const ModelCView v(*this, ModelCView::kFaces);
-        return FromC(cad_model_bounds(v.get()));
-    }
-    Box3d BoundsOfFace(EntityId face) const {
-        const ModelCView v(*this, ModelCView::kFaces);
-        return FromC(cad_model_bounds_of_face(v.get(), face));
-    }
-
-    // Runs a C builder on an owned model padded to this one's sizes, then
-    // takes the entries it appended. The builder must not touch existing
-    // entities (the primitives do not).
-    template <class F>
-    bool BuildInC(F build) {
-        CadModel c;
-        cad_model_init(&c);
-        const CadModelSizes before{vertices_.size(), edges_.size(), coedges_.size(), loops_.size(),
-                                   faces_.size(),    shells_.size(), bodies_.size(), curves_.size(),
-                                   surfaces_.size(), pcurves_.size()};
-        cad_model_pad_to(&c, &before);
-        const bool ok = build(&c);
-        if (ok) TakeFrom(c, before);
-        cad_model_free(&c);
-        return ok;
-    }
+    const CadModel *get() const { return m_; }
 
 private:
-    friend class ModelCView;
-
-    template <typename T>
-    static T *Lookup(std::vector<T> &items, EntityId id) {
-        if (id < 0 || static_cast<std::size_t>(id) >= items.size()) return nullptr;
-        return &items[static_cast<std::size_t>(id)];
-    }
-    template <typename T>
-    static const T *Lookup(const std::vector<T> &items, EntityId id) {
-        if (id < 0 || static_cast<std::size_t>(id) >= items.size()) return nullptr;
-        return &items[static_cast<std::size_t>(id)];
-    }
-    template <typename T>
-    static const T *At(const std::vector<std::shared_ptr<const T>> &items, int index) {
-        if (index < 0 || static_cast<std::size_t>(index) >= items.size()) return nullptr;
-        return items[static_cast<std::size_t>(index)].get();
-    }
-    template <class F>
-    std::vector<EntityId> Ids(unsigned tables, F query) const {
-        const ModelCView v(*this, tables);
-        CadEntityIds out{nullptr, 0, 0};
-        query(v.get(), &out);
-        return topology_detail::Take(out);
-    }
-    static std::vector<EntityId> FromIds(const CadEntityIds &ids) {
-        return std::vector<EntityId>(ids.items, ids.items + ids.len);
-    }
-    void TakeFrom(const CadModel &c, const CadModelSizes &from) {
-        for (std::size_t i = from.vertices; i < c.vertices.len; ++i) {
-            const CadVertex &s = c.vertices.items[i];
-            Vertex v;
-            v.id = s.id;
-            v.point = cad::FromC(s.point);
-            v.tolerance = s.tolerance;
-            vertices_.push_back(v);
-        }
-        for (std::size_t i = from.edges; i < c.edges.len; ++i) {
-            const CadEdge &s = c.edges.items[i];
-            Edge e;
-            e.id = s.id;
-            e.curve = s.curve;
-            e.start_vertex = s.start_vertex;
-            e.end_vertex = s.end_vertex;
-            e.t_start = s.t_start;
-            e.t_end = s.t_end;
-            e.tolerance = s.tolerance;
-            edges_.push_back(e);
-        }
-        for (std::size_t i = from.coedges; i < c.coedges.len; ++i) {
-            const CadCoEdge &s = c.coedges.items[i];
-            CoEdge e;
-            e.id = s.id;
-            e.edge = s.edge;
-            e.orientation = s.orientation == CAD_FORWARD ? Orientation::Forward : Orientation::Reversed;
-            e.pcurve = s.pcurve;
-            e.loop = s.loop;
-            coedges_.push_back(e);
-        }
-        for (std::size_t i = from.loops; i < c.loops.len; ++i) {
-            const CadLoop &s = c.loops.items[i];
-            Loop l;
-            l.id = s.id;
-            l.coedges = FromIds(s.coedges);
-            l.face = s.face;
-            l.is_outer = s.is_outer;
-            loops_.push_back(std::move(l));
-        }
-        for (std::size_t i = from.faces; i < c.faces.len; ++i) {
-            const CadFace &s = c.faces.items[i];
-            Face f;
-            f.id = s.id;
-            f.surface = s.surface;
-            f.orientation = s.orientation == CAD_FORWARD ? Orientation::Forward : Orientation::Reversed;
-            f.loops = FromIds(s.loops);
-            f.shell = s.shell;
-            f.tolerance = s.tolerance;
-            if (s.name != nullptr) f.name = s.name;
-            faces_.push_back(std::move(f));
-        }
-        for (std::size_t i = from.shells; i < c.shells.len; ++i) {
-            const CadShell &s = c.shells.items[i];
-            Shell sh;
-            sh.id = s.id;
-            sh.faces = FromIds(s.faces);
-            sh.is_outer = s.is_outer;
-            sh.body = s.body;
-            shells_.push_back(std::move(sh));
-        }
-        for (std::size_t i = from.bodies; i < c.bodies.len; ++i) {
-            const CadBody &s = c.bodies.items[i];
-            Body b;
-            b.id = s.id;
-            b.shells = FromIds(s.shells);
-            if (s.name != nullptr) b.name = s.name;
-            bodies_.push_back(std::move(b));
-        }
-        for (std::size_t i = from.curves; i < c.curves.len; ++i) {
-            const CadCurve3 *g = c.curves.items[i];
-            AddCurve(g != nullptr ? std::shared_ptr<const Curve3>(CurveFromC(*g)) : nullptr);
-        }
-        for (std::size_t i = from.surfaces; i < c.surfaces.len; ++i) {
-            const CadSurface *g = c.surfaces.items[i];
-            AddSurface(g != nullptr ? std::shared_ptr<const Surface>(SurfaceFromC(*g)) : nullptr);
-        }
-        for (std::size_t i = from.pcurves; i < c.pcurves.len; ++i) {
-            const CadCurve3 *g = c.pcurves.items[i];
-            AddPCurve(g != nullptr ? std::shared_ptr<const Curve3>(CurveFromC(*g)) : nullptr);
-        }
-    }
-
-    std::vector<Vertex> vertices_;
-    std::vector<Edge> edges_;
-    std::vector<CoEdge> coedges_;
-    std::vector<Loop> loops_;
-    std::vector<Face> faces_;
-    std::vector<Shell> shells_;
-    std::vector<Body> bodies_;
-    std::vector<std::shared_ptr<const Curve3>> curves_;
-    std::vector<std::shared_ptr<const Surface>> surfaces_;
-    std::vector<std::shared_ptr<const Curve3>> pcurves_;
-    // The geometry's C views, one per entry above (see the shim note).
-    topology_detail::CurveViews curve_views_;
-    topology_detail::SurfaceViews surface_views_;
-    topology_detail::CurveViews pcurve_views_;
+    std::unique_ptr<Model> copy_;
+    const CadModel *m_;
 };
 
-inline ModelCView::ModelCView(const Model &model, unsigned tables) {
-    m_.vertices = CadVertices{reinterpret_cast<CadVertex *>(const_cast<Vertex *>(model.vertices_.data())),
-                              model.vertices_.size(), 0};
-    m_.edges = CadEdges{reinterpret_cast<CadEdge *>(const_cast<Edge *>(model.edges_.data())), model.edges_.size(), 0};
-    m_.coedges = CadCoEdges{reinterpret_cast<CadCoEdge *>(const_cast<CoEdge *>(model.coedges_.data())),
-                            model.coedges_.size(), 0};
-    const auto orient = [](Orientation o) { return o == Orientation::Forward ? CAD_FORWARD : CAD_REVERSED; };
-    if (tables & kLoops) {
-        loops_.reserve(model.loops_.size());
-        for (const Loop &l : model.loops_)
-            loops_.push_back(CadLoop{l.id, topology_detail::Ids(l.coedges), l.face, l.is_outer});
-        m_.loops = CadLoops{loops_.data(), loops_.size(), 0};
-    }
-    if (tables & kFaces) {
-        faces_.reserve(model.faces_.size());
-        for (const Face &f : model.faces_)
-            faces_.push_back(CadFace{f.id, f.surface, orient(f.orientation), topology_detail::Ids(f.loops), f.shell,
-                                     f.tolerance, const_cast<char *>(f.name.c_str())});
-        m_.faces = CadFaces{faces_.data(), faces_.size(), 0};
-    }
-    if (tables & kShells) {
-        shells_.reserve(model.shells_.size());
-        for (const Shell &s : model.shells_)
-            shells_.push_back(CadShell{s.id, topology_detail::Ids(s.faces), s.is_outer, s.body});
-        m_.shells = CadShells{shells_.data(), shells_.size(), 0};
-    }
-    if (tables & kBodies) {
-        bodies_.reserve(model.bodies_.size());
-        for (const Body &b : model.bodies_)
-            bodies_.push_back(CadBody{b.id, topology_detail::Ids(b.shells), const_cast<char *>(b.name.c_str())});
-        m_.bodies = CadBodies{bodies_.data(), bodies_.size(), 0};
-    }
-    m_.curves = CadCurvePtrs{const_cast<CadCurve3 **>(model.curve_views_.table.data()),
-                             model.curve_views_.table.size(), 0};
-    m_.surfaces = CadSurfacePtrs{const_cast<CadSurface **>(model.surface_views_.table.data()),
-                                 model.surface_views_.table.size(), 0};
-    m_.pcurves = CadCurvePtrs{const_cast<CadCurve3 **>(model.pcurve_views_.table.data()),
-                              model.pcurve_views_.table.size(), 0};
+}  // namespace cad
+
+inline int CadModel::AddCurve(std::shared_ptr<const cad::Curve3> curve) {
+    CadCurve3 *c = curve ? cad::topology_detail::CopyCurve(*curve) : nullptr;
+    cad::topology_detail::PushPtr(&curves, c);
+    const int index = static_cast<int>(curves.len) - 1;
+    if (curve) cad::topology_detail::SetSlot(cad::topology_detail::CacheOf(*this).curves,
+                                             cad::topology_detail::CacheOf(*this), curves.len - 1, c, std::move(curve));
+    return index;
 }
+inline int CadModel::AddPCurve(std::shared_ptr<const cad::Curve3> pcurve) {
+    CadCurve3 *c = pcurve ? cad::topology_detail::CopyCurve(*pcurve) : nullptr;
+    cad::topology_detail::PushPtr(&pcurves, c);
+    const int index = static_cast<int>(pcurves.len) - 1;
+    if (pcurve) cad::topology_detail::SetSlot(cad::topology_detail::CacheOf(*this).pcurves,
+                                              cad::topology_detail::CacheOf(*this), pcurves.len - 1, c,
+                                              std::move(pcurve));
+    return index;
+}
+inline int CadModel::AddSurface(std::shared_ptr<const cad::Surface> surface) {
+    CadSurface *c = nullptr;
+    if (surface) {
+        cad::SurfaceViewScratch scratch;
+        const CadSurface v = surface->View(&scratch);
+        c = static_cast<CadSurface *>(xcalloc(1, sizeof(CadSurface)));  // (the copy assigns)
+        cad_surface_copy(c, &v);
+    }
+    cad::topology_detail::PushPtr(&surfaces, c);
+    const int index = static_cast<int>(surfaces.len) - 1;
+    if (surface) cad::topology_detail::SetSlot(cad::topology_detail::CacheOf(*this).surfaces,
+                                               cad::topology_detail::CacheOf(*this), surfaces.len - 1, c,
+                                               std::move(surface));
+    return index;
+}
+inline const cad::Curve3 *CadModel::CurveAt(int index) const {
+    const CadCurve3 *c = cad_model_curve_at(this, index);
+    if (c == nullptr) return nullptr;
+    cad::topology_detail::GeometryCache &cache = cad::topology_detail::CacheOf(*this);
+    return cad::topology_detail::Wrapper(cache.curves, cache, static_cast<std::size_t>(index), c,
+                                         [](const CadCurve3 &g) { return cad::CurveFromC(g); });
+}
+inline const cad::Curve3 *CadModel::PCurveAt(int index) const {
+    const CadCurve3 *c = cad_model_pcurve_at(this, index);
+    if (c == nullptr) return nullptr;
+    cad::topology_detail::GeometryCache &cache = cad::topology_detail::CacheOf(*this);
+    return cad::topology_detail::Wrapper(cache.pcurves, cache, static_cast<std::size_t>(index), c,
+                                         [](const CadCurve3 &g) { return cad::CurveFromC(g); });
+}
+inline const cad::Surface *CadModel::SurfaceAt(int index) const {
+    const CadSurface *c = cad_model_surface_at(this, index);
+    if (c == nullptr) return nullptr;
+    cad::topology_detail::GeometryCache &cache = cad::topology_detail::CacheOf(*this);
+    return cad::topology_detail::Wrapper(cache.surfaces, cache, static_cast<std::size_t>(index), c,
+                                         [](const CadSurface &g) { return cad::SurfaceFromC(g); });
+}
+
+inline CadEntityId CadModel::AddVertex(const cad::Vec3d &point, double tolerance) {
+    return cad_model_add_vertex(this, cad::ToC(point), tolerance);
+}
+inline CadEntityId CadModel::AddEdge(int curve, CadEntityId start_vertex, CadEntityId end_vertex, double t_start,
+                                     double t_end, double tolerance) {
+    return cad_model_add_edge(this, curve, start_vertex, end_vertex, t_start, t_end, tolerance);
+}
+inline CadEntityId CadModel::AddCoEdge(CadEntityId edge, cad::Orientation orientation, int pcurve) {
+    return cad_model_add_coedge(this, edge, orientation == cad::Orientation::Forward ? CAD_FORWARD : CAD_REVERSED,
+                                pcurve);
+}
+inline CadEntityId CadModel::AddLoop(const std::vector<CadEntityId> &ids, bool is_outer) {
+    return cad_model_add_loop(this, ids.data(), ids.size(), is_outer);
+}
+inline CadEntityId CadModel::AddFace(int surface, cad::Orientation orientation, const std::vector<CadEntityId> &ids,
+                                     const std::string &name, double tolerance) {
+    const CadEntityId id =
+        cad_model_add_face(this, surface, orientation == cad::Orientation::Forward ? CAD_FORWARD : CAD_REVERSED,
+                           ids.data(), ids.size(), nullptr, tolerance);
+    faces[static_cast<size_t>(id)].name = name;  // (all of it: a name may hold a NUL)
+    return id;
+}
+inline CadEntityId CadModel::AddShell(const std::vector<CadEntityId> &ids, bool is_outer) {
+    return cad_model_add_shell(this, ids.data(), ids.size(), is_outer);
+}
+inline CadEntityId CadModel::AddBody(const std::vector<CadEntityId> &ids, const std::string &name) {
+    const CadEntityId id = cad_model_add_body(this, ids.data(), ids.size(), nullptr);
+    bodies[static_cast<size_t>(id)].name = name;
+    return id;
+}
+
+inline std::vector<CadEntityId> CadModel::CoEdgesOfEdge(CadEntityId edge) const {
+    return cad::topology_detail::Ids([&](CadEntityIds *o) { cad_model_coedges_of_edge(this, edge, o); });
+}
+inline std::vector<CadEntityId> CadModel::FacesOfEdge(CadEntityId edge) const {
+    return cad::topology_detail::Ids([&](CadEntityIds *o) { cad_model_faces_of_edge(this, edge, o); });
+}
+inline std::vector<CadEntityId> CadModel::EdgesOfFace(CadEntityId face) const {
+    return cad::topology_detail::Ids([&](CadEntityIds *o) { cad_model_edges_of_face(this, face, o); });
+}
+inline std::vector<CadEntityId> CadModel::EdgesOfShell(CadEntityId shell) const {
+    return cad::topology_detail::Ids([&](CadEntityIds *o) { cad_model_edges_of_shell(this, shell, o); });
+}
+inline std::vector<CadEntityId> CadModel::VerticesOfShell(CadEntityId shell) const {
+    return cad::topology_detail::Ids([&](CadEntityIds *o) { cad_model_vertices_of_shell(this, shell, o); });
+}
+inline cad::TopologyCounts CadModel::CountsOfShell(CadEntityId shell) const {
+    return cad::topology_detail::FromC(cad_model_counts_of_shell(this, shell));
+}
+inline cad::TopologyCounts CadModel::CountsOfBody(CadEntityId body) const {
+    return cad::topology_detail::FromC(cad_model_counts_of_body(this, body));
+}
+inline cad::Vec3d CadModel::EdgePoint(CadEntityId edge, double t) const {
+    return cad::FromC(cad_model_edge_point(this, edge, t));
+}
+inline cad::Vec3d CadModel::EdgeStartPoint(CadEntityId edge) const {
+    return cad::FromC(cad_model_edge_start_point(this, edge));
+}
+inline cad::Vec3d CadModel::EdgeEndPoint(CadEntityId edge) const {
+    return cad::FromC(cad_model_edge_end_point(this, edge));
+}
+inline cad::Vec3d CadModel::CoEdgeStartPoint(CadEntityId coedge) const {
+    return cad::FromC(cad_model_coedge_start_point(this, coedge));
+}
+inline cad::Vec3d CadModel::CoEdgeEndPoint(CadEntityId coedge) const {
+    return cad::FromC(cad_model_coedge_end_point(this, coedge));
+}
+inline CadEntityId CadModel::CoEdgeStartVertex(CadEntityId coedge) const {
+    return cad_model_coedge_start_vertex(this, coedge);
+}
+inline CadEntityId CadModel::CoEdgeEndVertex(CadEntityId coedge) const {
+    return cad_model_coedge_end_vertex(this, coedge);
+}
+inline cad::Vec3d CadModel::FaceNormal(CadEntityId face, double u, double v) const {
+    return cad::FromC(cad_model_face_normal(this, face, u, v));
+}
+inline cad::Box3d CadModel::Bounds() const { return cad::FromC(cad_model_bounds(this)); }
+inline cad::Box3d CadModel::BoundsOfFace(CadEntityId face) const {
+    return cad::FromC(cad_model_bounds_of_face(this, face));
+}
+
+inline bool CadModel::BuildInC(const std::function<bool(CadModel *)> &build) {
+    const CadModelSizes before = cad_model_sizes(this);
+    const bool ok = build(this);
+    if (!ok) {
+        cad_model_truncate(this, &before);
+        if (cxx_cache != nullptr) {
+            cad::topology_detail::GeometryCache &cache = cad::topology_detail::CacheOf(*this);
+            cad::topology_detail::DropPast(cache.curves, cache, curves.len);
+            cad::topology_detail::DropPast(cache.surfaces, cache, surfaces.len);
+            cad::topology_detail::DropPast(cache.pcurves, cache, pcurves.len);
+        }
+    }
+    return ok;
+}
+
+namespace cad {
 
 inline bool MakeBox(const Vec3d &min_corner, const Vec3d &size, Model *model, EntityId *out_body) {
     return model->BuildInC([&](CadModel *c) { return cad_make_box(ToC(min_corner), ToC(size), c, out_body); });

@@ -1,18 +1,21 @@
 #ifndef MEP_CLOJURE_LSP_H
 #define MEP_CLOJURE_LSP_H
 
-#include <map>
-#include <string>
-#include <vector>
+#include <stdbool.h>
+#include <stddef.h>
 
+#include "base/array.h"
+#include "base/map.h"
+#include "base/str.h"
+#include "clojure_lsp_core_names.h"
 #include "clojure_reader.h"
 
 // The analysis half of mep's own Clojure language server (the wire half is
-// clojure_lsp_server.cpp, the `mep-clojure-lsp` binary, also a command-line
+// clojure_lsp_server.c, the `mep-clojure-lsp` binary, also a command-line
 // linter with `--lint`). No JVM is started and nothing is evaluated: the
 // file is read by clojure_reader.h and analyzed here, with clojure.core and
 // the namespaces that ship with Clojure known from a table generated from
-// Clojure itself (clojure_lsp_core_names.cpp).
+// Clojure itself (clojure_lsp_core_names.c).
 //
 // Scope, named rather than silently omitted:
 //   - One file at a time, plus what the rest of the project defines when
@@ -35,208 +38,229 @@
 //
 // Positions are 0-based lines and 0-based byte columns.
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Every function taking `lines` reads the document as one entry per line
+// (no trailing newlines); `path` may be empty.
+
 // --- The project ---------------------------------------------------------
 
-struct CljProjectVar {
-    std::string ns;
-    std::string name;
-    std::string kind;      // "function", "macro", "var"
-    std::string arglists;  // one per line: "[x]\n[x y]"
-    std::string doc;
-    std::string path;      // the file defining it
-    CljRange range;        // its name there
-    bool is_private = false;
-};
+typedef struct CljProjectVar {
+    Str ns, name;
+    const char *kind;  // "function", "macro", "var"
+    Str arglists;      // one per line: "[x]\n[x y]"
+    Str doc;
+    Str path;          // the file defining it
+    CljRange range;    // its name there
+    bool is_private;
+} CljProjectVar;
 
-struct CljProject {
-    std::vector<CljProjectVar> vars;
-    std::map<std::string, std::string> ns_paths;  // namespace -> the file declaring it
-};
+typedef struct CljProject {
+    ARRAY(CljProjectVar) vars;
+    StrMap ns_paths;  // namespace -> Str, the file declaring it
+} CljProject;
 
+void clj_project_init(CljProject *project);
+void clj_project_free(CljProject *project);
 /** @brief Adds (or replaces) what one file declares: its namespace and its vars. */
-void CljProjectAddFile(CljProject *project, const std::string &path, const std::vector<std::string> &lines);
+void clj_project_add_file(CljProject *project, StrView path, const StrView *lines, size_t count);
 
 // --- Diagnostics -----------------------------------------------------------
 
-enum class CljLspSeverity { Error = 1, Warning = 2, Information = 3, Hint = 4 };
+typedef enum CljLspSeverity {
+    CLJ_LSP_ERROR = 1,
+    CLJ_LSP_WARNING = 2,
+    CLJ_LSP_INFORMATION = 3,
+    CLJ_LSP_HINT = 4,
+} CljLspSeverity;
 
-struct CljLspDiagnostic {
+typedef struct CljLspDiagnostic {
     CljRange range;
-    CljLspSeverity severity = CljLspSeverity::Error;
-    std::string code;
-    std::string message;
-};
+    CljLspSeverity severity;
+    const char *code;  // static
+    Str message;
+} CljLspDiagnostic;
+
+typedef ARRAY(CljLspDiagnostic) CljLspDiagnostics;
 
 /**
  * @brief Lints a Clojure file: reader errors, then the compiler's own errors this server can see (an unresolved
  *        name, a use before its definition, a wrong argument count, a malformed binding form), then style.
  * @param path the file's path: its extension decides .clj/.cljc/.cljs/.edn, and the `ns` name is checked against it
  */
-std::vector<CljLspDiagnostic> CljLspDiagnostics(const std::vector<std::string> &lines, const std::string &path = "",
-                                                const CljProject *project = nullptr);
+CljLspDiagnostics clj_lsp_diagnostics(const StrView *lines, size_t count, StrView path, const CljProject *project);
+void clj_lsp_diagnostics_free(CljLspDiagnostics *diagnostics);
 
 /** @brief One diagnostic as `--lint` prints it: `path:line:col: severity: message [code]` (1-based). */
-std::string CljLspFormatDiagnostic(const std::string &path, const CljLspDiagnostic &d);
+Str clj_lsp_format_diagnostic(StrView path, const CljLspDiagnostic *d);
 
 /** @brief Whether a diagnostic makes `--lint` exit non-zero (an error or a warning). */
-bool CljLspDiagnosticFails(const CljLspDiagnostic &d);
+bool clj_lsp_diagnostic_fails(const CljLspDiagnostic *d);
 
 // --- Completion --------------------------------------------------------------
 
-enum class CljLspKind {
-    Text = 1,
-    Method = 2,
-    Function = 3,
-    Field = 5,
-    Variable = 6,
-    Class = 7,
-    Interface = 8,
-    Module = 9,
-    Keyword = 14,
-    Snippet = 15,
-    Constant = 21,
-    Struct = 22,
-    Operator = 24,
-};
+typedef enum CljLspKind {
+    CLJ_KIND_TEXT = 1,
+    CLJ_KIND_METHOD = 2,
+    CLJ_KIND_FUNCTION = 3,
+    CLJ_KIND_FIELD = 5,
+    CLJ_KIND_VARIABLE = 6,
+    CLJ_KIND_CLASS = 7,
+    CLJ_KIND_INTERFACE = 8,
+    CLJ_KIND_MODULE = 9,
+    CLJ_KIND_KEYWORD = 14,
+    CLJ_KIND_SNIPPET = 15,
+    CLJ_KIND_CONSTANT = 21,
+    CLJ_KIND_STRUCT = 22,
+    CLJ_KIND_OPERATOR = 24,
+} CljLspKind;
 
-struct CljLspCompletionItem {
-    std::string label;
-    std::string insert_text;
-    CljLspKind kind = CljLspKind::Text;
-    std::string detail;
-    std::string documentation;
-    int replace_start = 0;  // byte columns on the request's line
-    int replace_end = 0;
-    std::string sort_text;
-};
+typedef struct CljLspCompletionItem {
+    Str label, insert_text;
+    CljLspKind kind;
+    Str detail, documentation;
+    int replace_start, replace_end;  // byte columns on the request's line
+    Str sort_text;
+} CljLspCompletionItem;
+
+typedef ARRAY(CljLspCompletionItem) CljLspCompletions;
 
 /**
  * @brief Completions at a cursor: locals in scope first, then the file's vars, referred names, clojure.core
  *        and special forms; after `alias/`, that namespace's public vars; after `:`, the keywords the file uses;
  *        after `(:require [`, namespace names.
  */
-std::vector<CljLspCompletionItem> CljLspCompletions(const std::vector<std::string> &lines, int line, int col,
-                                                    const std::string &path = "", const CljProject *project = nullptr);
+CljLspCompletions clj_lsp_completions(const StrView *lines, size_t count, int line, int col, StrView path,
+                                      const CljProject *project);
+void clj_lsp_completions_free(CljLspCompletions *items);
 
 // --- Hover ---------------------------------------------------------------------
 
-struct CljLspHoverInfo {
-    bool found = false;
-    std::string text;  // markdown
+typedef struct CljLspHoverInfo {
+    bool found;
+    Str text;  // markdown
     CljRange range;
-};
+} CljLspHoverInfo;
 
 /** @brief What the symbol under the cursor is: its arglists and docstring, its namespace, or the local it names. */
-CljLspHoverInfo CljLspHover(const std::vector<std::string> &lines, int line, int col, const std::string &path = "",
-                            const CljProject *project = nullptr);
+CljLspHoverInfo clj_lsp_hover(const StrView *lines, size_t count, int line, int col, StrView path,
+                              const CljProject *project);
 
 // --- Signature help --------------------------------------------------------------
 
-struct CljLspSignature {
-    std::string label;                // "(assoc map key val & kvs)"
-    std::vector<std::string> params;  // substrings of `label`
-};
+typedef struct CljLspSignature {
+    Str label;       // "(assoc map key val & kvs)"
+    StrList params;  // substrings of `label`
+} CljLspSignature;
 
-struct CljLspSignatureHelp {
-    bool found = false;
-    std::vector<CljLspSignature> signatures;  // one per arity
-    int active_signature = 0;
-    int active_param = -1;
-    std::string documentation;
-};
+typedef struct CljLspSignatureHelp {
+    bool found;
+    ARRAY(CljLspSignature) signatures;  // one per arity
+    int active_signature;
+    int active_param;
+    Str documentation;
+} CljLspSignatureHelp;
 
 /** @brief The arglists of the function the cursor is in a call to, the matching arity and argument active. */
-CljLspSignatureHelp CljLspSignatures(const std::vector<std::string> &lines, int line, int col,
-                                     const std::string &path = "", const CljProject *project = nullptr);
+CljLspSignatureHelp clj_lsp_signatures(const StrView *lines, size_t count, int line, int col, StrView path,
+                                       const CljProject *project);
+void clj_lsp_signature_help_free(CljLspSignatureHelp *help);
 
 // --- Symbols, folds ------------------------------------------------------------
 
-enum class CljLspSymbolKind {
-    Module = 2,
-    Namespace = 3,
-    Class = 5,
-    Method = 6,
-    Field = 8,
-    Interface = 11,
-    Function = 12,
-    Variable = 13,
-    Constant = 14,
-    Struct = 23,
-};
+typedef enum CljLspSymbolKind {
+    CLJ_SYMBOL_MODULE = 2,
+    CLJ_SYMBOL_NAMESPACE = 3,
+    CLJ_SYMBOL_CLASS = 5,
+    CLJ_SYMBOL_METHOD = 6,
+    CLJ_SYMBOL_FIELD = 8,
+    CLJ_SYMBOL_INTERFACE = 11,
+    CLJ_SYMBOL_FUNCTION = 12,
+    CLJ_SYMBOL_VARIABLE = 13,
+    CLJ_SYMBOL_CONSTANT = 14,
+    CLJ_SYMBOL_STRUCT = 23,
+} CljLspSymbolKind;
 
-struct CljLspSymbol {
-    std::string name;
-    std::string detail;
-    CljLspSymbolKind kind = CljLspSymbolKind::Function;
-    CljRange range;
-    CljRange sel_range;
-    int parent = -1;
-};
+typedef struct CljLspSymbol {
+    Str name, detail;
+    CljLspSymbolKind kind;
+    CljRange range, sel_range;
+    int parent;
+} CljLspSymbol;
+
+typedef ARRAY(CljLspSymbol) CljLspSymbols;
 
 /** @brief The outline: the namespace, then each definition; a protocol's methods and a record's fields under it. */
-std::vector<CljLspSymbol> CljLspSymbols(const std::vector<std::string> &lines);
+CljLspSymbols clj_lsp_symbols(const StrView *lines, size_t count);
+void clj_lsp_symbols_free(CljLspSymbols *symbols);
 
-struct CljLspFold {
-    int start_line = 0;
-    int end_line = 0;
-    std::string kind;  // "" or "comment"
-};
+typedef struct CljLspFold {
+    int start_line, end_line;
+    const char *kind;  // "" or "comment"
+} CljLspFold;
+
+typedef ARRAY(CljLspFold) CljLspFolds;
 
 /** @brief Every multi-line form, and runs of comment lines. */
-std::vector<CljLspFold> CljLspFolds(const std::vector<std::string> &lines);
+CljLspFolds clj_lsp_folds(const StrView *lines, size_t count);
 
 // --- Navigation ------------------------------------------------------------------
 
-struct CljLspLocation {
-    bool found = false;
-    std::string path;  // "" for the file itself
+typedef struct CljLspLocation {
+    bool found;
+    Str path;  // "" for the file itself
     CljRange range;
-};
+} CljLspLocation;
 
 /** @brief Where the name under the cursor is defined: a local's binding, the file's def, a project var. */
-CljLspLocation CljLspDefinition(const std::vector<std::string> &lines, int line, int col,
-                                const std::string &path = "", const CljProject *project = nullptr);
+CljLspLocation clj_lsp_definition(const StrView *lines, size_t count, int line, int col, StrView path,
+                                  const CljProject *project);
 
-struct CljLspReference {
+typedef struct CljLspReference {
     CljRange range;
-    bool is_definition = false;
-};
+    bool is_definition;
+} CljLspReference;
+
+typedef ARRAY(CljLspReference) CljLspReferences;
 
 /** @brief Every occurrence in the file of the local or var under the cursor (a local: in its scope). */
-std::vector<CljLspReference> CljLspReferences(const std::vector<std::string> &lines, int line, int col,
-                                              const std::string &path = "");
+CljLspReferences clj_lsp_references(const StrView *lines, size_t count, int line, int col, StrView path);
 
-struct CljLspRenameTarget {
-    bool found = false;
+typedef struct CljLspRenameTarget {
+    bool found;
     CljRange range;
-    std::string placeholder;
-};
+    Str placeholder;
+} CljLspRenameTarget;
 
 /** @brief The name prepareRename offers: a local, or one of the file's own vars; not core, not a keyword. */
-CljLspRenameTarget CljLspPrepareRename(const std::vector<std::string> &lines, int line, int col,
-                                       const std::string &path = "");
+CljLspRenameTarget clj_lsp_prepare_rename(const StrView *lines, size_t count, int line, int col, StrView path);
 
-struct CljLspTextEdit {
+typedef struct CljLspTextEdit {
     CljRange range;
-    std::string new_text;
-};
+    Str new_text;
+} CljLspTextEdit;
 
-/** @brief The edits renaming the local or var under the cursor in this file. */
-std::vector<CljLspTextEdit> CljLspRename(const std::vector<std::string> &lines, int line, int col,
-                                         const std::string &new_name, std::string *error, const std::string &path = "");
+typedef ARRAY(CljLspTextEdit) CljLspTextEdits;
+
+/** @brief The edits renaming the local or var under the cursor in this file; on failure none, and `*error`
+ *         (if non-NULL) says why. */
+CljLspTextEdits clj_lsp_rename(const StrView *lines, size_t count, int line, int col, StrView new_name, Str *error,
+                               StrView path);
+void clj_lsp_text_edits_free(CljLspTextEdits *edits);
 
 // --- Vocabulary (exposed for tests) ------------------------------------------------
 
-struct CljLspVar {
-    std::string ns, name, kind, arglists, doc, added, deprecated;
-    bool is_private = false;
-};
-
 /** @brief A var (public or private) of clojure.core or another shipped namespace, or a special form (ns "");
- *         nullptr if unknown. */
-const CljLspVar *CljLspCoreVar(const std::string &ns, const std::string &name);
+ *         NULL if unknown. */
+const CljCoreName *clj_lsp_core_var(StrView ns, StrView name);
 
-/** @brief Every public var of a shipped namespace (empty for one this server does not know). */
-std::vector<const CljLspVar *> CljLspNamespaceVars(const std::string &ns);
+/** @brief Every public var of a shipped namespace (none for one this server does not know): a borrowed array. */
+const CljCoreName *const *clj_lsp_namespace_vars(StrView ns, size_t *count);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif  // MEP_CLOJURE_LSP_H

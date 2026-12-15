@@ -73,6 +73,76 @@ std::string Option(const Editor &ed, const std::string &key) {
     const int index = Find(ed, key);
     return index < 0 ? "" : ed.OrgSettingsRows()[static_cast<size_t>(index)].value;
 }
+
+void CheckCallbacks(Keyboard &keyboard, const std::string &scratch) {
+    struct Context {
+        int freed = 0;
+        int measured = 0;
+        std::string text;
+    } context;
+    const auto free_ctx = [](void *ptr) { ++static_cast<Context *>(ptr)->freed; };
+    const EditorPromptCallback prompt{
+        [](void *ptr, StrView text) { static_cast<Context *>(ptr)->text = mepc::to_std(text); },
+        &context, free_ctx,
+    };
+    const EditorConfirmCallback confirm{
+        [](void *ptr, bool accepted) { static_cast<Context *>(ptr)->text = accepted ? "yes" : "no"; },
+        &context, free_ctx,
+    };
+    {
+        Editor ed;
+        ed.BeginPromptNative("Prompt", "accept", prompt);
+        keyboard.Press(ed, gfx::Key::Enter);
+        Check(context.text == "accept" && context.freed == 1, "prompt runs once and releases context");
+        ed.BeginPromptNative("Prompt", "discard", prompt);
+        keyboard.Press(ed, gfx::Key::Escape);
+        Check(context.text == "accept" && context.freed == 2, "prompt cancellation releases without invoking");
+        ed.BeginConfirmNative("Confirm", true, confirm);
+        keyboard.Press(ed, gfx::Key::Escape);
+        Check(context.text == "no" && context.freed == 3, "confirmation cancellation reports false and releases");
+        ed.BeginConfirmNative("Confirm", true, confirm);
+        ed.BeginConfirm("Replace confirmation", false, 0);
+        keyboard.Press(ed, gfx::Key::Enter);
+        Check(context.freed == 4 && context.text == "no", "Lua confirmation replaces and releases native context");
+
+        ed.BeginPromptNative("Prompt", "boxed", [&](const std::string &text) {
+            context.text = text;
+            ed.BeginConfirmNative("Nested", true, confirm);
+        });
+        keyboard.Press(ed, gfx::Key::Enter);
+        Check(context.text == "boxed" && ed.CurrentMode() == Mode::Confirm, "boxed callback can open another modal");
+        keyboard.Press(ed, gfx::Key::Enter);
+        Check(context.text == "yes" && context.freed == 5, "nested confirmation runs and releases once");
+
+        const int id = ed.CurrentBufferId();
+        ed.SetBufferFilenameForLua(id, scratch + "/callbacks.mepml");
+        ed.SetBufferLinesForLua(id, {"<div>measure</div>", "", "text"});
+        ed.SetHtmlMeasureHook(EditorHtmlMeasureCallback{
+            [](void *ptr, StrView html, StrView base, int cols) {
+                auto &ctx = *static_cast<Context *>(ptr);
+                if (mepc::view(html) == "<div>measure</div>" && base.len && cols > 0) ++ctx.measured;
+                return 7;
+            },
+            &context, free_ctx,
+        });
+        ed.MepmlScan(ed.CreateNamespace("callback-test"));
+        const auto &renders = ed.GetBuffer(id).mepml_html_rows;
+        const auto measured = renders.find(0);
+        Check(context.measured == 1 && measured != renders.end() && measured->second.slots == 7,
+              "HTML measurement receives markup, base directory and width");
+        ed.SetHtmlMeasureHook([&](const std::string &, const std::string &, int) {
+            ++context.measured;
+            return 8;
+        });
+        ed.SetLineAt(id, 0, "<div>measure again</div>");
+        ed.MepmlScan(ed.CreateNamespace("callback-test"));
+        const auto boxed = renders.find(0);
+        Check(context.freed == 6 && context.measured == 2 && boxed != renders.end() && boxed->second.slots == 8,
+              "boxed HTML measurement replaces and releases the previous callback");
+        ed.BeginPromptNative("Pending", "", prompt);
+    }
+    Check(context.freed == 7, "destroying the editor releases a pending callback");
+}
 }  // namespace
 
 int main() {
@@ -131,6 +201,7 @@ int main() {
     Set(ed, keyboard, "file", "updated.png");
     Check(ed.GetBuffer(buf).lines[0] == "#+begin_src python :results output :file updated.png", "Org settings retain Org syntax and result facets");
     ed.CloseOrgBlockSettings();
+    CheckCallbacks(keyboard, scratch);
     std::printf("%d failures\n", failures);
     return failures == 0 ? 0 : 1;
 }

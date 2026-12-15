@@ -20,7 +20,7 @@
 //   - X11 (gui_embed_x11.c): reparents the program's top-level window
 //     into mep's own X window. Works under XWayland too, as long as mep
 //     itself runs there (its gfx backend is X11/GLX).
-//   - macOS (gui_embed_macos.mm): no reparenting there -- the program's
+//   - macOS (gui_embed_macos.m): no reparenting there -- the program's
 //     window stays its own, moved and sized over the block through the
 //     Accessibility API and kept just above mep's window. Needs the
 //     Accessibility permission (and Screen Recording for its pictures).
@@ -45,8 +45,8 @@
 // left NULL gets the behaviour the comment beside it gives (the old C++
 // default); callers go through the gui_embed_window_* /
 // gui_embed_backend_* functions, which supply those. C++ implementors
-// (gui_embed_test.cpp's fakes, the macOS backends) keep deriving from the
-// classes in the shim at the bottom, and gui_embed_cxx.cpp joins the two.
+// (gui_embed_test.cpp's fakes) keep deriving from the classes in the
+// shim at the bottom, and gui_embed_cxx.cpp joins the two.
 //
 // Xlib-free on purpose (see gfx/native_window_handle.h: Xlib's `Font`
 // typedef collides with mep's own), so editor code can include it.
@@ -400,7 +400,7 @@ GuiEmbedBackend *gui_embed_create_x11_backend(void *native_window_handle, Str *w
 
 #if defined(MEP_GUI_EMBED_MACOS)
 /**
- * @brief The macOS backend (gui_embed_macos.mm), or NULL when mep has no Cocoa window.
+ * @brief The macOS backend (gui_embed_macos.m), or NULL when mep has no Cocoa window.
  * @param native_window_handle A gfx::NativeWindowHandle* for mep's own window.
  * @param why Set to the reason when NULL is returned (may be NULL).
  */
@@ -556,7 +556,7 @@ uint64_t gui_embed_app_output_serial(const GuiEmbedApp *app);
 
 // --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
 // The old classes, for the C++ callers (editor, main.cpp) and C++
-// implementors (gui_embed_test.cpp's fakes, the macOS .mm backends).
+// implementors (gui_embed_test.cpp's fakes).
 // A C object reaches C++ wrapped in a class deriving from these, and a C++
 // one reaches C wrapped in an ops table (gui_embed_cxx.cpp); handing a
 // wrapper back across unwraps it.
@@ -770,6 +770,7 @@ public:
 
     bool Start(const std::vector<std::string> &argv, const std::string &cwd, std::string *error);
     void StartWindow(std::unique_ptr<EmbeddedWindow> window);
+    GuiEmbedApp *NativeHandle() const { return app_; }
     bool InProcess() const { return gui_embed_app_in_process(app_); }
     // The window shown, null while there is none.
     EmbeddedWindow *Window() const;

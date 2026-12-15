@@ -72,11 +72,11 @@ always there.</p>
 <h1>How it is built</h1>
 <ul>
 <li><code>src/cpp_ast.{h,cpp}</code> -- tokenizer (line splices, raw strings, every literal form) and preprocessor (directives, conditional groups, macro expansion with <code>#</code> and <code>##</code>).</li>
-<li><code>src/cpp_parse.cpp</code> -- the parser: declarations, statements and expressions, with documented heuristics for the three things C++ cannot decide without a symbol table (declaration versus expression, template argument list versus less-than, and what an unknown SHOUTED identifier in declaration position means).</li>
-<li><code>src/cpp_lsp.cpp</code> -- the scope model, plus the one place the server reads another file: a quoted <code>#include</code> that resolves is parsed too, so a name from your own header resolves and go to definition lands in it.</li>
-<li><code>src/cpp_lsp_diagnostics.cpp</code> and <code>src/cpp_lsp_features.cpp</code> -- the checks, and everything that is not a check.</li>
-<li><code>src/cpp_lsp_vocab.cpp</code> and <code>src/cpp_lsp_std_names.cpp</code> -- the curated vocabulary and the generated name list. Regenerate the latter from the standard headers on your machine with <code>scripts/gen_cpp_std_names.sh</code>; it is committed, so building mep never needs them.</li>
-<li><code>src/cpp_lsp_test.cpp</code> -- the windowless test suite (<code>mep-cpp-lsp-test</code>), which asserts as carefully that ordinary code produces <b>no</b> diagnostics as it does that broken code produces them.</li>
+<li><code>src/cpp_parse_tree.c</code> -- the parser: declarations, statements and expressions, with documented heuristics for the three things C++ cannot decide without a symbol table (declaration versus expression, template argument list versus less-than, and what an unknown SHOUTED identifier in declaration position means).</li>
+<li><code>src/cpp_lsp_lookup.c</code> builds the scope model. A quoted <code>#include</code> that resolves is parsed too, so a name from your own header resolves and go to definition lands in it.</li>
+<li><code>src/cpp_lsp_file_diagnostics.c</code> and <code>src/cpp_lsp_completion.c</code> implement diagnostics and completion.</li>
+<li><code>src/cpp_lsp_vocab.c</code> and <code>src/cpp_lsp_std_names.c</code> -- the curated vocabulary and the generated name list. Regenerate the latter from the standard headers on your machine with <code>scripts/gen_cpp_std_names.sh</code>; it is committed, so building mep never needs them.</li>
+<li><code>src/cpp_lsp_test.c</code> -- the windowless test suite (<code>mep-cpp-lsp-test</code>), which asserts as carefully that ordinary code produces <b>no</b> diagnostics as it does that broken code produces them.</li>
 </ul>
 </body>
 </html>

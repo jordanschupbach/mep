@@ -6,14 +6,6 @@
 #include "base/array.h"
 #include "base/mem.h"
 
-static char *dup_name(const char *name) {
-    if (name == NULL) return NULL;
-    const size_t n = strlen(name);
-    char *out = xmalloc(n + 1);
-    memcpy(out, name, n + 1);
-    return out;
-}
-
 static CadEntityIds ids_copy(const CadEntityId *ids, size_t count) {
     CadEntityIds out = CAD_ENTITY_IDS_INIT;
     if (count > 0) {
@@ -30,37 +22,103 @@ static bool ids_contains(const CadEntityIds *ids, CadEntityId id) {
     return false;
 }
 
+void cad_loop_init(CadLoop *l) {
+    memset(l, 0, sizeof *l);
+    l->id = CAD_NO_ENTITY;
+    l->face = CAD_NO_ENTITY;
+    l->is_outer = true;
+}
+void cad_loop_copy(CadLoop *dst, const CadLoop *src) {
+    *dst = *src;
+    dst->coedges = ids_copy(src->coedges.items, src->coedges.len);
+}
+void cad_loop_free(CadLoop *l) {
+    array_free(&l->coedges);
+    cad_loop_init(l);
+}
+
+void cad_face_init(CadFace *f) {
+    memset(f, 0, sizeof *f);
+    f->id = CAD_NO_ENTITY;
+    f->surface = -1;
+    f->orientation = CAD_FORWARD;
+    f->shell = CAD_NO_ENTITY;
+    f->tolerance = 1e-7;
+}
+void cad_face_copy(CadFace *dst, const CadFace *src) {
+    *dst = *src;
+    dst->loops = ids_copy(src->loops.items, src->loops.len);
+    dst->name = str_from(str_view(&src->name));
+}
+void cad_face_free(CadFace *f) {
+    array_free(&f->loops);
+    str_free(&f->name);
+    cad_face_init(f);
+}
+
+void cad_shell_init(CadShell *s) {
+    memset(s, 0, sizeof *s);
+    s->id = CAD_NO_ENTITY;
+    s->is_outer = true;
+    s->body = CAD_NO_ENTITY;
+}
+void cad_shell_copy(CadShell *dst, const CadShell *src) {
+    *dst = *src;
+    dst->faces = ids_copy(src->faces.items, src->faces.len);
+}
+void cad_shell_free(CadShell *s) {
+    array_free(&s->faces);
+    cad_shell_init(s);
+}
+
+void cad_body_init(CadBody *b) {
+    memset(b, 0, sizeof *b);
+    b->id = CAD_NO_ENTITY;
+}
+void cad_body_copy(CadBody *dst, const CadBody *src) {
+    *dst = *src;
+    dst->shells = ids_copy(src->shells.items, src->shells.len);
+    dst->name = str_from(str_view(&src->name));
+}
+void cad_body_free(CadBody *b) {
+    array_free(&b->shells);
+    str_free(&b->name);
+    cad_body_init(b);
+}
+
 void cad_model_init(CadModel *m) { memset(m, 0, sizeof *m); }
+
+static void free_curve(CadCurve3 *c) {
+    if (c == NULL) return;
+    cad_curve3_free(c);
+    free(c);
+}
+
+static void free_surface(CadSurface *s) {
+    if (s == NULL) return;
+    cad_surface_free(s);
+    free(s);
+}
 
 static void free_curves(CadCurvePtrs *t) {
     if (t->cap == 0) return;
-    for (size_t i = 0; i < t->len; ++i) {
-        if (t->items[i] != NULL) {
-            cad_curve3_free(t->items[i]);
-            free(t->items[i]);
-        }
-    }
+    for (size_t i = 0; i < t->len; ++i) free_curve(t->items[i]);
     array_free(t);
 }
 
 void cad_model_free(CadModel *m) {
+    if (m->cxx_cache != NULL && m->cxx_cache_free != NULL) m->cxx_cache_free(m->cxx_cache);
     if (m->loops.cap > 0) {
-        for (size_t i = 0; i < m->loops.len; ++i) array_free(&m->loops.items[i].coedges);
+        for (size_t i = 0; i < m->loops.len; ++i) cad_loop_free(&m->loops.items[i]);
     }
     if (m->faces.cap > 0) {
-        for (size_t i = 0; i < m->faces.len; ++i) {
-            array_free(&m->faces.items[i].loops);
-            free(m->faces.items[i].name);
-        }
+        for (size_t i = 0; i < m->faces.len; ++i) cad_face_free(&m->faces.items[i]);
     }
     if (m->shells.cap > 0) {
-        for (size_t i = 0; i < m->shells.len; ++i) array_free(&m->shells.items[i].faces);
+        for (size_t i = 0; i < m->shells.len; ++i) cad_shell_free(&m->shells.items[i]);
     }
     if (m->bodies.cap > 0) {
-        for (size_t i = 0; i < m->bodies.len; ++i) {
-            array_free(&m->bodies.items[i].shells);
-            free(m->bodies.items[i].name);
-        }
+        for (size_t i = 0; i < m->bodies.len; ++i) cad_body_free(&m->bodies.items[i]);
     }
     if (m->vertices.cap > 0) array_free(&m->vertices);
     if (m->edges.cap > 0) array_free(&m->edges);
@@ -72,15 +130,59 @@ void cad_model_free(CadModel *m) {
     free_curves(&m->curves);
     free_curves(&m->pcurves);
     if (m->surfaces.cap > 0) {
-        for (size_t i = 0; i < m->surfaces.len; ++i) {
-            if (m->surfaces.items[i] != NULL) {
-                cad_surface_free(m->surfaces.items[i]);
-                free(m->surfaces.items[i]);
-            }
-        }
+        for (size_t i = 0; i < m->surfaces.len; ++i) free_surface(m->surfaces.items[i]);
         array_free(&m->surfaces);
     }
     cad_model_init(m);
+}
+
+void cad_model_copy(CadModel *dst, const CadModel *src) {
+    cad_model_init(dst);
+    for (size_t i = 0; i < src->vertices.len; ++i) array_push(&dst->vertices, src->vertices.items[i]);
+    for (size_t i = 0; i < src->edges.len; ++i) array_push(&dst->edges, src->edges.items[i]);
+    for (size_t i = 0; i < src->coedges.len; ++i) array_push(&dst->coedges, src->coedges.items[i]);
+    for (size_t i = 0; i < src->loops.len; ++i) {
+        CadLoop l;
+        cad_loop_copy(&l, &src->loops.items[i]);
+        array_push(&dst->loops, l);
+    }
+    for (size_t i = 0; i < src->faces.len; ++i) {
+        CadFace f;
+        cad_face_copy(&f, &src->faces.items[i]);
+        array_push(&dst->faces, f);
+    }
+    for (size_t i = 0; i < src->shells.len; ++i) {
+        CadShell s;
+        cad_shell_copy(&s, &src->shells.items[i]);
+        array_push(&dst->shells, s);
+    }
+    for (size_t i = 0; i < src->bodies.len; ++i) {
+        CadBody b;
+        cad_body_copy(&b, &src->bodies.items[i]);
+        array_push(&dst->bodies, b);
+    }
+    const CadCurvePtrs *tables[2] = {&src->curves, &src->pcurves};
+    CadCurvePtrs *into[2] = {&dst->curves, &dst->pcurves};
+    for (int t = 0; t < 2; ++t) {
+        for (size_t i = 0; i < tables[t]->len; ++i) {
+            const CadCurve3 *c = tables[t]->items[i];
+            CadCurve3 *copy = NULL;
+            if (c != NULL) {
+                copy = xcalloc(1, sizeof *copy);  // (the copy assigns: it frees what dst held)
+                cad_curve3_copy(copy, c);
+            }
+            array_push(into[t], copy);
+        }
+    }
+    for (size_t i = 0; i < src->surfaces.len; ++i) {
+        const CadSurface *s = src->surfaces.items[i];
+        CadSurface *copy = NULL;
+        if (s != NULL) {
+            copy = xcalloc(1, sizeof *copy);
+            cad_surface_copy(copy, s);
+        }
+        array_push(&dst->surfaces, copy);
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -181,9 +283,9 @@ CadEntityId cad_model_add_coedge(CadModel *m, CadEntityId edge, CadOrientation o
 
 CadEntityId cad_model_add_loop(CadModel *m, const CadEntityId *coedges, size_t count, bool is_outer) {
     CadLoop l;
+    cad_loop_init(&l);
     l.id = (CadEntityId)m->loops.len;
     l.coedges = ids_copy(coedges, count);
-    l.face = CAD_NO_ENTITY;
     l.is_outer = is_outer;
     array_push(&m->loops, l);
     // Back-link, so a coedge can find its loop without a search.
@@ -197,13 +299,13 @@ CadEntityId cad_model_add_loop(CadModel *m, const CadEntityId *coedges, size_t c
 CadEntityId cad_model_add_face(CadModel *m, int surface, CadOrientation orientation, const CadEntityId *loops,
                                size_t count, const char *name, double tolerance) {
     CadFace f;
+    cad_face_init(&f);
     f.id = (CadEntityId)m->faces.len;
     f.surface = surface;
     f.orientation = orientation;
     f.loops = ids_copy(loops, count);
-    f.shell = CAD_NO_ENTITY;
     f.tolerance = tolerance;
-    f.name = dup_name(name);
+    if (name != NULL) f.name = str_from_cstr(name);
     array_push(&m->faces, f);
     for (size_t i = 0; i < count; ++i) {
         CadLoop *loop = cad_model_loop_mut(m, loops[i]);
@@ -214,10 +316,10 @@ CadEntityId cad_model_add_face(CadModel *m, int surface, CadOrientation orientat
 
 CadEntityId cad_model_add_shell(CadModel *m, const CadEntityId *faces, size_t count, bool is_outer) {
     CadShell s;
+    cad_shell_init(&s);
     s.id = (CadEntityId)m->shells.len;
     s.faces = ids_copy(faces, count);
     s.is_outer = is_outer;
-    s.body = CAD_NO_ENTITY;
     array_push(&m->shells, s);
     for (size_t i = 0; i < count; ++i) {
         CadFace *face = cad_model_face_mut(m, faces[i]);
@@ -228,9 +330,10 @@ CadEntityId cad_model_add_shell(CadModel *m, const CadEntityId *faces, size_t co
 
 CadEntityId cad_model_add_body(CadModel *m, const CadEntityId *shells, size_t count, const char *name) {
     CadBody b;
+    cad_body_init(&b);
     b.id = (CadEntityId)m->bodies.len;
     b.shells = ids_copy(shells, count);
-    b.name = dup_name(name);
+    if (name != NULL) b.name = str_from_cstr(name);
     array_push(&m->bodies, b);
     for (size_t i = 0; i < count; ++i) {
         CadShell *shell = cad_model_shell_mut(m, shells[i]);
@@ -456,38 +559,17 @@ CadModelSizes cad_model_sizes(const CadModel *m) {
     return s;
 }
 
-void cad_model_pad_to(CadModel *m, const CadModelSizes *s) {
-    while (m->vertices.len < s->vertices) {
-        CadVertex v = {(CadEntityId)m->vertices.len, {0.0, 0.0, 0.0}, 1e-7};
-        array_push(&m->vertices, v);
-    }
-    while (m->edges.len < s->edges) {
-        CadEdge e = {(CadEntityId)m->edges.len, -1, CAD_NO_ENTITY, CAD_NO_ENTITY, 0.0, 1.0, 1e-7};
-        array_push(&m->edges, e);
-    }
-    while (m->coedges.len < s->coedges) {
-        CadCoEdge c = {(CadEntityId)m->coedges.len, CAD_NO_ENTITY, CAD_FORWARD, -1, CAD_NO_ENTITY};
-        array_push(&m->coedges, c);
-    }
-    while (m->loops.len < s->loops) {
-        CadLoop l = {(CadEntityId)m->loops.len, CAD_ENTITY_IDS_INIT, CAD_NO_ENTITY, true};
-        array_push(&m->loops, l);
-    }
-    while (m->faces.len < s->faces) {
-        CadFace f = {(CadEntityId)m->faces.len, -1, CAD_FORWARD, CAD_ENTITY_IDS_INIT, CAD_NO_ENTITY, 1e-7, NULL};
-        array_push(&m->faces, f);
-    }
-    while (m->shells.len < s->shells) {
-        CadShell sh = {(CadEntityId)m->shells.len, CAD_ENTITY_IDS_INIT, true, CAD_NO_ENTITY};
-        array_push(&m->shells, sh);
-    }
-    while (m->bodies.len < s->bodies) {
-        CadBody b = {(CadEntityId)m->bodies.len, CAD_ENTITY_IDS_INIT, NULL};
-        array_push(&m->bodies, b);
-    }
-    while (m->curves.len < s->curves) array_push(&m->curves, (CadCurve3 *)NULL);
-    while (m->surfaces.len < s->surfaces) array_push(&m->surfaces, (CadSurface *)NULL);
-    while (m->pcurves.len < s->pcurves) array_push(&m->pcurves, (CadCurve3 *)NULL);
+void cad_model_truncate(CadModel *m, const CadModelSizes *s) {
+    if (m->vertices.len > s->vertices) m->vertices.len = s->vertices;
+    if (m->edges.len > s->edges) m->edges.len = s->edges;
+    if (m->coedges.len > s->coedges) m->coedges.len = s->coedges;
+    while (m->loops.len > s->loops) cad_loop_free(&m->loops.items[--m->loops.len]);
+    while (m->faces.len > s->faces) cad_face_free(&m->faces.items[--m->faces.len]);
+    while (m->shells.len > s->shells) cad_shell_free(&m->shells.items[--m->shells.len]);
+    while (m->bodies.len > s->bodies) cad_body_free(&m->bodies.items[--m->bodies.len]);
+    while (m->curves.len > s->curves) free_curve(m->curves.items[--m->curves.len]);
+    while (m->surfaces.len > s->surfaces) free_surface(m->surfaces.items[--m->surfaces.len]);
+    while (m->pcurves.len > s->pcurves) free_curve(m->pcurves.items[--m->pcurves.len]);
 }
 
 // ---------------------------------------------------------------------

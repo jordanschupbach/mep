@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "rust_parse_internal.h"
+#include "rust_parse_recovery.h"
 #include "uint128.h"
 
 namespace rust {
@@ -23,161 +24,50 @@ namespace {
 // ---------------------------------------------------------------------------
 // rustc_ast::util::parser::AssocOp
 
-std::optional<AssocOp> assoc_op_from_token(const Token& t) {
-    AssocOp op;
-    op.span = t.span;
-    auto bin = [&](BinOpKind k) {
-        op.kind = AssocOp::Binary;
-        op.bin = k;
-        return std::optional<AssocOp>(op);
-    };
-    auto asg = [&](AssignOpKind k) {
-        op.kind = AssocOp::AssignOp;
-        op.assign = k;
-        return std::optional<AssocOp>(op);
-    };
-    switch (t.kind) {
-    case Tok::Eq: op.kind = AssocOp::Assign; return op;
-    case Tok::Plus: return bin(BinOpKind::Add);
-    case Tok::Minus: return bin(BinOpKind::Sub);
-    case Tok::Star: return bin(BinOpKind::Mul);
-    case Tok::Slash: return bin(BinOpKind::Div);
-    case Tok::Percent: return bin(BinOpKind::Rem);
-    case Tok::Caret: return bin(BinOpKind::BitXor);
-    case Tok::And: return bin(BinOpKind::BitAnd);
-    case Tok::Or: return bin(BinOpKind::BitOr);
-    case Tok::Shl: return bin(BinOpKind::Shl);
-    case Tok::Shr: return bin(BinOpKind::Shr);
-    case Tok::PlusEq: return asg(AssignOpKind::AddAssign);
-    case Tok::MinusEq: return asg(AssignOpKind::SubAssign);
-    case Tok::StarEq: return asg(AssignOpKind::MulAssign);
-    case Tok::SlashEq: return asg(AssignOpKind::DivAssign);
-    case Tok::PercentEq: return asg(AssignOpKind::RemAssign);
-    case Tok::CaretEq: return asg(AssignOpKind::BitXorAssign);
-    case Tok::AndEq: return asg(AssignOpKind::BitAndAssign);
-    case Tok::OrEq: return asg(AssignOpKind::BitOrAssign);
-    case Tok::ShlEq: return asg(AssignOpKind::ShlAssign);
-    case Tok::ShrEq: return asg(AssignOpKind::ShrAssign);
-    case Tok::Lt: return bin(BinOpKind::Lt);
-    case Tok::Le: return bin(BinOpKind::Le);
-    case Tok::Ge: return bin(BinOpKind::Ge);
-    case Tok::Gt: return bin(BinOpKind::Gt);
-    case Tok::EqEq: return bin(BinOpKind::Eq);
-    case Tok::Ne: return bin(BinOpKind::Ne);
-    case Tok::AndAnd: return bin(BinOpKind::And);
-    case Tok::OrOr: return bin(BinOpKind::Or);
-    case Tok::DotDot:
-        op.kind = AssocOp::Range;
-        op.range = RangeLimits::HalfOpen;
-        return op;
-    case Tok::DotDotEq:
-    case Tok::DotDotDot:
-        op.kind = AssocOp::Range;
-        op.range = RangeLimits::Closed;
-        return op;
-    case Tok::LArrow: return bin(BinOpKind::Lt);
-    case Tok::Ident:
-        if (!t.raw && t.kw == Kw::As) {
-            op.kind = AssocOp::Cast;
-            return op;
-        }
-        return std::nullopt;
-    default: return std::nullopt;
-    }
+RustParseOperator c_operator(const AssocOp& op) {
+    return {op.kind, static_cast<uint8_t>(op.bin), static_cast<uint8_t>(op.assign), static_cast<uint8_t>(op.range)};
 }
 
-ExprPrecedence binop_precedence(BinOpKind k) {
-    switch (k) {
-    case BinOpKind::Mul:
-    case BinOpKind::Div:
-    case BinOpKind::Rem: return ExprPrecedence::Product;
-    case BinOpKind::Add:
-    case BinOpKind::Sub: return ExprPrecedence::Sum;
-    case BinOpKind::Shl:
-    case BinOpKind::Shr: return ExprPrecedence::Shift;
-    case BinOpKind::BitAnd: return ExprPrecedence::BitAnd;
-    case BinOpKind::BitXor: return ExprPrecedence::BitXor;
-    case BinOpKind::BitOr: return ExprPrecedence::BitOr;
-    case BinOpKind::Lt:
-    case BinOpKind::Gt:
-    case BinOpKind::Le:
-    case BinOpKind::Ge:
-    case BinOpKind::Eq:
-    case BinOpKind::Ne: return ExprPrecedence::Compare;
-    case BinOpKind::And: return ExprPrecedence::LAnd;
-    case BinOpKind::Or: return ExprPrecedence::LOr;
-    }
-    return ExprPrecedence::Compare;
+std::optional<AssocOp> assoc_op_from_token(const Token& t) {
+    RustParseOperator op;
+    if (!rust_parse_associated_operator(static_cast<RustLexTokenKind>(t.kind),
+                                        static_cast<RustLexKeyword>(t.kw), t.raw, &op)) return std::nullopt;
+    return AssocOp{static_cast<AssocOp::Kind>(op.kind), static_cast<BinOpKind>(op.bin),
+                   static_cast<AssignOpKind>(op.assign), static_cast<RangeLimits>(op.range), t.span};
 }
 
 ExprPrecedence op_precedence(const AssocOp& op) {
-    switch (op.kind) {
-    case AssocOp::Binary: return binop_precedence(op.bin);
-    case AssocOp::Cast: return ExprPrecedence::Cast;
-    case AssocOp::Assign:
-    case AssocOp::AssignOp: return ExprPrecedence::Assign;
-    case AssocOp::Range: return ExprPrecedence::Range;
-    }
-    return ExprPrecedence::Assign;
+    return static_cast<ExprPrecedence>(rust_parse_operator_precedence(c_operator(op)));
 }
 
-bool binop_is_comparison(BinOpKind k) {
-    return k == BinOpKind::Eq || k == BinOpKind::Lt || k == BinOpKind::Le || k == BinOpKind::Ne ||
-           k == BinOpKind::Gt || k == BinOpKind::Ge;
+bool binop_is_comparison(BinOpKind kind) {
+    return rust_parse_binop_is_comparison(static_cast<uint8_t>(kind));
 }
 
 bool op_is_comparison(const AssocOp& op) { return op.kind == AssocOp::Binary && binop_is_comparison(op.bin); }
 bool op_is_assign_like(const AssocOp& op) { return op.kind == AssocOp::Assign || op.kind == AssocOp::AssignOp; }
 bool op_is_binary(const AssocOp& op, BinOpKind k) { return op.kind == AssocOp::Binary && op.bin == k; }
 
-enum class Fixity { Left, Right, None };
+enum class Fixity { Left = RUST_FIXITY_Left, Right = RUST_FIXITY_Right, None = RUST_FIXITY_None };
 Fixity op_fixity(const AssocOp& op) {
-    switch (op.kind) {
-    case AssocOp::Assign:
-    case AssocOp::AssignOp: return Fixity::Right;
-    case AssocOp::Binary: return binop_is_comparison(op.bin) ? Fixity::None : Fixity::Left;
-    case AssocOp::Cast: return Fixity::Left;
-    case AssocOp::Range: return Fixity::None;
-    }
-    return Fixity::Left;
+    return static_cast<Fixity>(rust_parse_operator_fixity(c_operator(op)));
 }
 
 bool op_can_continue_expr_unambiguously(const AssocOp& op) {
-    switch (op.kind) {
-    case AssocOp::Assign:
-    case AssocOp::AssignOp:
-    case AssocOp::Cast: return true;
-    case AssocOp::Binary:
-        return op.bin == BinOpKind::BitXor || op.bin == BinOpKind::Div || op.bin == BinOpKind::Rem ||
-               op.bin == BinOpKind::Shr || op.bin == BinOpKind::Le || op.bin == BinOpKind::Gt ||
-               op.bin == BinOpKind::Ge;
-    case AssocOp::Range: return false;
-    }
-    return false;
+    return rust_parse_operator_can_continue(c_operator(op));
 }
 
 Restrictions res_minus(Restrictions r, Restrictions x) { return static_cast<Restrictions>(r & ~x); }
 bool res_contains(Restrictions r, Restrictions x) { return (r & x) == x; }
 
 /// classify::expr_is_complete
-bool classify_expr_is_complete(const Expr* e) {
-    switch (e->kind) {
-    case ExprKind::If:
-    case ExprKind::Match:
-    case ExprKind::Block:
-    case ExprKind::While:
-    case ExprKind::Loop:
-    case ExprKind::ForLoop:
-    case ExprKind::TryBlock:
-    case ExprKind::ConstBlock: return true;
-    default: return false;
-    }
+bool classify_expr_is_complete(const Expr* expr) {
+    return rust_ast_expr_is_complete(static_cast<RustAstExprKind>(expr->kind));
 }
 
-/// classify::expr_requires_semi_to_be_stmt
-bool expr_requires_semi_to_be_stmt(const Expr* e) {
-    if (e->kind == ExprKind::MacCall) return e->mac == nullptr || e->mac->args.delim != DelimKind::Brace;
-    return !classify_expr_is_complete(e);
+bool expr_requires_semi_to_be_stmt(const Expr* expr) {
+    bool braced_macro = expr->kind == ExprKind::MacCall && expr->mac && expr->mac->args.delim == DelimKind::Brace;
+    return rust_ast_expr_requires_semi(static_cast<RustAstExprKind>(expr->kind), braced_macro);
 }
 
 /// prec_let_scrutinee_needs_par
@@ -281,8 +171,8 @@ bool int_lit_too_large(std::string_view sym) {
         else if (sym[1] == 'o') base = 8, i = 2;
         else if (sym[1] == 'b') base = 2, i = 2;
     }
-    mep::u128 v = 0;
-    mep::u128 max = ~static_cast<mep::u128>(0);
+    MepU128 v{};
+    const MepU128 max = mep_u128_limit(128, false);
     for (; i < sym.size(); ++i) {
         char c = sym[i];
         if (c == '_') continue;
@@ -296,8 +186,7 @@ bool int_lit_too_large(std::string_view sym) {
         else
             return false;
         if (d >= base) return false;
-        if (v > (max - d) / base) return true;
-        v = v * base + d;
+        if (!mep_u128_append(&v, base, d, max)) return true;
     }
     return false;
 }
@@ -2897,15 +2786,9 @@ void Parser::maybe_recover_from_ternary_operator(OptSpan cond) {
 }
 
 bool Parser::is_vcs_conflict_marker(Tok long_kind, Tok short_kind) const {
-    if (long_kind == short_kind) {
-        for (size_t i = 0; i < 7; ++i)
-            if (look_ahead_tok(i).kind != long_kind) return false;
-        return true;
-    }
-    for (size_t i = 0; i < 3; ++i)
-        if (look_ahead_tok(i).kind != long_kind) return false;
-    Tok k = look_ahead_tok(3).kind;
-    return k == short_kind || k == long_kind;
+    return rust_parse_is_conflict_marker([](const void* parser, size_t distance) {
+        return static_cast<RustLexTokenKind>(static_cast<const Parser*>(parser)->look_ahead_tok(distance).kind);
+    }, this, static_cast<RustLexTokenKind>(long_kind), static_cast<RustLexTokenKind>(short_kind));
 }
 
 bool Parser::conflict_marker(Tok long_kind, Tok short_kind, size_t expected, Span& out_span, size_t& out_len) {
@@ -2958,43 +2841,10 @@ void Parser::recover_vcs_conflict_marker() {
 void Parser::recover_stmt() { recover_stmt_(SemiColonMode::Ignore, BlockMode::Ignore); }
 
 void Parser::recover_stmt_(SemiColonMode break_on_semi, BlockMode break_on_block) {
-    int64_t brace_depth = 0;
-    int64_t bracket_depth = 0;
-    bool in_block = false;
-    while (true) {
-        switch (token.kind) {
-        case Tok::OpenBrace:
-            ++brace_depth;
-            bump();
-            if (break_on_block == BlockMode::Break && brace_depth == 1 && bracket_depth == 0) in_block = true;
-            break;
-        case Tok::OpenBracket:
-            ++bracket_depth;
-            bump();
-            break;
-        case Tok::CloseBrace:
-            if (brace_depth == 0) return;
-            --brace_depth;
-            bump();
-            if (in_block && bracket_depth == 0 && brace_depth == 0) return;
-            break;
-        case Tok::CloseBracket:
-            --bracket_depth;
-            if (bracket_depth < 0) bracket_depth = 0;
-            bump();
-            break;
-        case Tok::Eof: return;
-        case Tok::Semi:
-            bump();
-            if (break_on_semi == SemiColonMode::Break && brace_depth == 0 && bracket_depth == 0) return;
-            break;
-        case Tok::Comma:
-            if (break_on_semi == SemiColonMode::Comma && brace_depth == 0 && bracket_depth == 0) return;
-            bump();
-            break;
-        default: bump(); break;
-        }
-    }
+    rust_parse_recover_statement(
+        [](void* parser) { return static_cast<RustLexTokenKind>(static_cast<Parser*>(parser)->token.kind); },
+        [](void* parser) { static_cast<Parser*>(parser)->bump(); },
+        this, static_cast<uint8_t>(break_on_semi), break_on_block == BlockMode::Break);
 }
 
 Expr* Parser::check_no_chained_comparison(Expr* inner_op, const AssocOp& outer_op) {

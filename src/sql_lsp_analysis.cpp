@@ -16,9 +16,10 @@
 // when every table in scope has known columns; a statement with a syntax
 // error is not resolved at all.
 #include <algorithm>
-#include <set>
 
 #include "sql_lsp_index.h"
+
+#include "base/cxx_shim.h"
 
 std::string SqlLower(const std::string &s) {
     std::string out = s;
@@ -38,199 +39,120 @@ std::string SqlJoinLines(const std::vector<std::string> &lines) {
 }
 
 SqlLspRange SqlIndex::RangeOf(int tok) const {
-    SqlLspRange r;
-    if (tok < 0 || static_cast<size_t>(tok) >= parse.tokens.size()) return r;
-    const SqlToken &t = parse.tokens[static_cast<size_t>(tok)];
-    r.line = lines.Line(t.start);
-    r.col = lines.Col(t.start);
-    r.end_line = lines.Line(t.start + t.len);
-    r.end_col = lines.Col(t.start + t.len);
-    return r;
+    if (tok < 0 || static_cast<size_t>(tok) >= parse.tokens.size()) return {};
+    const SqlToken &token = parse.tokens[static_cast<size_t>(tok)];
+    return lines.Range(token.start, token.start + token.len);
 }
 
 int SqlIndex::TokAt(int line, int col) const {
-    const int off = lines.Offset(line, col);
-    // The token containing off, or the one ending exactly at off (the cursor just after a name).
-    int best = -1;
-    for (size_t i = 0; i + 1 < parse.tokens.size(); i++) {
-        const SqlToken &t = parse.tokens[i];
-        if (t.start > off) break;
-        if (off >= t.start && off < t.start + t.len) return static_cast<int>(i);
-        if (off == t.start + t.len && t.type != SqlTok::Comment) best = static_cast<int>(i);
-    }
-    return best;
+    return sql_index_token_at(&parse.tokens, lines.Offset(line, col));
 }
 
 int SqlIndex::OccAt(int line, int col) const {
-    const int off = lines.Offset(line, col);
-    int best = -1;
-    for (size_t i = 0; i < occs.size(); i++) {
-        const SqlToken &t = parse.tokens[static_cast<size_t>(occs[i].tok)];
-        if (off >= t.start && off < t.start + t.len) return static_cast<int>(i);
-        if (off == t.start + t.len) best = static_cast<int>(i);
-    }
-    return best;
+    return sql_index_occurrence_at(&parse.tokens, &occs, lines.Offset(line, col));
 }
 
-bool SqlIsSystemTable(const std::string &n) {
-    return n == "sqlite_schema" || n == "sqlite_master" || n == "sqlite_temp_schema" || n == "sqlite_temp_master" ||
-           n == "sqlite_sequence" || n == "sqlite_stat1" || n == "sqlite_stat2" || n == "sqlite_stat3" ||
-           n == "sqlite_stat4" || n == "sqlite_dbpage" || n == "dbstat" || n == "sqlite_stmt" || n == "bytecode" ||
-           n == "tables_used";
+bool SqlIsSystemTable(const std::string &name) {
+    return sql_index_system_table(mepc::sv(name));
 }
 
 bool SqlTableFunctionColumns(const std::string &name, std::vector<std::string> *cols) {
-    const std::string n = SqlLower(name);
-    if (n == "json_each" || n == "json_tree" || n == "jsonb_each" || n == "jsonb_tree") {
-        *cols = {"key", "value", "type", "atom", "id", "parent", "fullkey", "path", "json", "root"};
-        return true;
-    }
-    if (n == "generate_series") {
-        *cols = {"value", "start", "stop", "step"};
-        return true;
-    }
-    if (n == "pragma_table_info") {
-        *cols = {"cid", "name", "type", "notnull", "dflt_value", "pk", "arg", "schema"};
-        return true;
-    }
-    if (n == "pragma_table_xinfo") {
-        *cols = {"cid", "name", "type", "notnull", "dflt_value", "pk", "hidden", "arg", "schema"};
-        return true;
-    }
-    if (n == "pragma_index_list") {
-        *cols = {"seq", "name", "unique", "origin", "partial", "arg", "schema"};
-        return true;
-    }
-    if (n == "pragma_index_info" || n == "pragma_index_xinfo") {
-        *cols = {"seqno", "cid", "name", "desc", "coll", "key", "arg", "schema"};
-        return true;
-    }
-    if (n == "pragma_foreign_key_list") {
-        *cols = {"id", "seq", "table", "from", "to", "on_update", "on_delete", "match", "arg", "schema"};
-        return true;
-    }
-    if (n == "pragma_function_list") {
-        *cols = {"name", "builtin", "type", "enc", "narg", "flags"};
-        return true;
-    }
-    return false;
+    size_t count;
+    const char *const *columns = sql_index_table_function(mepc::sv(name), &count);
+    if (!columns) return false;
+    cols->assign(columns, columns + count);
+    return true;
 }
 
 namespace {
 
 /** @brief A virtual table's columns, from its module arguments, when the module is one whose arguments are columns. */
 bool VtabColumns(const SqlParse &p, const SqlStmt &st, std::vector<SqlLspColumn> *cols) {
-    const std::string m = SqlLower(st.module.text);
-    if (m != "fts3" && m != "fts4" && m != "fts5" && m != "rtree" && m != "rtree_i32" && m != "geopoly") return false;
-    std::vector<std::string> option_hidden;  // fts4's `languageid=NAME`
-    bool external_content = false;           // fts4's `content=TABLE`: the columns may come from TABLE
-    for (const auto &arg : st.module_args) {
-        if (arg.first < 0) continue;
-        int eq = -1;
-        for (int t = arg.first; t <= arg.second; t++) {
-            if (eq < 0 && p.tokens[static_cast<size_t>(t)].type == SqlTok::Eq) eq = t;
-        }
-        if (eq >= 0) {
-            const std::string key = SqlLower(SqlDequote(p.Text(arg.first)));
-            const std::string value = eq < arg.second ? SqlDequote(p.Text(eq + 1)) : std::string();
-            // fts3 knows only `tokenize=`: any other `name=value` is a column called name
-            if (m != "fts3" || key == "tokenize") {
-                if (m == "fts4" && key == "languageid" && !value.empty()) option_hidden.push_back(value);
-                if (m == "fts4" && key == "content" && !value.empty()) external_content = true;
-                continue;  // fts option (`tokenize=porter`, `content=''`)
-            }
-        }
-        int name_tok = arg.first;
-        // rtree's auxiliary columns are written `+name`
-        if (p.tokens[static_cast<size_t>(name_tok)].type == SqlTok::Plus && name_tok < arg.second) name_tok++;
-        const SqlToken &first = p.tokens[static_cast<size_t>(name_tok)];
-        if (first.type != SqlTok::Id && !SqlIsKeyword(first.type) && first.type != SqlTok::String) continue;
-        // fts3/fts4's old option form: `tokenize porter`
-        if ((m == "fts3" || m == "fts4") && SqlLower(std::string(p.Text(name_tok))) == "tokenize") continue;
-        SqlLspColumn c;
-        c.name = SqlDequote(p.Text(name_tok));
-        c.decl_tok = name_tok;
-        cols->push_back(c);
+    struct Columns {
+        SqlVirtualColumns rows{};
+        ~Columns() { sql_index_virtual_columns_free(&rows); }
+    } columns;
+    const bool known = sql_index_virtual_columns(&p.tokens, str_view(p.text.c()), str_view(st.module.text.c()),
+                                                  str_view(st.name.text.c()), st.module_args.begin(),
+                                                  st.module_args.size(), &columns.rows);
+    for (size_t i = 0; i < columns.rows.len; ++i) {
+        const SqlVirtualColumn &row = columns.rows.items[i];
+        SqlLspColumn column;
+        column.name = mepc::to_std(row.name);
+        column.decl_tok = row.token;
+        column.hidden = row.hidden;
+        cols->push_back(std::move(column));
     }
-    auto hidden = [cols](const std::string &n) {
-        SqlLspColumn c;
-        c.name = n;
-        c.hidden = true;
-        cols->push_back(c);
-    };
-    if (external_content && cols->empty()) return false;  // columns of the content table
-    if (m == "fts3" || m == "fts4") {
-        if (cols->empty()) {
-            SqlLspColumn c;
-            c.name = "content";  // an fts table declared without columns has this one
-            cols->push_back(c);
-        }
-        for (const std::string &h : option_hidden) hidden(h);
-        hidden(st.name.text);
-        hidden("docid");
-        hidden("langid");
-    } else if (m == "fts5") {
-        hidden(st.name.text);
-        hidden("rank");
-    } else if (m == "geopoly") {
-        SqlLspColumn c;
-        c.name = "_shape";
-        cols->insert(cols->begin(), c);
-    }
-    return true;
+    return known;
+}
+
+SqlSchemaResultName ResultNameFields(const SqlParse &p, const SqlResultCol &c) {
+    const SqlSchemaResultName alias{mepc::sv(c.alias.text.view()), c.alias.tok};
+    SqlSchemaResultName column{{}, -1};
+    if (c.expr && c.expr->kind == SqlExpr::Column)
+        column = {str_view(c.expr->column.text.c()), c.expr->column.tok};
+    return sql_schema_result_name(&p.tokens, str_view(p.text.c()), c.first, c.last, alias, column);
 }
 
 std::string ResultName(const SqlParse &p, const SqlResultCol &c) {
-    if (c.alias.ok()) return c.alias.text;
-    if (c.expr && c.expr->kind == SqlExpr::Column) return c.expr->column.text;
-    if (c.first < 0) return std::string();
-    const SqlToken &a = p.tokens[static_cast<size_t>(c.first)];
-    const SqlToken &b = p.tokens[static_cast<size_t>(c.last)];
-    return p.text.substr(static_cast<size_t>(a.start), static_cast<size_t>(b.start + b.len - a.start));
+    return mepc::to_std(ResultNameFields(p, c).name);
 }
+
+}  // namespace
+
+namespace {
+
+struct SchemaNames {
+    SqlSchemaNames names{};
+    SchemaNames() { sql_schema_names_init(&names); }
+    ~SchemaNames() { sql_schema_names_free(&names); }
+    SchemaNames(const SchemaNames &other) : SchemaNames() { sql_schema_names_copy(&names, &other.names); }
+    SchemaNames &operator=(const SchemaNames &other) {
+        sql_schema_names_copy(&names, &other.names);
+        return *this;
+    }
+    SchemaNames(SchemaNames &&other) noexcept : SchemaNames() { std::swap(names, other.names); }
+    SchemaNames &operator=(SchemaNames &&other) noexcept {
+        std::swap(names, other.names);
+        return *this;
+    }
+};
 
 }  // namespace
 
 std::vector<SqlLspObject> SqlObjectsOf(const SqlParse &p, const SqlLineIndex &li, const std::string &origin,
                                        const std::string &uri) {
     std::vector<SqlLspObject> out;
-    auto find = [&out](const std::string &name) -> SqlLspObject * {
-        const std::string l = SqlLower(name);
-        for (SqlLspObject &o : out) {
-            if (SqlLower(o.name) == l) return &o;
-        }
-        return nullptr;
+    SchemaNames lookup;
+    auto find = [&](const std::string &name) -> SqlLspObject * {
+        const size_t index = sql_schema_names_find(&lookup.names, mepc::sv(name));
+        return index == SV_NPOS ? nullptr : &out[index];
+    };
+    auto append = [&](SqlLspObject obj) {
+        sql_schema_names_add(&lookup.names, mepc::sv(obj.name), out.size());
+        out.push_back(std::move(obj));
     };
     auto range_of = [&](int tok, SqlLspRange *r) {
         const SqlToken &t = p.tokens[static_cast<size_t>(tok)];
-        r->line = li.Line(t.start);
-        r->col = li.Col(t.start);
-        r->end_line = li.Line(t.start + t.len);
-        r->end_col = li.Col(t.start + t.len);
+        *r = li.Range(t.start, t.start + t.len);
     };
     auto stmt_sql = [&p](const SqlStmt &st) {
-        const SqlToken &a = p.tokens[static_cast<size_t>(st.first)];
-        int last = st.last;
-        if (p.tokens[static_cast<size_t>(last)].type == SqlTok::Semi && last > st.first) last--;
-        const SqlToken &b = p.tokens[static_cast<size_t>(last)];
-        return p.text.substr(static_cast<size_t>(a.start), static_cast<size_t>(b.start + b.len - a.start));
+        return mepc::to_std(sql_index_statement_sql(&p.tokens, str_view(p.text.c()), st.first, st.last));
     };
     auto add = [&](SqlLspObject obj) {
         if (SqlLspObject *prev = find(obj.name)) {
-            // Re-created (DROP + CREATE in one script): keep the first declaration, union the columns, so that
-            // statements written against either version resolve.
-            for (SqlLspColumn &c : obj.columns) {
-                bool have = false;
-                for (const SqlLspColumn &d : prev->columns) {
-                    if (SqlLower(d.name) == SqlLower(c.name)) have = true;
-                }
-                if (!have) prev->columns.push_back(c);
+            // Keep the first declaration and the union of columns across redeclarations.
+            SchemaNames known;
+            for (const auto &c : prev->columns)
+                sql_schema_names_add(&known.names, mepc::sv(c.name), 0);
+            for (const auto &c : obj.columns) {
+                if (sql_schema_names_add(&known.names, mepc::sv(c.name), 0)) prev->columns.push_back(c);
             }
             prev->columns_known = prev->columns_known && obj.columns_known;
             prev->redeclared = true;
             return;
         }
-        out.push_back(std::move(obj));
+        append(std::move(obj));
     };
     auto column = [&](const SqlColumnDef &cd) {
         SqlLspColumn c;
@@ -246,16 +168,13 @@ std::vector<SqlLspObject> SqlObjectsOf(const SqlParse &p, const SqlLineIndex &li
         return c;
     };
     for (const SqlStmt &st : p.stmts) {
+        const SqlSchemaObjectKind kind = sql_schema_declared_kind(st.kind, st.broken);
         if (st.broken) {
             // A CREATE cut short by a syntax error still declares its name (with the columns read so far, not a
             // complete list): later statements using it should not also be told it does not exist.
-            if ((st.kind == SqlStmt::CreateTable || st.kind == SqlStmt::CreateView ||
-                 st.kind == SqlStmt::CreateVirtualTable) &&
-                st.name.ok() && !find(st.name.text)) {
+            if (kind != SQL_SCHEMA_NO_OBJECT && st.name.ok() && !find(st.name.text)) {
                 SqlLspObject obj;
-                obj.kind = st.kind == SqlStmt::CreateView ? SqlLspObject::View
-                           : st.kind == SqlStmt::CreateVirtualTable ? SqlLspObject::VirtualTable
-                                                                    : SqlLspObject::Table;
+                obj.kind = kind;
                 obj.name = st.name.text;
                 obj.origin = origin;
                 obj.uri = uri;
@@ -266,13 +185,14 @@ std::vector<SqlLspObject> SqlObjectsOf(const SqlParse &p, const SqlLineIndex &li
                 for (const SqlColumnDef &cd : st.coldefs) {
                     if (cd.name.ok()) obj.columns.push_back(column(cd));
                 }
-                out.push_back(std::move(obj));
+                append(std::move(obj));
             }
             continue;
         }
         SqlLspObject obj;
         obj.origin = origin;
         obj.uri = uri;
+        if (kind != SQL_SCHEMA_NO_OBJECT) obj.kind = kind;
         if (st.name.ok()) {
             obj.name = st.name.text;
             obj.decl_tok = origin.empty() ? st.name.tok : -1;
@@ -281,7 +201,6 @@ std::vector<SqlLspObject> SqlObjectsOf(const SqlParse &p, const SqlLineIndex &li
         }
         switch (st.kind) {
             case SqlStmt::CreateTable:
-                obj.kind = SqlLspObject::Table;
                 obj.sql = stmt_sql(st);
                 obj.without_rowid = st.without_rowid;
                 if (st.select) {
@@ -303,7 +222,6 @@ std::vector<SqlLspObject> SqlObjectsOf(const SqlParse &p, const SqlLineIndex &li
                 add(std::move(obj));
                 break;
             case SqlStmt::CreateVirtualTable:
-                obj.kind = SqlLspObject::VirtualTable;
                 obj.module = st.module.text;
                 obj.sql = stmt_sql(st);
                 obj.columns_known = VtabColumns(p, st, &obj.columns);
@@ -318,7 +236,6 @@ std::vector<SqlLspObject> SqlObjectsOf(const SqlParse &p, const SqlLineIndex &li
                 add(std::move(obj));
                 break;
             case SqlStmt::CreateView: {
-                obj.kind = SqlLspObject::View;
                 obj.sql = stmt_sql(st);
                 if (!st.columns.empty()) {
                     for (const SqlName &n : st.columns) {
@@ -333,35 +250,32 @@ std::vector<SqlLspObject> SqlObjectsOf(const SqlParse &p, const SqlLineIndex &li
                 } else if (st.select) {
                     const SqlCore &core = st.select->cores.front();
                     if (core.is_values) obj.columns_known = false;
+                    std::vector<SqlSchemaViewSource> sources;
+                    sources.reserve(core.from.size());
+                    for (const SqlFromItem &fi : core.from) {
+                        const SqlLspObject *source = fi.kind == SqlFromItem::Table ? find(fi.name.text) : nullptr;
+                        const SqlName &qualifier = fi.alias.ok() ? fi.alias : fi.name;
+                        sources.push_back({str_view(qualifier.text.c()), source, source && source->columns_known});
+                    }
                     for (const SqlResultCol &rc : core.cols) {
                         if (rc.star) {
-                            // Expand * over the sources' known columns (tables declared above).
-                            bool ok = true;
-                            for (const SqlFromItem &fi : core.from) {
-                                if (rc.star_table.ok()) {
-                                    const std::string q = SqlLower(rc.star_table.text);
-                                    if (SqlLower(fi.alias.ok() ? fi.alias.text : fi.name.text) != q) continue;
-                                }
-                                const SqlLspObject *src = fi.kind == SqlFromItem::Table ? find(fi.name.text) : nullptr;
-                                if (!src || !src->columns_known) {
-                                    ok = false;
-                                    continue;
-                                }
-                                for (const SqlLspColumn &c : src->columns) {
-                                    SqlLspColumn copy = c;
-                                    copy.decl_tok = -1;
-                                    obj.columns.push_back(copy);
+                            SqlParseArray<SqlSchemaViewObjects> expanded;
+                            const StrView qualifier = rc.star_table.ok() ? str_view(rc.star_table.text.c()) : StrView{};
+                            if (!sql_schema_view_sources(sources.data(), sources.size(), qualifier, &expanded))
+                                obj.columns_known = false;
+                            for (const void *source : expanded) {
+                                for (const SqlLspColumn &c : static_cast<const SqlLspObject *>(source)->columns) {
+                                    obj.columns.push_back(c);
+                                    obj.columns.back().decl_tok = -1;
                                 }
                             }
-                            if (!ok || core.from.empty()) obj.columns_known = false;
                             continue;
                         }
                         SqlLspColumn c;
-                        c.name = ResultName(p, rc);
+                        const SqlSchemaResultName name = ResultNameFields(p, rc);
+                        c.name = mepc::to_std(name.name);
                         c.uri = uri;
-                        const int tok = rc.alias.ok() ? rc.alias.tok
-                                        : (rc.expr && rc.expr->kind == SqlExpr::Column) ? rc.expr->column.tok
-                                                                                         : -1;
+                        const int tok = name.token;
                         if (tok >= 0) {
                             c.decl_tok = origin.empty() ? tok : -1;
                             range_of(tok, &c.range);
@@ -374,13 +288,11 @@ std::vector<SqlLspObject> SqlObjectsOf(const SqlParse &p, const SqlLineIndex &li
                 break;
             }
             case SqlStmt::CreateIndex:
-                obj.kind = SqlLspObject::Index;
                 obj.table = st.on_table.text;
                 obj.sql = stmt_sql(st);
                 add(std::move(obj));
                 break;
             case SqlStmt::CreateTrigger:
-                obj.kind = SqlLspObject::Trigger;
                 obj.table = st.on_table.text;
                 obj.sql = stmt_sql(st);
                 add(std::move(obj));
@@ -394,42 +306,50 @@ std::vector<SqlLspObject> SqlObjectsOf(const SqlParse &p, const SqlLineIndex &li
                     renamed.name = st.new_name.text;
                     renamed.decl_tok = origin.empty() ? st.new_name.tok : -1;
                     range_of(st.new_name.tok, &renamed.range);
-                    if (!find(renamed.name)) out.push_back(std::move(renamed));
-                } else if (st.alter == SqlStmt::AddColumn && st.add_column) {
-                    bool have = false;
-                    for (const SqlLspColumn &c : t->columns) {
-                        if (SqlLower(c.name) == SqlLower(st.add_column->name.text)) have = true;
-                    }
-                    if (!have) {
-                        t->columns.push_back(column(*st.add_column));
-                        t->columns.back().added_at = st.first;
-                    }
+                    if (!find(renamed.name)) append(std::move(renamed));
+                    break;
+                }
+
+                StrView old_name{}, new_name{};
+                if (st.alter == SqlStmt::AddColumn && st.add_column) {
+                    new_name = mepc::sv(st.add_column->name.text.view());
                 } else if (st.alter == SqlStmt::DropColumn && st.column.ok()) {
-                    for (SqlLspColumn &c : t->columns) {
-                        if (SqlLower(c.name) == SqlLower(st.column.text) && c.dropped_at < 0) c.dropped_at = st.first;
-                    }
+                    old_name = mepc::sv(st.column.text.view());
                 } else if (st.alter == SqlStmt::RenameColumn && st.new_name.ok()) {
-                    bool have = false;
-                    for (const SqlLspColumn &c : t->columns) {
-                        if (SqlLower(c.name) == SqlLower(st.new_name.text)) have = true;
-                    }
-                    if (!have) {
-                        SqlLspColumn c;
-                        c.name = st.new_name.text;
-                        c.uri = uri;
-                        c.decl_tok = origin.empty() ? st.new_name.tok : -1;
-                        range_of(st.new_name.tok, &c.range);
-                        c.has_range = true;
-                        c.added_at = st.first;
-                        for (SqlLspColumn &old : t->columns) {
-                            if (SqlLower(old.name) != SqlLower(st.column.text)) continue;
-                            c.type = old.type;
-                            c.primary_key = old.primary_key;
-                            c.not_null = old.not_null;
-                            if (old.dropped_at < 0) old.dropped_at = st.first;
+                    old_name = mepc::sv(st.column.text.view());
+                    new_name = mepc::sv(st.new_name.text.view());
+                } else {
+                    break;
+                }
+
+                std::vector<SqlAlterColumn> columns;
+                columns.reserve(t->columns.size());
+                for (const auto &c : t->columns) columns.push_back({mepc::sv(c.name), c.dropped_at});
+                const SqlAlterColumnsResult action = sql_index_alter_columns(
+                    columns.data(), columns.size(), st.alter, old_name, new_name, st.first);
+                if (st.alter != SqlStmt::AddColumn) {
+                    for (size_t i = 0; i < columns.size(); ++i)
+                        t->columns[i].dropped_at = columns[i].dropped_at;
+                }
+                if (action.append) {
+                    SqlLspColumn next;
+                    if (st.alter == SqlStmt::AddColumn) {
+                        next = column(*st.add_column);
+                    } else {
+                        next.name = st.new_name.text;
+                        next.uri = uri;
+                        next.decl_tok = origin.empty() ? st.new_name.tok : -1;
+                        range_of(st.new_name.tok, &next.range);
+                        next.has_range = true;
+                        if (action.inherited_from >= 0) {
+                            const auto &old = t->columns[static_cast<size_t>(action.inherited_from)];
+                            next.type = old.type;
+                            next.primary_key = old.primary_key;
+                            next.not_null = old.not_null;
                         }
-                        t->columns.push_back(c);
                     }
+                    next.added_at = st.first;
+                    t->columns.push_back(std::move(next));
                 }
                 break;
             }
@@ -458,15 +378,14 @@ struct Source {
     std::vector<Col> cols;
     bool known = true;
     bool rowid = true;
-    std::set<std::string> merged;  // columns a USING / NATURAL join folded into the left side
+    SchemaNames merged;  // columns a USING / NATURAL join folded into the left side
 };
 
 struct Scope {
     Scope *parent = nullptr;
     std::vector<Source> sources;
-    std::vector<std::pair<std::string, int>> ctes;  // name (lower) -> index into ctes_
-    std::vector<std::pair<std::string, int>> aliases;  // result-column aliases -> target
-    std::vector<std::pair<std::string, int>> windows;  // named windows -> target
+    SchemaNames ctes, aliases, windows;
+    SqlParseArray<SqlScopeCteIndices> cte_order;
     bool ddl = false;  // CHECK/DEFAULT/index contexts: unknown qualifiers are not reported
 };
 
@@ -476,8 +395,7 @@ struct CteInfo {
     int tok = -1;
     std::vector<Col> cols;
     bool known = true;
-    int refs = 0;
-    bool recursive_self = false;
+    SqlCteReferences refs{};
     std::string count_problem;  // reported only if the CTE is used: SQLite ignores an unused one
 };
 
@@ -485,29 +403,49 @@ enum class Ctx { Normal, Where, OrderBy };
 
 class Resolver {
 public:
-    Resolver(SqlIndex *idx, const SqlLspContext &ctx) : x_(idx), ctx_(ctx) {}
-
-    void Run() {
-        schema_known_ = ctx_.database_loaded;
-        for (const SqlLspObject &o : x_->local) {
-            if (o.kind == SqlLspObject::Table || o.kind == SqlLspObject::View || o.kind == SqlLspObject::VirtualTable) {
-                schema_known_ = true;
+    Resolver(SqlIndex *idx, const SqlLspContext &ctx) : x_(idx), ctx_(ctx) {
+        sql_schema_lookup_init(&schema_);
+        strmap_init(&keyed_, sizeof(int));
+        const std::vector<SqlLspObject> *lists[] = {&x_->local, &ctx_.database, &ctx_.workspace};
+        for (const auto *list : lists) {
+            for (const SqlLspObject &object : *list) {
+                sql_schema_lookup_add(&schema_, mepc::sv(object.name), &object,
+                                      object.kind == SqlLspObject::VirtualTable);
             }
         }
-        for (size_t i = 0; i < x_->parse.stmts.size(); i++) {
-            const SqlStmt &st = x_->parse.stmts[i];
-            if (st.broken) continue;
-            stmt_first_ = st.first;
-            Statement(st, nullptr);
-        }
+    }
+    ~Resolver() {
+        strmap_free(&keyed_);
+        sql_schema_lookup_free(&schema_);
+    }
+    Resolver(const Resolver &) = delete;
+    Resolver &operator=(const Resolver &) = delete;
+
+    void Run() {
+        schema_known_ = ctx_.database_loaded ||
+            std::any_of(x_->local.begin(), x_->local.end(), [](const SqlLspObject &object) {
+                return sql_schema_kind_supplies_tables(object.kind);
+            });
+        sql_index_analyze_script(
+            &x_->parse, x_->parse.stmts.size(),
+            [](const void *parse, size_t index) {
+                const auto &statement = static_cast<const SqlParse *>(parse)->stmts[index];
+                return SqlStatementVisit{&statement, &statement};
+            },
+            [](void *context, const void *statement, int first) {
+                auto &resolver = *static_cast<Resolver *>(context);
+                resolver.stmt_first_ = first;
+                resolver.Statement(*static_cast<const SqlStmt *>(statement), nullptr);
+            }, this);
     }
 
 private:
     SqlIndex *x_;
     const SqlLspContext &ctx_;
+    mutable SqlSchemaLookup schema_{};
     bool schema_known_ = false;
     std::vector<CteInfo> ctes_;
-    std::map<std::string, int> keyed_;  // target key -> index
+    StrMap keyed_{};  // target key -> index
     int scope_counter_ = 0;
     int stmt_first_ = -1;  // the top-level statement being resolved
 
@@ -535,63 +473,26 @@ private:
     }
 
     int Target(const std::string &key, SqlIdxTarget proto) {
-        const auto it = keyed_.find(key);
-        if (it != keyed_.end()) return it->second;
-        proto.key = key;
-        x_->targets.push_back(std::move(proto));
-        const int id = static_cast<int>(x_->targets.size()) - 1;
-        keyed_[key] = id;
+        const int next = static_cast<int>(x_->targets.size());
+        const int id = sql_index_intern_target(&keyed_, mepc::sv(key), next);
+        if (id == next) {
+            proto.key = key;
+            x_->targets.push_back(std::move(proto));
+        }
         return id;
     }
 
     void Occ(int tok, int target, bool def = false, bool write = false) {
-        if (tok < 0 || target < 0) return;
-        for (const SqlIdxOcc &o : x_->occs) {
-            if (o.tok == tok) return;  // resolved twice (a view's column list, ...): keep the first
-        }
-        SqlIdxOcc o;
-        o.tok = tok;
-        o.target = target;
-        o.is_def = def;
-        o.is_write = write;
-        x_->occs.push_back(o);
+        sql_index_add_occurrence(&x_->occs, tok, target, def, write);
     }
 
     // --- schema lookup ----------------------------------------------------
 
     const SqlLspObject *FindObject(const std::string &name) const {
-        const std::string l = SqlLower(name);
-        for (const SqlLspObject &o : x_->local) {
-            if (SqlLower(o.name) == l) return &o;
-        }
-        for (const SqlLspObject &o : ctx_.database) {
-            if (SqlLower(o.name) == l) return &o;
-        }
-        for (const SqlLspObject &o : ctx_.workspace) {
-            if (SqlLower(o.name) == l) return &o;
-        }
-        return nullptr;
+        return static_cast<const SqlLspObject *>(sql_schema_lookup_find(&schema_, mepc::sv(name)));
     }
 
-    /** @brief Whether a name is one of the shadow tables a virtual table keeps its data in (`docs_content`). */
-    bool IsShadowTable(const std::string &l) const {
-        static const char *const kSuffixes[] = {"content", "segments", "segdir", "docsize", "stat", "data",
-                                                "idx",     "config",   "node",   "parent",  "rowid"};
-        const std::vector<SqlLspObject> *lists[] = {&x_->local, &ctx_.database, &ctx_.workspace};
-        for (const auto *list : lists) {
-            for (const SqlLspObject &o : *list) {
-                if (o.kind != SqlLspObject::VirtualTable) continue;
-                const std::string base = SqlLower(o.name) + "_";
-                if (l.size() <= base.size() || l.compare(0, base.size(), base) != 0) continue;
-                const std::string suffix = l.substr(base.size());
-                for (const char *s : kSuffixes) {
-                    if (suffix == s) return true;
-                }
-            }
-        }
-        return false;
-    }
-
+    /** @brief Whether a name is one of the shadow tables a virtual table keeps its data in. */
     int ObjectTarget(const SqlLspObject *o) {
         SqlIdxTarget t;
         t.kind = SqlIdxTarget::Object;
@@ -619,10 +520,7 @@ private:
 
     /** @brief Whether a column of the document's own table exists at the statement being resolved. */
     bool ColumnVisible(const SqlLspObject *o, const SqlLspColumn &c) const {
-        if (!o->origin.empty() || stmt_first_ < 0) return true;
-        if (c.added_at >= 0 && stmt_first_ <= c.added_at) return false;
-        if (c.dropped_at >= 0 && stmt_first_ > c.dropped_at) return false;
-        return true;
+        return sql_schema_column_visible(o->origin.empty(), stmt_first_, c.added_at, c.dropped_at);
     }
 
     Source ObjectSource(const SqlLspObject *o, const SqlName &alias, int name_tok) {
@@ -670,9 +568,8 @@ private:
 
     int FindCte(Scope *sc, const std::string &lname) {
         for (Scope *s = sc; s; s = s->parent) {
-            for (const auto &c : s->ctes) {
-                if (c.first == lname) return c.second;
-            }
+            const size_t index = sql_schema_names_find(&s->ctes.names, mepc::sv(lname));
+            if (index != SV_NPOS) return static_cast<int>(index);
         }
         return -1;
     }
@@ -685,7 +582,7 @@ private:
             const int ci = FindCte(sc, l);
             if (ci >= 0) {
                 CteInfo &cte = ctes_[static_cast<size_t>(ci)];
-                cte.refs++;
+                sql_index_cte_reference_add(&cte.refs);
                 Occ(name.tok, cte.target);
                 out->table = cte.name;
                 out->display = alias.ok() ? alias.text : cte.name;
@@ -712,8 +609,7 @@ private:
         if (alias.ok()) {
             out->qual_target = AliasTarget(alias, name.text, *out);
         }
-        if (report && !other_db && schema_known_ && !SqlIsSystemTable(l) && l.rfind("pragma_", 0) != 0 &&
-            !IsShadowTable(l)) {
+        if (sql_schema_reports_unknown(&schema_, mepc::sv(l), report, other_db, schema_known_)) {
             Diag(name.tok, name.tok, SchemaSeverity(), "unknown-table", "no such table: " + name.text);
         }
         if (SqlIsSystemTable(l) && (l == "sqlite_schema" || l == "sqlite_master" || l == "sqlite_temp_schema" ||
@@ -738,29 +634,35 @@ private:
         return true;
     }
 
-    static bool IsRowid(const std::string &l) { return l == "rowid" || l == "oid" || l == "_rowid_"; }
+    static SqlResolveMatch ResolveScope(const Scope &scope, StrView qualifier, const std::string &name) {
+        return sql_index_resolve_scope(
+            &scope, scope.sources.size(), qualifier, mepc::sv(name),
+            [](const void *context, size_t source) {
+                const auto &src = static_cast<const Scope *>(context)->sources[source];
+                return SqlResolveSource{mepc::sv(src.name), src.qual_target, src.cols.size(), src.known, src.rowid,
+                                        &src.merged.names.indices};
+            },
+            [](const void *context, size_t source, size_t column) {
+                const auto &col = static_cast<const Scope *>(context)->sources[source].cols[column];
+                return SqlResolveColumn{mepc::sv(col.lname), col.target};
+            });
+    }
 
     void ColumnRef(const SqlExpr &e, Scope *sc, Ctx ctx) {
         const std::string cname = SqlLower(e.column.text);
         if (e.table.ok()) {
             const std::string q = SqlLower(e.table.text);
             for (Scope *s = sc; s; s = s->parent) {
-                for (Source &src : s->sources) {
-                    if (src.name != q) continue;
-                    Occ(e.table.tok, src.qual_target);
-                    for (const Col &c : src.cols) {
-                        if (c.lname == cname) {
-                            Occ(e.column.tok, c.target);
-                            return;
-                        }
-                    }
-                    if (IsRowid(cname) && src.rowid) return;
-                    if (src.known) {
-                        Diag(e.table.tok, e.column.tok, SchemaSeverity(), "unknown-column",
-                             "no such column: " + e.table.text + "." + e.column.text);
-                    }
-                    return;
+                const SqlResolveMatch match = ResolveScope(*s, mepc::sv(q), cname);
+                if (!match.matched_source) continue;
+                Occ(e.table.tok, match.qualifier_target);
+                if (match.hits) {
+                    Occ(e.column.tok, match.target);
+                } else if (!match.rowid && match.known_source) {
+                    Diag(e.table.tok, e.column.tok, SchemaSeverity(), "unknown-column",
+                         "no such column: " + e.table.text + "." + e.column.text);
                 }
+                return;
             }
             // A qualifier no FROM source has. (Inside CREATE TABLE/INDEX checks the table's own name is fine.)
             bool any_source = false;
@@ -771,48 +673,27 @@ private:
             }
             return;
         }
-        if (ctx == Ctx::OrderBy) {
-            for (const auto &a : sc->aliases) {
-                if (a.first == cname) {
-                    Occ(e.column.tok, a.second);
-                    return;
-                }
-            }
+        const size_t alias = sql_schema_names_find(&sc->aliases.names, mepc::sv(cname));
+        if (ctx == Ctx::OrderBy && alias != SV_NPOS) {
+            Occ(e.column.tok, static_cast<int>(alias));
+            return;
         }
         for (Scope *s = sc; s; s = s->parent) {
-            const Col *hit = nullptr;
-            const Source *hit_src = nullptr;
-            int hits = 0;
-            bool rowid_hit = false;
-            for (const Source &src : s->sources) {
-                for (const Col &c : src.cols) {
-                    if (c.lname != cname) continue;
-                    if (src.merged.count(cname)) continue;
-                    if (hit && hit->target == c.target && c.target >= 0) continue;
-                    hit = &c;
-                    hit_src = &src;
-                    hits++;
-                    break;
-                }
-                if (IsRowid(cname) && src.rowid) rowid_hit = true;
-            }
-            if (hits > 1) {
+            const SqlResolveMatch match = ResolveScope(*s, {}, cname);
+            if (match.hits > 1) {
                 Diag(e.column.tok, e.column.tok, SqlLspSeverity::Error, "ambiguous-column",
                      "ambiguous column name: " + e.column.text);
                 return;
             }
-            if (hit) {
-                (void)hit_src;
-                Occ(e.column.tok, hit->target);
+            if (match.hits) {
+                Occ(e.column.tok, match.target);
                 return;
             }
-            if (rowid_hit) return;
+            if (match.rowid) return;
         }
-        for (const auto &a : sc->aliases) {
-            if (a.first == cname) {
-                Occ(e.column.tok, a.second);
-                return;
-            }
+        if (alias != SV_NPOS) {
+            Occ(e.column.tok, static_cast<int>(alias));
+            return;
         }
         if (cname == "true" || cname == "false") return;  // SQLite's TRUE/FALSE are identifiers that fall back
         bool any_source = false;
@@ -834,18 +715,6 @@ private:
         return e.kind == SqlExpr::Literal && p.tokens[static_cast<size_t>(e.op)].type == SqlTok::Null;
     }
 
-    bool IsAggregateCall(const SqlExpr &e) const {
-        if (e.kind != SqlExpr::Func || e.over || e.over_name.ok()) return false;
-        const SqlLspFunction *f = SqlLspFindFunction(e.func.text);
-        if (!f) return false;
-        const std::string n = SqlLower(e.func.text);
-        if (n == "min" || n == "max") return e.args.size() == 1;
-        const std::string kind = f->kind;
-        if (kind == "aggregate" || kind == "window") return true;
-        return n == "json_group_array" || n == "json_group_object" || n == "jsonb_group_array" ||
-               n == "jsonb_group_object";
-    }
-
     /** @brief Reports an aggregate in a WHERE clause (not looking inside subqueries, which have their own). */
     void NoAggregates(const SqlExpr *e, const char *clause, const Scope *sc = nullptr) {
         if (!e) return;
@@ -853,15 +722,23 @@ private:
         for (const Scope *s = sc ? sc->parent : nullptr; s; s = s->parent) {
             if (!s->sources.empty()) return;
         }
-        if (e->kind == SqlExpr::Func && IsAggregateCall(*e)) {
-            const SqlLspFunction *f = SqlLspFindFunction(e->func.text);
-            const bool window_only = f && std::string(f->kind) == "window";
-            Diag(e->func.tok, e->func.tok, SqlLspSeverity::Error, "misused-aggregate",
-                 std::string(window_only ? "misuse of window function " : "misuse of aggregate: ") + e->func.text +
-                     "()" + (window_only ? "" : std::string(" (aggregates are not allowed in ") + clause + ")"));
-            return;
-        }
-        for (const SqlExprP &a : e->args) NoAggregates(a.get(), clause, sc);
+        const SqlAggregateWalk walk{
+            [](const void *expr) {
+                const auto &node = *static_cast<const SqlExpr *>(expr);
+                return SqlAggregateNode{
+                    node.kind == SqlExpr::Func ? str_view(node.func.text.c()) : StrView{},
+                    node.args.size(), node.func.tok, node.over || node.over_name.ok(),
+                };
+            },
+            [](const void *expr, size_t index) -> const void * {
+                return static_cast<const SqlExpr *>(expr)->args[index].get();
+            },
+            [](void *context, int token, StrView message) {
+                static_cast<Resolver *>(context)->Diag(token, token, SqlLspSeverity::Error, "misused-aggregate",
+                                                       mepc::to_std(message));
+            },
+        };
+        sql_index_check_aggregates(e, sv_from_cstr(clause), &walk, this);
     }
 
     void Expr(const SqlExpr *e, Scope *sc, Ctx ctx = Ctx::Normal) {
@@ -871,20 +748,20 @@ private:
                 ColumnRef(*e, sc, ctx);
                 return;
             case SqlExpr::Func: {
-                SqlIdxCall call;
-                call.tok = e->func.tok;
-                call.name = e->func.text;
-                call.argc = e->star ? 0 : static_cast<int>(e->args.size());
-                x_->calls.push_back(call);
-                const SqlLspFunction *f = SqlLspFindFunction(e->func.text);
-                if (!f) {
-                    Diag(e->func.tok, e->func.tok, SqlLspSeverity::Warning, "unknown-function",
-                         "no such function: " + e->func.text);
-                } else if (!SqlLspArityOk(*f, call.argc)) {  // f(*) is f() to SQLite
-                    Diag(e->func.tok, e->last, SqlLspSeverity::Error, "wrong-arity",
-                         "wrong number of arguments to function " + e->func.text + "()");
+                const int argc = e->star ? 0 : static_cast<int>(e->args.size());
+                sql_index_add_call(&x_->calls, e->func.tok, str_view(e->func.text.c()), argc);
+                mepc::OwnedStr message;
+                switch (sql_index_check_function(message.get(), str_view(e->func.text.c()), argc)) {
+                case SQL_FUNCTION_UNKNOWN:
+                    Diag(e->func.tok, e->func.tok, SqlLspSeverity::Warning, "unknown-function", message.str());
+                    break;
+                case SQL_FUNCTION_ARITY:
+                    Diag(e->func.tok, e->last, SqlLspSeverity::Error, "wrong-arity", message.str());
+                    break;
+                case SQL_FUNCTION_OK:
+                    break;
                 }
-                for (const SqlExprP &a : e->args) Expr(a.get(), sc);
+                for (const auto &a : e->args) Expr(a.get(), sc);
                 for (const SqlOrderTerm &o : e->order) Expr(o.expr.get(), sc);
                 if (e->filter) Expr(e->filter.get(), sc);
                 if (e->over) Window(*e->over, sc);
@@ -893,12 +770,10 @@ private:
             }
             case SqlExpr::Binary: {
                 const SqlTok op = P().tokens[static_cast<size_t>(e->op)].type;
-                if ((op == SqlTok::Eq || op == SqlTok::Ne) &&
-                    (IsNullLiteral(P(), *e->args[0]) || IsNullLiteral(P(), *e->args[1]))) {
-                    Diag(e->first, e->last, SqlLspSeverity::Warning, "compare-null",
-                         std::string("comparison with NULL is always NULL: use ") +
-                             (op == SqlTok::Eq ? "IS NULL" : "IS NOT NULL"));
-                }
+                const bool has_null = (op == SqlTok::Eq || op == SqlTok::Ne) &&
+                    (IsNullLiteral(P(), *e->args[0]) || IsNullLiteral(P(), *e->args[1]));
+                if (const char *message = sql_index_null_comparison(static_cast<SqlTokenKind>(op), has_null))
+                    Diag(e->first, e->last, SqlLspSeverity::Warning, "compare-null", message);
                 break;
             }
             case SqlExpr::In:
@@ -912,18 +787,16 @@ private:
             default:
                 break;
         }
-        for (const SqlExprP &a : e->args) Expr(a.get(), sc, ctx == Ctx::OrderBy ? Ctx::Normal : ctx);
+        for (const auto &a : e->args) Expr(a.get(), sc, ctx == Ctx::OrderBy ? Ctx::Normal : ctx);
         if (e->select) Select(*e->select, sc, nullptr, nullptr);
     }
 
     void WindowRef(const SqlName &n, Scope *sc) {
-        const std::string l = SqlLower(n.text);
         for (Scope *s = sc; s; s = s->parent) {
-            for (const auto &w : s->windows) {
-                if (w.first == l) {
-                    Occ(n.tok, w.second);
-                    return;
-                }
+            const size_t target = sql_schema_names_find(&s->windows.names, str_view(n.text.c()));
+            if (target != SV_NPOS) {
+                Occ(n.tok, static_cast<int>(target));
+                return;
             }
         }
         // SQLite: "no such window: w"
@@ -932,18 +805,17 @@ private:
 
     void Window(const SqlWindowSpec &w, Scope *sc) {
         if (w.base.ok()) WindowRef(w.base, sc);
-        for (const SqlExprP &e : w.partition) Expr(e.get(), sc);
+        for (const auto &e : w.partition) Expr(e.get(), sc);
         for (const SqlOrderTerm &o : w.order) Expr(o.expr.get(), sc);
-        for (const SqlExprP &e : w.frame) Expr(e.get(), sc);
+        for (const auto &e : w.frame) Expr(e.get(), sc);
     }
 
     // --- SELECT ------------------------------------------------------------
 
     void With(const SqlWith &with, Scope *sc) {
-        std::set<std::string> seen;
         for (const SqlCte &cte : with.ctes) {
-            const std::string l = SqlLower(cte.name.text);
-            if (!seen.insert(l).second) {
+            const size_t ci = ctes_.size();
+            if (!sql_index_declare_cte(&sc->ctes.names, &sc->cte_order, str_view(cte.name.text.c()), ci)) {
                 Diag(cte.name.tok, cte.name.tok, SqlLspSeverity::Error, "duplicate-cte",
                      "duplicate WITH table name: " + cte.name.text);
             }
@@ -974,16 +846,14 @@ private:
             // A recursive CTE sees itself: with its declared columns, else (until resolved) unknown ones.
             info.known = !cte.columns.empty();
             ctes_.push_back(info);
-            const int ci = static_cast<int>(ctes_.size()) - 1;
-            sc->ctes.emplace_back(l, ci);
-            const int refs_before = ctes_[static_cast<size_t>(ci)].refs;
+            const size_t refs_before = sql_index_cte_reference_snapshot(&ctes_[ci].refs);
             std::vector<Col> result;
             bool known = true;
             std::vector<int> result_toks;
             Select(*cte.select, sc, &result, &known, &result_toks);
-            CteInfo &now = ctes_[static_cast<size_t>(ci)];
-            now.recursive_self = now.refs > refs_before;
-            now.refs = refs_before;  // a recursive CTE's reference to itself is not a use
+            CteInfo &now = ctes_[ci];
+            // A recursive reference does not count as use of the declaration.
+            sql_index_cte_reference_restore(&now.refs, refs_before);
             if (cte.columns.empty()) {
                 now.cols.clear();
                 for (size_t i = 0; i < result.size(); i++) {
@@ -1001,8 +871,9 @@ private:
                 }
                 now.known = known;
             } else if (known && result.size() != cte.columns.size()) {
-                now.count_problem = "table " + cte.name.text + " has " + std::to_string(result.size()) + " values for " +
-                                    std::to_string(cte.columns.size()) + " columns";
+                mepc::OwnedStr message;
+                sql_index_cte_width_message(message.get(), str_view(cte.name.text.c()), result.size(), cte.columns.size());
+                now.count_problem = message.str();
             }
             std::vector<std::string> names;
             for (const Col &c : now.cols) names.push_back(c.name);
@@ -1011,9 +882,9 @@ private:
     }
 
     void FinishWith(Scope *sc) {
-        for (const auto &c : sc->ctes) {
-            const CteInfo &info = ctes_[static_cast<size_t>(c.second)];
-            if (info.refs == 0) {
+        for (size_t index : sc->cte_order) {
+            const CteInfo &info = ctes_[index];
+            if (sql_index_cte_unused(&info.refs)) {
                 Diag(info.tok, info.tok, SqlLspSeverity::Warning, "unused-cte",
                      "CTE " + info.name + " is never used");
             } else if (!info.count_problem.empty()) {
@@ -1022,7 +893,7 @@ private:
         }
     }
 
-    void FromItems(const std::vector<SqlFromItem> &items, Scope *core_scope, Scope *outer) {
+    void FromItems(const SqlAstList<SqlFromItem> &items, Scope *core_scope, Scope *outer) {
         for (const SqlFromItem &fi : items) {
             Source src;
             switch (fi.kind) {
@@ -1049,7 +920,7 @@ private:
                         if (o) src = ObjectSource(o, fi.alias, fi.name.tok);
                     }
                     if (fi.alias.ok() && src.qual_target < 0) src.qual_target = AliasTarget(fi.alias, fi.name.text, src);
-                    for (const SqlExprP &a : fi.args) Expr(a.get(), outer ? outer : core_scope);
+                    for (const auto &a : fi.args) Expr(a.get(), outer ? outer : core_scope);
                     break;
                 }
                 case SqlFromItem::Subquery: {
@@ -1069,40 +940,27 @@ private:
                     continue;
             }
             // USING / NATURAL: the right side's copies of the shared columns stop being separately visible.
-            if (!core_scope->sources.empty()) {
-                std::vector<std::string> shared;
-                for (const SqlName &u : fi.using_cols) shared.push_back(SqlLower(u.text));
-                if (fi.natural) {
-                    for (const Col &c : src.cols) {
-                        for (const Source &left : core_scope->sources) {
-                            for (const Col &lc : left.cols) {
-                                if (lc.lname == c.lname) shared.push_back(c.lname);
-                            }
-                        }
-                    }
+            if (!core_scope->sources.empty() && (fi.natural || !fi.using_cols.empty())) {
+                SchemaNames left;
+                bool left_known = true;
+                for (const Source &source : core_scope->sources) {
+                    left_known = left_known && source.known;
+                    for (const Col &column : source.cols)
+                        sql_schema_names_add(&left.names, mepc::sv(column.lname), 0);
                 }
-                for (const std::string &s : shared) src.merged.insert(s);
-                for (size_t ui = 0; ui < fi.using_cols.size(); ui++) {
-                    const SqlName &u = fi.using_cols[ui];
-                    const std::string l = SqlLower(u.text);
-                    bool right = false;
-                    for (const Col &c : src.cols) {
-                        if (c.lname == l) {
-                            right = true;
-                            Occ(u.tok, c.target);
-                        }
-                    }
-                    bool left = false;
-                    for (const Source &ls : core_scope->sources) {
-                        for (const Col &c : ls.cols) {
-                            if (c.lname == l) left = true;
-                        }
-                    }
-                    bool left_known = true;
-                    for (const Source &ls : core_scope->sources) left_known = left_known && ls.known;
-                    if ((!right && src.known) || (!left && left_known)) {
-                        Diag(u.tok, u.tok, SchemaSeverity(), "unknown-column",
-                             "cannot join using column " + u.text + " - column not present in both tables");
+                std::vector<SqlResolveColumn> right;
+                right.reserve(src.cols.size());
+                for (const Col &column : src.cols) right.push_back({mepc::sv(column.lname), column.target});
+                if (fi.natural) sql_index_join_natural(right.data(), right.size(), &left.names, &src.merged.names);
+                SqlParseArray<SqlJoinTargets> targets;
+                for (const SqlName &name : fi.using_cols) {
+                    const bool missing = sql_index_join_using(
+                        right.data(), right.size(), &left.names, &src.merged.names, str_view(name.text.c()),
+                        left_known, src.known, &targets);
+                    for (int target : targets) Occ(name.tok, target);
+                    if (missing) {
+                        Diag(name.tok, name.tok, SchemaSeverity(), "unknown-column",
+                             "cannot join using column " + name.text + " - column not present in both tables");
                     }
                 }
             }
@@ -1134,23 +992,21 @@ private:
             With(*sel.with, &with_scope);
             base = &with_scope;
         }
-        size_t first_count = 0;
+        SqlResultWidth first{};
         std::vector<Col> first_cols;
-        bool first_known = true;
         for (size_t ci = 0; ci < sel.cores.size(); ci++) {
             const SqlCore &core = sel.cores[ci];
             std::vector<Col> cols;
             bool k = true;
             std::vector<int> toks;
             Core(core, base, &cols, &k, &toks, sel.cores.size() > 1, ci == 0 ? nullptr : &first_cols);
-            if (ci == 0) first_cols = cols;
+            const bool mismatch = sql_index_width_mismatch(&first, cols.size(), k);
             if (ci == 0) {
-                first_count = cols.size();
-                first_known = k;
+                first_cols = cols;
                 if (out) *out = cols;
                 if (known) *known = k;
                 if (out_toks) *out_toks = toks;
-            } else if (k && first_known && cols.size() != first_count && core.compound_op >= 0) {
+            } else if (mismatch && core.compound_op >= 0) {
                 Diag(core.compound_op, core.compound_op, SqlLspSeverity::Error, "compound-column-count",
                      "SELECTs to the left and right of " + P().Upper(core.compound_op) +
                          " do not have the same number of result columns");
@@ -1165,17 +1021,15 @@ private:
         sc.parent = outer;
         scope_counter_++;
         if (core.is_values) {
-            size_t width = 0;
-            for (size_t r = 0; r < core.rows.size(); r++) {
-                for (const SqlExprP &e : core.rows[r]) Expr(e.get(), &sc);
-                if (r == 0) {
-                    width = core.rows[r].size();
-                } else if (core.rows[r].size() != width) {
-                    Diag(core.rows[r].front()->first, core.rows[r].back()->last, SqlLspSeverity::Error,
+            SqlResultWidth first{};
+            for (const auto &row : core.rows) {
+                for (const auto &e : row) Expr(e.get(), &sc);
+                if (sql_index_width_mismatch(&first, row.size(), true)) {
+                    Diag(row.front()->first, row.back()->last, SqlLspSeverity::Error,
                          "values-count", "all VALUES must have the same number of terms");
                 }
             }
-            for (size_t i = 0; i < width; i++) {
+            for (size_t i = 0; i < first.count; i++) {
                 Col c;
                 c.name = "column" + std::to_string(i + 1);
                 c.lname = c.name;
@@ -1195,7 +1049,7 @@ private:
             t.decl_tok = w.name.tok;
             const int id = Target("win:" + std::to_string(w.name.tok), t);
             Occ(w.name.tok, id, true);
-            sc.windows.emplace_back(SqlLower(w.name.text), id);
+            sql_schema_names_add(&sc.windows.names, str_view(w.name.text.c()), static_cast<size_t>(id));
         }
         for (const SqlWindowDef &w : core.windows) Window(w.spec, &sc);
         *known = true;
@@ -1211,7 +1065,7 @@ private:
                     if (!src.known) *known = false;
                     for (const Col &c : src.cols) {
                         if (!c.star) continue;
-                        if (!rc.star_table.ok() && src.merged.count(c.lname)) continue;
+                        if (!rc.star_table.ok() && strmap_has(&src.merged.names.indices, mepc::sv(c.lname))) continue;
                         out->push_back(c);
                         toks->push_back(-1);
                     }
@@ -1246,7 +1100,7 @@ private:
                 t.decl_tok = rc.alias.tok;
                 const int id = Target("ralias:" + std::to_string(rc.alias.tok), t);
                 Occ(rc.alias.tok, id, true);
-                sc.aliases.emplace_back(SqlLower(rc.alias.text), id);
+                sql_schema_names_add(&sc.aliases.names, str_view(rc.alias.text.c()), static_cast<size_t>(id));
                 c.target = id;
             }
             out->push_back(c);
@@ -1254,7 +1108,7 @@ private:
         }
         Expr(core.where.get(), &sc, Ctx::Where);
         NoAggregates(core.where.get(), "WHERE", &sc);
-        for (const SqlExprP &g : core.group) Expr(g.get(), &sc, Ctx::OrderBy);
+        for (const auto &g : core.group) Expr(g.get(), &sc, Ctx::OrderBy);
         Expr(core.having.get(), &sc, Ctx::OrderBy);
         for (const SqlOrderTerm &o : core.order) {
             // A compound's ORDER BY names result columns (positions, or the first SELECT's names).
@@ -1279,29 +1133,23 @@ private:
         Source r = s;
         r.name = name;
         r.display = name;
-        r.merged.clear();
+        strmap_clear(&r.merged.names.indices);
         return r;
     }
 
-    void Returning(const std::vector<SqlResultCol> &cols, Scope *sc) {
+    void Returning(const SqlAstList<SqlResultCol> &cols, Scope *sc) {
         for (const SqlResultCol &rc : cols) {
             if (rc.expr) Expr(rc.expr.get(), sc);
         }
     }
 
     /** @brief The columns an INSERT without a column list fills at statement `at`, or -1 when not knowable. */
-    int CountInsertable(const Source &s, const SqlLspObject *o, int at) {
-        if (!o) return static_cast<int>(s.cols.size());
-        if (o->redeclared || o->kind != SqlLspObject::Table) return -1;
-        int n = 0;
-        // Generated columns cannot be inserted into: SQLite leaves them out of the count; a column a later
-        // ALTER TABLE adds is not there yet.
-        (void)at;
-        for (const SqlLspColumn &c : o->columns) {
-            if (c.hidden || c.generated || !ColumnVisible(o, c)) continue;
-            n++;
-        }
-        return n;
+    int CountInsertable(const Source &source, const SqlLspObject *object) const {
+        return sql_index_insertable(object, object && object->origin.empty(), stmt_first_,
+            object ? object->columns.size() : source.cols.size(), object,
+            [](const void *context, size_t i) -> const SqlSchemaColumnFields * {
+                return &static_cast<const SqlLspObject *>(context)->columns[i];
+            });
     }
 
     void Statement(const SqlStmt &st, Scope *outer) {
@@ -1323,38 +1171,21 @@ private:
                 Source target;
                 const bool found = TableSource(&sc, st.db, st.name, st.alias, &target);
                 const SqlLspObject *obj = found ? FindObject(st.name.text) : nullptr;
-                for (const SqlName &c : st.columns) {
-                    bool hit = false;
-                    for (const Col &col : target.cols) {
-                        if (col.lname == SqlLower(c.text)) {
-                            Occ(c.tok, col.target, false, true);
-                            hit = true;
-                        }
-                    }
-                    if (!hit && !IsRowid(SqlLower(c.text)) && target.known && found) {
-                        Diag(c.tok, c.tok, SchemaSeverity(), "unknown-column",
-                             "table " + st.name.text + " has no column named " + c.text);
-                    }
-                }
+                WriteTargets(st.columns, target, target.known && found, &st.name.text);
                 if (st.select) {
                     std::vector<Col> cols;
                     bool known = true;
                     Select(*st.select, with_scope == &sc ? outer : with_scope, &cols, &known);
                     const SqlCore &first = st.select->cores.front();
-                    const int want = st.columns.empty() ? (target.known && found ? CountInsertable(target, obj, st.first) : -1)
+                    const int want = st.columns.empty() ? (target.known && found ? CountInsertable(target, obj) : -1)
                                                         : static_cast<int>(st.columns.size());
-                    if (want >= 0 && known && static_cast<int>(cols.size()) != want && st.select->cores.size() == 1) {
+                    mepc::OwnedStr message;
+                    if (sql_index_insert_count(message.get(), str_view(st.name.text.c()), want, cols.size(), known,
+                                               st.select->cores.size(), !st.columns.empty())) {
                         const int at = first.is_values && !first.rows.empty() ? first.rows.front().front()->first
                                                                               : first.first;
                         const int to = first.is_values && !first.rows.empty() ? first.rows.front().back()->last : at;
-                        if (st.columns.empty()) {
-                            Diag(at, to, SqlLspSeverity::Error, "insert-count",
-                                 "table " + st.name.text + " has " + std::to_string(want) + " columns but " +
-                                     std::to_string(cols.size()) + " values were supplied");
-                        } else {
-                            Diag(at, to, SqlLspSeverity::Error, "insert-count",
-                                 std::to_string(cols.size()) + " values for " + std::to_string(want) + " columns");
-                        }
+                        Diag(at, to, SqlLspSeverity::Error, "insert-count", message.str());
                     }
                 }
                 sc.sources.push_back(target);
@@ -1405,11 +1236,11 @@ private:
                 const SqlLspObject *o = FindObject(st.name.text);
                 if (o && o->origin.empty()) {
                     Occ(st.name.tok, ObjectTarget(o), true);
-                    std::set<std::string> seen;
+                    SchemaNames seen;
                     Source self = ObjectSource(o, SqlName(), -1);
                     for (const SqlColumnDef &cd : st.coldefs) {
                         const std::string l = SqlLower(cd.name.text);
-                        if (!seen.insert(l).second) {
+                        if (!sql_schema_names_add(&seen.names, mepc::sv(l), 0)) {
                             Diag(cd.name.tok, cd.name.tok, SqlLspSeverity::Error, "duplicate-column",
                                  "duplicate column name: " + cd.name.text);
                         }
@@ -1424,7 +1255,7 @@ private:
                     ts.ddl = true;
                     ts.sources.push_back(self);
                     for (const SqlColumnDef &cd : st.coldefs) {
-                        for (const SqlExprP &e : cd.exprs) Expr(e.get(), &ts);
+                        for (const auto &e : cd.exprs) Expr(e.get(), &ts);
                         References(cd.ref_table, cd.ref_cols);
                     }
                     for (const SqlTableConstraint &tc : st.constraints) {
@@ -1452,11 +1283,9 @@ private:
                 std::vector<Col> cols;
                 bool known = true;
                 if (st.select) Select(*st.select, outer, &cols, &known);
-                if (!st.columns.empty() && known && cols.size() != st.columns.size()) {
-                    Diag(st.name.tok, st.name.tok, SqlLspSeverity::Error, "view-column-count",
-                         "expected " + std::to_string(st.columns.size()) + " columns for '" + st.name.text +
-                             "' but got " + std::to_string(cols.size()));
-                }
+                mepc::OwnedStr message;
+                if (sql_index_view_width(message.get(), str_view(st.name.text.c()), st.columns.size(), cols.size(), known))
+                    Diag(st.name.tok, st.name.tok, SqlLspSeverity::Error, "view-column-count", message.str());
                 break;
             }
             case SqlStmt::CreateVirtualTable: {
@@ -1486,16 +1315,14 @@ private:
                 if (o && o->origin.empty()) Occ(st.name.tok, ObjectTarget(o), true);
                 Source target;
                 TableSource(&sc, st.on_db, st.on_table, SqlName(), &target);
-                for (const SqlName &c : st.columns) {
-                    bool hit = false;
-                    for (const Col &col : target.cols) {
-                        if (col.lname == SqlLower(c.text)) {
-                            Occ(c.tok, col.target);
-                            hit = true;
-                        }
-                    }
-                    if (!hit && target.known && !target.cols.empty()) {
-                        Diag(c.tok, c.tok, SchemaSeverity(), "unknown-column", "no such column: " + c.text);
+                if (!st.columns.empty()) {
+                    const auto columns = ResolveColumns(target);
+                    SqlParseArray<SqlJoinTargets> matches;
+                    for (const SqlName &c : st.columns) {
+                        sql_index_matching_columns(columns.data(), columns.size(), str_view(c.text.c()), &matches);
+                        for (int id : matches) Occ(c.tok, id);
+                        if (matches.empty() && target.known && !columns.empty())
+                            Diag(c.tok, c.tok, SchemaSeverity(), "unknown-column", "no such column: " + c.text);
                     }
                 }
                 Scope ts;
@@ -1522,8 +1349,7 @@ private:
                 if (o) {
                     Occ(st.name.tok, ObjectTarget(o));
                 } else if (!st.if_exists && ctx_.database_loaded && !st.db.ok()) {
-                    const char *what = st.kind == SqlStmt::DropTable ? "table" : st.kind == SqlStmt::DropView ? "view"
-                                       : st.kind == SqlStmt::DropIndex ? "index" : "trigger";
+                    const char *what = sql_index_drop_object_label(st.kind);
                     Diag(st.name.tok, st.name.tok, SqlLspSeverity::Error, "unknown-table",
                          std::string("no such ") + what + ": " + st.name.text);
                 }
@@ -1532,19 +1358,14 @@ private:
             case SqlStmt::AlterTable: {
                 Source target;
                 TableSource(&sc, st.db, st.name, SqlName(), &target);
-                if ((st.alter == SqlStmt::RenameColumn || st.alter == SqlStmt::DropColumn ||
-                     st.alter == SqlStmt::OtherAlter) && st.column.ok()) {
-                    bool hit = false;
-                    for (const Col &col : target.cols) {
-                        if (col.lname == SqlLower(st.column.text)) {
-                            Occ(st.column.tok, col.target);
-                            hit = true;
-                        }
-                    }
-                    if (!hit && target.known && !target.cols.empty()) {
+                if (st.column.ok() && sql_index_alter_references_column(st.alter)) {
+                    const auto columns = ResolveColumns(target);
+                    SqlParseArray<SqlJoinTargets> matches;
+                    sql_index_matching_columns(columns.data(), columns.size(), str_view(st.column.text.c()), &matches);
+                    for (int id : matches) Occ(st.column.tok, id);
+                    if (matches.empty() && target.known && !columns.empty())
                         Diag(st.column.tok, st.column.tok, SchemaSeverity(), "unknown-column",
                              "no such column: \"" + st.column.text + "\"");
-                    }
                 }
                 if (st.alter == SqlStmt::AddColumn && st.add_column) {
                     const SqlLspObject *o = FindObject(st.name.text);
@@ -1563,9 +1384,8 @@ private:
                     Diag(st.name.tok, st.name.tok, SqlLspSeverity::Warning, "unknown-pragma",
                          "unknown pragma: " + st.name.text + " (SQLite ignores it)");
                 }
-                const std::string l = SqlLower(st.name.text);
                 if (st.value_first >= 0 && st.value_first == st.value_last &&
-                    (l == "table_info" || l == "table_xinfo" || l == "index_list" || l == "foreign_key_list")) {
+                    sql_index_pragma_table_argument(str_view(st.name.text.c()))) {
                     SqlName n;
                     n.tok = st.value_first;
                     n.text = SqlDequote(P().Text(st.value_first));
@@ -1583,31 +1403,48 @@ private:
         if (st.with) FinishWith(&ws);
     }
 
-    void SetTargets(const SqlSetItem &si, const Source &target) {
-        for (const SqlName &c : si.cols) {
-            bool hit = false;
-            for (const Col &col : target.cols) {
-                if (col.lname == SqlLower(c.text)) {
-                    Occ(c.tok, col.target, false, true);
-                    hit = true;
-                }
-            }
-            if (!hit && target.known && !IsRowid(SqlLower(c.text)) && !target.table.empty()) {
-                Diag(c.tok, c.tok, SchemaSeverity(), "unknown-column", "no such column: " + c.text);
+    static std::vector<SqlResolveColumn> ResolveColumns(const Source &source) {
+        std::vector<SqlResolveColumn> columns;
+        columns.reserve(source.cols.size());
+        for (const Col &column : source.cols) columns.push_back({mepc::sv(column.lname), column.target});
+        return columns;
+    }
+
+    void WriteTargets(const SqlNames &names, const Source &target, bool known, const SqlAstString *insert_table) {
+        if (names.empty()) return;
+        const auto columns = ResolveColumns(target);
+        SqlParseArray<SqlJoinTargets> matches;
+        for (const SqlName &name : names) {
+            const std::string lower = SqlLower(name.text);
+            const bool missing = sql_index_write_targets(columns.data(), columns.size(), mepc::sv(lower), known, &matches);
+            for (int id : matches) Occ(name.tok, id, false, true);
+            if (missing) {
+                const std::string message = insert_table ? "table " + *insert_table + " has no column named " + name.text
+                                                         : "no such column: " + name.text;
+                Diag(name.tok, name.tok, SchemaSeverity(), "unknown-column", message);
             }
         }
     }
 
-    void References(const SqlName &table, const std::vector<SqlName> &cols) {
+    void SetTargets(const SqlSetItem &item, const Source &target) {
+        WriteTargets(item.cols, target, target.known && !target.table.empty(), nullptr);
+    }
+
+    void References(const SqlName &table, const SqlNames &cols) {
         if (!table.ok()) return;
         // A foreign key may name a table created later (or never): link it when known, never report it.
         const SqlLspObject *o = FindObject(table.text);
         if (!o) return;
         Occ(table.tok, ObjectTarget(o));
+        if (cols.empty()) return;
+        std::vector<SqlResolveColumn> columns;
+        columns.reserve(o->columns.size());
+        for (size_t i = 0; i < o->columns.size(); ++i)
+            columns.push_back({mepc::sv(o->columns[i].name), static_cast<int>(i)});
+        SqlParseArray<SqlJoinTargets> matches;
         for (const SqlName &c : cols) {
-            for (size_t i = 0; i < o->columns.size(); i++) {
-                if (SqlLower(o->columns[i].name) == SqlLower(c.text)) Occ(c.tok, ColumnTarget(o, static_cast<int>(i)));
-            }
+            sql_index_matching_columns(columns.data(), columns.size(), str_view(c.text.c()), &matches);
+            for (int index : matches) Occ(c.tok, ColumnTarget(o, index));
         }
     }
 };
@@ -1632,12 +1469,15 @@ std::vector<SqlLspObject> SqlLspScriptObjects(const std::string &text, const std
 
 std::vector<SqlLspObject> SqlLspSchemaObjects(const std::vector<std::vector<std::string>> &rows,
                                               const std::string &origin) {
-    std::string script;
+    mepc::OwnedStr script;
     for (const auto &row : rows) {
-        if (row.size() < 4 || row[3].empty()) continue;
-        script += row[3];
-        script += ";\n";
+        if (row.size() >= 4) sql_index_append_schema_sql(script.get(), mepc::sv(row[3]));
     }
+    const StrView text = str_view(script.get());
+    return SqlLspSchemaScriptObjects(std::string_view(text.ptr, text.len), origin);
+}
+
+std::vector<SqlLspObject> SqlLspSchemaScriptObjects(std::string_view script, const std::string &origin) {
     SqlParse p = SqlParseScript(script);
     SqlLineIndex li(p.text);
     std::vector<SqlLspObject> objs = SqlObjectsOf(p, li, origin.empty() ? "database" : origin, "");
@@ -1649,27 +1489,10 @@ std::vector<SqlLspObject> SqlLspSchemaObjects(const std::vector<std::vector<std:
 }
 
 SqlLspDatabaseHeader SqlLspFindDatabaseHeader(const std::vector<std::string> &lines) {
-    SqlLspDatabaseHeader h;
-    for (size_t i = 0; i < lines.size(); i++) {
-        const std::string &l = lines[i];
-        size_t p = 0;
-        while (p < l.size() && (l[p] == ' ' || l[p] == '\t' || l[p] == '\r')) p++;
-        if (p == l.size()) continue;  // blank lines are part of the header block
-        if (l.compare(p, 2, "--") != 0) break;
-        p += 2;
-        while (p < l.size() && (l[p] == ' ' || l[p] == '\t')) p++;
-        if (SqlLower(l.substr(p, 9)) != "database:") continue;
-        p += 9;
-        while (p < l.size() && (l[p] == ' ' || l[p] == '\t')) p++;
-        size_t e = l.size();
-        while (e > p && (l[e - 1] == ' ' || l[e - 1] == '\t' || l[e - 1] == '\r')) e--;
-        if (e == p) continue;
-        h.found = true;
-        h.path = l.substr(p, e - p);
-        h.line = static_cast<int>(i);
-        h.col = static_cast<int>(p);
-        h.end_col = static_cast<int>(e);
-        return h;
-    }
-    return h;
+    std::vector<StrView> views;
+    views.reserve(lines.size());
+    for (const auto &line : lines) views.push_back(mepc::sv(line));
+    const SqlDatabaseHeaderView header = sql_index_database_header(views.data(), views.size());
+    if (!header.found) return {};
+    return {true, mepc::to_std(header.path), header.line, header.column, header.end_column};
 }

@@ -31,6 +31,9 @@
 #include <vector>
 
 #include "rust_lex.h"
+#include "rust_ast_arena.h"
+#include "rust_ast_kinds.h"
+#include "rust_parse_operator.h"
 
 namespace rust {
 
@@ -42,42 +45,20 @@ public:
     Arena() = default;
     Arena(const Arena&) = delete;
     Arena& operator=(const Arena&) = delete;
-    ~Arena() {
-        for (size_t i = dtors_.size(); i-- > 0;) dtors_[i].fn(dtors_[i].p);
-    }
+    ~Arena() { rust_ast_arena_free(storage_); }
+
     template <class T, class... A>
     T* make(A&&... args) {
-        void* mem = alloc(sizeof(T), alignof(T));
-        T* p = new (mem) T(std::forward<A>(args)...);
-        if (!std::is_trivially_destructible<T>::value) dtors_.push_back({p, [](void* q) { static_cast<T*>(q)->~T(); }});
-        return p;
+        void* memory = rust_ast_arena_alloc(&storage_, sizeof(T), alignof(T));
+        T* object = new (memory) T(std::forward<A>(args)...);
+        if constexpr (!std::is_trivially_destructible_v<T>) {
+            rust_ast_arena_register(storage_, object, [](void* pointer) { static_cast<T*>(pointer)->~T(); });
+        }
+        return object;
     }
 
 private:
-    void* alloc(size_t n, size_t align) {
-        size_t off = (used_ + align - 1) & ~(align - 1);
-        if (blocks_.empty() || off + n > cap_) {
-            size_t sz = n + align > kBlock ? n + align : kBlock;
-            blocks_.emplace_back(new unsigned char[sz]);
-            cap_ = sz;
-            used_ = 0;
-            off = (reinterpret_cast<uintptr_t>(blocks_.back().get()) % align) == 0
-                      ? 0
-                      : align - reinterpret_cast<uintptr_t>(blocks_.back().get()) % align;
-        }
-        void* p = blocks_.back().get() + off;
-        used_ = off + n;
-        return p;
-    }
-    struct Dtor {
-        void* p;
-        void (*fn)(void*);
-    };
-    static constexpr size_t kBlock = 64 * 1024;
-    std::vector<std::unique_ptr<unsigned char[]>> blocks_;
-    size_t used_ = 0;
-    size_t cap_ = 0;
-    std::vector<Dtor> dtors_;
+    RustAstArena* storage_ = nullptr;
 };
 
 struct Expr;
@@ -358,28 +339,28 @@ struct Generics {
 // Types.
 
 enum class TyKind : uint8_t {
-    Slice,          // [inner]
-    Array,          // [inner; len]
-    Ptr,            // *const inner / *mut inner (mutbl)
-    Ref,            // &'a mut inner (lifetime, mutbl)
-    PinnedRef,      // &'a pin mut inner
-    FnPtr,          // fn_ptr
-    UnsafeBinder,   // unsafe<'a> inner (generic_params)
-    Never,          // !
-    Tup,            // (elems...)
-    Path,           // qself? path
-    TraitObject,    // dyn bounds / bare bounds (dyn_syntax)
-    ImplTrait,      // impl bounds
-    Paren,          // (inner)
-    Typeof,         // typeof(len) -- rustc reports it, kept for recovery
-    Infer,          // _
-    ImplicitSelf,   // the type of a `self` param
-    MacCall,        // mac
-    CVarArgs,       // ... in a foreign fn
-    Pat,            // inner is pat_ty
-    FieldOf,        // builtin # field_of(inner, variant?.field)
-    Err,
-    Dummy,
+    Slice = RUST_AST_TY_Slice,          // [inner]
+    Array = RUST_AST_TY_Array,          // [inner; len]
+    Ptr = RUST_AST_TY_Ptr,            // *const inner / *mut inner (mutbl)
+    Ref = RUST_AST_TY_Ref,            // &'a mut inner (lifetime, mutbl)
+    PinnedRef = RUST_AST_TY_PinnedRef,      // &'a pin mut inner
+    FnPtr = RUST_AST_TY_FnPtr,          // fn_ptr
+    UnsafeBinder = RUST_AST_TY_UnsafeBinder,   // unsafe<'a> inner (generic_params)
+    Never = RUST_AST_TY_Never,          // !
+    Tup = RUST_AST_TY_Tup,            // (elems...)
+    Path = RUST_AST_TY_Path,           // qself? path
+    TraitObject = RUST_AST_TY_TraitObject,    // dyn bounds / bare bounds (dyn_syntax)
+    ImplTrait = RUST_AST_TY_ImplTrait,      // impl bounds
+    Paren = RUST_AST_TY_Paren,          // (inner)
+    Typeof = RUST_AST_TY_Typeof,         // typeof(len) -- rustc reports it, kept for recovery
+    Infer = RUST_AST_TY_Infer,          // _
+    ImplicitSelf = RUST_AST_TY_ImplicitSelf,   // the type of a `self` param
+    MacCall = RUST_AST_TY_MacCall,        // mac
+    CVarArgs = RUST_AST_TY_CVarArgs,       // ... in a foreign fn
+    Pat = RUST_AST_TY_Pat,            // inner is pat_ty
+    FieldOf = RUST_AST_TY_FieldOf,        // builtin # field_of(inner, variant?.field)
+    Err = RUST_AST_TY_Err,
+    Dummy = RUST_AST_TY_Dummy,
 };
 
 struct FnPtrTy {
@@ -430,26 +411,26 @@ struct TyPat {
 // Patterns.
 
 enum class PatKind : uint8_t {
-    Missing,      // an elided parameter pattern (`fn f(u8)` in 2015 trait items)
-    Wild,         // _
-    Ident,        // ref? mut? ident (@ sub)?   (by_ref, by_ref_mutbl, pinned, mutbl, ident, sub)
-    Struct,       // qself? path { fields, .. }  (fields, rest)
-    TupleStruct,  // qself? path(elems)
-    Or,           // elems with `|`
-    Path,         // qself? path
-    Tuple,        // (elems)
-    Box,          // box sub
-    Deref,        // deref!(sub)
-    Ref,          // &mut sub / &pin mut sub (mutbl, pinned)
-    Expr,         // a literal / const block / path expression (expr)
-    Range,        // lo? .. hi? (range_lo, range_hi, range_end)
-    Slice,        // [elems]
-    Rest,         // ..
-    Never,        // !
-    Guard,        // (sub if guard)
-    Paren,        // (sub)
-    MacCall,      // mac
-    Err,
+    Missing = RUST_AST_PAT_Missing,      // an elided parameter pattern (`fn f(u8)` in 2015 trait items)
+    Wild = RUST_AST_PAT_Wild,         // _
+    Ident = RUST_AST_PAT_Ident,        // ref? mut? ident (@ sub)?   (by_ref, by_ref_mutbl, pinned, mutbl, ident, sub)
+    Struct = RUST_AST_PAT_Struct,       // qself? path { fields, .. }  (fields, rest)
+    TupleStruct = RUST_AST_PAT_TupleStruct,  // qself? path(elems)
+    Or = RUST_AST_PAT_Or,           // elems with `|`
+    Path = RUST_AST_PAT_Path,         // qself? path
+    Tuple = RUST_AST_PAT_Tuple,        // (elems)
+    Box = RUST_AST_PAT_Box,          // box sub
+    Deref = RUST_AST_PAT_Deref,        // deref!(sub)
+    Ref = RUST_AST_PAT_Ref,          // &mut sub / &pin mut sub (mutbl, pinned)
+    Expr = RUST_AST_PAT_Expr,         // a literal / const block / path expression (expr)
+    Range = RUST_AST_PAT_Range,        // lo? .. hi? (range_lo, range_hi, range_end)
+    Slice = RUST_AST_PAT_Slice,        // [elems]
+    Rest = RUST_AST_PAT_Rest,         // ..
+    Never = RUST_AST_PAT_Never,        // !
+    Guard = RUST_AST_PAT_Guard,        // (sub if guard)
+    Paren = RUST_AST_PAT_Paren,        // (sub)
+    MacCall = RUST_AST_PAT_MacCall,      // mac
+    Err = RUST_AST_PAT_Err,
 };
 
 struct PatField {
@@ -491,11 +472,44 @@ struct Pat {
 // ---------------------------------------------------------------------------
 // Expressions.
 
-enum class BinOpKind : uint8_t { Add, Sub, Mul, Div, Rem, And, Or, BitXor, BitAnd, BitOr, Shl, Shr, Eq, Lt, Le, Ne, Ge, Gt };
-enum class AssignOpKind : uint8_t { AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitXorAssign, BitAndAssign, BitOrAssign, ShlAssign, ShrAssign };
-enum class UnOp : uint8_t { Deref, Not, Neg };
+enum class BinOpKind : uint8_t {
+    Add = RUST_BIN_Add,
+    Sub = RUST_BIN_Sub,
+    Mul = RUST_BIN_Mul,
+    Div = RUST_BIN_Div,
+    Rem = RUST_BIN_Rem,
+    And = RUST_BIN_And,
+    Or = RUST_BIN_Or,
+    BitXor = RUST_BIN_BitXor,
+    BitAnd = RUST_BIN_BitAnd,
+    BitOr = RUST_BIN_BitOr,
+    Shl = RUST_BIN_Shl,
+    Shr = RUST_BIN_Shr,
+    Eq = RUST_BIN_Eq,
+    Lt = RUST_BIN_Lt,
+    Le = RUST_BIN_Le,
+    Ne = RUST_BIN_Ne,
+    Ge = RUST_BIN_Ge,
+    Gt = RUST_BIN_Gt
+};
+enum class AssignOpKind : uint8_t {
+    AddAssign = RUST_ASSIGN_AddAssign,
+    SubAssign = RUST_ASSIGN_SubAssign,
+    MulAssign = RUST_ASSIGN_MulAssign,
+    DivAssign = RUST_ASSIGN_DivAssign,
+    RemAssign = RUST_ASSIGN_RemAssign,
+    BitXorAssign = RUST_ASSIGN_BitXorAssign,
+    BitAndAssign = RUST_ASSIGN_BitAndAssign,
+    BitOrAssign = RUST_ASSIGN_BitOrAssign,
+    ShlAssign = RUST_ASSIGN_ShlAssign,
+    ShrAssign = RUST_ASSIGN_ShrAssign
+};
+enum class UnOp : uint8_t { Deref = RUST_AST_UN_Deref, Not = RUST_AST_UN_Not, Neg = RUST_AST_UN_Neg };
 enum class BorrowKind : uint8_t { Ref, Raw, Pin };
-enum class RangeLimits : uint8_t { HalfOpen, Closed };
+enum class RangeLimits : uint8_t {
+    HalfOpen = RUST_RANGE_HalfOpen,
+    Closed = RUST_RANGE_Closed
+};
 enum class CaptureBy : uint8_t { Ref, Value, Use };
 enum class Movability : uint8_t { Movable, Static };
 enum class MatchKind : uint8_t { Prefix, Postfix };
@@ -506,55 +520,55 @@ enum class UnsafeBinderCastKind : uint8_t { Wrap, Unwrap };
 enum class BlockCheckMode : uint8_t { Default, Unsafe };
 
 enum class ExprKind : uint8_t {
-    Array,        // [exprs...]
-    ConstBlock,   // const { block }: anon_const.value is the block expr
-    Call,         // lhs(exprs...)
-    MethodCall,   // lhs.seg::<..>(exprs...): seg, lhs = receiver, method_span = `seg(args)`
-    Tup,          // (exprs...)
-    Binary,       // lhs binop rhs (op_span)
-    Unary,        // unop lhs
-    Move,         // move(lhs) -- `move` expressions (unstable)
-    Lit,          // lit
-    Cast,         // lhs as ty
-    Type,         // lhs: ty (builtin # type_ascribe)
-    Let,          // let pat = lhs (let_span is `let pat = lhs` without attrs)
-    If,           // if lhs block (else rhs)?
-    While,        // label? while lhs block
-    ForLoop,      // label? for pat in lhs block (for_kind)
-    Loop,         // label? loop block (loop_span: the `loop` keyword)
-    Match,        // lhs match { arms }   (match_kind)
-    Closure,      // closure
-    Block,        // label? unsafe? block
-    Gen,          // async/gen move? block (capture, gen_kind, kw_span)
-    Await,        // lhs.await (kw_span)
-    Use,          // lhs.use (kw_span)
-    TryBlock,     // try block / try bikeshed ty block
-    Assign,       // lhs = rhs (op_span)
-    AssignOp,     // lhs op= rhs (assignop, op_span)
-    Field,        // lhs.ident
-    Index,        // lhs[rhs] (bracket_span)
-    Range,        // lhs? limits rhs?
-    Underscore,   // _
-    Path,         // qself? path
-    AddrOf,       // &raw? mut? lhs (borrow, mutbl)
-    Break,        // break label? lhs?
-    Continue,     // continue label?
-    Ret,          // return lhs?
-    InlineAsm,    // (not produced by the parser: asm! stays a MacCall)
-    OffsetOf,     // builtin # offset_of(ty, fields...)
-    MacCall,      // mac
-    Struct,       // qself? path { fields, ..rest }
-    Repeat,       // [lhs; anon_const]
-    Paren,        // (lhs)
-    Try,          // lhs?
-    Yield,        // yield lhs? / lhs.yield (yield_kind)
-    Yeet,         // do yeet lhs?
-    Become,       // become lhs
-    IncludedBytes,
-    FormatArgs,   // (not produced by the parser)
-    UnsafeBinderCast,  // builtin # wrap_binder(lhs, ty?)
-    Err,
-    Dummy,
+    Array = RUST_AST_EXPR_Array,        // [exprs...]
+    ConstBlock = RUST_AST_EXPR_ConstBlock,   // const { block }: anon_const.value is the block expr
+    Call = RUST_AST_EXPR_Call,         // lhs(exprs...)
+    MethodCall = RUST_AST_EXPR_MethodCall,   // lhs.seg::<..>(exprs...): seg, lhs = receiver, method_span = `seg(args)`
+    Tup = RUST_AST_EXPR_Tup,          // (exprs...)
+    Binary = RUST_AST_EXPR_Binary,       // lhs binop rhs (op_span)
+    Unary = RUST_AST_EXPR_Unary,        // unop lhs
+    Move = RUST_AST_EXPR_Move,         // move(lhs) -- `move` expressions (unstable)
+    Lit = RUST_AST_EXPR_Lit,          // lit
+    Cast = RUST_AST_EXPR_Cast,         // lhs as ty
+    Type = RUST_AST_EXPR_Type,         // lhs: ty (builtin # type_ascribe)
+    Let = RUST_AST_EXPR_Let,          // let pat = lhs (let_span is `let pat = lhs` without attrs)
+    If = RUST_AST_EXPR_If,           // if lhs block (else rhs)?
+    While = RUST_AST_EXPR_While,        // label? while lhs block
+    ForLoop = RUST_AST_EXPR_ForLoop,      // label? for pat in lhs block (for_kind)
+    Loop = RUST_AST_EXPR_Loop,         // label? loop block (loop_span: the `loop` keyword)
+    Match = RUST_AST_EXPR_Match,        // lhs match { arms }   (match_kind)
+    Closure = RUST_AST_EXPR_Closure,      // closure
+    Block = RUST_AST_EXPR_Block,        // label? unsafe? block
+    Gen = RUST_AST_EXPR_Gen,          // async/gen move? block (capture, gen_kind, kw_span)
+    Await = RUST_AST_EXPR_Await,        // lhs.await (kw_span)
+    Use = RUST_AST_EXPR_Use,          // lhs.use (kw_span)
+    TryBlock = RUST_AST_EXPR_TryBlock,     // try block / try bikeshed ty block
+    Assign = RUST_AST_EXPR_Assign,       // lhs = rhs (op_span)
+    AssignOp = RUST_AST_EXPR_AssignOp,     // lhs op= rhs (assignop, op_span)
+    Field = RUST_AST_EXPR_Field,        // lhs.ident
+    Index = RUST_AST_EXPR_Index,        // lhs[rhs] (bracket_span)
+    Range = RUST_AST_EXPR_Range,        // lhs? limits rhs?
+    Underscore = RUST_AST_EXPR_Underscore,   // _
+    Path = RUST_AST_EXPR_Path,         // qself? path
+    AddrOf = RUST_AST_EXPR_AddrOf,       // &raw? mut? lhs (borrow, mutbl)
+    Break = RUST_AST_EXPR_Break,        // break label? lhs?
+    Continue = RUST_AST_EXPR_Continue,     // continue label?
+    Ret = RUST_AST_EXPR_Ret,          // return lhs?
+    InlineAsm = RUST_AST_EXPR_InlineAsm,    // (not produced by the parser: asm! stays a MacCall)
+    OffsetOf = RUST_AST_EXPR_OffsetOf,     // builtin # offset_of(ty, fields...)
+    MacCall = RUST_AST_EXPR_MacCall,      // mac
+    Struct = RUST_AST_EXPR_Struct,       // qself? path { fields, ..rest }
+    Repeat = RUST_AST_EXPR_Repeat,       // [lhs; anon_const]
+    Paren = RUST_AST_EXPR_Paren,        // (lhs)
+    Try = RUST_AST_EXPR_Try,          // lhs?
+    Yield = RUST_AST_EXPR_Yield,        // yield lhs? / lhs.yield (yield_kind)
+    Yeet = RUST_AST_EXPR_Yeet,         // do yeet lhs?
+    Become = RUST_AST_EXPR_Become,       // become lhs
+    IncludedBytes = RUST_AST_EXPR_IncludedBytes,
+    FormatArgs = RUST_AST_EXPR_FormatArgs,   // (not produced by the parser)
+    UnsafeBinderCast = RUST_AST_EXPR_UnsafeBinderCast,  // builtin # wrap_binder(lhs, ty?)
+    Err = RUST_AST_EXPR_Err,
+    Dummy = RUST_AST_EXPR_Dummy,
 };
 
 enum class StructRestKind : uint8_t { None, Base, Rest, NoneWithError };
@@ -646,7 +660,7 @@ struct Expr {
 // ---------------------------------------------------------------------------
 // Statements and blocks.
 
-enum class StmtKind : uint8_t { Let, Item, Expr, Semi, Empty, MacCall };
+enum class StmtKind : uint8_t { Let = RUST_AST_STMT_Let, Item = RUST_AST_STMT_Item, Expr = RUST_AST_STMT_Expr, Semi = RUST_AST_STMT_Semi, Empty = RUST_AST_STMT_Empty, MacCall = RUST_AST_STMT_MacCall };
 enum class MacStmtStyle : uint8_t { Semicolon, Braces, NoBraces };
 enum class LocalKind : uint8_t { Decl, Init, InitElse };
 
@@ -771,26 +785,26 @@ struct UseTree {
 };
 
 enum class ItemKind : uint8_t {
-    ExternCrate,  // extern crate orig_name as ident;  (has_orig_name / orig_name)
-    Use,          // use_tree
-    Static,       // safety? static mut? ident: ty = expr;
-    Const,        // defaultness const ident<generics>: ty = expr;  (type_const for `type const`)
-    ConstBlock,   // const { block }  (an item-level const block)
-    Fn,           // defaultness sig ident<generics>(..) body
-    Mod,          // safety mod ident { items } / mod ident;  (mod_inline)
-    ForeignMod,   // unsafe? extern "abi" { items }
-    GlobalAsm,    // (not produced by the parser: global_asm! stays a MacCall)
-    TyAlias,      // defaultness type ident<generics>: bounds where .. = ty where ..;
-    Enum,         // enum ident<generics> { variants }
-    Struct,       // struct ident<generics> data
-    Union,        // union ident<generics> data
-    Trait,        // impl_restriction const? unsafe? auto? trait ident<generics>: bounds { items }
-    TraitAlias,   // const? trait ident<generics> = bounds;
-    Impl,         // impl<generics> const? (unsafe? !? Trait for)? self_ty { items }
-    MacCall,      // mac (with or without `;`)
-    MacroDef,     // macro_rules! ident { body } / macro ident(..) { .. }
-    Delegation,   // reuse qself? path as rename { body }
-    DelegationMac,  // reuse prefix::{a, b as c} / reuse prefix::*
+    ExternCrate = RUST_AST_ITEM_ExternCrate,  // extern crate orig_name as ident;  (has_orig_name / orig_name)
+    Use = RUST_AST_ITEM_Use,          // use_tree
+    Static = RUST_AST_ITEM_Static,       // safety? static mut? ident: ty = expr;
+    Const = RUST_AST_ITEM_Const,        // defaultness const ident<generics>: ty = expr;  (type_const for `type const`)
+    ConstBlock = RUST_AST_ITEM_ConstBlock,   // const { block }  (an item-level const block)
+    Fn = RUST_AST_ITEM_Fn,           // defaultness sig ident<generics>(..) body
+    Mod = RUST_AST_ITEM_Mod,          // safety mod ident { items } / mod ident;  (mod_inline)
+    ForeignMod = RUST_AST_ITEM_ForeignMod,   // unsafe? extern "abi" { items }
+    GlobalAsm = RUST_AST_ITEM_GlobalAsm,    // (not produced by the parser: global_asm! stays a MacCall)
+    TyAlias = RUST_AST_ITEM_TyAlias,      // defaultness type ident<generics>: bounds where .. = ty where ..;
+    Enum = RUST_AST_ITEM_Enum,         // enum ident<generics> { variants }
+    Struct = RUST_AST_ITEM_Struct,       // struct ident<generics> data
+    Union = RUST_AST_ITEM_Union,        // union ident<generics> data
+    Trait = RUST_AST_ITEM_Trait,        // impl_restriction const? unsafe? auto? trait ident<generics>: bounds { items }
+    TraitAlias = RUST_AST_ITEM_TraitAlias,   // const? trait ident<generics> = bounds;
+    Impl = RUST_AST_ITEM_Impl,         // impl<generics> const? (unsafe? !? Trait for)? self_ty { items }
+    MacCall = RUST_AST_ITEM_MacCall,      // mac (with or without `;`)
+    MacroDef = RUST_AST_ITEM_MacroDef,     // macro_rules! ident { body } / macro ident(..) { .. }
+    Delegation = RUST_AST_ITEM_Delegation,   // reuse qself? path as rename { body }
+    DelegationMac = RUST_AST_ITEM_DelegationMac,  // reuse prefix::{a, b as c} / reuse prefix::*
 };
 
 /// Which list an item came from: rustc's Item / AssocItem / ForeignItem.

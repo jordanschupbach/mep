@@ -1,8 +1,8 @@
-// rust_lex_tables.inc -- generated tables for src/rust_lex.cpp.
+// rust_lex_tables.inc -- generated tables for src/rust_lex_text.c.
 // XID ranges: Python unicodedata (Unicode 16.0.0) via str.isidentifier().
 // Confusables: rustc_parse/src/lexer/unicode_chars.rs UNICODE_ARRAY (rust-lang/rust 1.97.1, MIT OR Apache-2.0).
 
-const CpRange kXidStart[] = {
+static const CpRange kXidStart[] = {
     {0xAA, 0xAA},
     {0xB5, 0xB5},
     {0xBA, 0xBA},
@@ -686,7 +686,7 @@ const CpRange kXidStart[] = {
     {0x30000, 0x3134A},
     {0x31350, 0x323AF},
 };
-const CpRange kXidContinue[] = {
+static const CpRange kXidContinue[] = {
     {0xAA, 0xAA},
     {0xB5, 0xB5},
     {0xB7, 0xB7},
@@ -1485,7 +1485,7 @@ const CpRange kXidContinue[] = {
     {0xE0100, 0xE01EF},
 };
 // (code point, index into kSubstAscii)
-const SubstEntry kSubst[] = {
+static const SubstEntry kSubst[] = {
     {0x60, 4},
     {0xA0, 0},
     {0xB4, 4},

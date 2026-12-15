@@ -4,7 +4,7 @@
 // Ported from rustfmt (rust-lang/rust 1.97.1 src/tools/rustfmt, MIT OR Apache-2.0).
 // See rust_format_internal.h for the conventions.
 #include "rust_format_internal.h"
-#include "uint128.h"
+#include "rust_format_attr_core.h"
 
 namespace rustfmt {
 
@@ -22,8 +22,7 @@ struct MetaParser {
     rust::Arena& arena;
 
     const Token& tok(uint32_t i) const { return pr.tokens[i]; }
-    static bool is_open(Tok k) { return k == Tok::OpenParen || k == Tok::OpenBrace || k == Tok::OpenBracket; }
-    static bool is_close(Tok k) { return k == Tok::CloseParen || k == Tok::CloseBrace || k == Tok::CloseBracket; }
+    static bool is_open(Tok k) { return rust_format_meta_open(static_cast<uint8_t>(k)); }
     // The token tree at `i`: one token, or a delimited group up to its partner.
     uint32_t tree_end(uint32_t i) const {
         if (is_open(tok(i).kind) && i < pr.partner.size() && pr.partner[i] != UINT32_MAX) return pr.partner[i] + 1;
@@ -55,81 +54,28 @@ struct MetaParser {
         return lit;
     }
 
-    static bool strip_and_parse_int(std::string_view s) {
-        std::string digits;
-        for (char c : s)
-            if (c != '_') digits += c;
-        unsigned base = 10;
-        size_t start = 0;
-        if (digits.size() >= 2 && digits[0] == '0' && (digits[1] == 'x' || digits[1] == 'o' || digits[1] == 'b')) {
-            base = digits[1] == 'x' ? 16u : digits[1] == 'o' ? 8u : 2u;
-            start = 2;
-        }
-        // u128::from_str_radix: non-empty, every digit valid, no overflow.
-        if (start >= digits.size()) return false;
-        mep::u128 v = 0;
-        const mep::u128 max = ~static_cast<mep::u128>(0);
-        for (size_t i = start; i < digits.size(); i++) {
-            char c = digits[i];
-            unsigned d;
-            if (c >= '0' && c <= '9') d = static_cast<unsigned>(c - '0');
-            else if (c >= 'a' && c <= 'f') d = static_cast<unsigned>(c - 'a' + 10);
-            else if (c >= 'A' && c <= 'F') d = static_cast<unsigned>(c - 'A' + 10);
-            else return false;
-            if (d >= base) return false;
-            if (v > (max - d) / base) return false;
-            v = v * base + d;
-        }
-        return true;
-    }
-
-    // LitKind::from_token_lit(..).is_ok()
     static bool lit_ok(const rust::Lit& lit) {
-        using rust::LitKind;
-        bool may_have_suffix = lit.kind == LitKind::Integer || lit.kind == LitKind::Float || lit.kind == LitKind::Err;
-        if (!lit.suffix.empty() && !may_have_suffix) return false;
-        auto float_suffix_ok = [](std::string_view suf) {
-            return suf.empty() || suf == "f16" || suf == "f32" || suf == "f64" || suf == "f128";
-        };
-        switch (lit.kind) {
-        case LitKind::Integer: {
-            std::string_view s = lit.symbol;
-            bool non_decimal = s.size() >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'o' || s[1] == 'b');
-            std::string_view suf = lit.suffix;
-            if (!suf.empty()) {
-                static const char* const kInt[] = {"isize", "i8",  "i16", "i32", "i64",  "i128",
-                                                   "usize", "u8",  "u16", "u32", "u64",  "u128"};
-                bool known = false;
-                for (const char* k : kInt)
-                    if (suf == k) known = true;
-                if (!known) {
-                    if (suf[0] == 'f') return !non_decimal && float_suffix_ok(suf);  // filtered_float_lit
-                    return false;
-                }
-            }
-            return strip_and_parse_int(s);
-        }
-        case LitKind::Float: return float_suffix_ok(lit.suffix);
-        default: return true;
-        }
+        return rust_format_meta_literal(static_cast<uint8_t>(lit.kind),
+            sv_make(lit.symbol.data(), lit.symbol.size()), sv_make(lit.suffix.data(), lit.suffix.size()));
     }
 
     // MetaItemKind::list_from_tokens over tokens [lo, hi).
     std::optional<std::vector<MetaItemInner>> list_from_tokens(uint32_t lo, uint32_t hi) const {
-        std::vector<MetaItemInner> result;
-        uint32_t i = lo;
-        while (i < hi) {
-            std::optional<MetaItemInner> item = inner_from_tokens(i, hi);
-            if (!item) return std::nullopt;
-            result.push_back(*item);
-            if (i >= hi) break;
-            if (tok(i).kind == Tok::Comma) {
-                i++;
-            } else {
-                return std::nullopt;
-            }
-        }
-        return result;
+        struct Context {
+            const MetaParser& parser;
+            std::vector<MetaItemInner> items;
+        } state{*this, {}};
+        bool valid = rust_format_meta_list(lo, hi, [](const void* opaque, uint32_t index) {
+            return static_cast<uint8_t>(static_cast<const Context*>(opaque)->parser.tok(index).kind);
+        }, [](void* opaque, uint32_t* index, uint32_t end) {
+            auto& c = *static_cast<Context*>(opaque);
+            auto item = c.parser.inner_from_tokens(*index, end);
+            if (!item) return false;
+            c.items.push_back(std::move(*item));
+            return true;
+        }, &state);
+        if (!valid) return std::nullopt;
+        return std::move(state.items);
     }
 
     // MetaItemInner::from_tokens
@@ -166,33 +112,21 @@ struct MetaParser {
         const Token& first = tok(i);
         if (first.kind != Tok::Ident && first.kind != Tok::PathSep) return nullptr;
         rust::Path* path = arena.make<rust::Path>();
-        Span span = first.span;
-        i++;
-        bool single = false;
-        if (first.kind == Tok::Ident) {
-            path->segments.push_back(segment(first.sym, first.span, first.raw));
-            if (i < hi && tok(i).kind == Tok::PathSep) {
-                i++;
-            } else {
-                path->span = first.span;
-                single = true;
-            }
-        } else {
-            path->segments.push_back(segment("{{root}}", first.span, false));
+        struct Context {
+            const MetaParser& parser;
+            rust::Path& path;
+        } state{*this, *path};
+        if (!rust_format_meta_path(&i, hi, [](const void* opaque, uint32_t index) {
+                return static_cast<uint8_t>(static_cast<const Context*>(opaque)->parser.tok(index).kind);
+            }, [](void* opaque, uint32_t index, bool root) {
+                auto& c = *static_cast<Context*>(opaque);
+                const Token& t = c.parser.tok(index);
+                c.path.segments.push_back(segment(root ? std::string_view("{{root}}") : t.sym, t.span,
+                                                  !root && t.raw));
+            }, &state)) {
+            return nullptr;
         }
-        if (!single) {
-            for (;;) {
-                if (i >= hi || tok(i).kind != Tok::Ident) return nullptr;
-                path->segments.push_back(segment(tok(i).sym, tok(i).span, tok(i).raw));
-                i++;
-                if (i < hi && tok(i).kind == Tok::PathSep) {
-                    i++;
-                    continue;
-                }
-                break;
-            }
-            path->span = span.with_hi(path->segments.back().ident.span.hi);
-        }
+        path->span = first.span.with_hi(path->segments.back().ident.span.hi);
         std::optional<uint32_t> list_closing_paren_pos;
         if (i < hi) list_closing_paren_pos = tree_span(i).hi;
         MetaItem* mi = arena.make<MetaItem>();
@@ -210,31 +144,38 @@ struct MetaParser {
 
     // MetaItemKind::from_tokens
     bool kind_from_tokens(uint32_t& i, uint32_t hi, MetaItem& mi) const {
-        if (i < hi && tok(i).kind == Tok::OpenParen) {
-            uint32_t end = tree_end(i);
-            Span sp = tree_span(i);
-            std::optional<std::vector<MetaItemInner>> list = list_from_tokens(i + 1, end - 1);
-            i = end;
-            if (!list) return false;
-            mi.kind = MetaItem::List;
-            mi.list = std::move(*list);
-            mi.list_span = sp;
-            return true;
+        struct Context {
+            const MetaParser& parser;
+            MetaItem& meta;
+        } state{*this, mi};
+        static constexpr RustFormatMetaValueOps ops{
+            [](const void* opaque, uint32_t index) {
+                return static_cast<uint8_t>(static_cast<const Context*>(opaque)->parser.tok(index).kind);
+            },
+            [](void* opaque, uint32_t index) { return static_cast<const Context*>(opaque)->parser.tree_end(index); },
+            [](void* opaque, uint32_t open, uint32_t end) {
+                auto& c = *static_cast<Context*>(opaque);
+                Span span = c.parser.tree_span(open);
+                auto list = c.parser.list_from_tokens(open + 1, end - 1);
+                if (!list) return false;
+                c.meta.list = std::move(*list);
+                c.meta.list_span = span;
+                return true;
+            },
+            [](void* opaque, uint32_t index) {
+                auto& c = *static_cast<Context*>(opaque);
+                auto lit = c.parser.lit_from_token(c.parser.tok(index));
+                if (!lit) return false;
+                c.meta.value = *lit;
+                return true;
+            },
+        };
+        switch (rust_format_meta_value(&i, hi, &ops, &state)) {
+        case RUST_META_WORD: mi.kind = MetaItem::Word; return true;
+        case RUST_META_LIST: mi.kind = MetaItem::List; return true;
+        case RUST_META_VALUE: mi.kind = MetaItem::NameValue; return true;
+        default: return false;
         }
-        if (i < hi && is_open(tok(i).kind)) return false;
-        if (i < hi && tok(i).kind == Tok::Eq) {
-            i++;
-            // name_value_from_tokens
-            if (i >= hi || is_open(tok(i).kind) || is_close(tok(i).kind)) return false;
-            std::optional<rust::Lit> lit = lit_from_token(tok(i));
-            i++;
-            if (!lit) return false;
-            mi.kind = MetaItem::NameValue;
-            mi.value = *lit;
-            return true;
-        }
-        mi.kind = MetaItem::Word;
-        return true;
     }
 };
 
@@ -397,102 +338,14 @@ Opt format_derive(const rust::Attribute* derives, size_t n, Shape shape, const R
     if (!item_rw) return std::nullopt;
     const std::string& item_str = *item_rw;
 
-    // Determine if the result will be nested, i.e. if we're using the block
-    // indent style and either the items are on multiple lines or we've exceeded
-    // our budget to fit on a single line.
-    bool nested = contains(item_str, '\n') || item_str.size() > one_line_budget;
-
-    // Format the final result.
-    std::string result;
-    result += prefix;
-    result += "[derive(";
-    if (nested) {
-        result += arg_shape->indent.to_string_with_newline(*ctx.config);
-        result += item_str;
-        result += shape.indent.to_string_with_newline(*ctx.config);
-    } else if (ends_with(item_str, ",")) {
-        // (trailing_comma = Vertical) Remove the trailing comma.
-        result += std::string_view(item_str).substr(0, item_str.size() - 1);
-    } else {
-        result += item_str;
-    }
-    result += ")]";
+    auto view = [](std::string_view text) { return sv_make(text.data(), text.size()); };
+    std::string inner = arg_shape->indent.to_string_with_newline(*ctx.config);
+    std::string outer = shape.indent.to_string_with_newline(*ctx.config);
+    Str out = STR_INIT;
+    rust_format_spell_derive(&out, view(prefix), view(item_str), view(inner), view(outer), one_line_budget);
+    std::string result(out.ptr, out.len);
+    str_free(&out);
     return result;
-}
-
-/// Returns the length of the first group of attributes that fills the given predicate.
-/// We consider two doc comments are in different group if they are separated by normal comments.
-template <class P>
-size_t take_while_with_pred(const RewriteContext& ctx, const rust::Attribute* attrs, size_t n, P pred) {
-    size_t len = 0;
-    for (size_t i = 0; i < n; i++) {
-        const rust::Attribute& attr = attrs[i];
-        if (pred(attr)) {
-            len++;
-        } else {
-            break;
-        }
-        if (i + 1 < n) {
-            const rust::Attribute& next_attr = attrs[i + 1];
-            // Extract comments between two attributes.
-            Span span_between_attr = mk_sp(attr.span.hi, next_attr.span.lo);
-            std::string_view snippet = ctx.snippet(span_between_attr);
-            if (count_newlines(snippet) >= 2 || contains(snippet, '/')) break;
-        }
-    }
-    return len;
-}
-
-/// Rewrite the any doc comments which come before any other attributes.
-Expected<std::pair<size_t, Opt>> rewrite_initial_doc_comments(const RewriteContext& ctx,
-                                                              const rust::Attribute* attrs, size_t n,
-                                                              Shape shape) {
-    if (n == 0) return std::pair<size_t, Opt>(0, std::nullopt);
-    // Rewrite doc comments
-    size_t sugared_docs =
-        take_while_with_pred(ctx, attrs, n, [](const rust::Attribute& a) { return a.is_doc_comment; });
-    if (sugared_docs > 0) {
-        std::string snippet;
-        for (size_t i = 0; i < sugared_docs; i++) {
-            if (i) snippet += "\n";
-            snippet += ctx.snippet(attrs[i].span);
-        }
-        RewriteResult rw = rewrite_doc_comment(snippet, shape.comment(*ctx.config), *ctx.config);
-        if (!rw) return rw.error();
-        return std::pair<size_t, Opt>(sugared_docs, std::move(*rw));
-    }
-    return std::pair<size_t, Opt>(0, std::nullopt);
-}
-
-bool is_unicode_ws(uint32_t c) {
-    return (c >= 0x09 && c <= 0x0D) || c == 0x20 || c == 0x85 || c == 0xA0 || c == 0x1680 ||
-           (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
-}
-
-std::pair<const char*, const char*> has_newlines_before_after_comment(std::string_view comment) {
-    // Look at before and after comment and see if there are any empty lines.
-    size_t comment_begin = comment.find('/');
-    size_t len = comment_begin == std::string_view::npos ? comment.size() : comment_begin;
-    bool mlb = count_newlines(comment.substr(0, len)) > 1;
-    bool mla;
-    if (comment_begin == std::string_view::npos) {
-        mla = mlb;
-    } else {
-        // comment.chars().rev().take_while(|c| c.is_whitespace()).filter(|&c| c == '\n').count() > 1
-        size_t count = 0;
-        size_t end = comment.size();
-        while (end > 0) {
-            size_t start = end - 1;
-            while (start > 0 && (static_cast<unsigned char>(comment[start]) & 0xC0) == 0x80) start--;
-            size_t clen = 0;
-            uint32_t c = rust::decode_utf8(comment, start, clen);
-            if (!is_unicode_ws(c)) break;
-            if (c == '\n') count++;
-            end = start;
-        }
-        mla = count > 1;
-    }
-    return {mlb ? "\n" : "", mla ? "\n" : ""};
 }
 
 }  // namespace
@@ -567,99 +420,59 @@ RewriteResult rewrite_attrs(const RewriteContext& ctx, const rust::AttrVec& attr
 RewriteResult rewrite_attrs(const RewriteContext& ctx, const rust::Attribute* attrs, size_t n, Shape shape) {
     if (n == 0) return std::string();
 
-    // The current remaining attributes.
-    std::string result;
+    struct Context {
+        const RewriteContext& rewrite;
+        const rust::Attribute* attrs;
+        Shape shape;
+        RewriteResult result;
 
-    // Determine if the source text is annotated with `#[rustfmt::skip::attributes(derive)]`
-    // or `#![rustfmt::skip::attributes(derive)]`
-    bool skip_derives = ctx.skip_context.attributes.skip("derive");
-
-    // This is not just a simple map because we need to handle doc comments
-    // (where we take as many doc comment attributes as possible) and possibly
-    // merging derives into a single attribute.
-    for (;;) {
-        if (n == 0) return result;
-
-        // Handle doc comments.
-        Expected<std::pair<size_t, Opt>> doc = rewrite_initial_doc_comments(ctx, attrs, n, shape);
-        if (!doc) return Err(doc.error());
-        size_t doc_comment_len = doc->first;
-        if (doc_comment_len > 0) {
-            if (!doc->second) panic("doc comments, but no result");
-            result += *doc->second;
-
-            if (doc_comment_len < n) {
-                Span missing_span = mk_sp(attrs[doc_comment_len - 1].span.hi, attrs[doc_comment_len].span.lo);
-                std::string_view snippet = ctx.snippet(missing_span);
-                auto [mla, mlb] = has_newlines_before_after_comment(snippet);
-                RewriteResult comment =
-                    recover_missing_comment_in_span(missing_span, shape.with_max_width(*ctx.config), ctx, 0);
-                if (!comment) return comment;
-                std::string c;
-                if (comment->empty()) {
-                    c = std::string("\n") + mlb;
-                } else {
-                    c = std::string(mla) + *comment + "\n" + mlb;
+        Span gap(size_t after) const { return mk_sp(attrs[after].span.hi, attrs[after + 1].span.lo); }
+    } state{ctx, attrs, shape, Err(RewriteError::unknown())};
+    static constexpr RustFormatAttrRewriteOps ops{
+        [](void* data, size_t index) -> uint8_t {
+            const auto& attr = static_cast<const Context*>(data)->attrs[index];
+            if (attr.is_doc_comment) return RUST_ATTR_DOC;
+            return is_derive(attr) ? RUST_ATTR_DERIVE : RUST_ATTR_REGULAR;
+        },
+        [](void* data, size_t after) {
+            const auto& c = *static_cast<const Context*>(data);
+            std::string_view text = c.rewrite.snippet(c.gap(after));
+            return sv_make(text.data(), text.size());
+        },
+        [](void* data, size_t start, size_t count, uint8_t kind, Str* out) {
+            auto& c = *static_cast<Context*>(data);
+            if (kind == RUST_ATTR_DOC) {
+                std::string snippet;
+                for (size_t i = 0; i < count; ++i) {
+                    if (i) snippet.push_back('\n');
+                    snippet += c.rewrite.snippet(c.attrs[start + i].span);
                 }
-                result += c;
-                result += shape.indent.to_string(*ctx.config);
+                c.result = rewrite_doc_comment(snippet, c.shape.comment(*c.rewrite.config), *c.rewrite.config);
+            } else if (kind == RUST_ATTR_DERIVE) {
+                c.result = unknown_error(format_derive(c.attrs + start, count, c.shape, c.rewrite));
+            } else {
+                c.result = rewrite_result(c.rewrite, c.attrs + start, c.shape);
             }
-
-            attrs += doc_comment_len;
-            n -= doc_comment_len;
-            continue;
-        }
-
-        // Handle derives if we will merge them.
-        if (!skip_derives && ctx.config->merge_derives() && is_derive(attrs[0])) {
-            size_t derives = take_while_with_pred(ctx, attrs, n, is_derive);
-            Opt derive_str = format_derive(attrs, derives, shape, ctx);
-            if (!derive_str) return Err(RewriteError::unknown());
-            result += *derive_str;
-
-            if (derives < n) {
-                Span missing_span = mk_sp(attrs[derives - 1].span.hi, attrs[derives].span.lo);
-                RewriteResult comment =
-                    recover_missing_comment_in_span(missing_span, shape.with_max_width(*ctx.config), ctx, 0);
-                if (!comment) return comment;
-                result += *comment;
-                if (attrs[derives].is_doc_comment) {
-                    std::string_view snippet = ctx.snippet(missing_span);
-                    result += has_newlines_before_after_comment(snippet).second;
-                }
-                result += '\n';
-                result += shape.indent.to_string(*ctx.config);
-            }
-
-            attrs += derives;
-            n -= derives;
-            continue;
-        }
-
-        // If we get here, then we have a regular attribute, just handle one
-        // at a time.
-
-        RewriteResult formatted_attr = rewrite_result(ctx, &attrs[0], shape);
-        if (!formatted_attr) return formatted_attr;
-        result += *formatted_attr;
-
-        if (n > 1) {
-            Span missing_span = mk_sp(attrs[0].span.hi, attrs[1].span.lo);
-            RewriteResult comment =
-                recover_missing_comment_in_span(missing_span, shape.with_max_width(*ctx.config), ctx, 0);
-            if (!comment) return comment;
-            result += *comment;
-            if (attrs[1].is_doc_comment) {
-                std::string_view snippet = ctx.snippet(missing_span);
-                result += has_newlines_before_after_comment(snippet).second;
-            }
-            result += '\n';
-            result += shape.indent.to_string(*ctx.config);
-        }
-
-        attrs += 1;
-        n -= 1;
-    }
+            if (!c.result) return false;
+            str_append(out, sv_make(c.result->data(), c.result->size()));
+            return true;
+        },
+        [](void* data, size_t after, StrView* comment) {
+            auto& c = *static_cast<Context*>(data);
+            c.result = recover_missing_comment_in_span(c.gap(after), c.shape.with_max_width(*c.rewrite.config),
+                                                        c.rewrite, 0);
+            if (!c.result) return false;
+            *comment = sv_make(c.result->data(), c.result->size());
+            return true;
+        },
+    };
+    bool merge_derives = !ctx.skip_context.attributes.skip("derive") && ctx.config->merge_derives();
+    std::string indent = shape.indent.to_string(*ctx.config);
+    Str out = STR_INIT;
+    bool ok = rust_format_rewrite_attrs(&out, n, merge_derives, sv_make(indent.data(), indent.size()), &ops, &state);
+    std::string text(out.ptr ? out.ptr : "", out.len);
+    str_free(&out);
+    return ok ? RewriteResult(std::move(text)) : std::move(state.result);
 }
 
 }  // namespace rustfmt

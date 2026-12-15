@@ -1140,25 +1140,25 @@ void TestVocabulary() {
     CHECK(PythonLspIsBuiltin("ValueError"));
     CHECK(!PythonLspIsBuiltin("numpy"));
     CHECK(!PythonLspIsBuiltin("self"));  // a convention, not a builtin
-    CHECK(PythonLspModuleMembers("os") != nullptr);
-    CHECK(PythonLspModuleMembers("os.path") != nullptr);
-    CHECK(PythonLspModuleMembers("not_a_module") == nullptr);
-    CHECK(PythonLspTypeMembers("str") != nullptr);
-    CHECK(PythonLspTypeMembers("MyClass") == nullptr);
+    CHECK(!PythonLspModuleMembers("os").empty());
+    CHECK(!PythonLspModuleMembers("os.path").empty());
+    CHECK(PythonLspModuleMembers("not_a_module").empty());
+    CHECK(!PythonLspTypeMembers("str").empty());
+    CHECK(PythonLspTypeMembers("MyClass").empty());
     // Every table is binary-searched, so every table must be sorted, and
     // every entry must have its three strings.
-    const std::vector<const std::vector<PythonLspVocabEntry> *> tables = {
-        &PythonLspKeywordVocab(),   &PythonLspBuiltinVocab(),    &PythonLspExceptionVocab(),
-        &PythonLspDunderVocab(),    &PythonLspModuleVocab(),     PythonLspModuleMembers("os"),
+    const PythonLspVocabView tables[] = {
+        PythonLspKeywordVocab(),   PythonLspBuiltinVocab(),    PythonLspExceptionVocab(),
+        PythonLspDunderVocab(),    PythonLspModuleVocab(),     PythonLspModuleMembers("os"),
         PythonLspTypeMembers("str"),
     };
-    for (const std::vector<PythonLspVocabEntry> *table : tables) {
-        CHECK(table != nullptr);
-        for (size_t i = 0; i < table->size(); i++) {
-            CHECK((*table)[i].name != nullptr && (*table)[i].name[0] != '\0');
-            CHECK((*table)[i].detail != nullptr);
-            CHECK((*table)[i].doc != nullptr);
-            if (i > 0) CHECK(std::string((*table)[i - 1].name) < std::string((*table)[i].name));
+    for (PythonLspVocabView table : tables) {
+        CHECK(!table.empty());
+        for (size_t i = 0; i < table.size(); i++) {
+            CHECK(table[i].name != nullptr && table[i].name[0] != '\0');
+            CHECK(table[i].detail != nullptr);
+            CHECK(table[i].doc != nullptr);
+            if (i > 0) CHECK(std::string(table[i - 1].name) < std::string(table[i].name));
         }
     }
 }

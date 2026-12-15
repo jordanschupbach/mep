@@ -1,0 +1,3253 @@
+{
+ "steps": [
+  {
+   "method": "command.run",
+   "settle_ms": 1200,
+   "params": {
+    "cmd": "lua assert(mep.math_render_fast(\"x^2\", 60, \"pic.png\"))"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 1500,
+   "params": {
+    "cmd": "lua mep.font_size(12)"
+   }
+  },
+  {
+   "method": "model.new",
+   "settle_ms": 500
+  },
+  {
+   "method": "model.addPrimitive",
+   "settle_ms": 250,
+   "params": {
+    "buffer_id": 1,
+    "kind": "cube"
+   }
+  },
+  {
+   "method": "model.addPrimitive",
+   "settle_ms": 250,
+   "params": {
+    "buffer_id": 1,
+    "kind": "sphere",
+    "position": [
+     2.5,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "method": "model.addPrimitive",
+   "settle_ms": 250,
+   "params": {
+    "buffer_id": 1,
+    "kind": "cylinder",
+    "position": [
+     -2.5,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "method": "model.setParent",
+   "settle_ms": 250,
+   "params": {
+    "buffer_id": 1,
+    "object_id": 2,
+    "parent_id": 1
+   }
+  },
+  {
+   "method": "model.cameraSet",
+   "settle_ms": 250,
+   "params": {
+    "buffer_id": 1,
+    "target": [
+     0,
+     0,
+     0
+    ],
+    "yaw": 30.0,
+    "pitch": 25.0,
+    "distance": 9.0,
+    "fov": 45.0
+   }
+  },
+  {
+   "method": "model.select",
+   "settle_ms": 400,
+   "params": {
+    "buffer_id": 1,
+    "object_ids": []
+   }
+  },
+  {
+   "checkpoint": "scene",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 16,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "dd-file",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 16,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 80,
+    "y": 141
+   }
+  },
+  {
+   "checkpoint": "dd-edit-hover",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 79,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 84,
+    "y": 141,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "add-cone",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "undo",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 97,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "redo",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 110,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 114,
+    "y": 97,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "wireframe",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 110,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 114,
+    "y": 97,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 110,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 114,
+    "y": 119,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 110,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 114,
+    "y": 141,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "no-tex-unlit",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 110,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 114,
+    "y": 119,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 110,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 114,
+    "y": 141,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 110,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 114,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "no-grid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 110,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 114,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 24,
+    "y": 134
+   }
+  },
+  {
+   "checkpoint": "tip-rotate",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 24,
+    "y": 274
+   }
+  },
+  {
+   "checkpoint": "tip-snap",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 982,
+    "y": 78
+   }
+  },
+  {
+   "checkpoint": "tip-add",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 982,
+    "y": 78,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "add-cube",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 100,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "sel-cube",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 148,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 250,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "checkpoint": "multi",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 404,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "delta-prompt",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "1"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 600,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "2"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 508,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "15"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "checkpoint": "multi-edited",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 148,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 250,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "checkpoint": "shift-deselect",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 774,
+    "y": 148,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "hide-cylinder",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 774,
+    "y": 148,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "show-cylinder",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 404,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "value-prompt",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "0.5"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 508,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "30"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 578,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "abc"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 370,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "Box"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "checkpoint": "inspector-edits",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 448,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 68,
+    "y": 90,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "move-gizmo",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 534,
+    "y": 362,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 559,
+    "y": 367
+   }
+  },
+  {
+   "checkpoint": "move-x-mid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 584,
+    "y": 372
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 584,
+    "y": 372,
+    "button": "left"
+   }
+  },
+  {
+   "checkpoint": "move-x",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 460,
+    "y": 267,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 460,
+    "y": 247
+   }
+  },
+  {
+   "checkpoint": "move-y-mid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 460,
+    "y": 227
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 460,
+    "y": 227,
+    "button": "left"
+   }
+  },
+  {
+   "method": "model.setTransform",
+   "settle_ms": 300,
+   "params": {
+    "buffer_id": 1,
+    "object_id": 1,
+    "position": [
+     0.5,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 68,
+    "y": 134,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 408,
+    "y": 385,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 393,
+    "y": 400
+   }
+  },
+  {
+   "checkpoint": "scale-z-mid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 378,
+    "y": 415
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 378,
+    "y": 415,
+    "button": "left"
+   }
+  },
+  {
+   "checkpoint": "scale-z",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 24,
+    "y": 134,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "rotate-rings",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 464,
+    "y": 395,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 502,
+    "y": 386
+   }
+  },
+  {
+   "checkpoint": "rotate-y-mid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 541,
+    "y": 378
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 541,
+    "y": 378,
+    "button": "left"
+   }
+  },
+  {
+   "checkpoint": "rotate-y",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 200,
+    "y": 520,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 215,
+    "y": 510
+   }
+  },
+  {
+   "checkpoint": "rotate-free-mid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 230,
+    "y": 500
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 230,
+    "y": 500,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 24,
+    "y": 274,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 68,
+    "y": 90,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 200,
+    "y": 520,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 230,
+    "y": 530
+   }
+  },
+  {
+   "checkpoint": "move-free-snap-mid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 260,
+    "y": 540
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 260,
+    "y": 540,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 24,
+    "y": 274,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "after-free",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 100,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 148,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 250,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 200,
+    "y": 500,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 220,
+    "y": 485
+   }
+  },
+  {
+   "checkpoint": "multi-move-mid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 240,
+    "y": 470
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 240,
+    "y": 470,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 68,
+    "y": 134,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 200,
+    "y": 500,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 200,
+    "y": 485
+   }
+  },
+  {
+   "checkpoint": "multi-scale-mid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 200,
+    "y": 470
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 200,
+    "y": 470,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 24,
+    "y": 134,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 200,
+    "y": 500,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 210,
+    "y": 490
+   }
+  },
+  {
+   "checkpoint": "multi-rotate-mid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 220,
+    "y": 480
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 220,
+    "y": 480,
+    "button": "left"
+   }
+  },
+  {
+   "checkpoint": "multi-drags",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "undone",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 24,
+    "y": 90,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "model.setTransform",
+   "settle_ms": 100,
+   "params": {
+    "buffer_id": 1,
+    "object_id": 1,
+    "position": [
+     0.5,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "method": "model.setTransform",
+   "settle_ms": 300,
+   "params": {
+    "buffer_id": 1,
+    "object_id": 2,
+    "position": [
+     2.5,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 338,
+    "y": 314,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "pick-cylinder",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 607,
+    "y": 380,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 250,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "checkpoint": "pick-shift",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 700,
+    "y": 120,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "pick-empty",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 400,
+    "y": 300,
+    "button": "middle"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 430,
+    "y": 310
+   }
+  },
+  {
+   "checkpoint": "orbit-mid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 460,
+    "y": 320
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 460,
+    "y": 320,
+    "button": "middle"
+   }
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 400,
+    "y": 300,
+    "button": "right"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 390,
+    "y": 320
+   }
+  },
+  {
+   "checkpoint": "pan-mid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 380,
+    "y": 340
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 380,
+    "y": 340,
+    "button": "right"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 24,
+    "y": 178,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 400,
+    "y": 300,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 375,
+    "y": 290
+   }
+  },
+  {
+   "checkpoint": "orbit-tool-mid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 350,
+    "y": 280
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 350,
+    "y": 280,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 68,
+    "y": 178,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 400,
+    "y": 300,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 410,
+    "y": 280
+   }
+  },
+  {
+   "checkpoint": "pan-tool-mid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 420,
+    "y": 260
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 420,
+    "y": 260,
+    "button": "left"
+   }
+  },
+  {
+   "checkpoint": "camera",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 24,
+    "y": 90,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "model.cameraSet",
+   "settle_ms": 300,
+   "params": {
+    "buffer_id": 1,
+    "target": [
+     0,
+     0,
+     0
+    ],
+    "yaw": 30.0,
+    "pitch": 25.0,
+    "distance": 9.0,
+    "fov": 45.0
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 100,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 163,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "duplicate",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 100,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 185,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "duplicate-children",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 148,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 207,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "mirror-prompt",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "Z"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "checkpoint": "mirrored",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 148,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 229,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "3 y"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "checkpoint": "radial",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 148,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 229,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "1 y"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 100,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 148,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 250,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 251,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "grouped",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 124,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 273,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "clear-parent",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 100,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 295,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 317,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 339,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "normals",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 100,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 141,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "delete-children",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 100,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 119,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "delete",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 16,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 600,
+   "params": {
+    "x": 20,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "new-scene",
+   "settle_ms": 350
+  },
+  {
+   "method": "model.addPrimitive",
+   "settle_ms": 300,
+   "params": {
+    "buffer_id": 2,
+    "kind": "plane",
+    "position": [
+     0,
+     0,
+     2.5
+    ],
+    "scale": [
+     2,
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "method": "model.cameraSet",
+   "settle_ms": 250,
+   "params": {
+    "buffer_id": 2,
+    "target": [
+     0,
+     0,
+     0
+    ],
+    "yaw": 30.0,
+    "pitch": 25.0,
+    "distance": 9.0,
+    "fov": 45.0
+   }
+  },
+  {
+   "method": "model.select",
+   "settle_ms": 300,
+   "params": {
+    "buffer_id": 2,
+    "object_ids": []
+   }
+  },
+  {
+   "checkpoint": "plane",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 100,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 68,
+    "y": 274,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "editmesh-on",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 140,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "dd-mesh",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 140,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 298,
+    "y": 363,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "vertex-0",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 436,
+    "y": 404,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 250,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "checkpoint": "vertex-0-1",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 436,
+    "y": 404,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 250,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "checkpoint": "vertex-1-off",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 326,
+    "y": 505,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 341,
+    "y": 492
+   }
+  },
+  {
+   "checkpoint": "vertex-drag-mid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 356,
+    "y": 480
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 356,
+    "y": 480,
+    "button": "left"
+   }
+  },
+  {
+   "checkpoint": "vertex-dragged",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 145,
+    "y": 338,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 234,
+    "y": 402
+   }
+  },
+  {
+   "checkpoint": "box-mid",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 323,
+    "y": 466
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 323,
+    "y": 466,
+    "button": "left"
+   }
+  },
+  {
+   "checkpoint": "box-0-2",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 436,
+    "y": 404,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 250,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "checkpoint": "three",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 140,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 145,
+    "y": 163,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "make-face",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 140,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 145,
+    "y": 97,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "subdivide",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 130,
+    "y": 323,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 303,
+    "y": 434
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 476,
+    "y": 545
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 476,
+    "y": 545,
+    "button": "left"
+   }
+  },
+  {
+   "checkpoint": "box-all",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 140,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 145,
+    "y": 119,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "extrude-prompt",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "0.3"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "checkpoint": "extruded",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 140,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 145,
+    "y": 141,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "0.2"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "checkpoint": "inset",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 140,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 145,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "merged",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_down",
+   "settle_ms": 250,
+   "params": {
+    "x": 130,
+    "y": 323,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 303,
+    "y": 434
+   }
+  },
+  {
+   "method": "ui.mouse_move",
+   "settle_ms": 250,
+   "params": {
+    "x": 476,
+    "y": 545
+   }
+  },
+  {
+   "method": "ui.mouse_up",
+   "settle_ms": 300,
+   "params": {
+    "x": 476,
+    "y": 545,
+    "button": "left"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 140,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 145,
+    "y": 207,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "deleted-vertices",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 298,
+    "y": 363,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 140,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 145,
+    "y": 185,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "dissolve",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 700,
+    "y": 120,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "vertex-clear",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 48,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 52,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "mesh-undo",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 68,
+    "y": 274,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "editmesh-off",
+   "settle_ms": 350
+  },
+  {
+   "method": "model.addPrimitive",
+   "settle_ms": 300,
+   "params": {
+    "buffer_id": 2,
+    "kind": "cube",
+    "position": [
+     -2,
+     0.5,
+     0
+    ]
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 68,
+    "y": 274,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 124,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "editmesh-other-object",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 100,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 250,
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "checkpoint": "editmesh-dropped",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 124,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.hints",
+   "settle_ms": 300,
+   "params": {
+    "scope": "all"
+   }
+  },
+  {
+   "method": "ui.hint_targets",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.hint_pick",
+   "settle_ms": 400,
+   "params": {
+    "label": "sl"
+   }
+  },
+  {
+   "checkpoint": "color-prompt",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "1 0.2 0.1"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 124,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.hints",
+   "settle_ms": 300,
+   "params": {
+    "scope": "all"
+   }
+  },
+  {
+   "method": "ui.hint_pick",
+   "settle_ms": 400,
+   "params": {
+    "label": "sq"
+   }
+  },
+  {
+   "checkpoint": "texture-prompt",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "pic.png"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "checkpoint": "textured",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 850,
+    "y": 124,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.hints",
+   "settle_ms": 300,
+   "params": {
+    "scope": "all"
+   }
+  },
+  {
+   "method": "ui.hint_pick",
+   "settle_ms": 400,
+   "params": {
+    "label": "sl"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "bad"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 16,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 20,
+    "y": 141,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "render-prompt",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "checkpoint": "rendered",
+   "settle_ms": 350,
+   "files": [
+    "render.png"
+   ]
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 16,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 20,
+    "y": 119,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 350,
+   "params": {
+    "text": "scene.gltf"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "checkpoint": "saved-as",
+   "settle_ms": 350,
+   "files": [
+    "scene.gltf"
+   ]
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 110,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 114,
+    "y": 97,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 16,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 20,
+    "y": 97,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "saved",
+   "settle_ms": 350,
+   "files": [
+    "scene.gltf"
+   ]
+  },
+  {
+   "method": "model.renderToImage",
+   "settle_ms": 400,
+   "params": {
+    "buffer_id": 2,
+    "path": "rpc.png",
+    "width": 160,
+    "height": 120
+   }
+  },
+  {
+   "method": "model.renderToImage",
+   "settle_ms": 400,
+   "params": {
+    "buffer_id": 2,
+    "path": "rpc-t.png",
+    "width": 96,
+    "height": 64,
+    "transparent": true,
+    "supersample": 1,
+    "show_grid": false,
+    "unlit": true
+   }
+  },
+  {
+   "method": "model.animOrbitCamera",
+   "settle_ms": 200,
+   "params": {
+    "buffer_id": 2,
+    "target": [
+     0,
+     0,
+     0
+    ],
+    "distance": 8,
+    "pitch": 20,
+    "fov": 45,
+    "duration": 1,
+    "start_yaw": 0,
+    "revolutions": 0.25
+   }
+  },
+  {
+   "method": "model.animMoveObject",
+   "settle_ms": 200,
+   "params": {
+    "buffer_id": 2,
+    "object_id": 1,
+    "from": [
+     0,
+     0,
+     0
+    ],
+    "to": [
+     0,
+     1,
+     0
+    ],
+    "duration": 1.5
+   }
+  },
+  {
+   "method": "model.renderAnimationToVideo",
+   "settle_ms": 800,
+   "params": {
+    "buffer_id": 2,
+    "path": "anim.mov",
+    "fps": 4,
+    "width": 64,
+    "height": 48,
+    "quality": 80
+   }
+  },
+  {
+   "checkpoint": "exports",
+   "settle_ms": 350,
+   "files": [
+    "rpc.png",
+    "rpc-t.png",
+    "anim.mov"
+   ]
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 110,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 114,
+    "y": 163,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "frame-all",
+   "settle_ms": 350
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 300,
+   "params": {
+    "x": 16,
+    "y": 51,
+    "clicks": 1
+   }
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 350,
+   "params": {
+    "x": 20,
+    "y": 75,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "new-scene-2",
+   "settle_ms": 350
+  }
+ ]
+}

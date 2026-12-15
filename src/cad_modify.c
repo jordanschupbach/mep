@@ -290,11 +290,11 @@ static bool rebuild(const CadModel *model, CadEntityId body, const CadFaceSurfac
             array_push(&new_loops, cad_model_add_loop(out, coedges.items, coedges.len, loop->is_outer));
         }
         array_push(&new_faces, cad_model_add_face(out, surface, face->orientation, new_loops.items, new_loops.len,
-                                                  face->name != NULL ? face->name : "", face->tolerance));
+                                                  str_cstr(&face->name), face->tolerance));
     }
     {
         const CadEntityId shell_made = cad_model_add_shell(out, new_faces.items, new_faces.len, true);
-        *out_body = cad_model_add_body(out, &shell_made, 1, source->name != NULL ? source->name : "");
+        *out_body = cad_model_add_body(out, &shell_made, 1, str_cstr(&source->name));
     }
 
     {
@@ -537,7 +537,7 @@ static CadEntityId copy_edge(Copier *c, CadEntityId id) {
     const CadCurve3 *source = cad_model_curve_at(c->from, e->curve);
     int curve;
     if (source != NULL) {
-        CadCurve3 copy;
+        CadCurve3 copy = {0};  // the copy frees what it replaces, so start empty
         cad_curve3_copy(&copy, source);
         curve = cad_model_add_curve(c->out, copy);
     } else {
@@ -558,7 +558,7 @@ static int copy_surface(Copier *c, int index) {
         array_push(&c->out->surfaces, (CadSurface *)NULL);
         return (int)c->out->surfaces.len - 1;
     }
-    CadSurface copy;
+    CadSurface copy = {0};  // the copy frees what it replaces, so start empty
     cad_surface_copy(&copy, source);
     return cad_model_add_surface(c->out, copy);
 }
@@ -604,7 +604,7 @@ static CadEntityId copy_face(Copier *c, CadEntityId id, bool flip, const char *n
         copy_loop_coedges(c, loop, false, &coedges);
         array_push(&loops, cad_model_add_loop(c->out, coedges.items, coedges.len, loop->is_outer));
     }
-    const char *face_name = face->name != NULL ? face->name : "";
+    const char *face_name = str_cstr(&face->name);
     const CadEntityId made =
         cad_model_add_face(c->out, surface, flip ? cad_orientation_flip(face->orientation) : face->orientation,
                            loops.items, loops.len, name[0] == '\0' ? face_name : name, face->tolerance);
@@ -681,7 +681,7 @@ bool cad_shell_body(const CadModel *model, CadEntityId body, const CadEntityId *
     }
 
     const CadBody *source_body = cad_model_body(model, body);
-    const char *body_name = source_body->name != NULL ? source_body->name : "";
+    const char *body_name = str_cstr(&source_body->name);
     if (open_count == 0) {
         // Nothing was opened, so the cavity is sealed and belongs to the
         // body as a void -- an inner shell, which is exactly the thing

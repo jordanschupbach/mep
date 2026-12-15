@@ -2187,8 +2187,14 @@ static bool fem_picture(CadFemSession *s, bool still, const JsonValue *params, J
         // A still of a mode is that mode at its extreme, which is
         // frame zero: fem_animate_mode starts a cycle at the peak.
         if (still) {
-            while (frames.displacement.len > 1) array_free(&frames.displacement.items[--frames.displacement.len]);
-            while (frames.values.len > 1) array_free(&frames.values.items[--frames.values.len]);
+            while (frames.displacement.len > 1) {
+                --frames.displacement.len;
+                array_free(&frames.displacement.items[frames.displacement.len]);
+            }
+            while (frames.values.len > 1) {
+                --frames.values.len;
+                array_free(&frames.values.items[frames.values.len]);
+            }
         }
     } else {
         bool known = false;

@@ -20,6 +20,8 @@ Writes, under src/ (all committed, so building mep never needs Roslyn):
                              when the node has several kinds, then every field
                              in order), plus the Field enum and the kind ->
                              field -> slot table
+  csharp_syntax_constructors.{c,h}  C factory entry points and slot assembly
+  csharp_syntax_metadata.c  C node classes, inheritance, and field slots
   csharp_unicode.inc         {first, last, category} ranges of every UTF-16 unit
 
 Roslyn is MIT-licensed (c) .NET Foundation and Contributors; the generated
@@ -158,6 +160,111 @@ def param_name(field):
     return p + "_" if p in CPP_KEYWORDS else p
 
 
+def gen_factory_metadata(field_names, rows, bases, kind_values):
+    field_ids = {name: index for index, name in enumerate(field_names)}
+    output = [NOTICE.format(src="Syntax/Syntax.xml"), '#include "csharp_syntax_metadata.h"\n\n#include <string.h>\n\n']
+    output.append("static const char* const field_names[] = {\n")
+    for name in field_names:
+        output.append(f'    "{name}",\n')
+    output.append("};\n\nstatic const CsSyntaxNodeInfo nodes[] = {\n")
+    for kind, cls, structured, directive, fields in sorted(rows, key=lambda row: kind_values[row[0]]):
+        ids = ", ".join(str(field_ids[name]) for name in fields)
+        slots = f"(const uint16_t[]){{{ids}}}" if fields else "NULL"
+        output.append(f'    {{CS_SYNTAX_KIND_{kind}, "{cls}", {structured}, {directive}, {slots}, {len(fields)}}},\n')
+    output.append("};\n\nstatic const struct { const char* cls; const char* base; } bases[] = {\n")
+    for cls, base in bases:
+        output.append(f'    {{"{cls}", "{base}"}},\n')
+    output.append("""};
+
+const char* cs_factory_field_name(unsigned field) {
+    return field < sizeof(field_names) / sizeof(field_names[0]) ? field_names[field] : "";
+}
+
+const CsSyntaxNodeInfo* cs_factory_nodes(size_t* count) {
+    *count = sizeof(nodes) / sizeof(nodes[0]);
+    return nodes;
+}
+
+const CsSyntaxNodeInfo* cs_factory_node_info(CsSyntaxKind kind) {
+    size_t low = 0;
+    size_t high = sizeof(nodes) / sizeof(nodes[0]);
+    while (low < high) {
+        const size_t mid = low + (high - low) / 2;
+        if (nodes[mid].kind == kind) return &nodes[mid];
+        if (nodes[mid].kind < kind) low = mid + 1;
+        else high = mid;
+    }
+    return NULL;
+}
+
+int cs_factory_field_slot(CsSyntaxKind kind, unsigned field) {
+    const CsSyntaxNodeInfo* info = cs_factory_node_info(kind);
+    if (info) {
+        for (size_t i = 0; i < info->field_count; ++i) {
+            if (info->fields[i] == field) return (int)i;
+        }
+    }
+    return -1;
+}
+
+bool cs_factory_kind_derives_from(CsSyntaxKind kind, const char* base) {
+    const CsSyntaxNodeInfo* info = cs_factory_node_info(kind);
+    const char* cls = info ? info->class_name : NULL;
+    while (cls) {
+        if (strcmp(cls, base) == 0) return true;
+        const char* next = NULL;
+        for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); ++i) {
+            if (strcmp(bases[i].cls, cls) == 0) {
+                next = bases[i].base;
+                break;
+            }
+        }
+        cls = next;
+    }
+    return false;
+}
+""")
+    return "".join(output)
+
+
+def factory_constructor(name, parameters, kind, slots, flags):
+    c_parameters = ", ".join(f"{ctype} arg_{param}" for ctype, param in parameters) or "void"
+    signature = f"void* cs_factory_make_{name}({c_parameters})"
+    body = [signature + " {\n"]
+    if slots:
+        values = ", ".join(f"arg_{slot}" for slot in slots)
+        body.append(f"    void* slots[] = {{{values}}};\n")
+    bits = " | ".join(f"(arg_{param} ? {mask}u : 0u)" for param, mask in flags) or "0u"
+    slot_arg = "slots" if slots else "NULL"
+    body.append(f"    return cs_factory_allocate_node({kind}, {slot_arg}, {len(slots)}, {bits});\n}}\n")
+    arguments = ", ".join(f"static_cast<CsSyntaxKind>({param})" if ctype == "CsSyntaxKind" else param
+                          for ctype, param in parameters)
+    wrapper = f"    return static_cast<GreenNode *>(cs_factory_make_{name}({arguments}));\n"
+    return signature + ";\n", "".join(body), wrapper
+
+
+def write_factory_constructors(outdir, constructors, max_slots):
+    header = [NOTICE.format(src="Syntax/Syntax.xml"), """#ifndef MEP_CSHARP_SYNTAX_CONSTRUCTORS_H
+#define MEP_CSHARP_SYNTAX_CONSTRUCTORS_H
+
+#include "csharp_syntax_kind_facts.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+""", f"enum {{ CS_FACTORY_MAX_SLOTS = {max_slots} }};\n\n",
+              "void* cs_factory_allocate_node(CsSyntaxKind kind, void* const* slots, int count, unsigned flags);\n"]
+    source = [NOTICE.format(src="Syntax/Syntax.xml"), '#include "csharp_syntax_constructors.h"\n\n']
+    for declaration, body in constructors:
+        header.append(declaration)
+        source.append(body)
+    header.append("\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n")
+    for suffix, content in [("h", header), ("c", source)]:
+        with open(os.path.join(outdir, f"csharp_syntax_constructors.{suffix}"), "w") as file:
+            file.write("".join(content))
+
+
 def main():
     if len(sys.argv) != 3:
         raise SystemExit(__doc__)
@@ -197,10 +304,10 @@ def main():
 namespace csharp {
 
 enum class Field : uint16_t {
-""")
-    for fn in field_names:
-        h.append(f"    {fn},\n")
-    h.append("""    Count_
+#define CS_FIELD(name) name,
+#include "csharp_syntax_fields.inc"
+#undef CS_FIELD
+    Count_
 };
 
 /** @brief The field's name ("Modifiers"). */
@@ -229,15 +336,26 @@ namespace SyntaxFactory {
 """)
     cpp = [NOTICE.format(src="Syntax/Syntax.xml")]
     cpp.append("""#include "csharp_syntax_factory.h"
+#include "csharp_syntax_metadata.h"
+#include "csharp_syntax_constructors.h"
 
-#include <cstring>
 #include <unordered_map>
+
+extern "C" void* cs_factory_allocate_node(CsSyntaxKind kind, void* const* slots, int count, unsigned flags) {
+    csharp::GreenNode *children[CS_FACTORY_MAX_SLOTS];
+    for (int i = 0; i < count; ++i) children[i] = static_cast<csharp::GreenNode *>(slots[i]);
+    auto *node = csharp::SyntaxFactory::MakeNode(static_cast<csharp::SyntaxKind>(kind), count ? children : nullptr, count);
+    node->bool_fields = static_cast<uint8_t>(flags);
+    return node;
+}
 
 namespace csharp {
 
 namespace SyntaxFactory {
 """)
     kind_fields = []
+    constructors = []
+    max_slots = 0
     for name, node_kinds, fields in nodes:
         fname = name[:-6] if name.endswith("Syntax") else name
         params = []
@@ -247,14 +365,15 @@ namespace SyntaxFactory {
         sig = f"GreenNode *{fname}({', '.join(params)})"
         h.append(f"{sig};\n")
         slot_fields = [fl for fl in fields if fl[1] != "bool"]
-        bool_fields = [fl for fl in fields if fl[1] == "bool"]
-        args = ", ".join(param_name(fl) for fl in slot_fields)
-        kind_expr = "kind" if len(node_kinds) > 1 else f"SyntaxKind::{node_kinds[0]}"
-        body = f"    GreenNode *slots[] = {{{args}}};\n" if slot_fields else "    GreenNode **slots = nullptr;\n"
-        body += f"    GreenNode *n = MakeNode({kind_expr}, slots, {len(slot_fields)});\n"
-        for fl in bool_fields:
-            body += f"    if ({param_name(fl)}) n->bool_fields |= kBool{fl[0]};\n"
-        cpp.append(f"{sig} {{\n{body}    return n;\n}}\n")
+        c_params = [("CsSyntaxKind", "kind")] if len(node_kinds) > 1 else []
+        c_params.extend(("bool" if field[1] == "bool" else "void*", param_name(field)) for field in fields)
+        slots = [param_name(field) for field in slot_fields]
+        flags = [(param_name(field), 1 << bool_names.index(field[0])) for field in fields if field[1] == "bool"]
+        kind_expr = "arg_kind" if len(node_kinds) > 1 else f"CS_SYNTAX_KIND_{node_kinds[0]}"
+        declaration, body, wrapper = factory_constructor(fname, c_params, kind_expr, slots, flags)
+        constructors.append((declaration, body))
+        max_slots = max(max_slots, len(slots))
+        cpp.append(f"{sig} {{\n{wrapper}}}\n")
         for k in node_kinds:
             kind_fields.append((k, name, [fl[0] for fl in slot_fields]))
     h.append("""
@@ -267,95 +386,72 @@ inline GreenNode *GlobalStatement(GreenNode *statement) { return GlobalStatement
 
 #endif  // MEP_CSHARP_SYNTAX_FACTORY_H
 """)
-    cpp.append("}  // namespace SyntaxFactory\n\nnamespace {\n\nconst char *const kFieldNames[] = {\n")
-    for fn in field_names:
-        cpp.append(f"    \"{fn}\",\n")
-    cpp.append("};\n\nstruct KindInfo {\n    SyntaxKind kind;\n    const char *cls;\n    bool structured;\n"
-               "    bool directive;\n    std::vector<Field> fields;\n};\n\n"
-               "const std::vector<KindInfo> &KindTable() {\n    static const std::vector<KindInfo> table = {\n")
-    for k, cls, flds in kind_fields:
-        st = "true" if derives(cls, "StructuredTriviaSyntax") else "false"
-        di = "true" if derives(cls, "DirectiveTriviaSyntax") else "false"
-        fl = ", ".join(f"Field::{x}" for x in flds)
-        cpp.append(f"        {{SyntaxKind::{k}, \"{cls}\", {st}, {di}, {{{fl}}}}},\n")
-    cpp.append("    };\n    return table;\n}\n\n")
-    # base chains
-    cpp.append("struct BaseLink {\n    const char *cls;\n    const char *base;\n};\n\nconst BaseLink kBases[] = {\n")
-    tree = ET.parse(os.path.join(src, "Syntax/Syntax.xml")).getroot()
-    for elem in tree:
-        if elem.tag in ("PredefinedNode", "AbstractNode", "Node"):
-            cpp.append(f"    {{\"{elem.get('Name')}\", \"{elem.get('Base')}\"}},\n")
-    cpp.append("};\n\n")
-    cpp.append("""const KindInfo *Info(SyntaxKind kind) {
-    static const std::unordered_map<uint16_t, const KindInfo *> map = [] {
-        std::unordered_map<uint16_t, const KindInfo *> m;
-        for (const KindInfo &k : KindTable()) m[static_cast<uint16_t>(k.kind)] = &k;
-        return m;
-    }();
-    auto it = map.find(static_cast<uint16_t>(kind));
-    return it == map.end() ? nullptr : it->second;
+    cpp.append("""}  // namespace SyntaxFactory
+
+const char *FieldName(Field field) { return cs_factory_field_name(static_cast<unsigned>(field)); }
+
+int FieldSlot(SyntaxKind kind, Field field) {
+    return cs_factory_field_slot(static_cast<CsSyntaxKind>(kind), static_cast<unsigned>(field));
 }
 
-}  // namespace
-
-const char *FieldName(Field f) { return kFieldNames[static_cast<int>(f)]; }
-
-int FieldSlot(SyntaxKind kind, Field f) {
-    const KindInfo *info = Info(kind);
-    if (!info) return -1;
-    for (size_t i = 0; i < info->fields.size(); i++) {
-        if (info->fields[i] == f) return static_cast<int>(i);
-    }
-    return -1;
-}
-
-GreenNode *GetField(const GreenNode *n, Field f) {
-    if (!n) return nullptr;
-    int slot = FieldSlot(n->kind, f);
-    return slot < 0 ? nullptr : n->GetSlot(slot);
+GreenNode *GetField(const GreenNode *node, Field field) {
+    if (!node) return nullptr;
+    const int slot = FieldSlot(node->kind, field);
+    return slot < 0 ? nullptr : node->GetSlot(slot);
 }
 
 const std::vector<Field> &FieldsOf(SyntaxKind kind) {
     static const std::vector<Field> none;
-    const KindInfo *info = Info(kind);
-    return info ? info->fields : none;
+    static const auto fields = [] {
+        size_t count;
+        const CsSyntaxNodeInfo *nodes = cs_factory_nodes(&count);
+        std::unordered_map<SyntaxKind, std::vector<Field>> result;
+        for (size_t i = 0; i < count; ++i) {
+            const auto &node = nodes[i];
+            auto &slots = result[static_cast<SyntaxKind>(node.kind)];
+            slots.reserve(node.field_count);
+            for (size_t j = 0; j < node.field_count; ++j) slots.push_back(static_cast<Field>(node.fields[j]));
+        }
+        return result;
+    }();
+    const auto found = fields.find(kind);
+    return found == fields.end() ? none : found->second;
 }
 
 bool IsStructuredTriviaKind(SyntaxKind kind) {
-    const KindInfo *info = Info(kind);
+    const auto *info = cs_factory_node_info(static_cast<CsSyntaxKind>(kind));
     return info && info->structured;
 }
 
 bool IsDirectiveTriviaKind(SyntaxKind kind) {
-    const KindInfo *info = Info(kind);
+    const auto *info = cs_factory_node_info(static_cast<CsSyntaxKind>(kind));
     return info && info->directive;
 }
 
 const char *NodeClassName(SyntaxKind kind) {
-    const KindInfo *info = Info(kind);
-    return info ? info->cls : "";
+    const auto *info = cs_factory_node_info(static_cast<CsSyntaxKind>(kind));
+    return info ? info->class_name : "";
 }
 
 bool KindDerivesFrom(SyntaxKind kind, const char *base) {
-    const KindInfo *info = Info(kind);
-    if (!info) return false;
-    const char *cls = info->cls;
-    while (cls) {
-        if (std::strcmp(cls, base) == 0) return true;
-        const char *next = nullptr;
-        for (const BaseLink &b : kBases) {
-            if (std::strcmp(b.cls, cls) == 0) {
-                next = b.base;
-                break;
-            }
-        }
-        cls = next;
-    }
-    return false;
+    return cs_factory_kind_derives_from(static_cast<CsSyntaxKind>(kind), base);
 }
 
 }  // namespace csharp
 """)
+    rows = [(k, cls, str(derives(cls, "StructuredTriviaSyntax")).lower(),
+             str(derives(cls, "DirectiveTriviaSyntax")).lower(), fields)
+            for k, cls, fields in kind_fields]
+    tree = ET.parse(os.path.join(src, "Syntax/Syntax.xml")).getroot()
+    bases = [(elem.get("Name"), elem.get("Base")) for elem in tree
+             if elem.tag in ("PredefinedNode", "AbstractNode", "Node")]
+    with open(os.path.join(outdir, "csharp_syntax_metadata.c"), "w") as f:
+        f.write(gen_factory_metadata(field_names, rows, bases, dict(kinds)))
+    write_factory_constructors(outdir, constructors, max_slots)
+    with open(os.path.join(outdir, "csharp_syntax_fields.inc"), "w") as f:
+        f.write("// GENERATED by tools/gen_csharp_syntax.py from Roslyn Syntax/Syntax.xml.\n")
+        for name in field_names:
+            f.write(f"CS_FIELD({name})\n")
     with open(os.path.join(outdir, "csharp_syntax_factory.h"), "w") as f:
         f.write("".join(h))
     with open(os.path.join(outdir, "csharp_syntax_factory.cpp"), "w") as f:

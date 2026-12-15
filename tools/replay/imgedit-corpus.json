@@ -1,0 +1,1462 @@
+{
+ "steps": [
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "lua assert(mep.math_render_fast(\"x^2+\\\\frac{1}{2}\", 60, \"pic.png\")); mep.open(\"pic.png\")"
+   },
+   "settle_ms": 1500
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "e"
+   },
+   "settle_ms": 800
+  },
+  {
+   "checkpoint": "open",
+   "settle_ms": 500,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 268,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 308,
+    "y": 215,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "zoom-fit",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 268,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 308,
+    "y": 259,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 268,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 308,
+    "y": 128,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "grid-zoom-in",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 268,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 308,
+    "y": 171,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 268,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 308,
+    "y": 259,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "zoom-out-grid-off",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 103,
+    "y": 125,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 103,
+    "y": 125,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 23,
+    "y": 125,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "brush",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 20,
+    "y": 197
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "tool-tip",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 56,
+    "y": 545,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "picker-secondary",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 100,
+    "y": 400,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "picked-sv",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 100,
+    "y": 495,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "picked-hue",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 186,
+    "y": 368,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "picker-closed",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 20,
+    "y": 545,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 150,
+    "y": 380,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 20,
+    "y": 545,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "primary-picked",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 135,
+    "y": 125,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "recent-color",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 363,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 400,
+    "y": 171,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "radial",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 363,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 400,
+    "y": 128,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "45"
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Return"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "linear",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 363,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 400,
+    "y": 215,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "0.1"
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Return"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "7"
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Return"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "noise",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 363,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 400,
+    "y": 215,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "abc"
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Return"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "noise-bad",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 363,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 400,
+    "y": 259,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Return"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Return"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "wood",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 363,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 400,
+    "y": 302,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Return"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Return"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "wood-turned",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 363,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 400,
+    "y": 346,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "4"
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Return"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "checker",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 363,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 400,
+    "y": 390,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Return"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Return"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "marble",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 363,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 400,
+    "y": 433,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "3"
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Return"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "blur",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 108,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 148,
+    "y": 128,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "undo",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 108,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 148,
+    "y": 171,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "redo",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 190,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 230,
+    "y": 128,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "new-layer",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 190,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 230,
+    "y": 171,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "dup-layer",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 190,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 230,
+    "y": 302,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "layer-down",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 835,
+    "y": 198
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "op-hover",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 835,
+    "y": 198,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 870,
+    "y": 198,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 940,
+    "y": 198,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 975,
+    "y": 198,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 905,
+    "y": 198,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "ops",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 825,
+    "y": 237,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "vis-toggled",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 900,
+    "y": 228,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "rename-prompt",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "Ink"
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Return"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "renamed",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 880,
+    "y": 244,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "opacity",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 900,
+    "y": 265,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "row-activate",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_down",
+   "params": {
+    "x": 200,
+    "y": 250
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 250,
+    "y": 290
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 300,
+    "y": 330
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "pencil-mid",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_up",
+   "params": {
+    "x": 300,
+    "y": 330
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "pencil",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 20,
+    "y": 197,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_down",
+   "params": {
+    "x": 200,
+    "y": 300
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 300,
+    "y": 325
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 400,
+    "y": 350
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "line-mid",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_up",
+   "params": {
+    "x": 400,
+    "y": 350
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "line",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 56,
+    "y": 197,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_down",
+   "params": {
+    "x": 250,
+    "y": 200
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 300,
+    "y": 250
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 350,
+    "y": 300
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "rect-mid",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_up",
+   "params": {
+    "x": 350,
+    "y": 300
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "rect",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 20,
+    "y": 233,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_down",
+   "params": {
+    "x": 400,
+    "y": 200
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 450,
+    "y": 250
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 500,
+    "y": 300
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "ellipse-mid",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_up",
+   "params": {
+    "x": 500,
+    "y": 300
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "ellipse",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 56,
+    "y": 233,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 600,
+    "y": 450,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "bucket",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 20,
+    "y": 270,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 300,
+    "y": 320,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "eyedropper",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 20,
+    "y": 306,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_down",
+   "params": {
+    "x": 150,
+    "y": 180
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 225,
+    "y": 230
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 300,
+    "y": 280
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "selrect-mid",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_up",
+   "params": {
+    "x": 300,
+    "y": 280
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "selrect",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 56,
+    "y": 342,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_down",
+   "params": {
+    "x": 200,
+    "y": 220
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 230,
+    "y": 240
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 260,
+    "y": 260
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "move-mid",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_up",
+   "params": {
+    "x": 260,
+    "y": 260
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "moved",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 56,
+    "y": 306,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_down",
+   "params": {
+    "x": 350,
+    "y": 200
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 425,
+    "y": 260
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 500,
+    "y": 320
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "selellipse-mid",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_up",
+   "params": {
+    "x": 500,
+    "y": 320
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "selellipse",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 20,
+    "y": 342,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_down",
+   "params": {
+    "x": 150,
+    "y": 400
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 200,
+    "y": 450
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 260,
+    "y": 420
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "lasso-mid",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 220,
+    "y": 380
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_up",
+   "params": {
+    "x": 220,
+    "y": 380
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "lasso",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 108,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 148,
+    "y": 215,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "deselect",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 56,
+    "y": 270,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_down",
+   "params": {
+    "x": 400,
+    "y": 400
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 375,
+    "y": 375
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 350,
+    "y": 350
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_up",
+   "params": {
+    "x": 350,
+    "y": 350
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "panned",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 35,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 75,
+    "y": 171,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "saveas-prompt",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 35,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 75,
+    "y": 128,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "saved",
+   "settle_ms": 800,
+   "screenshot": true,
+   "files": [
+    "pic.png"
+   ]
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 35,
+    "y": 93,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 75,
+    "y": 215,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "closed",
+   "settle_ms": 400,
+   "screenshot": true
+  }
+ ]
+}

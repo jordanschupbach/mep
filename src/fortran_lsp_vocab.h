@@ -6,7 +6,7 @@
 // the specific names such as DABS), the public entities of the intrinsic
 // modules (ISO_FORTRAN_ENV, ISO_C_BINDING, IEEE_ARITHMETIC, IEEE_EXCEPTIONS,
 // IEEE_FEATURES, OMP_LIB, OMP_LIB_KINDS), the modules themselves and the
-// statement keywords. Generated into fortran_lsp_vocab.cpp by
+// statement keywords. Generated into fortran_lsp_vocab.c by
 // tools/gen_fortran_vocab.py -- names, signatures, class and standard from the
 // gfortran manual and gfortran's module files; the summaries are mep's own.
 //
@@ -25,11 +25,22 @@
 //    has its own Keyword entry right after the intrinsic's, so
 //    FortranVocabFind returns the procedure; scan forward for the rest.
 
-#include <cstddef>
+#include <stddef.h>
 
-enum class FortranVocabKind { Function, Subroutine, Constant, Type, Module, Keyword };
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-struct FortranVocabEntry {
+typedef enum {
+    FORTRAN_VOCAB_FUNCTION,
+    FORTRAN_VOCAB_SUBROUTINE,
+    FORTRAN_VOCAB_CONSTANT,
+    FORTRAN_VOCAB_TYPE,
+    FORTRAN_VOCAB_MODULE,
+    FORTRAN_VOCAB_KEYWORD
+} FortranVocabKind;
+
+typedef struct FortranVocabEntry {
     const char *name;          // lowercase
     FortranVocabKind kind;
     const char *module;        // "" for intrinsic procedures and keywords; else e.g. "iso_c_binding"
@@ -39,9 +50,13 @@ struct FortranVocabEntry {
     const char *summary;       // one line, our own words
     short min_args, max_args;  // positional; max_args -1 = unbounded (MAX/MIN); both -1 when unknown
     const char *generic;       // for a specific name (dabs) its generic ("abs"); else ""
-};
+} FortranVocabEntry;
 
 const FortranVocabEntry *FortranVocab(size_t *count);                          // sorted by (name, module)
 const FortranVocabEntry *FortranVocabFind(const char *lower_name, size_t len);  // first match by name, binary search
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

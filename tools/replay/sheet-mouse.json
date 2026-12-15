@@ -1,0 +1,281 @@
+{
+ "fixtures": {
+  "data.csv": "name,qty,price,total,note,date,flag,id\nitem0,0,0.00,0.00,note 0 with text,2026-01-01,no,1000\nitem1,3,1.25,3.75,note 1 with text,2026-01-02,yes,1001\nitem2,6,2.50,15.00,note 2 with text,2026-01-03,no,1002\nitem3,9,3.75,33.75,note 3 with text,2026-01-04,yes,1003\nitem4,12,5.00,60.00,note 4 with text,2026-01-05,no,1004\nitem5,15,6.25,93.75,note 5 with text,2026-01-06,yes,1005\nitem6,18,7.50,135.00,note 6 with text,2026-01-07,no,1006\nitem7,21,8.75,183.75,note 7 with text,2026-01-08,yes,1007\nitem8,24,10.00,240.00,note 8 with text,2026-01-09,no,1008\nitem9,27,11.25,303.75,note 9 with text,2026-01-10,yes,1009\nitem10,30,12.50,375.00,note 10 with text,2026-01-11,no,1010\nitem11,33,13.75,453.75,note 11 with text,2026-01-12,yes,1011\nitem12,36,15.00,540.00,note 12 with text,2026-01-13,no,1012\nitem13,39,16.25,633.75,note 13 with text,2026-01-14,yes,1013\nitem14,42,17.50,735.00,note 14 with text,2026-01-15,no,1014\nitem15,45,18.75,843.75,note 15 with text,2026-01-16,yes,1015\nitem16,48,20.00,960.00,note 16 with text,2026-01-17,no,1016\nitem17,51,21.25,1083.75,note 17 with text,2026-01-18,yes,1017\nitem18,54,22.50,1215.00,note 18 with text,2026-01-19,no,1018\nitem19,57,23.75,1353.75,note 19 with text,2026-01-20,yes,1019\nitem20,60,25.00,1500.00,note 20 with text,2026-01-21,no,1020\nitem21,63,26.25,1653.75,note 21 with text,2026-01-22,yes,1021\nitem22,66,27.50,1815.00,note 22 with text,2026-01-23,no,1022\nitem23,69,28.75,1983.75,note 23 with text,2026-01-24,yes,1023\nitem24,72,30.00,2160.00,note 24 with text,2026-01-25,no,1024\nitem25,75,31.25,2343.75,note 25 with text,2026-01-26,yes,1025\nitem26,78,32.50,2535.00,note 26 with text,2026-01-27,no,1026\nitem27,81,33.75,2733.75,note 27 with text,2026-01-28,yes,1027\nitem28,84,35.00,2940.00,note 28 with text,2026-01-01,no,1028\nitem29,87,36.25,3153.75,note 29 with text,2026-01-02,yes,1029\nitem30,90,37.50,3375.00,note 30 with text,2026-01-03,no,1030\nitem31,93,38.75,3603.75,note 31 with text,2026-01-04,yes,1031\nitem32,96,40.00,3840.00,note 32 with text,2026-01-05,no,1032\nitem33,99,41.25,4083.75,note 33 with text,2026-01-06,yes,1033\nitem34,102,42.50,4335.00,note 34 with text,2026-01-07,no,1034\nitem35,105,43.75,4593.75,note 35 with text,2026-01-08,yes,1035\nitem36,108,45.00,4860.00,note 36 with text,2026-01-09,no,1036\nitem37,111,46.25,5133.75,note 37 with text,2026-01-10,yes,1037\nitem38,114,47.50,5415.00,note 38 with text,2026-01-11,no,1038\nitem39,117,48.75,5703.75,note 39 with text,2026-01-12,yes,1039\n"
+ },
+ "steps": [
+  {
+   "method": "file.open",
+   "params": {
+    "path": "data.csv"
+   }
+  },
+  {
+   "checkpoint": "open",
+   "settle_ms": 1500
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 260,
+    "y": 281,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "cell-c4",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_drag",
+   "params": {
+    "x1": 260,
+    "y1": 281,
+    "x2": 360,
+    "y2": 361,
+    "steps": 8
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "drag-select",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_drag",
+   "params": {
+    "x1": 215,
+    "y1": 130,
+    "x2": 260,
+    "y2": 130,
+    "steps": 8
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "col-resize",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 468,
+    "y": 130,
+    "clicks": 2
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "col-autofit",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 25,
+    "y": 301,
+    "clicks": 2
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "row-fit",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_drag",
+   "params": {
+    "x1": 25,
+    "y1": 261,
+    "x2": 25,
+    "y2": 300,
+    "steps": 8
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "row-resize",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 560,
+    "y": 130,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "menu-open",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 560,
+    "y": 130,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "menu-closed",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 900,
+    "y": 130,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "menu-g",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-af22",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "af"
+   },
+   "settle_ms": 700
+  },
+  {
+   "checkpoint": "apply-all",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 100,
+    "y": 201,
+    "clicks": 2
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "edit",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 80,
+    "y": 201,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "caret",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "x"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 260,
+    "y": 241,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "commit",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 900,
+    "y": 130,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-as34",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "as"
+   },
+   "settle_ms": 700
+  },
+  {
+   "checkpoint": "tick-none",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-af38",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "af"
+   },
+   "settle_ms": 700
+  },
+  {
+   "checkpoint": "apply-none",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 25,
+    "y": 141,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "row-header",
+   "settle_ms": 300
+  }
+ ]
+}

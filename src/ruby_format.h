@@ -6,6 +6,29 @@
 // nix_format.h is the worked example (a port of the language's standard
 // formatter, checked byte for byte with `just format-compare ruby`).
 
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    int width, indent;
+} RubyFormatOptions;
+
+typedef struct {
+    bool ok;
+    Str text, error;
+    int error_line;
+} RubyFormatResult;
+
+/* A null options pointer selects the defaults. The caller owns both strings. */
+RubyFormatResult ruby_format(StrView source, const RubyFormatOptions *options);
+
+#ifdef __cplusplus
+}
+
+#include "base/cxx_shim.h"
 #include <string>
 #include <string_view>
 
@@ -24,6 +47,12 @@ struct Result {
 };
 
 /** @brief Formats Ruby source; on failure `ok` is false and `text` is the input unchanged. */
-Result Format(std::string_view src, const Options &opts = {});
+inline Result Format(std::string_view src, const Options &opts = {}) {
+    const RubyFormatOptions options{opts.width, opts.indent};
+    RubyFormatResult result = ruby_format(mepc::sv(src), &options);
+    return {result.ok, mepc::take_std(result.text), mepc::take_std(result.error), result.error_line};
+}
 
 }  // namespace rubyfmt
+
+#endif

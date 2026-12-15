@@ -121,7 +121,7 @@ linking a B-rep kernel into a process whose job is forwarding JSON.
 one ~.mepcad~ feature tree each, and one Lua script that opens it, states
 the benchmark's own conditions, solves, compares against a reference and
 writes a film. They use *only* the agent surface above, which is the
-point: ~src/fem_nafems_test.cpp~ builds its meshes in C++ and proves the
+point: ~src/fem_nafems_test.c~ builds its meshes in C and proves the
 solver, and these prove that the surface can express the same problems.
 
 It was meant to be a demonstration and turned into a test. It found five

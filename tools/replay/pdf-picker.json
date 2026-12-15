@@ -1,0 +1,140 @@
+{
+ "fixtures": {
+  "doc.pdf": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>\nendobj\n3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>\nendobj\n5 0 obj\n<< /Length 1367 >>\nstream\nBT /F1 14 Tf 40 760 Td 18 TL\n(Line 0 alpha text on the first page) Tj T*\n(Line 1 alpha text on the first page) Tj T*\n(Line 2 alpha text on the first page) Tj T*\n(Line 3 alpha text on the first page) Tj T*\n(Line 4 alpha text on the first page) Tj T*\n(Here the beta word appears once) Tj T*\n(Line 6 alpha text on the first page) Tj T*\n(Line 7 alpha text on the first page) Tj T*\n(Line 8 alpha text on the first page) Tj T*\n(Line 9 alpha text on the first page) Tj T*\n(Line 10 alpha text on the first page) Tj T*\n(Line 11 alpha text on the first page) Tj T*\n(Line 12 alpha text on the first page) Tj T*\n(Line 13 alpha text on the first page) Tj T*\n(Line 14 alpha text on the first page) Tj T*\n(Line 15 alpha text on the first page) Tj T*\n(Line 16 alpha text on the first page) Tj T*\n(Line 17 alpha text on the first page) Tj T*\n(Line 18 alpha text on the first page) Tj T*\n(Line 19 alpha text on the first page) Tj T*\n(Line 20 alpha text on the first page) Tj T*\n(Line 21 alpha text on the first page) Tj T*\n(Line 22 alpha text on the first page) Tj T*\n(Line 23 alpha text on the first page) Tj T*\n(Line 24 alpha text on the first page) Tj T*\n(Line 25 alpha text on the first page) Tj T*\n(Line 26 alpha text on the first page) Tj T*\n(Line 27 alpha text on the first page) Tj T*\n(Line 28 alpha text on the first page) Tj T*\n(Line 29 alpha text on the first page) Tj T*\nET\nendstream\nendobj\n6 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>\nendobj\n7 0 obj\n<< /Length 1201 >>\nstream\nBT /F1 14 Tf 40 760 Td 18 TL\n(Second page line 0 with gamma) Tj T*\n(Second page line 1 with gamma) Tj T*\n(Second page line 2 with gamma) Tj T*\n(Second page line 3 with gamma) Tj T*\n(Second page line 4 with gamma) Tj T*\n(Second page line 5 with gamma) Tj T*\n(Second page line 6 with gamma) Tj T*\n(Second page line 7 with gamma) Tj T*\n(Second page line 8 with gamma) Tj T*\n(Second page line 9 with gamma) Tj T*\n(Second page line 10 with gamma) Tj T*\n(Second page line 11 with gamma) Tj T*\n(Second page line 12 with gamma) Tj T*\n(Second page line 13 with gamma) Tj T*\n(Second page line 14 with gamma) Tj T*\n(Second page line 15 with gamma) Tj T*\n(Second page line 16 with gamma) Tj T*\n(Second page line 17 with gamma) Tj T*\n(Second page line 18 with gamma) Tj T*\n(Second page line 19 with gamma) Tj T*\n(Another beta near the bottom of page two) Tj T*\n(Second page line 21 with gamma) Tj T*\n(Second page line 22 with gamma) Tj T*\n(Second page line 23 with gamma) Tj T*\n(Second page line 24 with gamma) Tj T*\n(Second page line 25 with gamma) Tj T*\n(Second page line 26 with gamma) Tj T*\n(Second page line 27 with gamma) Tj T*\n(Second page line 28 with gamma) Tj T*\n(Second page line 29 with gamma) Tj T*\nET\nendstream\nendobj\n8 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >>\nendobj\n9 0 obj\n<< /Length 420 >>\nstream\nBT /F1 14 Tf 40 760 Td 18 TL\n(Third page has beta at the top) Tj T*\n(filler 0) Tj T*\n(filler 1) Tj T*\n(filler 2) Tj T*\n(filler 3) Tj T*\n(filler 4) Tj T*\n(filler 5) Tj T*\n(filler 6) Tj T*\n(filler 7) Tj T*\n(filler 8) Tj T*\n(filler 9) Tj T*\n(filler 10) Tj T*\n(filler 11) Tj T*\n(filler 12) Tj T*\n(filler 13) Tj T*\n(filler 14) Tj T*\n(filler 15) Tj T*\n(filler 16) Tj T*\n(filler 17) Tj T*\n(filler 18) Tj T*\n(filler 19) Tj T*\nET\nendstream\nendobj\nxref\n0 10\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000127 00000 n \n0000000197 00000 n \n0000000323 00000 n \n0000001742 00000 n \n0000001868 00000 n \n0000003121 00000 n \n0000003247 00000 n \ntrailer\n<< /Size 10 /Root 1 0 R >>\nstartxref\n3718\n%%EOF\n"
+ },
+ "steps": [
+  {
+   "method": "file.open",
+   "params": {
+    "path": "doc.pdf"
+   }
+  },
+  {
+   "checkpoint": "open",
+   "settle_ms": 2000
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "MepPdfSearch"
+   },
+   "settle_ms": 800
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "beta"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "p1",
+   "settle_ms": 1500
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Down"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "p2-down",
+   "settle_ms": 1500
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Down"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "p3-down",
+   "settle_ms": 1500
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Up"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "back-p2",
+   "settle_ms": 1500
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "BackSpace"
+   },
+   "settle_ms": 200
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "BackSpace"
+   },
+   "settle_ms": 200
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "BackSpace"
+   },
+   "settle_ms": 200
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "BackSpace"
+   },
+   "settle_ms": 200
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "gamma"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "gamma",
+   "settle_ms": 1500
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "closed",
+   "settle_ms": 1500
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "MepPdfSearch"
+   },
+   "settle_ms": 800
+  },
+  {
+   "checkpoint": "reopen",
+   "settle_ms": 1500
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "closed2",
+   "settle_ms": 1500
+  }
+ ]
+}

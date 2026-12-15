@@ -28,7 +28,6 @@ struct UseSegment {
     std::vector<UseTree> list;         // List(list)
     StyleEdition style_edition = StyleEdition::E2015;
 
-    UseSegment remove_alias() const;
     /// impl Display for UseSegmentKind
     std::string to_string() const;
     /// impl Ord for UseSegment: <0, 0, >0
@@ -55,7 +54,7 @@ struct UseTree {
     /// impl Ord for UseTree: <0, 0, >0
     int cmp(const UseTree& other) const;
     /// impl PartialEq for UseTree: the paths only.
-    bool operator==(const UseTree& other) const { return path == other.path; }
+    bool operator==(const UseTree& other) const;
     bool operator!=(const UseTree& other) const { return !(*this == other); }
 
     RewriteResult rewrite_top_level(const RewriteContext& ctx, Shape shape) const;
@@ -74,29 +73,6 @@ struct UseTree {
     // flatten, merge, nest_trailing_self, merge_rest, merge_use_trees_inner,
     // flatten_use_trees, UseSegment::{equal_except_alias, get_alias, contains_comment}.
 };
-
-/// Rust's slice::sort_by for the lengths rustfmt sorts here: driftsort runs
-/// insertion_sort_shift_left for len <= 20, which is reproduced exactly (so
-/// an ordering that is not a strict weak order still comes out as rustfmt's);
-/// longer slices use std::stable_sort (identical for a consistent ordering).
-template <class T, class Less>
-void rust_stable_sort(std::vector<T>& v, Less is_less) {
-    if (v.size() < 2) return;
-    if (v.size() <= 20) {
-        for (size_t i = 1; i < v.size(); i++) {
-            if (!is_less(v[i], v[i - 1])) continue;
-            T tmp = std::move(v[i]);
-            size_t j = i;
-            do {
-                v[j] = std::move(v[j - 1]);
-                j--;
-            } while (j > 0 && is_less(tmp, v[j - 1]));
-            v[j] = std::move(tmp);
-        }
-        return;
-    }
-    std::stable_sort(v.begin(), v.end(), is_less);
-}
 
 /// slice::sort() over UseTree's Ord (stable).
 void sort_use_trees(std::vector<UseTree>& v);

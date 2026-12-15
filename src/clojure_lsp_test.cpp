@@ -16,8 +16,8 @@
 #include <string>
 #include <vector>
 
-#include "clojure_lsp.h"
-#include "clojure_reader.h"
+#include "clojure_lsp_cxx.h"
+#include "clojure_reader_cxx.h"
 
 namespace {
 

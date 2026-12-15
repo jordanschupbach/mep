@@ -22,12 +22,12 @@ namespace {
 void WriteTo(std::u16string &out, const GreenNode *node, bool leading, bool trailing) {
     if (node == nullptr) return;
     if (node->IsTrivia()) {
-        out.append(node->text);
+        out.append(node->Text_());
         return;
     }
     if (node->IsToken()) {
         if (leading && node->leading) WriteTo(out, node->leading, true, true);
-        out.append(node->text);
+        out.append(node->Text_());
         if (trailing && node->trailing) WriteTo(out, node->trailing, true, true);
         return;
     }
@@ -98,9 +98,9 @@ SyntaxDiagnosticInfo XmlSyntaxDiagnosticInfo(int offset, int width, Documentatio
     d.offset = offset;
     d.width = width;
     d.code = ErrorCode::WRN_XMLParseError;
-    d.args[d.arg_count++] = XmlParseErrorCodeName(code);
+    d.SetArg(d.arg_count++, XmlParseErrorCodeName(code));
     for (Text a : args) {
-        if (d.arg_count < 4) d.args[d.arg_count++] = CurrentArena()->CopyText(a);
+        if (d.arg_count < 4) d.SetArg(d.arg_count++, CurrentArena()->CopyText(a));
     }
     return d;
 }
@@ -112,24 +112,12 @@ SyntaxDiagnosticInfo ErrorOverride(int offset, int width, const SyntaxDiagnostic
     d.width = width;
     d.code = ErrorCode::WRN_ErrorOverride;
     d.arg_count = 2;
-    d.args[0] = CurrentArena()->CopyText(ToUtf16(FormatDiagnosticMessage(rawInfo)));
-    d.args[1] = codeArg;
+    d.SetArg(0, CurrentArena()->CopyText(ToUtf16(FormatDiagnosticMessage(rawInfo))));
+    d.SetArg(1, codeArg);
     return d;
 }
 
 Text CodeNumber(ErrorCode code) { return CurrentArena()->CopyText(ToUtf16(std::to_string(static_cast<int>(code)))); }
-
-// DocumentationCommentXmlNames
-constexpr const char16_t *CrefAttributeName = u"cref";
-constexpr const char16_t *NameAttributeName = u"name";
-constexpr const char16_t *ParameterElementName = u"param";
-constexpr const char16_t *ParameterReferenceElementName = u"paramref";
-constexpr const char16_t *TypeParameterElementName = u"typeparam";
-constexpr const char16_t *TypeParameterReferenceElementName = u"typeparamref";
-
-/** @brief DocumentationCommentXmlNames.AttributeEquals / ElementEquals (C#: ordinal comparison). */
-bool AttributeEquals(Text a, Text b) { return a == b; }
-bool ElementEquals(Text a, Text b) { return a == b; }
 
 }  // namespace
 
@@ -139,40 +127,17 @@ namespace {
 
 struct WellKnownXmlTokens {
     Arena arena;  // the tokens are shared by every parse (static in Roslyn), so they live here, forever
-    GreenNode *see, *code, *list, *param, *value, *example, *include, *remarks, *seealso, *summary, *exception,
-        *typeparam, *permission, *typeparamref;
-    GreenNode *cref, *file, *name, *path, *type;
+    GreenNode *tokens[CS_DOC_KNOWN_TOKEN_COUNT];
 
     WellKnownXmlTokens() {
         ArenaScope scope(&arena);
-        // Well-known tags that typically have no leading trivia
-        see = Identifier(u"see");
-        code = Identifier(u"code");
-        list = Identifier(u"list");
-        param = Identifier(u"param");
-        value = Identifier(u"value");
-        example = Identifier(u"example");
-        include = Identifier(u"include");
-        remarks = Identifier(u"remarks");
-        seealso = Identifier(u"seealso");
-        summary = Identifier(u"summary");
-        exception = Identifier(u"exception");
-        typeparam = Identifier(u"typeparam");
-        permission = Identifier(u"permission");
-        typeparamref = Identifier(u"typeparamref");
-        // Well-known tags that typically have a single space in leading trivia
-        cref = IdentifierWithLeadingSpace(u"cref");
-        file = IdentifierWithLeadingSpace(u"file");
-        name = IdentifierWithLeadingSpace(u"name");
-        path = IdentifierWithLeadingSpace(u"path");
-        type = IdentifierWithLeadingSpace(u"type");
-    }
-
-    static GreenNode *Identifier(Text text) {
-        return SyntaxFactory::Identifier(SyntaxKind::None, nullptr, text, text, /*trailing*/ nullptr);
-    }
-    static GreenNode *IdentifierWithLeadingSpace(Text text) {
-        return SyntaxFactory::Identifier(SyntaxKind::None, SyntaxFactory::Space, text, text, /*trailing*/ nullptr);
+        for (int index = 0; index < CS_DOC_KNOWN_TOKEN_COUNT; ++index) {
+            bool leadingSpace;
+            const CsFactText spelling = cs_doc_known_spelling(index, &leadingSpace);
+            const Text text(spelling.data, spelling.length);
+            GreenNode *leading = leadingSpace ? SyntaxFactory::Space : nullptr;
+            tokens[index] = SyntaxFactory::Identifier(SyntaxKind::None, leading, text, text, nullptr);
+        }
     }
 };
 
@@ -184,76 +149,17 @@ const WellKnownXmlTokens &XmlTokens() {
 bool IsSingleSpaceTrivia(const SyntaxListBuilder &syntax) {
     // SyntaxFactory.Space.IsEquivalentTo(syntax[0])
     return syntax.Count() == 1 && syntax[0]->IsTrivia() && syntax[0]->kind == SyntaxKind::WhitespaceTrivia &&
-           syntax[0]->text == u" ";
-}
-
-GreenNode *LookupXmlElementTag(Text text) {
-    const WellKnownXmlTokens &t = XmlTokens();
-    switch (text.size()) {
-        case 3:
-            if (text == u"see") return t.see;
-            break;
-        case 4:
-            if (text == u"code") return t.code;
-            if (text == u"list") return t.list;
-            break;
-        case 5:
-            if (text == u"param") return t.param;
-            if (text == u"value") return t.value;
-            break;
-        case 7:
-            if (text == u"example") return t.example;
-            if (text == u"include") return t.include;
-            if (text == u"remarks") return t.remarks;
-            if (text == u"seealso") return t.seealso;
-            if (text == u"summary") return t.summary;
-            break;
-        case 9:
-            if (text == u"exception") return t.exception;
-            if (text == u"typeparam") return t.typeparam;
-            break;
-        case 10:
-            if (text == u"permission") return t.permission;
-            break;
-        case 12:
-            // (sic) Roslyn compares against TypeParameterElementName ("typeparam") here, so this never matches.
-            if (text == TypeParameterElementName) return t.typeparamref;
-            break;
-        default:
-            break;
-    }
-
-    return nullptr;
-}
-
-GreenNode *LookupXmlAttribute(Text text) {
-    // It happens that all tokens have text of length 4
-    if (text.size() != 4) {
-        return nullptr;
-    }
-
-    const WellKnownXmlTokens &t = XmlTokens();
-    if (text == u"cref") return t.cref;
-    if (text == u"file") return t.file;
-    if (text == u"name") return t.name;
-    if (text == u"path") return t.path;
-    if (text == u"type") return t.type;
-    return nullptr;
+           syntax[0]->Text_() == u" ";
 }
 
 }  // namespace
 
 GreenNode *DocumentationCommentParser::DocumentationCommentXmlTokens::LookupToken(Text text,
                                                                                 const SyntaxListBuilder &leading) {
-    if (leading.IsNull()) {
-        return LookupXmlElementTag(text);
-    }
-
-    if (IsSingleSpaceTrivia(leading)) {
-        return LookupXmlAttribute(text);
-    }
-
-    return nullptr;
+    const bool space = !leading.IsNull();
+    if (space && !IsSingleSpaceTrivia(leading)) return nullptr;
+    const int index = cs_doc_known_token({text.data(), text.size()}, space);
+    return index < 0 ? nullptr : XmlTokens().tokens[index];
 }
 
 // --- DocumentationCommentParser.cs --------------------------------------------------------------------
@@ -276,48 +182,71 @@ LexerMode DocumentationCommentParser::SwapMode(LexerMode mode) {
 void DocumentationCommentParser::ResetMode(LexerMode mode) { this->SetMode(mode); }
 
 GreenNode *DocumentationCommentParser::ParseDocumentationComment(bool &isTerminated) {
-    SyntaxListBuilder nodes = _pool.Allocate();
-    this->ParseXmlNodes(nodes);
-
-    // It's possible that we finish parsing the xml, and we are still left in the middle
-    // of an Xml comment. For example,
-    //
-    //     /// <goo></goo></uhoh>
-    //                    ^
-    // In this case, we stop at the caret. We need to ensure that we consume the remainder
-    // of the doc comment here, since otherwise we will return the lexer to the state
-    // where it recognizes C# tokens, which means that C# parser will get the </uhoh>,
-    // which is not at all what we want.
-
-    if (this->CurrentToken()->kind != SyntaxKind::EndOfDocumentationCommentToken) {
-        this->ParseRemainder(nodes);
-    }
-
-    GreenNode *eoc = this->EatToken(SyntaxKind::EndOfDocumentationCommentToken);
-
-    SyntaxList eocLeading(eoc->GetLeadingTrivia());
-    isTerminated = !_isDelimited ||
-                   (eocLeading.Count() > 0 && ToString(eocLeading[eocLeading.Count() - 1]) == u"*/");
+    struct State {
+        DocumentationCommentParser *parser;
+        SyntaxListBuilder nodes;
+        std::u16string ending;
+    } frame{this, _pool.Allocate(), {}};
+    static const CsDocCommentOps ops{
+        [](void *context) {
+            auto &state = *static_cast<State *>(context);
+            state.parser->ParseXmlNodes(state.nodes);
+        },
+        [](void *context) {
+            return static_cast<CsSyntaxKind>(static_cast<State *>(context)->parser->CurrentToken()->kind);
+        },
+        [](void *context, bool endTag) {
+            auto &state = *static_cast<State *>(context);
+            state.parser->ParseRemainder(state.nodes, endTag);
+        },
+        [](void *context) -> void * {
+            return static_cast<State *>(context)->parser->EatToken(SyntaxKind::EndOfDocumentationCommentToken);
+        },
+        [](void *context, void *end) {
+            auto &state = *static_cast<State *>(context);
+            const SyntaxList trivia(static_cast<GreenNode *>(end)->GetLeadingTrivia());
+            if (trivia.Count() > 0) state.ending = ToString(trivia[trivia.Count() - 1]);
+            return CsFactText{state.ending.data(), state.ending.size()};
+        },
+    };
+    auto *eoc = static_cast<GreenNode *>(cs_doc_parse_comment(&ops, &frame, _isDelimited, &isTerminated));
     SyntaxKind kind =
         _isDelimited ? SyntaxKind::MultiLineDocumentationCommentTrivia : SyntaxKind::SingleLineDocumentationCommentTrivia;
 
-    GreenNode *result = SyntaxFactory::DocumentationCommentTrivia(kind, nodes.ToList(), eoc);
-    _pool.Free(nodes);
+    GreenNode *result = SyntaxFactory::DocumentationCommentTrivia(kind, frame.nodes.ToList(), eoc);
+    _pool.Free(frame.nodes);
     return result;
 }
 
-void DocumentationCommentParser::ParseRemainder(SyntaxListBuilder nodes) {
-    bool endTag = this->CurrentToken()->kind == SyntaxKind::LessThanSlashToken;
+void DocumentationCommentParser::ParseTextRun(CsDocTextRun run, SyntaxListBuilder tokens) {
+    struct State {
+        DocumentationCommentParser *parser;
+        SyntaxListBuilder tokens;
+    } runState{this, tokens};
+    cs_doc_parse_text(
+        run,
+        [](void *context) {
+            auto *parser = static_cast<State *>(context)->parser;
+            return static_cast<CsSyntaxKind>(parser->CurrentToken()->kind);
+        },
+        [](void *context, CsDocTextIssue issue) {
+            auto &state = *static_cast<State *>(context);
+            GreenNode *token = state.parser->EatToken();
+            if (issue == CS_DOC_TEXT_LESS_THAN) {
+                token = state.parser->WithXmlParseError(token, XmlParseErrorCode::XML_LessThanInAttributeValue);
+            } else if (issue == CS_DOC_TEXT_DOUBLE_HYPHEN) {
+                token = state.parser->WithXmlParseError(token, XmlParseErrorCode::XML_IncorrectComment);
+            }
+            state.tokens.Add(token);
+        },
+        &runState);
+}
 
+void DocumentationCommentParser::ParseRemainder(SyntaxListBuilder nodes, bool endTag) {
     LexerMode saveMode = this->SwapMode(LexerMode::XmlCDataSectionText);
 
     SyntaxListBuilder textTokens = _pool.Allocate();
-    while (this->CurrentToken()->kind != SyntaxKind::EndOfDocumentationCommentToken) {
-        GreenNode *token = this->EatToken();
-
-        // TODO: It is possible that a non-literal gets in here. ]]>, specifically. Is that ok?
-        textTokens.Add(token);
-    }
+    ParseTextRun(CS_DOC_RUN_REMAINDER, textTokens);
 
     GreenNode *allRemainderText = SyntaxFactory::XmlText(textTokens.ToList());
 
@@ -331,61 +260,36 @@ void DocumentationCommentParser::ParseRemainder(SyntaxListBuilder nodes) {
 }
 
 void DocumentationCommentParser::ParseXmlNodes(SyntaxListBuilder nodes) {
-    while (true) {
-        GreenNode *node = this->ParseXmlNode();
-        if (node == nullptr) {
-            return;
-        }
-
-        nodes.Add(node);
-    }
-}
-
-GreenNode *DocumentationCommentParser::ParseXmlNode() {
-    switch (this->CurrentToken()->kind) {
-        case SyntaxKind::XmlTextLiteralToken:
-        case SyntaxKind::XmlTextLiteralNewLineToken:
-        case SyntaxKind::XmlEntityLiteralToken:
-            return this->ParseXmlText();
-        case SyntaxKind::LessThanToken:
-            return this->ParseXmlElement();
-        case SyntaxKind::XmlCommentStartToken:
-            return this->ParseXmlComment();
-        case SyntaxKind::XmlCDataStartToken:
-            return this->ParseXmlCDataSection();
-        case SyntaxKind::XmlProcessingInstructionStartToken:
-            return this->ParseXmlProcessingInstruction();
-        case SyntaxKind::EndOfDocumentationCommentToken:
+    static const CsDocNodeOps ops{
+        [](void *context) {
+            return static_cast<CsSyntaxKind>(static_cast<DocumentationCommentParser *>(context)->CurrentToken()->kind);
+        },
+        [](void *context, CsDocNodeKind kind) -> void * {
+            auto *parser = static_cast<DocumentationCommentParser *>(context);
+            switch (kind) {
+                case CS_DOC_TEXT: return parser->ParseXmlText();
+                case CS_DOC_ELEMENT: return parser->ParseXmlElement();
+                case CS_DOC_COMMENT: return parser->ParseXmlSection(kind);
+                case CS_DOC_CDATA: return parser->ParseXmlSection(kind);
+                case CS_DOC_INSTRUCTION: return parser->ParseXmlSection(kind);
+                case CS_DOC_STOP: return nullptr;
+            }
             return nullptr;
-        default:
-            // This means we have some unrecognized token. We probably need to give an error.
-            return nullptr;
-    }
+        },
+        [](void *list, void *node) {
+            static_cast<SyntaxListBuilder *>(list)->Add(static_cast<GreenNode *>(node));
+        },
+    };
+    cs_doc_parse_nodes(&ops, this, &nodes);
 }
 
 bool DocumentationCommentParser::IsXmlNodeStartOrStop() {
-    switch (this->CurrentToken()->kind) {
-        case SyntaxKind::LessThanToken:
-        case SyntaxKind::LessThanSlashToken:
-        case SyntaxKind::XmlCommentStartToken:
-        case SyntaxKind::XmlCDataStartToken:
-        case SyntaxKind::XmlProcessingInstructionStartToken:
-        case SyntaxKind::GreaterThanToken:
-        case SyntaxKind::SlashGreaterThanToken:
-        case SyntaxKind::EndOfDocumentationCommentToken:
-            return true;
-        default:
-            return false;
-    }
+    return cs_doc_node_boundary(static_cast<CsSyntaxKind>(this->CurrentToken()->kind));
 }
 
 GreenNode *DocumentationCommentParser::ParseXmlText() {
     SyntaxListBuilder textTokens = _pool.Allocate();
-    while (this->CurrentToken()->kind == SyntaxKind::XmlTextLiteralToken ||
-           this->CurrentToken()->kind == SyntaxKind::XmlTextLiteralNewLineToken ||
-           this->CurrentToken()->kind == SyntaxKind::XmlEntityLiteralToken) {
-        textTokens.Add(this->EatToken());
-    }
+    ParseTextRun(CS_DOC_RUN_TEXT, textTokens);
 
     GreenNode *list = textTokens.ToList();
     _pool.Free(textTokens);
@@ -393,82 +297,105 @@ GreenNode *DocumentationCommentParser::ParseXmlText() {
 }
 
 GreenNode *DocumentationCommentParser::ParseXmlElement() {
-    GreenNode *lessThan = this->EatToken(SyntaxKind::LessThanToken);  // guaranteed
-    LexerMode saveMode = this->SwapMode(LexerMode::XmlElementTag);
-    GreenNode *name = this->ParseXmlName();
-    if (lessThan->GetTrailingTriviaWidth() > 0 || name->GetLeadingTriviaWidth() > 0) {
-        // The Xml spec disallows whitespace here: STag ::= '<' Name (S Attribute)* S? '>'
-        name = this->WithXmlParseError(name, XmlParseErrorCode::XML_InvalidWhitespace);
-    }
+    struct State {
+        DocumentationCommentParser *parser;
+        LexerMode savedMode;
+        SyntaxListBuilder attributes;
+        SyntaxListBuilder children;
+    } frame{this, LexerMode::None, {}, {}};
+    static const CsDocElementOps ops{
+        [](void *context) {
+            return static_cast<CsSyntaxKind>(static_cast<State *>(context)->parser->CurrentToken()->kind);
+        },
+        [](void *context, CsSyntaxKind expected, bool report) -> void * {
+            auto &state = *static_cast<State *>(context);
+            auto *parser = state.parser;
+            if (expected == CS_SYNTAX_KIND_None) return parser->EatToken();
+            GreenNode *token = parser->EatToken(static_cast<SyntaxKind>(expected), report);
+            if (expected == CS_SYNTAX_KIND_LessThanToken) state.savedMode = parser->Mode();
+            return token;
+        },
+        [](void *context) -> void * { return static_cast<State *>(context)->parser->ParseXmlName(); },
+        [](void *context, void **name) {
+            auto &state = *static_cast<State *>(context);
+            auto *elementName = static_cast<GreenNode *>(*name);
+            state.attributes = state.parser->_pool.Allocate();
+            state.parser->ParseXmlAttributes(elementName, state.attributes);
+            *name = elementName;
+        },
+        [](void *context) {
+            auto &state = *static_cast<State *>(context);
+            state.children = state.parser->_pool.Allocate();
+            state.parser->ParseXmlNodes(state.children);
+        },
+        [](void *context, bool tag) {
+            static_cast<State *>(context)->parser->SwapMode(tag ? LexerMode::XmlElementTag : LexerMode::XmlDocComment);
+        },
+        [](void *context) {
+            auto &state = *static_cast<State *>(context);
+            state.parser->ResetMode(state.savedMode);
+        },
+        [](const void *node) { return static_cast<const GreenNode *>(node)->IsMissing(); },
+        [](const void *left, const void *right) {
+            return static_cast<const GreenNode *>(left)->GetTrailingTriviaWidth() > 0 ||
+                   static_cast<const GreenNode *>(right)->GetLeadingTriviaWidth() > 0;
+        },
+        [](void *start, void *end) {
+            return MatchingXmlNames(static_cast<GreenNode *>(start), static_cast<GreenNode *>(end));
+        },
+        [](void *context, void *node, CsDocTagIssue issue, void *start) -> void * {
+            auto *parser = static_cast<State *>(context)->parser;
+            auto *syntax = static_cast<GreenNode *>(node);
+            auto *startName = static_cast<GreenNode *>(start);
+            switch (issue) {
+                case CS_DOC_TAG_SPACE:
+                    return parser->WithXmlParseError(syntax, XmlParseErrorCode::XML_InvalidWhitespace);
+                case CS_DOC_TAG_MISMATCH:
+                    return parser->WithXmlParseError(syntax, XmlParseErrorCode::XML_ElementTypeMatch,
+                                                     {CurrentArena()->CopyText(ToString(syntax)),
+                                                      CurrentArena()->CopyText(ToString(startName))});
+                case CS_DOC_TAG_MISSING_END:
+                    return parser->WithXmlParseError(syntax, XmlParseErrorCode::XML_EndTagExpected,
+                                                     {CurrentArena()->CopyText(ToString(startName))});
+                case CS_DOC_TAG_MISSING_CLOSE:
+                    return parser->WithXmlParseError(syntax, XmlParseErrorCode::XML_ExpectedEndOfTag,
+                                                     {CurrentArena()->CopyText(ToString(startName))});
+            }
+            return syntax;
+        },
+        [](void *context, void **node) {
+            auto *parser = static_cast<State *>(context)->parser;
+            auto *name = static_cast<GreenNode *>(*node);
+            parser->SkipBadTokens(
+                name, SyntaxListBuilder(),
+                [](DocumentationCommentParser *p) { return p->CurrentToken()->kind != SyntaxKind::GreaterThanToken; },
+                [](DocumentationCommentParser *p) { return p->IsXmlNodeStartOrStop(); },
+                XmlParseErrorCode::XML_InvalidToken);
+            *node = name;
+        },
+        [](CsSyntaxKind kind) -> void * { return SyntaxFactory::MissingToken(static_cast<SyntaxKind>(kind)); },
+        []() -> void * {
+            return SyntaxFactory::XmlName(nullptr, SyntaxFactory::MissingToken(SyntaxKind::IdentifierToken));
+        },
+    };
+    CsDocElement element;
+    cs_doc_parse_element(&ops, &frame, &element);
 
-    SyntaxListBuilder attrs = _pool.Allocate();
+    auto *open = static_cast<GreenNode *>(element.open);
+    auto *name = static_cast<GreenNode *>(element.name);
+    auto *close = static_cast<GreenNode *>(element.close);
     GreenNode *result;
-
-    this->ParseXmlAttributes(name, attrs);
-
-    if (this->CurrentToken()->kind == SyntaxKind::GreaterThanToken) {
-        GreenNode *startTag = SyntaxFactory::XmlElementStartTag(lessThan, name, attrs, this->EatToken());
-        this->SwapMode(LexerMode::XmlDocComment);
-        SyntaxListBuilder nodes = _pool.Allocate();
-
-        this->ParseXmlNodes(nodes);
-
-        GreenNode *endName;
-        GreenNode *greaterThan;
-
-        // end tag
-        GreenNode *lessThanSlash = this->EatToken(SyntaxKind::LessThanSlashToken, /*reportError*/ false);
-
-        // If we didn't see "</", then we can't really be confident that this is actually an end tag,
-        // so just insert a missing one.
-        if (lessThanSlash->IsMissing()) {
-            this->ResetMode(saveMode);
-            lessThanSlash = this->WithXmlParseError(lessThanSlash, XmlParseErrorCode::XML_EndTagExpected,
-                                                    {CurrentArena()->CopyText(ToString(name))});
-            endName = SyntaxFactory::XmlName(/*prefix*/ nullptr, /*localName*/ SyntaxFactory::MissingToken(SyntaxKind::IdentifierToken));
-            greaterThan = SyntaxFactory::MissingToken(SyntaxKind::GreaterThanToken);
-        } else {
-            this->SwapMode(LexerMode::XmlElementTag);
-            endName = this->ParseXmlName();
-            if (lessThanSlash->GetTrailingTriviaWidth() > 0 || endName->GetLeadingTriviaWidth() > 0) {
-                // The Xml spec disallows whitespace here: STag ::= '<' Name (S Attribute)* S? '>'
-                endName = this->WithXmlParseError(endName, XmlParseErrorCode::XML_InvalidWhitespace);
-            }
-
-            if (!endName->IsMissing() && !MatchingXmlNames(name, endName)) {
-                endName = this->WithXmlParseError(endName, XmlParseErrorCode::XML_ElementTypeMatch,
-                                                  {CurrentArena()->CopyText(ToString(endName)),
-                                                   CurrentArena()->CopyText(ToString(name))});
-            }
-
-            // if we don't see the greater than token then skip the badness until we do or abort
-            if (this->CurrentToken()->kind != SyntaxKind::GreaterThanToken) {
-                this->SkipBadTokens(
-                    endName, SyntaxListBuilder(),
-                    [](DocumentationCommentParser *p) { return p->CurrentToken()->kind != SyntaxKind::GreaterThanToken; },
-                    [](DocumentationCommentParser *p) { return p->IsXmlNodeStartOrStop(); },
-                    XmlParseErrorCode::XML_InvalidToken);
-            }
-
-            greaterThan = this->EatToken(SyntaxKind::GreaterThanToken);
-        }
-
-        GreenNode *endTag = SyntaxFactory::XmlElementEndTag(lessThanSlash, endName, greaterThan);
-        this->ResetMode(saveMode);
-        result = SyntaxFactory::XmlElement(startTag, nodes.ToList(), endTag);
-        _pool.Free(nodes);
+    if (element.end_open) {
+        GreenNode *startTag = SyntaxFactory::XmlElementStartTag(open, name, frame.attributes, close);
+        GreenNode *endTag = SyntaxFactory::XmlElementEndTag(static_cast<GreenNode *>(element.end_open),
+                                                           static_cast<GreenNode *>(element.end_name),
+                                                           static_cast<GreenNode *>(element.end_close));
+        result = SyntaxFactory::XmlElement(startTag, frame.children.ToList(), endTag);
+        _pool.Free(frame.children);
     } else {
-        GreenNode *slashGreater = this->EatToken(SyntaxKind::SlashGreaterThanToken, false);
-        if (slashGreater->IsMissing() && !name->IsMissing()) {
-            slashGreater = this->WithXmlParseError(slashGreater, XmlParseErrorCode::XML_ExpectedEndOfTag,
-                                                   {CurrentArena()->CopyText(ToString(name))});
-        }
-
-        this->ResetMode(saveMode);
-        result = SyntaxFactory::XmlEmptyElement(lessThan, name, attrs, slashGreater);
+        result = SyntaxFactory::XmlEmptyElement(open, name, frame.attributes, close);
     }
-
-    _pool.Free(attrs);
+    _pool.Free(frame.attributes);
     return result;
 }
 
@@ -482,103 +409,105 @@ bool DocumentationCommentParser::MatchingXmlNames(GreenNode *name, GreenNode *en
 
     // (The C# then tries `!name.HasLeadingTrivia && !endName.HasTrailingTrivia && name.IsEquivalentTo(endName)`,
     // a shortcut whose `true` implies equal ToString()s; the ToString comparison alone decides the same.)
-    return ToString(name) == ToString(endName);
+    const std::u16string start = ToString(name);
+    const std::u16string end = ToString(endName);
+    return cs_doc_name_equal({start.data(), start.size()}, {end.data(), end.size()});
 }
 
 void DocumentationCommentParser::ParseXmlAttributes(GreenNode *&elementName, SyntaxListBuilder attrs) {
-    _attributesSeen.clear();
-    while (true) {
-        if (this->CurrentToken()->kind == SyntaxKind::IdentifierToken) {
-            GreenNode *attr = this->ParseXmlAttribute(elementName);
-            std::u16string attrName = ToString(GetField(attr, Field::Name));
-            bool added = true;
-            for (const std::u16string &seen : _attributesSeen) {
-                if (seen == attrName) {
-                    added = false;
-                    break;
-                }
+    struct State {
+        DocumentationCommentParser *parser;
+        SyntaxListBuilder attributes;
+        std::u16string name;
+    } frame{this, attrs, {}};
+    static const CsDocAttributeOps ops{
+        [](void *context) {
+            return static_cast<CsSyntaxKind>(static_cast<State *>(context)->parser->CurrentToken()->kind);
+        },
+        [](void *context, void *element) -> void * {
+            return static_cast<State *>(context)->parser->ParseXmlAttribute(static_cast<GreenNode *>(element));
+        },
+        [](void *context, void *attribute) {
+            auto &state = *static_cast<State *>(context);
+            state.name = ToString(GetField(static_cast<GreenNode *>(attribute), Field::Name));
+            return CsFactText{state.name.data(), state.name.size()};
+        },
+        [](void *context) { return static_cast<State *>(context)->parser->_attributesSeen.size(); },
+        [](void *context, size_t index) {
+            const auto &name = static_cast<State *>(context)->parser->_attributesSeen[index];
+            return CsFactText{name.data(), name.size()};
+        },
+        [](void *context, void *attribute, bool duplicate) {
+            auto &state = *static_cast<State *>(context);
+            auto *node = static_cast<GreenNode *>(attribute);
+            if (duplicate) {
+                node = state.parser->WithXmlParseError(node, XmlParseErrorCode::XML_DuplicateAttribute,
+                                                       {CurrentArena()->CopyText(state.name)});
+            } else {
+                state.parser->_attributesSeen.push_back(std::move(state.name));
             }
-            if (added) _attributesSeen.push_back(attrName);
-            if (!added) {
-                attr = this->WithXmlParseError(attr, XmlParseErrorCode::XML_DuplicateAttribute,
-                                               {CurrentArena()->CopyText(attrName)});
-            }
-
-            attrs.Add(attr);
-        } else {
-            SkipResult skip = this->SkipBadTokens(
-                elementName, attrs,
-
-                // not expected condition
-                // (sic: IdentifierName is a node kind, never a token's, so this is always true)
+            state.attributes.Add(node);
+        },
+        [](void *context, void **element) {
+            auto &state = *static_cast<State *>(context);
+            auto *name = static_cast<GreenNode *>(*element);
+            const SkipResult skip = state.parser->SkipBadTokens(
+                name, state.attributes,
+                // IdentifierName is a node kind, so recovery consumes until an XML boundary.
                 [](DocumentationCommentParser *p) { return p->CurrentToken()->kind != SyntaxKind::IdentifierName; },
-
-                // abort condition (looks like something we might understand later)
                 [](DocumentationCommentParser *p) {
-                    return p->CurrentToken()->kind == SyntaxKind::GreaterThanToken ||
-                           p->CurrentToken()->kind == SyntaxKind::SlashGreaterThanToken ||
-                           p->CurrentToken()->kind == SyntaxKind::LessThanToken ||
-                           p->CurrentToken()->kind == SyntaxKind::LessThanSlashToken ||
-                           p->CurrentToken()->kind == SyntaxKind::EndOfDocumentationCommentToken ||
-                           p->CurrentToken()->kind == SyntaxKind::EndOfFileToken;
+                    return cs_doc_attribute_recovery_stop(static_cast<CsSyntaxKind>(p->CurrentToken()->kind));
                 },
-
                 XmlParseErrorCode::XML_InvalidToken);
-
-            if (skip == SkipResult::Abort) {
-                break;
-            }
-        }
-    }
+            *element = name;
+            return skip == SkipResult::Continue;
+        },
+    };
+    _attributesSeen.clear();
+    void *element = elementName;
+    cs_doc_parse_attributes(&ops, &frame, &element);
+    elementName = static_cast<GreenNode *>(element);
 }
 
 DocumentationCommentParser::SkipResult DocumentationCommentParser::SkipBadTokens(
     GreenNode *&startNode, SyntaxListBuilder list, ParserPredicate isNotExpectedFunction, ParserPredicate abortFunction,
     XmlParseErrorCode error) {
-    SyntaxListBuilder badTokens;  // default(SyntaxListBuilder<SyntaxToken>)
-    bool hasError = false;
+    struct Recovery {
+        DocumentationCommentParser *parser;
+        ParserPredicate unexpected;
+        ParserPredicate abort;
+        XmlParseErrorCode error;
+        SyntaxListBuilder tokens;
+    } recovery{this, isNotExpectedFunction, abortFunction, error, {}};
+    const bool resume = cs_doc_skip_tokens(
+        [](void *context) {
+            auto &state = *static_cast<Recovery *>(context);
+            return state.unexpected(state.parser);
+        },
+        [](void *context) {
+            auto &state = *static_cast<Recovery *>(context);
+            return state.abort(state.parser);
+        },
+        [](void *context, bool first) {
+            auto &state = *static_cast<Recovery *>(context);
+            if (first) state.tokens = state.parser->_pool.Allocate();
+            GreenNode *token = state.parser->EatToken();
+            if (first) token = state.parser->WithXmlParseError(token, state.error, {token->Text_()});
+            state.tokens.Add(token);
+        },
+        &recovery);
 
-    SkipResult result = SkipResult::Continue;
-    SkipResult ret;
-
-    while (isNotExpectedFunction(this)) {
-        if (abortFunction(this)) {
-            result = SkipResult::Abort;
-            break;
-        }
-
-        if (badTokens.IsNull()) {
-            badTokens = _pool.Allocate();
-        }
-
-        GreenNode *token = this->EatToken();
-        if (!hasError) {
-            token = this->WithXmlParseError(token, error, {token->text});
-            hasError = true;
-        }
-
-        badTokens.Add(token);
-    }
-
-    if (!badTokens.IsNull() && badTokens.Count() > 0) {
-        // use skipped text since cannot nest structured trivia under structured trivia
+    if (!recovery.tokens.IsNull()) {
+        // Structured XML trivia can only carry skipped text, not nested structured trivia.
+        GreenNode *skipped = recovery.tokens.ToListNode();
         if (list.IsNull() || list.Count() == 0) {
-            startNode = AddTrailingSkippedSyntax(startNode, badTokens.ToListNode());
+            startNode = AddTrailingSkippedSyntax(startNode, skipped);
         } else {
-            list[list.Count() - 1] = AddTrailingSkippedSyntax(list[list.Count() - 1], badTokens.ToListNode());
+            list[list.Count() - 1] = AddTrailingSkippedSyntax(list[list.Count() - 1], skipped);
         }
-
-        ret = result;
-    } else {
-        // somehow we did not consume anything, so tell caller to abort parse rule
-        ret = SkipResult::Abort;
+        _pool.Free(recovery.tokens);
     }
-
-    if (!badTokens.IsNull()) {
-        _pool.Free(badTokens);
-    }
-
-    return ret;
+    return resume ? SkipResult::Continue : SkipResult::Abort;
 }
 
 GreenNode *DocumentationCommentParser::ParseXmlAttribute(GreenNode *elementName) {
@@ -592,51 +521,86 @@ GreenNode *DocumentationCommentParser::ParseXmlAttribute(GreenNode *elementName)
     if (equals->IsMissing()) {
         equals = this->WithXmlParseError(equals, XmlParseErrorCode::XML_MissingEqualsAttribute);
 
-        switch (this->CurrentToken()->kind) {
-            case SyntaxKind::SingleQuoteToken:
-            case SyntaxKind::DoubleQuoteToken:
-                // There could be a value coming up, let's keep parsing.
-                break;
-            default:
-                // This is probably not a complete attribute.
-                return SyntaxFactory::XmlTextAttribute(attrName, equals,
-                                                       SyntaxFactory::MissingToken(SyntaxKind::DoubleQuoteToken),
-                                                       /*textTokens*/ nullptr,
-                                                       SyntaxFactory::MissingToken(SyntaxKind::DoubleQuoteToken));
+        if (!cs_doc_attribute_has_value(true, static_cast<CsSyntaxKind>(this->CurrentToken()->kind))) {
+            return SyntaxFactory::XmlTextAttribute(attrName, equals,
+                                                   SyntaxFactory::MissingToken(SyntaxKind::DoubleQuoteToken), nullptr,
+                                                   SyntaxFactory::MissingToken(SyntaxKind::DoubleQuoteToken));
         }
     }
 
-    GreenNode *startQuote;
-    GreenNode *endQuote;
-    Text attrNameText = GetField(attrName, Field::LocalName)->value_text;
-    bool hasNoPrefix = GetField(attrName, Field::Prefix) == nullptr;
-    if (hasNoPrefix && AttributeEquals(attrNameText, CrefAttributeName) && !IsVerbatimCref()) {
-        GreenNode *cref;
-        this->ParseCrefAttribute(startQuote, cref, endQuote);
-        return SyntaxFactory::XmlCrefAttribute(attrName, equals, startQuote, cref, endQuote);
-    } else if (hasNoPrefix && AttributeEquals(attrNameText, NameAttributeName) &&
-               XmlElementSupportsNameAttribute(elementName)) {
-        GreenNode *identifier;
-        this->ParseNameAttribute(startQuote, identifier, endQuote);
-        return SyntaxFactory::XmlNameAttribute(attrName, equals, startQuote, identifier, endQuote);
-    } else {
-        SyntaxListBuilder textTokens = _pool.Allocate();
-        this->ParseXmlAttributeText(startQuote, textTokens, endQuote);
-        GreenNode *result = SyntaxFactory::XmlTextAttribute(attrName, equals, startQuote, textTokens, endQuote);
-        _pool.Free(textTokens);
-        return result;
-    }
-}
+    const Text attrNameText = GetField(attrName, Field::LocalName)->ValueText_();
+    const Text elementText = GetField(elementName, Field::LocalName)->ValueText_();
+    CsDocAttributeKind attrKind = cs_doc_attribute_kind(
+        {attrNameText.data(), attrNameText.size()}, GetField(attrName, Field::Prefix) != nullptr,
+        {elementText.data(), elementText.size()}, GetField(elementName, Field::Prefix) != nullptr);
+    if (attrKind == CS_DOC_ATTR_CREF && IsVerbatimCref()) attrKind = CS_DOC_ATTR_TEXT;
 
-bool DocumentationCommentParser::XmlElementSupportsNameAttribute(GreenNode *elementName) {
-    if (GetField(elementName, Field::Prefix) != nullptr) {
-        return false;
+    struct State {
+        DocumentationCommentParser *parser;
+        LexerMode savedMode;
+        SyntaxListBuilder tokens;
+    } frame{this, LexerMode::None, {}};
+    if (attrKind == CS_DOC_ATTR_TEXT) frame.tokens = _pool.Allocate();
+    static const CsDocAttributeValueOps ops{
+        [](void *context) -> void * {
+            return static_cast<State *>(context)->parser->ParseXmlAttributeStartQuote();
+        },
+        [](const void *node) { return static_cast<CsSyntaxKind>(static_cast<const GreenNode *>(node)->kind); },
+        [](const void *node) {
+            auto *quote = static_cast<const GreenNode *>(node);
+            return quote->IsMissing() && quote->full_width == 0;
+        },
+        [](void *context, CsDocAttributeKind kind, bool single) {
+            auto &state = *static_cast<State *>(context);
+            LexerMode mode;
+            switch (kind) {
+                case CS_DOC_ATTR_CREF:
+                    mode = single ? LexerMode::XmlCrefQuote : LexerMode::XmlCrefDoubleQuote;
+                    break;
+                case CS_DOC_ATTR_NAME:
+                    mode = single ? LexerMode::XmlNameQuote : LexerMode::XmlNameDoubleQuote;
+                    break;
+                default:
+                    mode = single ? LexerMode::XmlAttributeTextQuote : LexerMode::XmlAttributeTextDoubleQuote;
+                    break;
+            }
+            state.savedMode = state.parser->SwapMode(mode);
+        },
+        [](void *context, CsDocAttributeKind kind) -> void * {
+            auto &state = *static_cast<State *>(context);
+            switch (kind) {
+                case CS_DOC_ATTR_CREF: return state.parser->ParseCrefAttributeValue();
+                case CS_DOC_ATTR_NAME: return state.parser->ParseNameAttributeValue();
+                default:
+                    state.parser->ParseTextRun(CS_DOC_RUN_ATTRIBUTE, state.tokens);
+                    return nullptr;
+            }
+        },
+        [](void *context) {
+            auto &state = *static_cast<State *>(context);
+            state.parser->ResetMode(state.savedMode);
+        },
+        [](void *context, CsSyntaxKind kind) -> void * {
+            return static_cast<State *>(context)->parser->ParseXmlAttributeEndQuote(static_cast<SyntaxKind>(kind));
+        },
+        [](CsSyntaxKind kind) -> void * { return SyntaxFactory::MissingToken(static_cast<SyntaxKind>(kind)); },
+    };
+    CsDocAttributeValue parsed;
+    cs_doc_parse_attribute_value(&ops, &frame, attrKind, &parsed);
+    auto *start = static_cast<GreenNode *>(parsed.start);
+    auto *value = static_cast<GreenNode *>(parsed.value);
+    auto *end = static_cast<GreenNode *>(parsed.end);
+    switch (attrKind) {
+        case CS_DOC_ATTR_CREF:
+            return SyntaxFactory::XmlCrefAttribute(attrName, equals, start, value, end);
+        case CS_DOC_ATTR_NAME:
+            return SyntaxFactory::XmlNameAttribute(attrName, equals, start, value, end);
+        default: {
+            GreenNode *node = SyntaxFactory::XmlTextAttribute(attrName, equals, start, frame.tokens, end);
+            _pool.Free(frame.tokens);
+            return node;
+        }
     }
-
-    Text localName = GetField(elementName, Field::LocalName)->value_text;
-    return ElementEquals(localName, ParameterElementName) || ElementEquals(localName, ParameterReferenceElementName) ||
-           ElementEquals(localName, TypeParameterElementName) ||
-           ElementEquals(localName, TypeParameterReferenceElementName);
 }
 
 bool DocumentationCommentParser::IsVerbatimCref() {
@@ -646,23 +610,20 @@ bool DocumentationCommentParser::IsVerbatimCref() {
 
     ResetPoint resetPoint = this->GetResetPoint();
 
-    GreenNode *openQuote = EatToken(this->CurrentToken()->kind == SyntaxKind::SingleQuoteToken
-                                        ? SyntaxKind::SingleQuoteToken
-                                        : SyntaxKind::DoubleQuoteToken);
+    GreenNode *openQuote = EatToken(static_cast<SyntaxKind>(
+        cs_doc_quote_kind(static_cast<CsSyntaxKind>(this->CurrentToken()->kind))));
 
     // NOTE: Don't need to save mode, since we're already using a reset point.
     this->SwapMode(LexerMode::XmlCharacter);
 
     GreenNode *current = this->CurrentToken();
-    if ((current->kind == SyntaxKind::XmlTextLiteralToken || current->kind == SyntaxKind::XmlEntityLiteralToken) &&
-        current->value_text != SyntaxFacts::GetText(openQuote->kind) && current->value_text != u":") {
+    if (cs_doc_cref_prefix(static_cast<CsSyntaxKind>(current->kind),
+                           {current->ValueText_().data(), current->ValueText_().size()},
+                           static_cast<CsSyntaxKind>(openQuote->kind))) {
         EatToken();
-
         current = this->CurrentToken();
-        if ((current->kind == SyntaxKind::XmlTextLiteralToken || current->kind == SyntaxKind::XmlEntityLiteralToken) &&
-            current->value_text == u":") {
-            isVerbatim = true;
-        }
+        isVerbatim = cs_doc_cref_colon(static_cast<CsSyntaxKind>(current->kind),
+                                      {current->ValueText_().data(), current->ValueText_().size()});
     }
 
     this->Reset(resetPoint);
@@ -671,80 +632,13 @@ bool DocumentationCommentParser::IsVerbatimCref() {
     return isVerbatim;
 }
 
-void DocumentationCommentParser::ParseCrefAttribute(GreenNode *&startQuote, GreenNode *&cref, GreenNode *&endQuote) {
-    startQuote = ParseXmlAttributeStartQuote();
-    SyntaxKind quoteKind = startQuote->kind;
-
-    {
-        LexerMode saveMode =
-            this->SwapMode(quoteKind == SyntaxKind::SingleQuoteToken ? LexerMode::XmlCrefQuote : LexerMode::XmlCrefDoubleQuote);
-
-        cref = this->ParseCrefAttributeValue();
-
-        this->ResetMode(saveMode);
-    }
-
-    endQuote = ParseXmlAttributeEndQuote(quoteKind);
-}
-
-void DocumentationCommentParser::ParseNameAttribute(GreenNode *&startQuote, GreenNode *&identifier,
-                                                    GreenNode *&endQuote) {
-    startQuote = ParseXmlAttributeStartQuote();
-    SyntaxKind quoteKind = startQuote->kind;
-
-    {
-        LexerMode saveMode =
-            this->SwapMode(quoteKind == SyntaxKind::SingleQuoteToken ? LexerMode::XmlNameQuote : LexerMode::XmlNameDoubleQuote);
-
-        identifier = this->ParseNameAttributeValue();
-
-        this->ResetMode(saveMode);
-    }
-
-    endQuote = ParseXmlAttributeEndQuote(quoteKind);
-}
-
-void DocumentationCommentParser::ParseXmlAttributeText(GreenNode *&startQuote, SyntaxListBuilder textTokens,
-                                                       GreenNode *&endQuote) {
-    startQuote = ParseXmlAttributeStartQuote();
-    SyntaxKind quoteKind = startQuote->kind;
-
-    // NOTE: Being a bit sneaky here - if the width isn't 0, we consumed something else in
-    // place of the quote and we should continue parsing the attribute.
-    if (startQuote->IsMissing() && startQuote->full_width == 0) {
-        endQuote = SyntaxFactory::MissingToken(quoteKind);
-    } else {
-        LexerMode saveMode = this->SwapMode(quoteKind == SyntaxKind::SingleQuoteToken ? LexerMode::XmlAttributeTextQuote
-                                                                                     : LexerMode::XmlAttributeTextDoubleQuote);
-
-        while (this->CurrentToken()->kind == SyntaxKind::XmlTextLiteralToken ||
-               this->CurrentToken()->kind == SyntaxKind::XmlTextLiteralNewLineToken ||
-               this->CurrentToken()->kind == SyntaxKind::XmlEntityLiteralToken ||
-               this->CurrentToken()->kind == SyntaxKind::LessThanToken) {
-            GreenNode *token = this->EatToken();
-            if (token->kind == SyntaxKind::LessThanToken) {
-                // TODO: It is possible that a non-literal gets in here. <, specifically. Is that ok?
-                token = this->WithXmlParseError(token, XmlParseErrorCode::XML_LessThanInAttributeValue);
-            }
-
-            textTokens.Add(token);
-        }
-
-        this->ResetMode(saveMode);
-
-        // NOTE: This will never consume a non-ascii quote, since non-ascii quotes
-        // are legal in the attribute value and are consumed by the preceding loop.
-        endQuote = ParseXmlAttributeEndQuote(quoteKind);
-    }
-}
-
 GreenNode *DocumentationCommentParser::ParseXmlAttributeStartQuote() {
     if (IsNonAsciiQuotationMark(this->CurrentToken())) {
         return SkipNonAsciiQuotationMark();
     }
 
-    SyntaxKind quoteKind =
-        this->CurrentToken()->kind == SyntaxKind::SingleQuoteToken ? SyntaxKind::SingleQuoteToken : SyntaxKind::DoubleQuoteToken;
+    const auto quoteKind = static_cast<SyntaxKind>(
+        cs_doc_quote_kind(static_cast<CsSyntaxKind>(this->CurrentToken()->kind)));
 
     GreenNode *startQuote = this->EatToken(quoteKind, /*reportError*/ false);
     if (startQuote->IsMissing()) {
@@ -776,107 +670,81 @@ GreenNode *DocumentationCommentParser::SkipNonAsciiQuotationMark() {
 /// but we want to consume them (and produce an appropriate error) if
 /// they occur in a place where a quotation mark is legal.
 bool DocumentationCommentParser::IsNonAsciiQuotationMark(GreenNode *token) {
-    return token->text.size() == 1 && SyntaxFacts::IsNonAsciiQuotationMark(token->text[0]);
+    return cs_doc_non_ascii_quote({token->Text_().data(), token->Text_().size()});
 }
 
 GreenNode *DocumentationCommentParser::ParseXmlName() {
-    GreenNode *id = this->EatToken(SyntaxKind::IdentifierToken);
-    GreenNode *prefix = nullptr;
-    if (this->CurrentToken()->kind == SyntaxKind::ColonToken) {
-        GreenNode *colon = this->EatToken();
-
-        int prefixTrailingWidth = id->GetTrailingTriviaWidth();
-        int colonLeadingWidth = colon->GetLeadingTriviaWidth();
-
-        if (prefixTrailingWidth > 0 || colonLeadingWidth > 0) {
-            // NOTE: offset is relative to Start (not FullStart) of colon.
-            int width = prefixTrailingWidth + colonLeadingWidth;
-            int offset = -width;
-            colon = WithAdditionalDiagnostics(colon,
-                                              XmlSyntaxDiagnosticInfo(offset, width, XmlParseErrorCode::XML_InvalidWhitespace));
-        }
-
-        prefix = SyntaxFactory::XmlPrefix(id, colon);
-        id = this->EatToken(SyntaxKind::IdentifierToken);
-
-        int colonTrailingWidth = colon->GetTrailingTriviaWidth();
-        int localNameLeadingWidth = id->GetLeadingTriviaWidth();
-        if (colonTrailingWidth > 0 || localNameLeadingWidth > 0) {
-            // NOTE: offset is relative to Start (not FullStart) of identifier.
-            int width = colonTrailingWidth + localNameLeadingWidth;
-            int offset = -width;
-            id = WithAdditionalDiagnostics(id, XmlSyntaxDiagnosticInfo(offset, width, XmlParseErrorCode::XML_InvalidWhitespace));
-
-            // CONSIDER: Another interpretation would be that the local part of this name is a missing identifier and the identifier
-            // we've just consumed is actually part of something else (e.g. an attribute name).
-        }
-    }
-
-    return SyntaxFactory::XmlName(prefix, id);
+    static const CsDocNameOps ops{
+        [](void *context) {
+            return static_cast<CsSyntaxKind>(static_cast<DocumentationCommentParser *>(context)->CurrentToken()->kind);
+        },
+        [](void *context, CsSyntaxKind expected) -> void * {
+            auto *parser = static_cast<DocumentationCommentParser *>(context);
+            return expected == CS_SYNTAX_KIND_None ? parser->EatToken()
+                                                   : parser->EatToken(static_cast<SyntaxKind>(expected));
+        },
+        [](const void *token, bool trailing) {
+            auto *node = static_cast<const GreenNode *>(token);
+            return trailing ? node->GetTrailingTriviaWidth() : node->GetLeadingTriviaWidth();
+        },
+        [](void *context, void *token, int width) -> void * {
+            return static_cast<DocumentationCommentParser *>(context)->WithAdditionalDiagnostics(
+                static_cast<GreenNode *>(token),
+                XmlSyntaxDiagnosticInfo(-width, width, XmlParseErrorCode::XML_InvalidWhitespace));
+        },
+        [](void *identifier, void *colon) -> void * {
+            return SyntaxFactory::XmlPrefix(static_cast<GreenNode *>(identifier), static_cast<GreenNode *>(colon));
+        },
+        [](void *prefix, void *identifier) -> void * {
+            return SyntaxFactory::XmlName(static_cast<GreenNode *>(prefix), static_cast<GreenNode *>(identifier));
+        },
+    };
+    return static_cast<GreenNode *>(cs_doc_parse_name(&ops, this));
 }
 
-GreenNode *DocumentationCommentParser::ParseXmlComment() {
-    GreenNode *lessThanExclamationMinusMinusToken = this->EatToken(SyntaxKind::XmlCommentStartToken);
-    LexerMode saveMode = this->SwapMode(LexerMode::XmlCommentText);
-    SyntaxListBuilder textTokens = _pool.Allocate();
-    while (this->CurrentToken()->kind == SyntaxKind::XmlTextLiteralToken ||
-           this->CurrentToken()->kind == SyntaxKind::XmlTextLiteralNewLineToken ||
-           this->CurrentToken()->kind == SyntaxKind::MinusMinusToken) {
-        GreenNode *token = this->EatToken();
-        if (token->kind == SyntaxKind::MinusMinusToken) {
-            // TODO: It is possible that a non-literal gets in here. --, specifically. Is that ok?
-            token = this->WithXmlParseError(token, XmlParseErrorCode::XML_IncorrectComment);
-        }
-
-        textTokens.Add(token);
-    }
-
-    GreenNode *list = textTokens.ToList();
-    _pool.Free(textTokens);
-
-    GreenNode *minusMinusGreaterThanToken = this->EatToken(SyntaxKind::XmlCommentEndToken);
-    this->ResetMode(saveMode);
-    return SyntaxFactory::XmlComment(lessThanExclamationMinusMinusToken, list, minusMinusGreaterThanToken);
-}
-
-GreenNode *DocumentationCommentParser::ParseXmlCDataSection() {
-    GreenNode *startCDataToken = this->EatToken(SyntaxKind::XmlCDataStartToken);
-    LexerMode saveMode = this->SwapMode(LexerMode::XmlCDataSectionText);
-    SyntaxListBuilder textTokens = SyntaxListBuilder::Create();
-    while (this->CurrentToken()->kind == SyntaxKind::XmlTextLiteralToken ||
-           this->CurrentToken()->kind == SyntaxKind::XmlTextLiteralNewLineToken) {
-        textTokens.Add(this->EatToken());
-    }
-
-    GreenNode *endCDataToken = this->EatToken(SyntaxKind::XmlCDataEndToken);
-    this->ResetMode(saveMode);
-    return SyntaxFactory::XmlCDataSection(startCDataToken, textTokens, endCDataToken);
-}
-
-GreenNode *DocumentationCommentParser::ParseXmlProcessingInstruction() {
-    GreenNode *startProcessingInstructionToken = this->EatToken(SyntaxKind::XmlProcessingInstructionStartToken);
-    LexerMode saveMode = this->SwapMode(LexerMode::XmlElementTag);  // this mode accepts names
-    GreenNode *name = this->ParseXmlName();
-
-    // NOTE: The XML spec says that name cannot be "xml" (case-insensitive comparison),
-    // but Dev10 does not enforce this.
-
-    this->SwapMode(LexerMode::XmlProcessingInstructionText);  // this mode consumes text
-    SyntaxListBuilder textTokens = SyntaxListBuilder::Create();
-    while (this->CurrentToken()->kind == SyntaxKind::XmlTextLiteralToken ||
-           this->CurrentToken()->kind == SyntaxKind::XmlTextLiteralNewLineToken) {
-        GreenNode *textToken = this->EatToken();
-
-        // NOTE: The XML spec says that the each text token must begin with a whitespace
-        // character, but Dev10 does not enforce this.
-
-        textTokens.Add(textToken);
-    }
-
-    GreenNode *endProcessingInstructionToken = this->EatToken(SyntaxKind::XmlProcessingInstructionEndToken);
-    this->ResetMode(saveMode);
-    return SyntaxFactory::XmlProcessingInstruction(startProcessingInstructionToken, name, textTokens,
-                                                   endProcessingInstructionToken);
+GreenNode *DocumentationCommentParser::ParseXmlSection(CsDocNodeKind section) {
+    struct State {
+        DocumentationCommentParser *parser;
+        LexerMode savedMode;
+        bool entered;
+    } frame{this, LexerMode::None, false};
+    static const CsDocSectionOps ops{
+        [](void *context, CsSyntaxKind kind) -> void * {
+            return static_cast<State *>(context)->parser->EatToken(static_cast<SyntaxKind>(kind));
+        },
+        [](void *context, CsDocNodeKind kind, bool name) {
+            auto &state = *static_cast<State *>(context);
+            LexerMode mode;
+            if (name) mode = LexerMode::XmlElementTag;
+            else if (kind == CS_DOC_COMMENT) mode = LexerMode::XmlCommentText;
+            else if (kind == CS_DOC_CDATA) mode = LexerMode::XmlCDataSectionText;
+            else mode = LexerMode::XmlProcessingInstructionText;
+            const LexerMode previous = state.parser->SwapMode(mode);
+            if (!state.entered) state.savedMode = previous;
+            state.entered = true;
+        },
+        [](void *context) -> void * { return static_cast<State *>(context)->parser->ParseXmlName(); },
+        [](void *context, CsDocTextRun run) -> void * {
+            auto *parser = static_cast<State *>(context)->parser;
+            SyntaxListBuilder tokens = parser->_pool.Allocate();
+            parser->ParseTextRun(run, tokens);
+            GreenNode *list = tokens.ToList();
+            parser->_pool.Free(tokens);
+            return list;
+        },
+        [](void *context) {
+            auto &state = *static_cast<State *>(context);
+            state.parser->ResetMode(state.savedMode);
+        },
+    };
+    CsDocSection result;
+    cs_doc_parse_section(&ops, &frame, section, &result);
+    auto *start = static_cast<GreenNode *>(result.start);
+    auto *body = static_cast<GreenNode *>(result.text);
+    auto *end = static_cast<GreenNode *>(result.end);
+    if (section == CS_DOC_COMMENT) return SyntaxFactory::XmlComment(start, body, end);
+    if (section == CS_DOC_CDATA) return SyntaxFactory::XmlCDataSection(start, body, end);
+    return SyntaxFactory::XmlProcessingInstruction(start, static_cast<GreenNode *>(result.name), body, end);
 }
 
 SyntaxDiagnosticInfo DocumentationCommentParser::GetExpectedTokenError(SyntaxKind expected, SyntaxKind actual,
@@ -954,57 +822,58 @@ GreenNode *DocumentationCommentParser::WithAdditionalDiagnostics(GreenNode *node
 /// CrefParameterType2  = (((_IdentifierToken _ColonColonToken)? CrefParameterType3) | _PredefinedTypeToken) (_DotToken CrefParameterType3)*
 /// CrefParameterType3  = _IdentifierToken (_LessThanToken CrefParameterType (_CommaToken CrefParameterType)* _GreaterThanToken)?
 GreenNode *DocumentationCommentParser::ParseCrefAttributeValue() {
-    GreenNode *result;
-
-    GreenNode *type = ParseCrefType(/*typeArgumentsMustBeIdentifiers*/ true, /*checkForMember*/ true);
-    if (type == nullptr) {
-        result = ParseMemberCref();
-    } else if (IsEndOfCrefAttribute()) {
-        result = SyntaxFactory::TypeCref(type);
-    } else if (type->kind != SyntaxKind::QualifiedName && this->CurrentToken()->kind == SyntaxKind::OpenParenToken) {
-        // Special case for crefs like "string()" and "A::B()".
-        GreenNode *parameters = ParseCrefParameterList();
-        result = SyntaxFactory::NameMemberCref(type, parameters);
-    } else {
-        GreenNode *dot = EatToken(SyntaxKind::DotToken);
-        GreenNode *member = ParseMemberCref();
-        result = SyntaxFactory::QualifiedCref(type, dot, member);
-    }
-
-    bool needOverallError = !IsEndOfCrefAttribute() || result->ContainsDiagnostics();
-
-    if (!IsEndOfCrefAttribute()) {
-        SyntaxListBuilder badTokens = _pool.Allocate();
-        while (!IsEndOfCrefAttribute()) {
-            badTokens.Add(this->EatToken());
-        }
-        result = AddTrailingSkippedSyntax(result, badTokens.ToListNode());
-        _pool.Free(badTokens);
-    }
-
-    if (needOverallError) {
-        result = this->AddError(result, ErrorCode::WRN_BadXMLRefSyntax, {ArgText(ToFullString(result))});
-    }
-
-    return result;
+    static const CsDocCrefOps ops{
+        [](void *context) -> void * {
+            return static_cast<DocumentationCommentParser *>(context)->ParseCrefType(true, true);
+        },
+        [](void *context) -> void * {
+            return static_cast<DocumentationCommentParser *>(context)->ParseMemberCref();
+        },
+        [](void *context) -> void * {
+            return static_cast<DocumentationCommentParser *>(context)->ParseCrefParameterList();
+        },
+        [](void *context) -> void * {
+            return static_cast<DocumentationCommentParser *>(context)->EatToken(SyntaxKind::DotToken);
+        },
+        [](void *context) { return static_cast<DocumentationCommentParser *>(context)->IsEndOfCrefAttribute(); },
+        [](void *context) {
+            return static_cast<CsSyntaxKind>(static_cast<DocumentationCommentParser *>(context)->CurrentToken()->kind);
+        },
+        [](const void *node) { return static_cast<CsSyntaxKind>(static_cast<const GreenNode *>(node)->kind); },
+        [](const void *node) { return static_cast<const GreenNode *>(node)->ContainsDiagnostics(); },
+        [](CsSyntaxKind kind, void *type, void *token, void *member) -> void * {
+            auto *prefix = static_cast<GreenNode *>(type);
+            auto *child = static_cast<GreenNode *>(member);
+            if (kind == CS_SYNTAX_KIND_TypeCref) return SyntaxFactory::TypeCref(prefix);
+            if (kind == CS_SYNTAX_KIND_NameMemberCref) return SyntaxFactory::NameMemberCref(prefix, child);
+            return SyntaxFactory::QualifiedCref(prefix, static_cast<GreenNode *>(token), child);
+        },
+        [](void *context, void *node) -> void * {
+            return static_cast<DocumentationCommentParser *>(context)->RecoverAttributeValue(
+                static_cast<GreenNode *>(node), true);
+        },
+        [](void *context, void *node) -> void * {
+            auto *result = static_cast<GreenNode *>(node);
+            return static_cast<DocumentationCommentParser *>(context)->AddError(
+                result, ErrorCode::WRN_BadXMLRefSyntax, {ArgText(ToFullString(result))});
+        },
+    };
+    return static_cast<GreenNode *>(cs_doc_parse_cref(&ops, this));
 }
 
-/// Parse the custom cref syntax for a named member (method, property, etc),
-/// an indexer, an overloadable operator, or a user-defined conversion.
+/// Parse the custom cref syntax for a named member, indexer, operator, or user-defined conversion.
 GreenNode *DocumentationCommentParser::ParseMemberCref() {
-    switch (CurrentToken()->kind) {
-        case SyntaxKind::ThisKeyword:
+    const GreenNode *token = CurrentToken();
+    switch (cs_doc_cref_member_kind(static_cast<CsSyntaxKind>(token->kind),
+                                    static_cast<CsSyntaxKind>(token->contextual_kind))) {
+        case CS_SYNTAX_KIND_IndexerMemberCref:
             return ParseIndexerMemberCref();
-        case SyntaxKind::OperatorKeyword:
+        case CS_SYNTAX_KIND_OperatorMemberCref:
             return ParseOperatorMemberCref();
-        case SyntaxKind::ExplicitKeyword:
-        case SyntaxKind::ImplicitKeyword:
+        case CS_SYNTAX_KIND_ConversionOperatorMemberCref:
             return ParseConversionOperatorMemberCref();
-        case SyntaxKind::IdentifierToken:
-            if (CurrentToken()->contextual_kind == SyntaxKind::ExtensionKeyword) {
-                return ParsePossibleExtensionMemberCref();
-            }
-            return ParseNameMemberCref();
+        case CS_SYNTAX_KIND_ExtensionMemberCref:
+            return ParsePossibleExtensionMemberCref();
         default:
             return ParseNameMemberCref();
     }
@@ -1033,152 +902,82 @@ GreenNode *DocumentationCommentParser::ParseIndexerMemberCref() {
 GreenNode *DocumentationCommentParser::ParsePossibleExtensionMemberCref() {
     CS_ASSERT(CurrentToken()->contextual_kind == SyntaxKind::ExtensionKeyword);
 
-    GreenNode *identifierToken = EatToken();
-    GreenNode *typeArguments = (CurrentToken()->kind == SyntaxKind::LessThanToken)
-                                   ? ParseTypeArguments(/*typeArgumentsMustBeIdentifiers*/ true)
-                                   : nullptr;
-    GreenNode *parameters = (CurrentToken()->kind == SyntaxKind::OpenParenToken) ? ParseCrefParameterList() : nullptr;
-
-    if (parameters == nullptr || CurrentToken()->kind != SyntaxKind::DotToken) {
-        GreenNode *name = typeArguments != nullptr ? SyntaxFactory::GenericName(identifierToken, typeArguments)
-                                                   : SyntaxFactory::IdentifierName(identifierToken);
-
+    static const CsDocExtensionOps ops{
+        [](void *context) {
+            return static_cast<CsSyntaxKind>(static_cast<DocumentationCommentParser *>(context)->CurrentToken()->kind);
+        },
+        [](void *context) -> void * { return static_cast<DocumentationCommentParser *>(context)->EatToken(); },
+        [](void *context) -> void * {
+            return static_cast<DocumentationCommentParser *>(context)->ParseTypeArguments(true);
+        },
+        [](void *context) -> void * {
+            return static_cast<DocumentationCommentParser *>(context)->ParseCrefParameterList();
+        },
+        [](void *context) -> void * {
+            return static_cast<DocumentationCommentParser *>(context)->ParseMemberCref();
+        },
+        [](const void *node) { return static_cast<CsSyntaxKind>(static_cast<const GreenNode *>(node)->kind); },
+        [](void *context, void *member) -> void * {
+            return static_cast<DocumentationCommentParser *>(context)->AddErrorAsWarning(
+                static_cast<GreenNode *>(member), ErrorCode::ERR_MisplacedExtension);
+        },
+    };
+    CsDocExtension result;
+    cs_doc_parse_extension(&ops, this, &result);
+    auto *identifier = static_cast<GreenNode *>(result.identifier);
+    auto *arguments = static_cast<GreenNode *>(result.arguments);
+    auto *parameters = static_cast<GreenNode *>(result.parameters);
+    if (!result.dot) {
+        GreenNode *name = arguments ? SyntaxFactory::GenericName(identifier, arguments)
+                                    : SyntaxFactory::IdentifierName(identifier);
         return SyntaxFactory::NameMemberCref(name, parameters);
     }
-
-    GreenNode *dotToken = EatToken(SyntaxKind::DotToken);
-    GreenNode *member = ParseMemberCref();
-    if (member->kind == SyntaxKind::ExtensionMemberCref) {
-        member = AddErrorAsWarning(member, ErrorCode::ERR_MisplacedExtension);
-    }
-
-    return SyntaxFactory::ExtensionMemberCref(ConvertToKeyword(identifierToken), typeArguments, parameters, dotToken, member);
+    return SyntaxFactory::ExtensionMemberCref(ConvertToKeyword(identifier), arguments, parameters,
+                                               static_cast<GreenNode *>(result.dot),
+                                               static_cast<GreenNode *>(result.member));
 }
 
 /// Parse an overloadable operator, with optional parameters.
 GreenNode *DocumentationCommentParser::ParseOperatorMemberCref() {
     CS_ASSERT(CurrentToken()->kind == SyntaxKind::OperatorKeyword);
     GreenNode *operatorKeyword = EatToken();
-    GreenNode *checkedKeyword = TryEatCheckedKeyword(/*isConversion*/ false, operatorKeyword);
+    GreenNode *checkedKeyword = TryEatCheckedKeyword(operatorKeyword);
 
-    GreenNode *operatorToken;
-
-    if (SyntaxFacts::IsAnyOverloadableOperator(CurrentToken()->kind)) {
-        operatorToken = EatToken();
-    } else {
-        operatorToken = SyntaxFactory::MissingToken(SyntaxKind::PlusToken);
-
-        // Grab the offset and width before we consume the invalid keyword and change our position.
-        auto [offset, width] = this->GetDiagnosticSpanForMissingNodeOrToken(/*missingNodeOrToken*/ operatorToken);
-
-        if (SyntaxFacts::IsUnaryOperatorDeclarationToken(CurrentToken()->kind) ||
-            SyntaxFacts::IsBinaryExpressionOperatorToken(CurrentToken()->kind)) {
-            operatorToken = AddTrailingSkippedSyntax(operatorToken, EatToken());
-        }
-
-        SyntaxDiagnosticInfo rawInfo = MakeError(offset, width, ErrorCode::ERR_OvlOperatorExpected);
-        SyntaxDiagnosticInfo crefInfo = ErrorOverride(offset, width, rawInfo, CodeNumber(rawInfo.code));
-
-        operatorToken = WithAdditionalDiagnostics(operatorToken, crefInfo);
-    }
-
-    // Token(operatorToken.GetLeadingTrivia(), kind, t1.Text + t2.Text [+ t3.Text], (ValueTexts), last.GetTrailingTrivia())
-    auto combine = [](SyntaxKind kind, std::initializer_list<GreenNode *> tokens) {
-        std::u16string text, valueText;
-        for (GreenNode *t : tokens) {
-            text.append(t->text);
-            valueText.append(t->value_text);
-        }
-        GreenNode *first = *tokens.begin();
-        GreenNode *last = *(tokens.end() - 1);
-        return SyntaxFactory::Token(first->GetLeadingTrivia(), kind, CurrentArena()->CopyText(text),
-                                    CurrentArena()->CopyText(valueText), last->GetTrailingTrivia());
-    };
-
-    // Have to fake >>/>>> because it looks like the closing of nested type parameter lists (e.g. A<A<T>>).
-    // Have to fake >= so the lexer doesn't mishandle >>=.
-    if (operatorToken->kind == SyntaxKind::GreaterThanToken && NoTriviaBetween(operatorToken, CurrentToken())) {
-        if (CurrentToken()->kind == SyntaxKind::GreaterThanToken) {
-            GreenNode *operatorToken2 = this->EatToken();
-
-            if (NoTriviaBetween(operatorToken2, CurrentToken()) &&
-                (CurrentToken()->kind == SyntaxKind::GreaterThanToken ||
-                 CurrentToken()->kind == SyntaxKind::GreaterThanEqualsToken)) {
-                GreenNode *operatorToken3 = this->EatToken();
-
-                if (operatorToken3->kind == SyntaxKind::GreaterThanToken) {
-                    operatorToken = combine(SyntaxKind::GreaterThanGreaterThanGreaterThanToken,
-                                            {operatorToken, operatorToken2, operatorToken3});
-
-                    operatorToken = CheckFeatureAvailability(operatorToken);  // IDS_FeatureUnsignedRightShift
-                } else {
-                    operatorToken = combine(SyntaxKind::GreaterThanGreaterThanGreaterThanEqualsToken,
-                                            {operatorToken, operatorToken2, operatorToken3});
-                    operatorToken = CheckFeatureAvailability(operatorToken);  // IDS_FeatureUserDefinedCompoundAssignmentOperators
-                }
-            } else {
-                operatorToken = combine(SyntaxKind::GreaterThanGreaterThanToken, {operatorToken, operatorToken2});
+    static const CsDocOperatorOps ops{
+        [](void *context) {
+            return static_cast<CsSyntaxKind>(static_cast<DocumentationCommentParser *>(context)->CurrentToken()->kind);
+        },
+        [](const void *token) { return static_cast<CsSyntaxKind>(static_cast<const GreenNode *>(token)->kind); },
+        [](void *context, const void *left) {
+            auto *parser = static_cast<DocumentationCommentParser *>(context);
+            return NoTriviaBetween(static_cast<const GreenNode *>(left), parser->CurrentToken());
+        },
+        [](void *context) -> void * { return static_cast<DocumentationCommentParser *>(context)->EatToken(); },
+        [](void *context, bool skip) -> void * {
+            auto *parser = static_cast<DocumentationCommentParser *>(context);
+            GreenNode *token = SyntaxFactory::MissingToken(SyntaxKind::PlusToken);
+            auto [offset, width] = parser->GetDiagnosticSpanForMissingNodeOrToken(token);
+            if (skip) token = parser->AddTrailingSkippedSyntax(token, parser->EatToken());
+            const SyntaxDiagnosticInfo raw = MakeError(offset, width, ErrorCode::ERR_OvlOperatorExpected);
+            return parser->WithAdditionalDiagnostics(token, ErrorOverride(offset, width, raw, CodeNumber(raw.code)));
+        },
+        [](CsSyntaxKind kind, void *first, void *second, void *third) -> void * {
+            auto *head = static_cast<GreenNode *>(first);
+            auto *last = static_cast<GreenNode *>(third ? third : second);
+            std::u16string text;
+            std::u16string value;
+            for (void *item : {first, second, third}) {
+                if (!item) break;
+                auto *token = static_cast<GreenNode *>(item);
+                text.append(token->Text_());
+                value.append(token->ValueText_());
             }
-        } else if (CurrentToken()->kind == SyntaxKind::EqualsToken) {
-            GreenNode *operatorToken2 = this->EatToken();
-            operatorToken = combine(SyntaxKind::GreaterThanEqualsToken, {operatorToken, operatorToken2});
-        } else if (CurrentToken()->kind == SyntaxKind::GreaterThanEqualsToken) {
-            GreenNode *operatorToken2 = this->EatToken();
-            operatorToken = combine(SyntaxKind::GreaterThanGreaterThanEqualsToken, {operatorToken, operatorToken2});
-            operatorToken = CheckFeatureAvailability(operatorToken);  // IDS_FeatureUserDefinedCompoundAssignmentOperators
-        }
-    }
-
-    // SyntaxToken tryParseCompoundAssignmentOperatorToken(SyntaxToken operatorToken, SyntaxKind kind)
-    auto tryParseCompoundAssignmentOperatorToken = [&](GreenNode *opToken, SyntaxKind kind) {
-        if (NoTriviaBetween(opToken, CurrentToken()) && CurrentToken()->kind == SyntaxKind::EqualsToken) {
-            GreenNode *operatorToken2 = this->EatToken();
-            opToken = combine(kind, {opToken, operatorToken2});
-            opToken = CheckFeatureAvailability(opToken);  // IDS_FeatureUserDefinedCompoundAssignmentOperators
-        }
-
-        return opToken;
+            return SyntaxFactory::Token(head->GetLeadingTrivia(), static_cast<SyntaxKind>(kind),
+                                        CurrentArena()->CopyText(text), CurrentArena()->CopyText(value),
+                                        last->GetTrailingTrivia());
+        },
     };
-
-    switch (operatorToken->kind) {
-        case SyntaxKind::PlusToken:
-            operatorToken = tryParseCompoundAssignmentOperatorToken(operatorToken, SyntaxKind::PlusEqualsToken);
-            break;
-        case SyntaxKind::MinusToken:
-            operatorToken = tryParseCompoundAssignmentOperatorToken(operatorToken, SyntaxKind::MinusEqualsToken);
-            break;
-        case SyntaxKind::AsteriskToken:
-            operatorToken = tryParseCompoundAssignmentOperatorToken(operatorToken, SyntaxKind::AsteriskEqualsToken);
-            break;
-        case SyntaxKind::SlashToken:
-            operatorToken = tryParseCompoundAssignmentOperatorToken(operatorToken, SyntaxKind::SlashEqualsToken);
-            break;
-        case SyntaxKind::PercentToken:
-            operatorToken = tryParseCompoundAssignmentOperatorToken(operatorToken, SyntaxKind::PercentEqualsToken);
-            break;
-        case SyntaxKind::AmpersandToken:
-            operatorToken = tryParseCompoundAssignmentOperatorToken(operatorToken, SyntaxKind::AmpersandEqualsToken);
-            break;
-        case SyntaxKind::BarToken:
-            operatorToken = tryParseCompoundAssignmentOperatorToken(operatorToken, SyntaxKind::BarEqualsToken);
-            break;
-        case SyntaxKind::CaretToken:
-            operatorToken = tryParseCompoundAssignmentOperatorToken(operatorToken, SyntaxKind::CaretEqualsToken);
-            break;
-        case SyntaxKind::LessThanLessThanToken:
-            operatorToken = tryParseCompoundAssignmentOperatorToken(operatorToken, SyntaxKind::LessThanLessThanEqualsToken);
-            break;
-        case SyntaxKind::GreaterThanGreaterThanToken:
-            operatorToken =
-                tryParseCompoundAssignmentOperatorToken(operatorToken, SyntaxKind::GreaterThanGreaterThanEqualsToken);
-            break;
-        case SyntaxKind::GreaterThanGreaterThanGreaterThanToken:
-            operatorToken = tryParseCompoundAssignmentOperatorToken(operatorToken,
-                                                                    SyntaxKind::GreaterThanGreaterThanGreaterThanEqualsToken);
-            break;
-        default:
-            break;
-    }
+    auto *operatorToken = static_cast<GreenNode *>(cs_doc_parse_operator(&ops, this));
 
     CS_ASSERT(SyntaxFacts::IsAnyOverloadableOperator(operatorToken->kind));
 
@@ -1187,42 +986,49 @@ GreenNode *DocumentationCommentParser::ParseOperatorMemberCref() {
     return SyntaxFactory::OperatorMemberCref(operatorKeyword, checkedKeyword, operatorToken, parameters);
 }
 
-GreenNode *DocumentationCommentParser::TryEatCheckedKeyword(bool isConversion, GreenNode *&operatorKeyword) {
-    // SyntaxToken tryEatCheckedOrHandleUnchecked(ref SyntaxToken operatorKeyword)
-    auto tryEatCheckedOrHandleUnchecked = [&](GreenNode *&opKeyword) -> GreenNode * {
-        if (CurrentToken()->kind == SyntaxKind::UncheckedKeyword) {
-            // if we encounter `operator unchecked`, we place the `unchecked` as skipped trivia on `operator`
-            GreenNode *misplacedToken = AddErrorAsWarning(EatToken(), ErrorCode::ERR_MisplacedUnchecked);
-            opKeyword = AddTrailingSkippedSyntax(opKeyword, misplacedToken);
-            return nullptr;
-        }
-
-        return TryEatToken(SyntaxKind::CheckedKeyword);
+const CsDocConversionOps &DocumentationCommentParser::ConversionOps() {
+    static const CsDocConversionOps ops{
+        [](void *context) {
+            return static_cast<CsSyntaxKind>(static_cast<DocumentationCommentParser *>(context)->CurrentToken()->kind);
+        },
+        [](void *context, CsSyntaxKind expected) -> void * {
+            auto *parser = static_cast<DocumentationCommentParser *>(context);
+            return expected == CS_SYNTAX_KIND_None ? parser->EatToken()
+                                                   : parser->EatToken(static_cast<SyntaxKind>(expected));
+        },
+        [](void *context, void *keyword, void *modifier) -> void * {
+            auto *parser = static_cast<DocumentationCommentParser *>(context);
+            GreenNode *misplaced = parser->AddErrorAsWarning(static_cast<GreenNode *>(modifier),
+                                                              ErrorCode::ERR_MisplacedUnchecked);
+            return parser->AddTrailingSkippedSyntax(static_cast<GreenNode *>(keyword), misplaced);
+        },
+        [](void *context) -> void * {
+            return static_cast<DocumentationCommentParser *>(context)->ParseCrefType(false);
+        },
+        [](void *context) -> void * {
+            return static_cast<DocumentationCommentParser *>(context)->ParseCrefParameterList();
+        },
     };
+    return ops;
+}
 
-    GreenNode *checkedKeyword = tryEatCheckedOrHandleUnchecked(operatorKeyword);
-
-    if (checkedKeyword != nullptr && (isConversion || SyntaxFacts::IsAnyOverloadableOperator(CurrentToken()->kind))) {
-        checkedKeyword = CheckFeatureAvailability(checkedKeyword);  // IDS_FeatureCheckedUserDefinedOperators
-    }
-
-    return checkedKeyword;
+GreenNode *DocumentationCommentParser::TryEatCheckedKeyword(GreenNode *&operatorKeyword) {
+    void *keyword = operatorKeyword;
+    auto *checked = static_cast<GreenNode *>(cs_doc_parse_checked(&ConversionOps(), this, &keyword));
+    operatorKeyword = static_cast<GreenNode *>(keyword);
+    return checked;
 }
 
 /// Parse a user-defined conversion, with optional parameters.
 GreenNode *DocumentationCommentParser::ParseConversionOperatorMemberCref() {
     CS_ASSERT(CurrentToken()->kind == SyntaxKind::ExplicitKeyword || CurrentToken()->kind == SyntaxKind::ImplicitKeyword);
-    GreenNode *implicitOrExplicit = EatToken();
-
-    GreenNode *operatorKeyword = EatToken(SyntaxKind::OperatorKeyword);
-    GreenNode *checkedKeyword = TryEatCheckedKeyword(/*isConversion*/ true, operatorKeyword);
-
-    GreenNode *type = ParseCrefType(/*typeArgumentsMustBeIdentifiers*/ false);
-
-    GreenNode *parameters = ParseCrefParameterList();
-
-    return SyntaxFactory::ConversionOperatorMemberCref(implicitOrExplicit, operatorKeyword, checkedKeyword, type,
-                                                       parameters);
+    CsDocConversion conversion;
+    cs_doc_parse_conversion(&ConversionOps(), this, &conversion);
+    return SyntaxFactory::ConversionOperatorMemberCref(static_cast<GreenNode *>(conversion.direction),
+                                                       static_cast<GreenNode *>(conversion.keyword),
+                                                       static_cast<GreenNode *>(conversion.checked_token),
+                                                       static_cast<GreenNode *>(conversion.type),
+                                                       static_cast<GreenNode *>(conversion.parameters));
 }
 
 /// Parse a parenthesized parameter list.
@@ -1237,83 +1043,65 @@ GreenNode *DocumentationCommentParser::ParseBracketedCrefParameterList() {
 
 /// Parse the parameter list (if any) of a cref member (name, indexer, operator, or conversion).
 GreenNode *DocumentationCommentParser::ParseBaseCrefParameterList(bool useSquareBrackets) {
-    SyntaxKind openKind = useSquareBrackets ? SyntaxKind::OpenBracketToken : SyntaxKind::OpenParenToken;
-    SyntaxKind closeKind = useSquareBrackets ? SyntaxKind::CloseBracketToken : SyntaxKind::CloseParenToken;
-
-    if (CurrentToken()->kind != openKind) {
-        return nullptr;
-    }
-
-    GreenNode *open = EatToken(openKind);
-
-    SeparatedSyntaxListBuilder list = _pool.AllocateSeparated();
-    while (CurrentToken()->kind == SyntaxKind::CommaToken || IsPossibleCrefParameter()) {
-        list.Add(ParseCrefParameter());
-
-        if (CurrentToken()->kind != closeKind) {
-            GreenNode *comma = EatToken(SyntaxKind::CommaToken);
-            if (!comma->IsMissing() || IsPossibleCrefParameter()) {
-                // Only do this if it won't be last in the list.
-                list.AddSeparator(comma);
-            } else {
-                // How could this scenario arise?  If it does, just expand the if-condition.
-                CS_ASSERT(CurrentToken()->kind != SyntaxKind::CommaToken);
+    struct State {
+        DocumentationCommentParser *parser;
+        SeparatedSyntaxListBuilder list;
+    } frame{this, {}};
+    static const CsDocCrefListOps ops{
+        [](void *context) {
+            return static_cast<CsSyntaxKind>(static_cast<State *>(context)->parser->CurrentToken()->kind);
+        },
+        [](void *context, CsSyntaxKind kind) -> void * {
+            auto &state = *static_cast<State *>(context);
+            auto *token = state.parser->EatToken(static_cast<SyntaxKind>(kind));
+            if (kind == CS_SYNTAX_KIND_OpenBracketToken || kind == CS_SYNTAX_KIND_OpenParenToken) {
+                state.list = state.parser->_pool.AllocateSeparated();
             }
-        }
-    }
+            return token;
+        },
+        [](const void *token) { return static_cast<const GreenNode *>(token)->IsMissing(); },
+        [](void *context) -> void * { return static_cast<State *>(context)->parser->ParseCrefParameter(); },
+        [](void *context, void *node, bool separator) {
+            auto &list = static_cast<State *>(context)->list;
+            auto *item = static_cast<GreenNode *>(node);
+            if (separator) list.AddSeparator(item);
+            else list.Add(item);
+        },
+    };
 
-    // NOTE: nothing follows a cref parameter list, so there's no reason to recover here.
-    // Just let the cref-level recovery code handle any remaining tokens.
+    void *open;
+    void *close;
+    if (!cs_doc_parse_cref_parameters(&ops, &frame, useSquareBrackets, &open, &close)) return nullptr;
 
-    GreenNode *close = EatToken(closeKind);
-
-    GreenNode *result = useSquareBrackets ? SyntaxFactory::CrefBracketedParameterList(open, list, close)
-                                          : SyntaxFactory::CrefParameterList(open, list, close);
-    _pool.Free(list);
+    auto *startToken = static_cast<GreenNode *>(open);
+    auto *endToken = static_cast<GreenNode *>(close);
+    GreenNode *result = useSquareBrackets ? SyntaxFactory::CrefBracketedParameterList(startToken, frame.list, endToken)
+                                          : SyntaxFactory::CrefParameterList(startToken, frame.list, endToken);
+    _pool.Free(frame.list);
     return result;
-}
-
-/// True if the current token could be the beginning of a cref parameter.
-bool DocumentationCommentParser::IsPossibleCrefParameter() {
-    SyntaxKind kind = this->CurrentToken()->kind;
-    switch (kind) {
-        case SyntaxKind::RefKeyword:
-        case SyntaxKind::OutKeyword:
-        case SyntaxKind::InKeyword:
-        case SyntaxKind::IdentifierToken:
-            return true;
-        default:
-            return SyntaxFacts::IsPredefinedType(kind);
-    }
 }
 
 /// Parse an element of a cref parameter list.
 /// "ref", "ref readonly", "in", "out" work, but "params", "this", and "__arglist" don't.
 GreenNode *DocumentationCommentParser::ParseCrefParameter() {
-    GreenNode *refKindOpt = nullptr;
-    switch (CurrentToken()->kind) {
-        case SyntaxKind::RefKeyword:
-        case SyntaxKind::OutKeyword:
-        case SyntaxKind::InKeyword:
-            refKindOpt = EatToken();
-            break;
-        default:
-            break;
-    }
-
-    GreenNode *readOnlyOpt = nullptr;
-    if (CurrentToken()->kind == SyntaxKind::ReadOnlyKeyword && refKindOpt != nullptr) {
-        if (refKindOpt->kind != SyntaxKind::RefKeyword) {
-            // if we encounter `readonly` after `in` or `out`, we place the `readonly` as skipped trivia on the previous keyword
-            GreenNode *misplacedToken = AddErrorAsWarning(EatToken(), ErrorCode::ERR_RefReadOnlyWrongOrdering);
-            refKindOpt = AddTrailingSkippedSyntax(refKindOpt, misplacedToken);
-        } else {
-            readOnlyOpt = EatToken();
-        }
-    }
-
-    GreenNode *type = ParseCrefType(/*typeArgumentsMustBeIdentifiers*/ false);
-    return SyntaxFactory::CrefParameter(/*refKindKeyword*/ refKindOpt, /*readOnlyKeyword*/ readOnlyOpt, type);
+    static const CsDocCrefParameterOps ops{
+        [](void *context) {
+            return static_cast<CsSyntaxKind>(static_cast<DocumentationCommentParser *>(context)->CurrentToken()->kind);
+        },
+        [](void *context) -> void * { return static_cast<DocumentationCommentParser *>(context)->EatToken(); },
+        [](void *context, void *refKind, void *modifier) -> void * {
+            auto *parser = static_cast<DocumentationCommentParser *>(context);
+            GreenNode *misplaced = parser->AddErrorAsWarning(static_cast<GreenNode *>(modifier),
+                                                              ErrorCode::ERR_RefReadOnlyWrongOrdering);
+            return parser->AddTrailingSkippedSyntax(static_cast<GreenNode *>(refKind), misplaced);
+        },
+        [](void *context) -> void * { return static_cast<DocumentationCommentParser *>(context)->ParseCrefType(false); },
+    };
+    CsDocCrefParameter result;
+    cs_doc_parse_cref_parameter(&ops, this, &result);
+    return SyntaxFactory::CrefParameter(static_cast<GreenNode *>(result.ref_kind),
+                                        static_cast<GreenNode *>(result.readonly_token),
+                                        static_cast<GreenNode *>(result.type));
 }
 
 /// Parse an identifier, optionally followed by an angle-bracketed list of type parameters.
@@ -1329,42 +1117,47 @@ GreenNode *DocumentationCommentParser::ParseCrefName(bool typeArgumentsMustBeIde
 
 GreenNode *DocumentationCommentParser::ParseTypeArguments(bool typeArgumentsMustBeIdentifiers) {
     CS_ASSERT(CurrentToken()->kind == SyntaxKind::LessThanToken);
-    GreenNode *open = EatToken();
-
-    SeparatedSyntaxListBuilder list = _pool.AllocateSeparated();
-    while (true) {
-        GreenNode *typeSyntax = ParseCrefType(typeArgumentsMustBeIdentifiers);
-
-        if (typeArgumentsMustBeIdentifiers && typeSyntax->kind != SyntaxKind::IdentifierName) {
-            // AddError(typeSyntax, WRN_ErrorOverride, new SyntaxDiagnosticInfo(ERR_TypeParamMustBeIdentifier),
-            //          $"{(int)ErrorCode.ERR_TypeParamMustBeIdentifier:d4}")
+    struct State {
+        DocumentationCommentParser *parser;
+        SeparatedSyntaxListBuilder list;
+    } frame{this, {}};
+    static const CsDocCrefArgumentOps ops{
+        [](void *context) {
+            return static_cast<CsSyntaxKind>(static_cast<State *>(context)->parser->CurrentToken()->kind);
+        },
+        [](void *context, CsSyntaxKind kind) -> void * {
+            auto &state = *static_cast<State *>(context);
+            if (kind != CS_SYNTAX_KIND_None) return state.parser->EatToken(static_cast<SyntaxKind>(kind));
+            GreenNode *open = state.parser->EatToken();
+            state.list = state.parser->_pool.AllocateSeparated();
+            return open;
+        },
+        [](void *context, bool identifiersOnly) -> void * {
+            return static_cast<State *>(context)->parser->ParseCrefType(identifiersOnly);
+        },
+        [](const void *node) { return static_cast<CsSyntaxKind>(static_cast<const GreenNode *>(node)->kind); },
+        [](void *context, void *node) -> void * {
             SyntaxDiagnosticInfo inner;
             inner.code = ErrorCode::ERR_TypeParamMustBeIdentifier;
-            std::string number = std::to_string(static_cast<int>(ErrorCode::ERR_TypeParamMustBeIdentifier));
+            std::string number = std::to_string(static_cast<int>(inner.code));
             while (number.size() < 4) number.insert(number.begin(), '0');
-            typeSyntax = this->AddError(typeSyntax, ErrorCode::WRN_ErrorOverride,
-                                        {ArgText(ToUtf16(FormatDiagnosticMessage(inner))), ArgText(ToUtf16(number))});
-        }
-
-        list.Add(typeSyntax);
-
-        SyntaxKind currentKind = CurrentToken()->kind;
-        if (currentKind == SyntaxKind::CommaToken || currentKind == SyntaxKind::IdentifierToken ||
-            SyntaxFacts::IsPredefinedType(CurrentToken()->kind)) {
-            // NOTE: if the current token is an identifier or predefined type, then we're
-            // actually inserting a missing commas.
-            list.AddSeparator(EatToken(SyntaxKind::CommaToken));
-        } else {
-            break;
-        }
-    }
-
-    GreenNode *close = EatToken(SyntaxKind::GreaterThanToken);
-
-    open = CheckFeatureAvailability(open);  // IDS_FeatureGenerics
-
-    GreenNode *result = SyntaxFactory::TypeArgumentList(open, list, close);
-    _pool.Free(list);
+            return static_cast<State *>(context)->parser->AddError(
+                static_cast<GreenNode *>(node), ErrorCode::WRN_ErrorOverride,
+                {ArgText(ToUtf16(FormatDiagnosticMessage(inner))), ArgText(ToUtf16(number))});
+        },
+        [](void *context, void *node, bool separator) {
+            auto &list = static_cast<State *>(context)->list;
+            auto *item = static_cast<GreenNode *>(node);
+            if (separator) list.AddSeparator(item);
+            else list.Add(item);
+        },
+    };
+    void *open;
+    void *close;
+    cs_doc_parse_cref_arguments(&ops, &frame, typeArgumentsMustBeIdentifiers, &open, &close);
+    GreenNode *openToken = CheckFeatureAvailability(static_cast<GreenNode *>(open));  // IDS_FeatureGenerics
+    GreenNode *result = SyntaxFactory::TypeArgumentList(openToken, frame.list, static_cast<GreenNode *>(close));
+    _pool.Free(frame.list);
     return result;
 }
 
@@ -1382,133 +1175,109 @@ GreenNode *DocumentationCommentParser::ParseCrefType(bool typeArgumentsMustBeIde
 /// Leaves a dot and a name unconsumed if the name is not followed by another dot
 /// and checkForMember is true.
 GreenNode *DocumentationCommentParser::ParseCrefTypeHelper(bool typeArgumentsMustBeIdentifiers, bool checkForMember) {
-    GreenNode *leftName;
-
-    if (SyntaxFacts::IsPredefinedType(CurrentToken()->kind)) {
-        // e.g. "int"
-        // NOTE: a predefined type will not fit into a NameSyntax, so we'll return
-        // immediately.  The upshot is that you can only dot into a predefined type
-        // once (e.g. not "int.A.B"), which is fine because we know that none of them
-        // have nested types.
-        return SyntaxFactory::PredefinedType(EatToken());
-    } else if (CurrentToken()->kind == SyntaxKind::IdentifierToken && PeekToken(1)->kind == SyntaxKind::ColonColonToken) {
-        // e.g. "A::B"
-        GreenNode *alias = EatToken();
-        if (alias->contextual_kind == SyntaxKind::GlobalKeyword) {
-            alias = ConvertToKeyword(alias);
-        }
-
-        alias = CheckFeatureAvailability(alias);  // IDS_FeatureGlobalNamespace
-
-        GreenNode *colonColon = EatToken();
-        GreenNode *name = ParseCrefName(typeArgumentsMustBeIdentifiers);
-        leftName = SyntaxFactory::AliasQualifiedName(SyntaxFactory::IdentifierName(alias), colonColon, name);
-    } else {
-        // e.g. "A"
-        ResetPoint resetPoint = GetResetPoint();
-        leftName = ParseCrefName(typeArgumentsMustBeIdentifiers);
-        if (checkForMember && (leftName->IsMissing() || CurrentToken()->kind != SyntaxKind::DotToken)) {
-            // If this isn't the first part of a dotted name, then we prefer to represent it
-            // as a MemberCrefSyntax.
-            this->Reset(resetPoint);
-            this->Release(resetPoint);
-
-            return nullptr;
-        }
-        this->Release(resetPoint);
-    }
-
-    while (CurrentToken()->kind == SyntaxKind::DotToken) {
-        // NOTE: we make a lot of these, but we'll reset, at most, one time.
-        ResetPoint resetPoint = GetResetPoint();
-
-        GreenNode *dot = EatToken();
-
-        GreenNode *rightName = ParseCrefName(typeArgumentsMustBeIdentifiers);
-
-        if (checkForMember && (rightName->IsMissing() || CurrentToken()->kind != SyntaxKind::DotToken)) {
-            this->Reset(resetPoint);  // Go back to before the dot - it must have been the trailing dot.
-            this->Release(resetPoint);
-
-            return leftName;
-        }
-
-        this->Release(resetPoint);
-
-        leftName = SyntaxFactory::QualifiedName(leftName, dot, rightName);
-    }
-
-    return leftName;
+    struct State {
+        DocumentationCommentParser *parser;
+        ResetPoint reset;
+    } frame{this, {}};
+    static const CsDocCrefTypeOps ops{
+        [](void *context, int offset) {
+            auto *parser = static_cast<State *>(context)->parser;
+            auto *token = offset == 0 ? parser->CurrentToken() : parser->PeekToken(offset);
+            return static_cast<CsSyntaxKind>(token->kind);
+        },
+        [](void *context) -> void * { return static_cast<State *>(context)->parser->EatToken(); },
+        [](void *context, bool identifiersOnly) -> void * {
+            return static_cast<State *>(context)->parser->ParseCrefName(identifiersOnly);
+        },
+        [](const void *node) { return static_cast<const GreenNode *>(node)->IsMissing(); },
+        [](void *context) {
+            auto &state = *static_cast<State *>(context);
+            state.reset = state.parser->GetResetPoint();
+        },
+        [](void *context, bool rewind) {
+            auto &state = *static_cast<State *>(context);
+            if (rewind) state.parser->Reset(state.reset);
+            state.parser->Release(state.reset);
+        },
+        [](void *token) -> void * { return SyntaxFactory::PredefinedType(static_cast<GreenNode *>(token)); },
+        [](void *token) -> void * {
+            auto *alias = static_cast<GreenNode *>(token);
+            if (alias->contextual_kind == SyntaxKind::GlobalKeyword) alias = ConvertToKeyword(alias);
+            return SyntaxFactory::IdentifierName(CheckFeatureAvailability(alias));  // IDS_FeatureGlobalNamespace
+        },
+        [](void *left, void *delimiter, void *right, bool alias) -> void * {
+            auto *prefix = static_cast<GreenNode *>(left);
+            auto *separator = static_cast<GreenNode *>(delimiter);
+            auto *name = static_cast<GreenNode *>(right);
+            return alias ? SyntaxFactory::AliasQualifiedName(prefix, separator, name)
+                         : SyntaxFactory::QualifiedName(prefix, separator, name);
+        },
+    };
+    return static_cast<GreenNode *>(cs_doc_parse_cref_type(&ops, &frame, typeArgumentsMustBeIdentifiers, checkForMember));
 }
 
 /// Once the name part of a type (including type parameter/argument lists) is parsed,
 /// we need to consume ?, *, and rank specifiers.
 GreenNode *DocumentationCommentParser::ParseCrefTypeSuffix(GreenNode *type) {
-    if (CurrentToken()->kind == SyntaxKind::QuestionToken) {
-        type = SyntaxFactory::NullableType(type, EatToken());
-    }
-
-    while (CurrentToken()->kind == SyntaxKind::AsteriskToken) {
-        type = SyntaxFactory::PointerType(type, EatToken());
-    }
-
-    if (CurrentToken()->kind == SyntaxKind::OpenBracketToken) {
-        GreenNode *omittedArraySizeExpressionInstance =
-            SyntaxFactory::OmittedArraySizeExpression(SyntaxFactory::Token(SyntaxKind::OmittedArraySizeExpressionToken));
-        SyntaxListBuilder rankList = _pool.Allocate();
-        while (CurrentToken()->kind == SyntaxKind::OpenBracketToken) {
-            GreenNode *open = EatToken();
-            SeparatedSyntaxListBuilder dimensionList = _pool.AllocateSeparated();
-            while (this->CurrentToken()->kind != SyntaxKind::CloseBracketToken) {
-                if (this->CurrentToken()->kind == SyntaxKind::CommaToken) {
-                    // NOTE: trivia will be attached to comma, not omitted array size
-                    dimensionList.Add(omittedArraySizeExpressionInstance);
-                    dimensionList.AddSeparator(this->EatToken());
-                } else {
-                    // CONSIDER: if we expect people to try to put expressions in between
-                    // the commas, then it might be more reasonable to recover by skipping
-                    // tokens until we hit a CloseBracketToken (or some other terminator).
-                    break;
-                }
-            }
-
-            // Don't end on a comma.
-            // If the omitted size would be the only element, then skip it unless sizes were expected.
-            if ((dimensionList.Count() & 1) == 0) {
-                dimensionList.Add(omittedArraySizeExpressionInstance);
-            }
-
-            // Eat the close brace and we're done.
-            GreenNode *close = this->EatToken(SyntaxKind::CloseBracketToken);
-
-            rankList.Add(SyntaxFactory::ArrayRankSpecifier(open, dimensionList, close));
-            _pool.Free(dimensionList);
-        }
-
-        type = SyntaxFactory::ArrayType(type, rankList);
-        _pool.Free(rankList);
-    }
-    return type;
+    struct State {
+        DocumentationCommentParser *parser;
+        GreenNode *omitted;
+        SyntaxListBuilder ranks;
+        SeparatedSyntaxListBuilder dimensions;
+    } frame{this, nullptr, {}, {}};
+    static const CsDocCrefSuffixOps ops{
+        [](void *context) {
+            return static_cast<CsSyntaxKind>(static_cast<State *>(context)->parser->CurrentToken()->kind);
+        },
+        [](void *context, CsSyntaxKind expected) -> void * {
+            auto *parser = static_cast<State *>(context)->parser;
+            return expected == CS_SYNTAX_KIND_None ? parser->EatToken()
+                                                   : parser->EatToken(static_cast<SyntaxKind>(expected));
+        },
+        [](void *kind, void *token, CsSyntaxKind suffix) -> void * {
+            auto *element = static_cast<GreenNode *>(kind);
+            auto *symbol = static_cast<GreenNode *>(token);
+            return suffix == CS_SYNTAX_KIND_QuestionToken ? SyntaxFactory::NullableType(element, symbol)
+                                                         : SyntaxFactory::PointerType(element, symbol);
+        },
+        [](void *context) {
+            auto &state = *static_cast<State *>(context);
+            state.omitted = SyntaxFactory::OmittedArraySizeExpression(
+                SyntaxFactory::Token(SyntaxKind::OmittedArraySizeExpressionToken));
+            state.ranks = state.parser->_pool.Allocate();
+        },
+        [](void *context) {
+            auto &state = *static_cast<State *>(context);
+            state.dimensions = state.parser->_pool.AllocateSeparated();
+        },
+        [](void *context, void *comma) {
+            auto &state = *static_cast<State *>(context);
+            state.dimensions.Add(state.omitted);
+            if (comma) state.dimensions.AddSeparator(static_cast<GreenNode *>(comma));
+        },
+        [](void *context, void *open, void *close) {
+            auto &state = *static_cast<State *>(context);
+            state.ranks.Add(SyntaxFactory::ArrayRankSpecifier(static_cast<GreenNode *>(open),
+                                                             state.dimensions, static_cast<GreenNode *>(close)));
+            state.parser->_pool.Free(state.dimensions);
+        },
+        [](void *context, void *element) -> void * {
+            auto &state = *static_cast<State *>(context);
+            GreenNode *array = SyntaxFactory::ArrayType(static_cast<GreenNode *>(element), state.ranks);
+            state.parser->_pool.Free(state.ranks);
+            return array;
+        },
+    };
+    return static_cast<GreenNode *>(cs_doc_parse_cref_suffix(&ops, &frame, type));
 }
 
 /// Ends at appropriate quotation mark, EOF, or EndOfDocumentationComment.
 bool DocumentationCommentParser::IsEndOfCrefAttribute() {
-    switch (CurrentToken()->kind) {
-        case SyntaxKind::SingleQuoteToken:
-            return (this->Mode() & LexerMode::XmlCrefQuote) == LexerMode::XmlCrefQuote;
-        case SyntaxKind::DoubleQuoteToken:
-            return (this->Mode() & LexerMode::XmlCrefDoubleQuote) == LexerMode::XmlCrefDoubleQuote;
-        case SyntaxKind::EndOfFileToken:
-        case SyntaxKind::EndOfDocumentationCommentToken:
-            return true;
-        case SyntaxKind::BadToken:
-            // If it's a real '<' (not &lt;, etc), then we assume it's the beginning
-            // of the next XML element.
-            return CurrentToken()->text == SyntaxFacts::GetText(SyntaxKind::LessThanToken) ||
-                   IsNonAsciiQuotationMark(CurrentToken());
-        default:
-            return false;
-    }
+    const GreenNode *token = CurrentToken();
+    const LexerMode mode = this->Mode();
+    return cs_doc_attribute_end(static_cast<CsSyntaxKind>(token->kind), {token->Text_().data(), token->Text_().size()},
+                                (mode & LexerMode::XmlCrefQuote) == LexerMode::XmlCrefQuote,
+                                (mode & LexerMode::XmlCrefDoubleQuote) == LexerMode::XmlCrefDoubleQuote);
 }
 
 /// Convenience method for checking the mode.
@@ -1523,36 +1292,43 @@ GreenNode *DocumentationCommentParser::ParseNameAttributeValue() {
     // Never report a parse error - just fail to bind the name later on.
     GreenNode *identifierToken = this->EatToken(SyntaxKind::IdentifierToken, /*reportError*/ false);
 
-    if (!IsEndOfNameAttribute()) {
-        SyntaxListBuilder badTokens = _pool.Allocate();
-        while (!IsEndOfNameAttribute()) {
-            badTokens.Add(this->EatToken());
-        }
-        identifierToken = AddTrailingSkippedSyntax(identifierToken, badTokens.ToListNode());
-        _pool.Free(badTokens);
-    }
+    return SyntaxFactory::IdentifierName(RecoverAttributeValue(identifierToken, false));
+}
 
-    return SyntaxFactory::IdentifierName(identifierToken);
+GreenNode *DocumentationCommentParser::RecoverAttributeValue(GreenNode *node, bool cref) {
+    struct State {
+        DocumentationCommentParser *parser;
+        bool cref;
+        SyntaxListBuilder skipped;
+    } frame{this, cref, {}};
+    static const CsDocValueRecoveryOps ops{
+        [](void *context) {
+            auto &state = *static_cast<State *>(context);
+            return state.cref ? state.parser->IsEndOfCrefAttribute() : state.parser->IsEndOfNameAttribute();
+        },
+        [](void *context) {
+            auto &state = *static_cast<State *>(context);
+            if (state.skipped.IsNull()) state.skipped = state.parser->_pool.Allocate();
+            state.skipped.Add(state.parser->EatToken());
+        },
+        [](void *context, void *original) -> void * {
+            auto &state = *static_cast<State *>(context);
+            GreenNode *result = state.parser->AddTrailingSkippedSyntax(static_cast<GreenNode *>(original),
+                                                                       state.skipped.ToListNode());
+            state.parser->_pool.Free(state.skipped);
+            return result;
+        },
+    };
+    return static_cast<GreenNode *>(cs_doc_recover_value(&ops, &frame, node));
 }
 
 /// Ends at appropriate quotation mark, EOF, or EndOfDocumentationComment.
 bool DocumentationCommentParser::IsEndOfNameAttribute() {
-    switch (CurrentToken()->kind) {
-        case SyntaxKind::SingleQuoteToken:
-            return (this->Mode() & LexerMode::XmlNameQuote) == LexerMode::XmlNameQuote;
-        case SyntaxKind::DoubleQuoteToken:
-            return (this->Mode() & LexerMode::XmlNameDoubleQuote) == LexerMode::XmlNameDoubleQuote;
-        case SyntaxKind::EndOfFileToken:
-        case SyntaxKind::EndOfDocumentationCommentToken:
-            return true;
-        case SyntaxKind::BadToken:
-            // If it's a real '<' (not &lt;, etc), then we assume it's the beginning
-            // of the next XML element.
-            return CurrentToken()->text == SyntaxFacts::GetText(SyntaxKind::LessThanToken) ||
-                   IsNonAsciiQuotationMark(CurrentToken());
-        default:
-            return false;
-    }
+    const GreenNode *token = CurrentToken();
+    const LexerMode mode = this->Mode();
+    return cs_doc_attribute_end(static_cast<CsSyntaxKind>(token->kind), {token->Text_().data(), token->Text_().size()},
+                                (mode & LexerMode::XmlNameQuote) == LexerMode::XmlNameQuote,
+                                (mode & LexerMode::XmlNameDoubleQuote) == LexerMode::XmlNameDoubleQuote);
 }
 
 }  // namespace csharp

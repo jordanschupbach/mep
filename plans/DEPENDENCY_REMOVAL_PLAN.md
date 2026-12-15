@@ -176,7 +176,7 @@ behind a setting until the in-house path has parity, then deletes it.
       `deno task launch` (wasm in a native window) to `mep-webview` or
       drop it.
       *(2026-10-16: `mcp/` deleted; its end-to-end test is now
-      `mep-mcp-live-test` (src/mcp_live_test.cpp, in `just test-gui`),
+      `mep-mcp-live-test` (src/mcp_live_test.c, in `just test-gui`),
       covering everything the Deno test did plus handshake/error cases.
       Left: the wasm launcher (`launcher/*.ts`, `deno task launch`,
       `just run-wasm`).)*

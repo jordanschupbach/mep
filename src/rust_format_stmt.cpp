@@ -2,6 +2,7 @@
 // Ported from rustfmt (rust-lang/rust 1.97.1 src/tools/rustfmt, MIT OR Apache-2.0).
 // See rust_format_internal.h for the conventions.
 #include "rust_format_internal.h"
+#include "rust_format_stmt.h"
 
 namespace rustfmt {
 
@@ -34,51 +35,50 @@ std::vector<StmtW> StmtW::from_ast_nodes(const std::vector<rust::Stmt*>& stmts) 
 bool StmtW::is_empty() const { return inner->kind == rust::StmtKind::Empty; }
 
 bool StmtW::is_last_expr() const {
-    if (!is_last) return false;
-
-    if (as_ast_node()->kind == rust::StmtKind::Expr) {
-        switch (as_ast_node()->expr->kind) {
-        case rust::ExprKind::Ret:
-        case rust::ExprKind::Continue:
-        case rust::ExprKind::Break: return false;
-        default: return true;
-        }
-    }
-    return false;
+    const auto* stmt = as_ast_node();
+    auto expression = stmt->kind == rust::StmtKind::Expr ? stmt->expr->kind : rust::ExprKind::Dummy;
+    return rust_format_last_expression(static_cast<RustAstStmtKind>(stmt->kind),
+                                       static_cast<RustAstExprKind>(expression), is_last);
 }
 
-static RewriteResult format_stmt(const RewriteContext& ctx, Shape shape, const rust::Stmt* stmt, ExprType expr_type,
-                                 bool is_last_expr) {
-    // skip_out_of_file_lines_range_err!: file_lines is the default (everything), never skips.
-
-    RewriteResult result(RewriteError::unknown());
-    switch (stmt->kind) {
-    case rust::StmtKind::Let: result = rewrite_result(ctx, stmt->local, shape); break;
-    case rust::StmtKind::Expr:
-    case rust::StmtKind::Semi: {
-        const rust::Expr* ex = stmt->expr;
-        const char* suffix = semicolon_for_stmt(ctx, stmt, is_last_expr) ? ";" : "";
-
-        std::optional<Shape> s = shape.sub_width(std::char_traits<char>::length(suffix));
-        if (!s) return Err(RewriteError::exceeds(shape.width, spanned(ex)));
-        result = format_expr(ex, expr_type, ctx, *s);
-        if (result) *result += suffix;
-        break;
-    }
-    case rust::StmtKind::MacCall:
-    case rust::StmtKind::Item:
-    case rust::StmtKind::Empty: result = Err(RewriteError::unknown()); break;
-    }
-    if (!result) return result;
-    return recover_comment_removed(std::move(*result), spanned(stmt), ctx);
-}
-
-// impl Rewrite for Stmt
 RewriteResult rewrite_result(const RewriteContext& ctx, const StmtW& s, Shape shape) {
-    ExprType expr_type = ctx.config->style_edition() >= StyleEdition::E2024 && s.is_last_expr()
-                             ? ExprType::SubExpression
-                             : ExprType::Statement;
-    return format_stmt(ctx, shape, s.as_ast_node(), expr_type, s.is_last_expr());
+    const rust::Stmt* stmt = s.as_ast_node();
+    const auto expression = stmt->kind == rust::StmtKind::Expr || stmt->kind == rust::StmtKind::Semi
+        ? stmt->expr->kind : rust::ExprKind::Dummy;
+    struct Context {
+        const RewriteContext& ctx;
+        const rust::Stmt* stmt;
+        Shape shape;
+        RewriteResult result;
+    } context{ctx, stmt, shape, RewriteResult(RewriteError::unknown())};
+    static const RustFormatStatementOps ops{
+        [](void* opaque) {
+            auto& c = *static_cast<Context*>(opaque);
+            c.result = rewrite_result(c.ctx, c.stmt->local, c.shape);
+            return static_cast<bool>(c.result);
+        },
+        [](void* opaque, size_t width, bool subexpression) {
+            auto& c = *static_cast<Context*>(opaque);
+            Shape shape = c.shape;
+            shape.width = width;
+            ExprType type = subexpression ? ExprType::SubExpression : ExprType::Statement;
+            c.result = format_expr(c.stmt->expr, type, c.ctx, shape);
+            return static_cast<bool>(c.result);
+        },
+        [](void* opaque) { *static_cast<Context*>(opaque)->result += ';'; },
+        [](void* opaque) {
+            auto& c = *static_cast<Context*>(opaque);
+            c.result = Err(RewriteError::exceeds(c.shape.width, spanned(c.stmt->expr)));
+        },
+        [](void* opaque) {
+            auto& c = *static_cast<Context*>(opaque);
+            c.result = recover_comment_removed(std::move(*c.result), spanned(c.stmt), c.ctx);
+        },
+    };
+    rust_format_statement(static_cast<RustAstStmtKind>(stmt->kind), static_cast<RustAstExprKind>(expression), s.is_last,
+                          ctx.config->style_edition() >= StyleEdition::E2024,
+                          ctx.config->trailing_semicolon(), shape.width, &ops, &context);
+    return std::move(context.result);
 }
 
 }  // namespace rustfmt

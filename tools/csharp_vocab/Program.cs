@@ -1,6 +1,6 @@
 // mep's C# vocabulary generator: reads the .NET reference assemblies and
 // their XML documentation with the SDK's own Roslyn and writes
-// src/csharp_lsp_bcl.cpp -- the table mep-csharp-lsp completes, hovers and
+// src/csharp_lsp_bcl.c -- the table mep-csharp-lsp completes, hovers and
 // signs from, so neither building nor running mep needs .NET.
 //
 //   csharp-vocab REF_DIR OUT.cpp
@@ -287,18 +287,14 @@ static class Vocab {
 
 #include ""csharp_lsp_bcl.h""
 
-namespace {{
-
-const CsBclType kTypes[] = {{
+static const CsBclType kTypes[] = {{
 ");
         o.Append(typeRows);
-        o.Append("};\n\nconst CsBclMember kMembers[] = {\n");
+        o.Append("};\n\nstatic const CsBclMember kMembers[] = {\n");
         o.Append(members);
         o.Append($@"}};
 
-}}  // namespace
-
-const char *CsBclVersion() {{ return {C(sdk)}; }}
+const char *CsBclVersion(void) {{ return {C(sdk)}; }}
 
 const CsBclType *CsBclTypes(size_t *count) {{
     *count = sizeof(kTypes) / sizeof(kTypes[0]);

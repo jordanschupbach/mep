@@ -1883,6 +1883,25 @@ bool mail_store_secret(const MailAccount *a, StrView secret, Str *error, bool in
 #endif
 }
 
+void mail_remove_plain_secret_file(const MailAccount *account) {
+    Str path = secret_file_path(account);
+    uint64_t remaining = 0;
+    if (path.len && fs_file_size(str_cstr(&path), &remaining)) {
+        FILE *file = fopen(str_cstr(&path), "r+b");
+        if (file) {
+            const char zeros[4096] = {0};
+            while (remaining) {
+                size_t size = remaining < sizeof(zeros) ? (size_t)remaining : sizeof(zeros);
+                if (fwrite(zeros, 1, size, file) != size) break;
+                remaining -= size;
+            }
+            fclose(file);
+        }
+        fs_remove(str_cstr(&path));
+    }
+    str_free(&path);
+}
+
 void mail_forget_secret(const MailAccount *a) {
     Str path = secret_file_path(a);
     remove(str_cstr(&path));

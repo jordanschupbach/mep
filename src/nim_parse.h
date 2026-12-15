@@ -1,207 +1,119 @@
 #ifndef MEP_NIM_PARSE_H
 #define MEP_NIM_PARSE_H
 
-// mep's Nim lexer and parser: a port of the Nim 2.2 compiler's own
-// compiler/lexer.nim, nimlexbase.nim and parser.nim (MIT, (c) Andreas
-// Rumpf; see copying.txt in Nim's sources), procedure for procedure, so a
-// syntax error carries the compiler's message at its line and column and
-// the tree is the compiler's PNode tree (TNodeKind names below).
-// `just nim-parse-check` compares every error with Nim's own parser
-// (tools/ts_grammar_diff/nim_check.nim) over the corpus and damaged copies.
-//
-// Two modes, as the compiler has two builds:
-//   - the compiler's (default): comments are kept on nodes;
-//   - nimpretty's (`Options::nimpretty`): the lexer also returns ordinary
-//     `#` comments, the parser skips every comment token (so they never
-//     reach the tree) and reports each token, and its own layout hints, to
-//     an Emitter (nim_format.cpp's port of compiler/layouter.nim).
-//
-// One difference by design: the compiler recurses without a limit; this
-// parser stops at Options::max_nest levels of nesting with an error, since
-// it runs on a fixed C++ stack inside the editor.
+// Nim 2.2 source lexer. Token ordering follows compiler/lexer.nim and
+// wordrecg.nim. Lines are one-based and columns are zero-based byte offsets.
+#include "base/array.h"
+#include "nim_ident.h"
+#include "nim_literal.h"
 
-#include <cstdint>
-#include <memory>
-#include <string>
-#include <string_view>
-#include <unordered_map>
-#include <vector>
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-namespace nimparse {
+typedef enum NimTokenKind {
+    NIM_TOK_INVALID, NIM_TOK_EOF, NIM_TOK_SYMBOL,
+    NIM_TOK_ADDR, NIM_TOK_AND, NIM_TOK_AS, NIM_TOK_ASM, NIM_TOK_BIND, NIM_TOK_BLOCK, NIM_TOK_BREAK, NIM_TOK_CASE, NIM_TOK_CAST, NIM_TOK_CONCEPT, NIM_TOK_CONST, NIM_TOK_CONTINUE, NIM_TOK_CONVERTER, NIM_TOK_DEFER, NIM_TOK_DISCARD,
+    NIM_TOK_DISTINCT, NIM_TOK_DIV, NIM_TOK_DO, NIM_TOK_ELIF, NIM_TOK_ELSE, NIM_TOK_END, NIM_TOK_ENUM, NIM_TOK_EXCEPT, NIM_TOK_EXPORT, NIM_TOK_FINALLY, NIM_TOK_FOR, NIM_TOK_FROM, NIM_TOK_FUNC, NIM_TOK_IF, NIM_TOK_IMPORT, NIM_TOK_IN, NIM_TOK_INCLUDE,
+    NIM_TOK_INTERFACE, NIM_TOK_IS, NIM_TOK_ISNOT, NIM_TOK_ITERATOR, NIM_TOK_LET, NIM_TOK_MACRO, NIM_TOK_METHOD, NIM_TOK_MIXIN, NIM_TOK_MOD, NIM_TOK_NIL, NIM_TOK_NOT, NIM_TOK_NOTIN, NIM_TOK_OBJECT, NIM_TOK_OF, NIM_TOK_OR, NIM_TOK_OUT, NIM_TOK_PROC,
+    NIM_TOK_PTR, NIM_TOK_RAISE, NIM_TOK_REF, NIM_TOK_RETURN, NIM_TOK_SHL, NIM_TOK_SHR, NIM_TOK_STATIC, NIM_TOK_TEMPLATE, NIM_TOK_TRY, NIM_TOK_TUPLE, NIM_TOK_TYPE, NIM_TOK_USING, NIM_TOK_VAR, NIM_TOK_WHEN, NIM_TOK_WHILE, NIM_TOK_XOR, NIM_TOK_YIELD,
+    NIM_TOK_INT_LIT, NIM_TOK_INT8_LIT, NIM_TOK_INT16_LIT, NIM_TOK_INT32_LIT, NIM_TOK_INT64_LIT, NIM_TOK_U_INT_LIT, NIM_TOK_U_INT8_LIT, NIM_TOK_U_INT16_LIT, NIM_TOK_U_INT32_LIT, NIM_TOK_U_INT64_LIT, NIM_TOK_FLOAT_LIT,
+    NIM_TOK_FLOAT32_LIT, NIM_TOK_FLOAT64_LIT, NIM_TOK_FLOAT128_LIT, NIM_TOK_STR_LIT, NIM_TOK_R_STR_LIT, NIM_TOK_TRIPLE_STR_LIT, NIM_TOK_G_STR_LIT, NIM_TOK_G_TRIPLE_STR_LIT, NIM_TOK_CHAR_LIT, NIM_TOK_CUSTOM_LIT,
+    NIM_TOK_PAR_LE, NIM_TOK_PAR_RI, NIM_TOK_BRACKET_LE, NIM_TOK_BRACKET_RI, NIM_TOK_CURLY_LE, NIM_TOK_CURLY_RI, NIM_TOK_BRACKET_DOT_LE, NIM_TOK_BRACKET_DOT_RI, NIM_TOK_CURLY_DOT_LE, NIM_TOK_CURLY_DOT_RI,
+    NIM_TOK_PAR_DOT_LE, NIM_TOK_PAR_DOT_RI, NIM_TOK_COMMA, NIM_TOK_SEMI_COLON, NIM_TOK_COLON, NIM_TOK_COLON_COLON, NIM_TOK_EQUALS, NIM_TOK_DOT, NIM_TOK_DOT_DOT, NIM_TOK_BRACKET_LE_COLON, NIM_TOK_OPR, NIM_TOK_COMMENT,
+    NIM_TOK_ACCENT,
+} NimTokenKind;
 
-// lexer.nim's TokType, in its order (the keyword range matches wordrecg).
-enum class Tok : uint8_t {
-    Invalid, Eof, Symbol,
-    Addr, And, As, Asm, Bind, Block, Break, Case, Cast, Concept, Const, Continue, Converter, Defer, Discard,
-    Distinct, Div, Do, Elif, Else, End, Enum, Except, Export, Finally, For, From, Func, If, Import, In, Include,
-    Interface, Is, Isnot, Iterator, Let, Macro, Method, Mixin, Mod, Nil, Not, Notin, Object, Of, Or, Out, Proc,
-    Ptr, Raise, Ref, Return, Shl, Shr, Static, Template, Try, Tuple, Type, Using, Var, When, While, Xor, Yield,
-    IntLit, Int8Lit, Int16Lit, Int32Lit, Int64Lit, UIntLit, UInt8Lit, UInt16Lit, UInt32Lit, UInt64Lit, FloatLit,
-    Float32Lit, Float64Lit, Float128Lit, StrLit, RStrLit, TripleStrLit, GStrLit, GTripleStrLit, CharLit, CustomLit,
-    ParLe, ParRi, BracketLe, BracketRi, CurlyLe, CurlyRi, BracketDotLe, BracketDotRi, CurlyDotLe, CurlyDotRi,
-    ParDotLe, ParDotRi, Comma, SemiColon, Colon, ColonColon, Equals, Dot, DotDot, BracketLeColon, Opr, Comment,
-    Accent,
-};
+enum { NIM_LEADING = 1, NIM_TRAILING = 2, NIM_SPACING_EOF = 4 };
 
-constexpr bool IsKeyword(Tok t) { return t >= Tok::Addr && t <= Tok::Yield; }
-constexpr bool InRange(Tok t, Tok a, Tok b) { return t >= a && t <= b; }
-/** @brief `$tokType`: a keyword's or punctuation's spelling, else the enum's name ("tkSymbol"). */
-const char *TokName(Tok t);
+typedef struct NimToken {
+    NimTokenKind type;
+    int base;       // 0 decimal, 1 binary, 2 octal, 3 hexadecimal
+    uint8_t spacing;
+    int indent;     // -1 when the token does not start a line
+    StrView ident;  // interned spelling, borrowed from the lexer
+    bool has_ident;
+    int64_t i_number;
+    double f_number;
+    Str literal;
+    int line, col;
+    int offset_a, offset_b, comment_offset_a, comment_offset_b;  // inclusive end offsets
+    int start, end;  // half-open source byte range
+} NimToken;
 
-enum Spacing : uint8_t { kLeading = 1, kTrailing = 2, kSpacingEof = 4 };
+typedef struct NimCommentSpan {
+    int start, end;
+} NimCommentSpan;
 
-struct Token {
-    Tok type = Tok::Invalid;
-    int base = 0;          // 0 base10, 1 base2, 2 base8, 3 base16
-    uint8_t spacing = 0;   // Spacing bits
-    int indent = -1;       // >= 0 when the token starts a line
-    std::string ident;     // the identifier's spelling as the ident cache knows it (first seen)
-    bool has_ident = false;
-    int64_t i_number = 0;
-    double f_number = 0;
-    std::string literal;
-    int line = 0, col = 0;  // 1-based line, 0-based byte column (TLineInfo)
-    // nimpretty's offsets into the source (inclusive ends).
-    int offset_a = 0, offset_b = 0, comment_offset_a = 0, comment_offset_b = 0;
-    // mep: the token's bytes in the source, [start, end).
-    int start = 0, end = 0;
-};
+typedef struct NimLexer {
+    NimLexCursor cursor;
+    NimIdentCache cache;
+    ARRAY(NimCommentSpan) plain_comments;
+    NimLiteralDiagnostic diagnostic;
+    void *context;
+    int indent_ahead, curr_line_indent;
+    bool nimpretty;
+} NimLexer;
 
-struct Diag {
-    int line = 0;  // 1-based
-    int col = 0;   // 0-based byte column
-    std::string msg;
-    bool warning = false;
-};
+// Source borrows for the lifetime of the lexer. Use a zero-initialized token
+// for the first read. Later reads replace its literal and identifier.
+void nim_lexer_init(NimLexer *lexer, StrView source, bool nimpretty, NimLiteralDiagnostic diagnostic, void *context);
+void nim_lexer_free(NimLexer *lexer);
+void nim_lexer_next(NimLexer *lexer, NimToken *token);
+void nim_token_free(NimToken *token);
+bool nim_token_is_keyword(NimTokenKind kind);
+const char *nim_token_name(NimTokenKind kind);
+int nim_token_precedence(const NimToken *token);
+int nim_unicode_operator_length(StrView source, bool *multiply);
+int nim_indent_width(StrView source);
+Str nim_token_string(const NimToken *token);
+Str nim_pretty_token(const NimToken *token);
 
-/** @brief idents.nim's cache: style-insensitive (first character exact) names, first spelling wins. */
-class IdentCache {
-public:
-    IdentCache();
-    /** @brief The spelling of `s` (the first one seen); `id` is a wordrecg index or < 0. */
-    const std::string &Get(std::string_view s, int *id = nullptr);
-    static std::string Normalize(std::string_view s);
+typedef struct NimLexDiagnostic {
+    int line, col;
+    StrView message;
+    bool warning;
+} NimLexDiagnostic;
 
-private:
-    struct Entry {
-        std::string spelling;
-        int id;
-    };
-    std::unordered_map<std::string, Entry> map_;
-    int counter_ = 0;
-};
+typedef struct NimTokens {
+    Arena text;
+    ARRAY(NimToken) tokens;
+    ARRAY(NimLexDiagnostic) errors;
+} NimTokens;
 
-/** @brief cmpIgnoreStyle(a, b) == 0. */
-bool SameIdent(std::string_view a, std::string_view b);
+// Tokenizes in nimpretty mode and collects errors, omitting warnings.
+NimTokens nim_tokenize(StrView source);
+void nim_tokens_free(NimTokens *result);
 
-class Emitter;  // nimpretty's layouter (nim_format.cpp)
+// Node kinds and data for a future parser. This checkout provides the lexer.
+typedef enum NimNodeKind {
+    NIM_NODE_EMPTY, NIM_NODE_IDENT, NIM_NODE_CHAR_LIT, NIM_NODE_INT_LIT, NIM_NODE_INT8_LIT, NIM_NODE_INT16_LIT, NIM_NODE_INT32_LIT, NIM_NODE_INT64_LIT, NIM_NODE_U_INT_LIT, NIM_NODE_U_INT8_LIT, NIM_NODE_U_INT16_LIT,
+    NIM_NODE_U_INT32_LIT, NIM_NODE_U_INT64_LIT, NIM_NODE_FLOAT_LIT, NIM_NODE_FLOAT32_LIT, NIM_NODE_FLOAT64_LIT, NIM_NODE_FLOAT128_LIT, NIM_NODE_STR_LIT, NIM_NODE_R_STR_LIT, NIM_NODE_TRIPLE_STR_LIT, NIM_NODE_NIL_LIT,
+    NIM_NODE_CALL, NIM_NODE_COMMAND, NIM_NODE_CALL_STR_LIT, NIM_NODE_INFIX, NIM_NODE_PREFIX, NIM_NODE_POSTFIX, NIM_NODE_EXPR_EQ_EXPR, NIM_NODE_EXPR_COLON_EXPR, NIM_NODE_IDENT_DEFS, NIM_NODE_VAR_TUPLE, NIM_NODE_PAR,
+    NIM_NODE_OBJ_CONSTR, NIM_NODE_CURLY, NIM_NODE_CURLY_EXPR, NIM_NODE_BRACKET, NIM_NODE_BRACKET_EXPR, NIM_NODE_PRAGMA_EXPR, NIM_NODE_DOT_EXPR, NIM_NODE_IF_EXPR, NIM_NODE_ELIF_EXPR, NIM_NODE_ELSE_EXPR, NIM_NODE_LAMBDA,
+    NIM_NODE_DO, NIM_NODE_TABLE_CONSTR, NIM_NODE_TUPLE_CONSTR, NIM_NODE_CAST, NIM_NODE_ACC_QUOTED, NIM_NODE_ASGN, NIM_NODE_GENERIC_PARAMS, NIM_NODE_FORMAL_PARAMS, NIM_NODE_OF_INHERIT, NIM_NODE_PROC_DEF,
+    NIM_NODE_METHOD_DEF, NIM_NODE_CONVERTER_DEF, NIM_NODE_MACRO_DEF, NIM_NODE_TEMPLATE_DEF, NIM_NODE_ITERATOR_DEF, NIM_NODE_FUNC_DEF, NIM_NODE_OF_BRANCH, NIM_NODE_ELIF_BRANCH, NIM_NODE_EXCEPT_BRANCH,
+    NIM_NODE_ELSE, NIM_NODE_ASM_STMT, NIM_NODE_PRAGMA, NIM_NODE_PRAGMA_BLOCK, NIM_NODE_IF_STMT, NIM_NODE_WHEN_STMT, NIM_NODE_FOR_STMT, NIM_NODE_WHILE_STMT, NIM_NODE_CASE_STMT, NIM_NODE_TYPE_SECTION, NIM_NODE_VAR_SECTION,
+    NIM_NODE_LET_SECTION, NIM_NODE_CONST_SECTION, NIM_NODE_CONST_DEF, NIM_NODE_TYPE_DEF, NIM_NODE_YIELD_STMT, NIM_NODE_DEFER, NIM_NODE_TRY_STMT, NIM_NODE_FINALLY, NIM_NODE_RAISE_STMT, NIM_NODE_RETURN_STMT,
+    NIM_NODE_BREAK_STMT, NIM_NODE_CONTINUE_STMT, NIM_NODE_BLOCK_STMT, NIM_NODE_STATIC_STMT, NIM_NODE_DISCARD_STMT, NIM_NODE_STMT_LIST, NIM_NODE_IMPORT_STMT, NIM_NODE_IMPORT_EXCEPT_STMT,
+    NIM_NODE_EXPORT_STMT, NIM_NODE_EXPORT_EXCEPT_STMT, NIM_NODE_FROM_STMT, NIM_NODE_INCLUDE_STMT, NIM_NODE_BIND_STMT, NIM_NODE_MIXIN_STMT, NIM_NODE_USING_STMT, NIM_NODE_COMMENT_STMT,
+    NIM_NODE_STMT_LIST_EXPR, NIM_NODE_REC_LIST, NIM_NODE_REC_CASE, NIM_NODE_REC_WHEN, NIM_NODE_TYPE_OF_EXPR, NIM_NODE_OBJECT_TY, NIM_NODE_TUPLE_TY, NIM_NODE_TUPLE_CLASS_TY, NIM_NODE_TYPE_CLASS_TY, NIM_NODE_STATIC_TY,
+    NIM_NODE_REF_TY, NIM_NODE_PTR_TY, NIM_NODE_VAR_TY, NIM_NODE_OUT_TY, NIM_NODE_DISTINCT_TY, NIM_NODE_PROC_TY, NIM_NODE_ITERATOR_TY, NIM_NODE_ENUM_TY, NIM_NODE_ENUM_FIELD_DEF, NIM_NODE_ARG_LIST, NIM_NODE_WITH, NIM_NODE_WITHOUT,
+    NIM_NODE_BIND,
+} NimNodeKind;
 
-class Lexer {
-public:
-    Lexer(std::string_view src, IdentCache *cache, std::vector<Diag> *diags, bool nimpretty);
-    void RawGetTok(Token &tok);
+typedef struct NimNode {
+    NimNodeKind kind;
+    int line, col, start, end;
+    StrView ident, str_val, comment;
+    int64_t int_val;
+    double float_val;
+    int base;
+    bool block_arg;
+    ARRAY(struct NimNode *) kids;
+} NimNode;
 
-    std::string buf;  // the source, '\0'-terminated (and padded): '\0' is the end of the file
-    int bufpos = 0;
-    int line_start = 0;
-    int line_number = 1;
-    int indent_ahead = -1;
-    int curr_line_indent = 0;
-    bool nimpretty = false;
-    IdentCache *cache;
-    std::vector<Diag> *diags;
-    int src_len = 0;
-
-    int ColNumber(int pos) const { return pos > line_start ? pos - line_start : line_start - pos; }
-    void Message(const std::string &msg, bool warning = false);
-    void MessageTok(const Token &tok, const std::string &msg, bool warning = false);
-    void MessagePos(int pos, const std::string &msg);
-
-private:
-    int HandleCRLF(int pos);
-    void GetNumber(Token &tok);
-    void HandleHexChar(int &xi, int position);
-    void GetEscapedChar(Token &tok);
-    void GetString(Token &tok, int mode);
-    void GetCharacter(Token &tok);
-    void GetSymbol(Token &tok);
-    void EndOperator(Token &tok, int pos);
-    void GetOperator(Token &tok);
-    void SkipMultiLineComment(Token &tok, int start, bool is_doc);
-    void ScanComment(Token &tok);
-    void Skip(Token &tok);
-    void LexMessageLitNum(const std::string &msg, int startpos, bool warning = false);
-};
-
-/** @brief lexer.nim's getPrecedence. */
-int Precedence(const Token &tok);
-/** @brief unicodeOprLen: the byte length of a Unicode operator at s (0 if none); *mul says Mul vs Add. */
-int UnicodeOprLen(const char *s, bool *mul = nullptr);
-/** @brief getIndentWidth: the indentation the file uses (0 if none is found), read as nimpretty reads it. */
-int IndentWidth(std::string_view src);
-
-// ast.nim's TNodeKind, the ones the parser makes.
-enum class NK : uint8_t {
-    Empty, Ident, CharLit, IntLit, Int8Lit, Int16Lit, Int32Lit, Int64Lit, UIntLit, UInt8Lit, UInt16Lit,
-    UInt32Lit, UInt64Lit, FloatLit, Float32Lit, Float64Lit, Float128Lit, StrLit, RStrLit, TripleStrLit, NilLit,
-    Call, Command, CallStrLit, Infix, Prefix, Postfix, ExprEqExpr, ExprColonExpr, IdentDefs, VarTuple, Par,
-    ObjConstr, Curly, CurlyExpr, Bracket, BracketExpr, PragmaExpr, DotExpr, IfExpr, ElifExpr, ElseExpr, Lambda,
-    Do, TableConstr, TupleConstr, Cast, AccQuoted, Asgn, GenericParams, FormalParams, OfInherit, ProcDef,
-    MethodDef, ConverterDef, MacroDef, TemplateDef, IteratorDef, FuncDef, OfBranch, ElifBranch, ExceptBranch,
-    Else, AsmStmt, Pragma, PragmaBlock, IfStmt, WhenStmt, ForStmt, WhileStmt, CaseStmt, TypeSection, VarSection,
-    LetSection, ConstSection, ConstDef, TypeDef, YieldStmt, Defer, TryStmt, Finally, RaiseStmt, ReturnStmt,
-    BreakStmt, ContinueStmt, BlockStmt, StaticStmt, DiscardStmt, StmtList, ImportStmt, ImportExceptStmt,
-    ExportStmt, ExportExceptStmt, FromStmt, IncludeStmt, BindStmt, MixinStmt, UsingStmt, CommentStmt,
-    StmtListExpr, RecList, RecCase, RecWhen, TypeOfExpr, ObjectTy, TupleTy, TupleClassTy, TypeClassTy, StaticTy,
-    RefTy, PtrTy, VarTy, OutTy, DistinctTy, ProcTy, IteratorTy, EnumTy, EnumFieldDef, ArgList, With, Without,
-    Bind,
-};
-const char *NodeKindName(NK k);
-
-struct Node {
-    NK kind = NK::Empty;
-    int line = 0, col = 0;     // TLineInfo of the node (1-based line, 0-based column)
-    int start = 0, end = 0;    // mep: byte range, [start, end), covering the node's tokens
-    std::string ident;         // Ident / AccQuoted parts: the spelling
-    int64_t int_val = 0;
-    double float_val = 0;
-    std::string str_val;       // string literals' (decoded) value
-    std::string comment;       // doc comments attached by the parser
-    int base = 0;              // nfBase2/8/16
-    bool block_arg = false;    // nfBlockArg
-    std::vector<Node *> kids;
-
-    size_t size() const { return kids.size(); }
-    Node *operator[](size_t i) const { return kids[i]; }
-};
-
-struct Options {
-    bool nimpretty = false;
-    int max_nest = 2000;
-    Emitter *em = nullptr;  // nimpretty's layouter, fed every token (only with nimpretty)
-};
-
-struct Result {
-    std::vector<std::unique_ptr<Node>> arena;
-    Node *root = nullptr;       // an nkStmtList
-    std::vector<Diag> errors;   // errors only (warnings dropped), in the order the parser reported them
-    std::vector<Diag> warnings;
-    std::vector<Token> comments;  // every comment token met (compiler mode: doc comments only)
-    std::vector<int> line_starts;  // byte offset of each line's start
-    /** @brief Byte offset of a (1-based line, 0-based column). */
-    int Offset(int line, int col) const;
-};
-
-/** @brief Parses one Nim module (parseAll). */
-Result Parse(std::string_view src, const Options &opts = {});
-
-/** @brief Every token of the file in order, as the compiler's lexer reads it (comments included). */
-std::vector<Token> Tokenize(std::string_view src, std::vector<Diag> *errors = nullptr);
-
-/** @brief `$tok` / prettyTok, as error messages show a token. */
-std::string TokString(const Token &tok);
-std::string PrettyTok(const Token &tok);
-
-}  // namespace nimparse
-
+#ifdef __cplusplus
+}
+#endif
 #endif

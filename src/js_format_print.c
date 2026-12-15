@@ -400,7 +400,7 @@ JsfDoc *jsf_PrintLiteral(JsfPrinter *pr) {
                 if (sv_find_char(content, '"', 0) != SV_NPOS || sv_find_char(content, '\'', 0) != SV_NPOS) {
                     return jsf_Sv(pr, raw);
                 }
-                const StrView q = pr->opts->single_quote ? SV_LIT("'") : SV_LIT("\"");
+                StrView q = pr->opts->single_quote ? SV_LIT("'") : SV_LIT("\"");
                 return jdoc_str(pr->a, jsf_cat(pr, 3, q, content, q));
             }
             Str s = STR_INIT;

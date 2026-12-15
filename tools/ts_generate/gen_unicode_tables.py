@@ -93,47 +93,58 @@ def main():
       '// (Unicode 16.0) -- do not edit. The tables tree-sitter 0.25.10 expands a\n'
       "// pattern's Unicode classes with; Unicode data under the Unicode license\n"
       '// (https://www.unicode.org/license.txt).\n'
-      '#pragma once\n#include <cstdint>\n\nnamespace tsgen::unicode {\n\n'
-      'struct Range { uint32_t lo, hi; };\n'
-      'struct Table { const char *name; uint32_t offset, count; };\n'
-      'struct Name { const char *normalized, *canonical; };\n'
-      'struct Values { const char *property; const Name *names; uint32_t count; };\n'
-      'struct Fold { uint32_t c; uint32_t offset, count; };\n\n')
-    w('inline constexpr Range kRanges[] = {\n')
+      '#pragma once\n#include "regex_class.h"\n\n'
+      'typedef struct Range { uint32_t lo, hi; } Range;\n'
+      'typedef struct Table { const char *name; uint32_t offset, count; } Table;\n'
+      'typedef struct Name { const char *normalized, *canonical; } Name;\n'
+      'typedef struct Values { const char *property; const Name *names; uint32_t count; } Values;\n\n')
+    indexes = []
+    indexes_by_name = [
+        ('kPropertyBool', 'Alphabetic', 'kAlphabeticIndex'),
+        ('kGeneralCategory', 'Decimal_Number', 'kDecimalNumberIndex'),
+        ('kGeneralCategory', 'Letter_Number', 'kLetterNumberIndex'),
+        ('kGeneralCategory', 'Other_Number', 'kOtherNumberIndex'),
+    ]
+    for table, name, constant in indexes_by_name:
+        entries = dict(tables)[table]
+        index = next(i for i, entry in enumerate(entries) if entry[0] == name)
+        indexes.append(f'{constant} = {index}')
+    w('enum { ' + ', '.join(indexes) + ' };\n\n')
+    w('static const Range kRanges[] = {\n')
     for i in range(0, len(ranges), 6):
         w('    ' + ' '.join('{0x%X, 0x%X},' % r for r in ranges[i:i + 6]) + '\n')
     w('};\n\n')
     for cname, entries in tables:
-        w('inline constexpr Table %s[] = {\n' % cname)
+        w('static const Table %s[] = {\n' % cname)
         for name, off, cnt in entries:
             w('    {"%s", %d, %d},\n' % (name, off, cnt))
         w('};\n')
     w('\n')
     for cname, (name, off, cnt) in singles:
-        w('inline constexpr Table %s = {"%s", %d, %d};\n' % (cname, name, off, cnt))
-    w('\ninline constexpr Name kPropertyNames[] = {\n')
+        w('static const Table %s = {"%s", %d, %d};\n' % (cname, name, off, cnt))
+    w('\nstatic const Name kPropertyNames[] = {\n')
     for n, c in names:
         w('    {"%s", "%s"},\n' % (n, c))
     w('};\n\n')
     for prop, vals in values:
-        w('inline constexpr Name kValues%s[] = {\n' % prop.replace('_', ''))
+        w('static const Name kValues%s[] = {\n' % prop.replace('_', ''))
         for n, c in vals:
             w('    {"%s", "%s"},\n' % (n, c))
         w('};\n')
-    w('inline constexpr Values kPropertyValues[] = {\n')
+    w('static const Values kPropertyValues[] = {\n')
     for prop, vals in values:
         w('    {"%s", kValues%s, %d},\n' % (prop, prop.replace('_', ''), len(vals)))
     w('};\n\n')
     targets = []
-    w('inline constexpr Fold kFolds[] = {\n')
+    w('static const TsRegexFold kFolds[] = {\n')
     for c, ts in folds:
         w('    {0x%X, %d, %d},\n' % (c, len(targets), len(ts)))
         targets.extend(ts)
     w('};\n')
-    w('inline constexpr uint32_t kFoldTargets[] = {\n')
+    w('static const uint32_t kFoldTargets[] = {\n')
     for i in range(0, len(targets), 12):
         w('    ' + ' '.join('0x%X,' % t for t in targets[i:i + 12]) + '\n')
-    w('};\n\n}  // namespace tsgen::unicode\n')
+    w('};\n')
 
 
 if __name__ == '__main__':

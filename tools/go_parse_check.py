@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check mep's Go parser (src/go_parse.cpp) against go/parser itself.
+"""Check mep's Go parser (src/go_parse.c) against go/parser itself.
 
     just go-parse-check                       # the whole corpus
     just go-parse-check --sample 3000 --mutants 3

@@ -118,14 +118,41 @@ static TBox *geometry(const PdfTextBox *glyphs, size_t n, int rotate) {
     return out;
 }
 
-void pdf_text_hit_list_free(PdfTextHitList *list) {
-    for (size_t i = 0; i < list->len; i++) {
-        free(list->items[i].rects.items);
-        str_free(&list->items[i].context);
+void pdf_text_hit_init(PdfTextHit *hit) { memset(hit, 0, sizeof *hit); }
+
+void pdf_text_hit_free(PdfTextHit *hit) {
+    array_free(&hit->rects_pt);
+    str_free(&hit->context);
+}
+
+void pdf_text_hit_copy(PdfTextHit *dst, const PdfTextHit *src) {
+    *dst = *src;
+    dst->rects_pt = (PdfTextRectList){NULL, 0, 0};
+    if (src->rects_pt.len) {
+        array_reserve(&dst->rects_pt, src->rects_pt.len);
+        memcpy(dst->rects_pt.items, src->rects_pt.items, src->rects_pt.len * sizeof *src->rects_pt.items);
+        dst->rects_pt.len = src->rects_pt.len;
     }
+    dst->context = str_from(str_view(&src->context));
+}
+
+void pdf_text_hit_list_free(PdfTextHitList *list) {
+    for (size_t i = 0; i < list->len; i++) pdf_text_hit_free(&list->items[i]);
     free(list->items);
     list->items = NULL;
     list->len = list->cap = 0;
+}
+
+void pdf_text_hit_list_assign(PdfTextHitList *dst, const PdfTextHitList *src) {
+    if (dst == src) return;
+    PdfTextHitList out = {NULL, 0, 0};
+    for (size_t i = 0; i < src->len; i++) {
+        PdfTextHit h;
+        pdf_text_hit_copy(&h, &src->items[i]);
+        array_push(&out, h);
+    }
+    pdf_text_hit_list_free(dst);
+    *dst = out;
 }
 
 void pdf_text_box_list_free(PdfTextBoxList *list) {
@@ -342,7 +369,7 @@ void pdf_text_search(const PdfSearchIndex *index, StrView query, size_t context_
                         ++j;
                     }
                     PdfTextRect r = {left, top, right, bottom};
-                    array_push(&m.rects, r);
+                    array_push(&m.rects_pt, r);
                     k = j;
                 }
                 if (results->len - base < context_limit) fill_context(&page->text, pos, end, &m);
@@ -1347,8 +1374,8 @@ void pdf_text_match_rects_for_page(const PdfDocument *doc, int page_index, float
                                                page->effective_box[3], page->rotate, (double)px_per_pt);
     for (size_t mi = 0; mi < nmatches; ++mi) {
         if (matches[mi].page != page_index) continue;
-        for (size_t k = 0; k < matches[mi].rects.len; k++) {
-            const PdfTextRect *r = &matches[mi].rects.items[k];
+        for (size_t k = 0; k < matches[mi].rects_pt.len; k++) {
+            const PdfTextRect *r = &matches[mi].rects_pt.items[k];
             double x0, y0, x1, y1;
             pdf_mat_transform(&m, r->left, r->top, &x0, &y0);
             pdf_mat_transform(&m, r->right, r->bottom, &x1, &y1);

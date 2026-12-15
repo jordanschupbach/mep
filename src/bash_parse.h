@@ -1,6 +1,8 @@
 #ifndef MEP_BASH_PARSE_H
 #define MEP_BASH_PARSE_H
 
+#include "bash_parse_source.h"
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,19 +20,6 @@
 //
 // Positions are 0-based lines and 0-based byte columns; ranges are
 // end-exclusive.
-
-struct BashRange {
-    int line = 0;
-    int col = 0;
-    int end_line = 0;
-    int end_col = 0;
-};
-
-/** @brief Reports whether (line, col) lies inside a range, end-exclusive. */
-bool BashRangeContains(const BashRange &r, int line, int col);
-
-/** @brief Reports whether (line, col) lies inside a range or right at its end (a cursor after the last character). */
-bool BashRangeTouches(const BashRange &r, int line, int col);
 
 struct BashList;
 struct BashWord;

@@ -142,8 +142,8 @@ through =MEP_TCL_PATH=) reach its examples.
 =mep-tcl-lsp --doc NAME [-L DIR]... [--file FILE]...= prints a proc's doc
 comment, a class's (with its superclasses and methods), a method's (=--doc
 "DataFrame sort_by"= or =--doc datamunge::DataFrame sort_by=), or a
-built-in's usage and manual text, for the [[file:tcl-mode.html][Tcl
-mode]]'s Help tab.
+built-in's usage and manual text for the Help tab in
+[[file:tcl-mode.html][Tcl mode]].
 
 * Linting from the command line
 

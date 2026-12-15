@@ -52,7 +52,11 @@ def main():
     parser.add_argument('--cc', default=os.environ.get('CC', 'cc'))
     parser.add_argument('--cxx', default=os.environ.get('CXX', 'c++'))
     args = parser.parse_args()
-    includes = ['-I', os.path.join(ROOT, 'src'), '-I', os.path.join(ROOT, args.build_dir, 'generated')]
+    includes = [
+        '-I', os.path.join(ROOT, 'src'),
+        '-I', os.path.join(ROOT, args.build_dir, 'generated'),
+        '-isystem', os.path.join(ROOT, 'third_party', 'tree-sitter', 'include'),
+    ]
     failed = 0
     headers = c_headers()
     with tempfile.TemporaryDirectory() as tmp:

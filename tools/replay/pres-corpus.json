@@ -1,0 +1,497 @@
+{
+ "steps": [
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "lua mep.pres_new(\"deck.pptx\")"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "lua assert(mep.math_render_fast(\"x^2+\\\\frac{1}{2}\", 40, \"eq.png\"))"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "lua mep.pres_add_shape(\"text\"); mep.pres_set_geometry(600000,500000,6000000,2200000); mep.pres_set_text(\"Title with \\tTab and words that wrap across the box several times so lines break\\nSecond paragraph \\226\\136\\136 \\226\\132\\157 symbols\"); mep.pres_style(\"b\"); mep.pres_align(\"center\")"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "lua mep.pres_math(\"x^2+y_1\"); mep.pres_add_shape(\"rect\"); mep.pres_set_geometry(7000000,600000,2000000,1200000); mep.pres_color(\"fill\",\"#C62828\"); mep.pres_color(\"outline\",\"#2F7D32\")"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "lua mep.pres_add_shape(\"ellipse\"); mep.pres_set_geometry(7000000,2200000,2500000,1500000); mep.pres_color(\"fill\",\"#6B8AFD\"); mep.pres_color(\"outline\",\"#000000\"); mep.pres_set_text(\"in ellipse\")"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "lua mep.pres_add_shape(\"roundrect\"); mep.pres_set_geometry(9800000,600000,2000000,1500000); mep.pres_color(\"fill\",\"#E5A50A\"); mep.pres_set_text(\"right aligned\"); mep.pres_align(\"right\"); mep.pres_style(\"i\"); mep.pres_style(\"u\")"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "lua mep.pres_add_shape(\"line\"); mep.pres_set_geometry(600000,4000000,5000000,1500000)"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "lua mep.pres_add_shape(\"text\"); mep.pres_set_geometry(600000,3000000,5000000,800000); mep.pres_math(\"\\\\sum_{i=1}^n i^2\")"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "PresImage eq.png"
+   },
+   "settle_ms": 500
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "lua mep.pres_set_geometry(9800000,4500000,1500000,1000000)"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "lua mep.pres_add_slide(false); mep.pres_add_shape('text'); mep.pres_set_text('one\\ntwo\\nthree')"
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "open",
+   "settle_ms": 800,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 83,
+    "y": 183,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "slide1",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 447,
+    "y": 111
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "tip-bold",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 650,
+    "y": 280,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "sel-rect",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 897,
+    "y": 111,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "palette",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 500,
+    "y": 176,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "swatch-red",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 115,
+    "y": 176,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "swatch-none",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 897,
+    "y": 111,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "palette-closed",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_down",
+   "params": {
+    "x": 650,
+    "y": 280
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 625,
+    "y": 305
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 600,
+    "y": 330
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_up",
+   "params": {
+    "x": 600,
+    "y": 330
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "moved",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_down",
+   "params": {
+    "x": 639,
+    "y": 354
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 659,
+    "y": 377
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 680,
+    "y": 400
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_up",
+   "params": {
+    "x": 680,
+    "y": 400
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "resized",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 460,
+    "y": 418,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "sel-line",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_down",
+   "params": {
+    "x": 366,
+    "y": 389
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 373,
+    "y": 379
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 380,
+    "y": 370
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_up",
+   "params": {
+    "x": 380,
+    "y": 370
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "line-end",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 749,
+    "y": 427,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "sel-image",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_down",
+   "params": {
+    "x": 778,
+    "y": 446
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 789,
+    "y": 458
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 800,
+    "y": 470
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_up",
+   "params": {
+    "x": 800,
+    "y": 470
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "image-corner",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 480,
+    "y": 265,
+    "clicks": 2
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "typing",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "XY"
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "typed",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 420,
+    "y": 270,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "caret-moved",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "typing-done",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "lua mep.pres_theme(false)"
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "unthemed",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 660,
+    "y": 349,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 708,
+    "y": 349
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "ellipse-handle-hover",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "PresPresent"
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "presenting",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 500,
+    "y": 300,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "present-next",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "present-done",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 83,
+    "y": 330,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "slide2",
+   "settle_ms": 400,
+   "screenshot": true
+  }
+ ]
+}

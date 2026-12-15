@@ -102,7 +102,7 @@ LANGUAGES = {
     'mepml': dict(globs=['*.mepml'], sources=[], oracle=None, tokens=['*', '_', '```', '$$', '|']),
     # Maxima's own reader is the oracle for trees as well as validity:
     # tools/ts_grammar_diff/maxima_check.py compares every tree with the one
-    # mep's Maxima parser (src/maxima_ast.cpp, which agrees with Maxima's
+    # mep's Maxima parser (src/maxima_parser.c, which agrees with Maxima's
     # mread-raw on all of share/) builds. The grammar mep loaded before
     # (stewsat/tree-sitter-maxima) gets Maxima's precedences wrong, so it is
     # no oracle for shapes.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerates src/c_lsp_std_names.cpp: what the C standard library and
+"""Regenerates src/c_lsp_std_names.c: what the C standard library and
 the common POSIX headers actually declare, harvested from the real
 headers rather than remembered.
 
@@ -445,9 +445,9 @@ def main():
     out.append("const size_t kCStdHeaderCount = sizeof(kCStdHeaders) / sizeof(kCStdHeaders[0]);")
     out.append("")
 
-    with open("src/c_lsp_std_names.cpp", "w") as f:
+    with open("src/c_lsp_std_names.c", "w") as f:
         f.write("\n".join(out))
-    sys.stderr.write("wrote src/c_lsp_std_names.cpp: %d names, %d public, %d headers\n"
+    sys.stderr.write("wrote src/c_lsp_std_names.c: %d names, %d public, %d headers\n"
                      % (len(every), len(public), len(per_header)))
 
 

@@ -1,14 +1,24 @@
 #ifndef MEP_LISP_LSP_H
 #define MEP_LISP_LSP_H
 
+#include "lisp_lsp_cl_names.h"
+#include "lisp_lsp_completion.h"
+#include "lisp_lsp_definition.h"
+#include "lisp_lsp_diagnostics.h"
+#include "lisp_lsp_document.h"
+#include "lisp_lsp_hover.h"
+#include "lisp_lsp_rename.h"
+#include "lisp_lsp_signature.h"
+#include "lisp_lsp_vocab.h"
+#include "lisp_reader.h"
+
+#ifdef __cplusplus
+// --- C++ shim
 #include <string>
 #include <vector>
 
-#include "lisp_lsp_cl_names.h"
-#include "lisp_reader.h"
-
 // The analysis half of mep's own Common Lisp language server (the wire
-// half is lisp_lsp_server.cpp, the `mep-lisp-lsp` binary; kBuiltinLsp's
+// half is lisp_lsp_server.c, the `mep-lisp-lsp` binary; kBuiltinLsp's
 // `lisp_ls` registry entry in main.cpp is what spawns it, and the same
 // binary is a command-line linter with `--lint`).
 //
@@ -20,11 +30,11 @@
 // of it directly).
 //
 // Scope, named rather than silently omitted (the convention
-// maxima_lsp.h and r_lsp.h use):
+// r_lsp.h uses):
 //   - This is a *source* analyzer for one file. It knows the standard's
 //     special operators and macros, its scoping rules and the 978
 //     symbols of the COMMON-LISP package (generated from SBCL into
-//     lisp_lsp_cl_names.cpp); it does not macroexpand anything and does
+//     lisp_lsp_cl_names.c); it does not macroexpand anything and does
 //     not infer types. What other files define is known only for the
 //     packages of ASDF systems found next to the document
 //     (lisp_lsp_library.h): hover, completion after `pkg:`, signature
@@ -36,7 +46,7 @@
 //     can bind anything.
 //   - The two whole-file name checks, `undefined-function` and
 //     `setq-undefined`, calibrate themselves to the document rather than
-//     reporting unconditionally, for the reason maxima_lsp.h gives: they
+//     reporting unconditionally. They
 //     run only when the file's package is known to use nothing but
 //     COMMON-LISP (no `in-package` at all, `cl-user`, or a `defpackage`
 //     in the same file whose :use list is only :cl), the file defines
@@ -303,34 +313,6 @@ LispLspSignature LispLspSignatureHelp(const std::vector<std::string> &lines, int
  */
 std::vector<LispLspTextEdit> LispLspFormat(const std::vector<std::string> &lines);
 
-// --- Shared vocabulary (exposed for tests, hover and completion) ------
-
-// A name this server can say something about in its own words. The full
-// COMMON-LISP symbol table lives in the generated lisp_lsp_cl_names.cpp;
-// this is the part that carries prose.
-struct LispLspVocabEntry {
-    const char *name;    // canonical upper-case name, "&KEY" for lambda-list keywords
-    const char *detail;  // a usage shape, or a short category
-    const char *doc;     // one or two sentences, in this server's own words
-};
-
-/** @brief The 25 special operators. */
-const std::vector<LispLspVocabEntry> &LispLspSpecialFormVocab();
-/** @brief The standard macros common enough to carry a written explanation. */
-const std::vector<LispLspVocabEntry> &LispLspMacroVocab();
-/** @brief The standard functions common enough to carry a written explanation. */
-const std::vector<LispLspVocabEntry> &LispLspFunctionVocab();
-/** @brief The lambda-list keywords (`&optional`, `&key`, ...). */
-const std::vector<LispLspVocabEntry> &LispLspLambdaKeywordVocab();
-/** @brief The declaration identifiers (`ignore`, `special`, `optimize`, ...). */
-const std::vector<LispLspVocabEntry> &LispLspDeclarationVocab();
-/** @brief LOOP's clause keywords (`for`, `collect`, `being`, ...), which LOOP compares by name. */
-const std::vector<LispLspVocabEntry> &LispLspLoopKeywordVocab();
-/** @brief Looks up an explained name across every vocabulary above except LOOP's, or null. */
-const LispLspVocabEntry *LispLspFindVocab(const std::string &upper_name);
-/** @brief Looks up a LOOP clause keyword, or null. */
-const LispLspVocabEntry *LispLspFindLoopKeyword(const std::string &upper_name);
-
 /** @brief Looks up an external symbol of COMMON-LISP by canonical name, or null. */
 const LispClDecl *LispLspFindCl(const std::string &upper_name);
 /** @brief Reports whether a CL symbol's `kinds` include a given role ("function", "macro", "variable", ...). */
@@ -351,7 +333,7 @@ struct LispLambdaShape {
 
 /**
  * @brief Reads a lambda list written as text ("key hash-table &optional default") into its call shape.
- * @param text the lambda list without its outer parentheses, as lisp_lsp_cl_names.cpp stores it
+ * @param text the lambda list without its outer parentheses, as lisp_lsp_cl_names.c stores it
  */
 LispLambdaShape LispLspShapeOfLambdaList(const std::string &text);
 
@@ -360,4 +342,5 @@ LispLambdaShape LispLspShapeOfLambdaList(const std::string &text);
  */
 std::vector<std::string> LispLspSplitLambdaList(const std::string &text);
 
+#endif  // __cplusplus
 #endif  // MEP_LISP_LSP_H

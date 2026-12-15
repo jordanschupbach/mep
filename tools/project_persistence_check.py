@@ -11,10 +11,10 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 exe = Path(sys.argv[1] if len(sys.argv) > 1 else root / "build/win/mep.exe").resolve()
-source = (root / "src/main.cpp").read_text(encoding="utf-8")
+source = (root / "src/builtin_lua.c").read_text(encoding="utf-8")
 start = source.index('    "function mep.projects()\\n"')
 end = source.index('    "mep.command(', start)
-# The embedded function is interleaved with C++ comments.
+# The embedded function is interleaved with C comments.
 picker = "".join(json.loads(line.strip()) for line in source[start:end].splitlines()
                  if line.strip().startswith('"'))
 with tempfile.TemporaryDirectory(prefix="mep-project-save-") as tmp:

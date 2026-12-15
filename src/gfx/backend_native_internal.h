@@ -14,10 +14,12 @@ extern "C" {
 #endif
 
 // The window/context the platform layer owns and the renderers draw
-// through (X11: backend_native.c). Only the framebuffer size and
-// present operations are touched from outside the platform layer --
-// exposed as plain functions rather than the underlying X11 Display*/
-// Window/GLXContext themselves, so those types (and the Xlib.h includes
+// through (X11: backend_native.c; the browser: backend_native_emscripten.c;
+// Windows: backend_native_win32.c; macOS: backend_native_macos.m). Only
+// the framebuffer size and present operations are touched from outside
+// the platform layer -- exposed as plain functions rather than the
+// underlying X11 Display*/Window/GLXContext (HWND/HGLRC, NSWindow/
+// NSOpenGLContext) themselves, so those types (and the system headers
 // they'd require) stay confined to the platform file.
 typedef struct GfxNativeContext GfxNativeContext;
 void gfx_native_context_framebuffer_size(GfxNativeContext *ctx, int *w, int *h);
@@ -34,14 +36,16 @@ void gfx_native_context_set_flush_2d(GfxNativeContext *ctx, void (*fn)(void *use
 // the window with a plain XPutImage, then paces the frame the same way.
 void gfx_native_context_present_pixels(GfxNativeContext *ctx, const uint32_t *rgba, int w, int h);
 
-#if !defined(_WIN32) && !defined(__APPLE__)
-// The platform layer in C (X11: backend_native.c; the browser:
-// backend_native_emscripten.c).
+// The platform layer (one of the files above; backend_native_set.c builds
+// the backend set from these).
 GfxNativeContext *gfx_native_context_new(void);
-// Called by InitWindow once it has fallen back to the CPU renderer.
-void gfx_native_context_set_on_software(GfxNativeContext *ctx, void (*fn)(void *user), void *user);
 GfxPlatformBackend *gfx_native_platform_new(GfxNativeContext *ctx);
 GfxInputBackend *gfx_native_input_new(GfxNativeContext *ctx);
+#if !defined(_WIN32) && !defined(__APPLE__)
+// Called by InitWindow once it has fallen back to the CPU renderer (X11;
+// the browser's layer takes it and never calls it). Windows and macOS have
+// no CPU renderer.
+void gfx_native_context_set_on_software(GfxNativeContext *ctx, void (*fn)(void *user), void *user);
 #endif
 
 // -- The 2D renderer (backend_native_renderer2d.c) --------------------------
@@ -162,22 +166,6 @@ GfxNativeRenderer3D *gfx_software_renderer3d_new(GfxNativeContext *ctx, GfxNativ
 
 #ifdef __cplusplus
 }
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the platform files are C. ---
-#include <functional>
-
-namespace gfx {
-
-// The emscripten/Win32/macOS backends' own context (each defines it and
-// these functions, C++ still), which their extern "C" wrappers expose as
-// the GfxNativeContext API above.
-struct NativeContext;
-void NativeContextFramebufferSize(NativeContext *ctx, int *w, int *h);
-void NativeContextSwapBuffers(NativeContext *ctx);
-void NativeContextFlush2D(NativeContext *ctx);
-void NativeContextSetFlush2D(NativeContext *ctx, std::function<void()> fn);
-
-}  // namespace gfx
-#endif  // __cplusplus
+#endif
 
 #endif  // MEP_GFX_BACKEND_NATIVE_INTERNAL_H

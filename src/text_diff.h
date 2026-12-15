@@ -78,7 +78,8 @@ namespace mep::diff {
 using DiffHunk = ::TextDiffHunk;
 inline constexpr int kMaxEditDistance = TEXT_DIFF_MAX_EDIT_DISTANCE;
 
-inline std::vector<DiffHunk> MyersDiffHunks(const std::vector<std::string> &a, const std::vector<std::string> &b) {
+template <class Before = std::vector<std::string>, class After = std::vector<std::string>>
+inline std::vector<DiffHunk> MyersDiffHunks(const Before &a, const After &b) {
     const std::vector<StrView> va = mepc::views(a), vb = mepc::views(b);
     TextDiffHunks h = {nullptr, 0, 0};
     text_diff_myers(va.data(), va.size(), vb.data(), vb.size(), &h);

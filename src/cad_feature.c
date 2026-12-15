@@ -46,7 +46,7 @@ static CadEntityId add_face1(CadModel *m, int surface, CadOrientation o, CadEnti
     return cad_model_add_face(m, surface, o, &loop, 1, name, 1e-7);
 }
 static int add_curve_copy(CadModel *m, const CadCurve3 *c) {
-    CadCurve3 copy;
+    CadCurve3 copy = {0};  // the copy frees what it replaces, so start empty
     memset(&copy, 0, sizeof copy);  // (the copy assigns: it frees what copy held)
     cad_curve3_copy(&copy, c);
     return cad_model_add_curve(m, copy);
@@ -140,7 +140,7 @@ static bool lift_loop(const CadSketch *sketch, const CadSketchPieces *pieces, Wo
 }
 
 static CadCurve3 moved(const CadCurve3 *curve, CadVec3 offset) {
-    CadCurve3 copy;
+    CadCurve3 copy = {0};  // the copy frees what it replaces, so start empty
     memset(&copy, 0, sizeof copy);  // (the copy assigns: it frees what copy held)
     cad_curve3_copy(&copy, curve);
     const CadMat4 t = cad_mat4_translation(offset);
@@ -314,12 +314,6 @@ static CadSurface swept_surface(const CadCurve3 *curve, double t0, double t1, Ca
         }
     }
     return cad_extrusion_surface_make(cad_curve3_new_copy(curve), unit, 0.0, distance);
-}
-
-void cad_sketch_profile_free(CadSketchProfile *profile) {
-    array_free(&profile->outer);
-    for (size_t h = 0; h < profile->holes.len; ++h) array_free(&profile->holes.items[h]);
-    array_free(&profile->holes);
 }
 
 static void pieces_copy(CadSketchPieces *dst, const CadSketchPieces *src) {
@@ -778,7 +772,7 @@ bool cad_revolve_profile(const CadSketch *sketch, const CadSketchProfile *profil
                 // what a seam is.
                 array_push(&built.end_edges, array_last(&built.start_edges));
             } else {
-                CadCurve3 turned;
+                CadCurve3 turned = {0};  // the copy frees what it replaces, so start empty
                 memset(&turned, 0, sizeof turned);  // (the copy assigns: it frees what turned held)
                 cad_curve3_copy(&turned, &piece->curve);
                 cad_curve3_transform(&turned, &turn);
@@ -1203,7 +1197,7 @@ static bool ids_contain(const CadEntityIds *ids, CadEntityId id) {
 }
 
 static StrView face_name_view(const CadFace *face) {
-    return sv_from_cstr(face->name != NULL ? face->name : "");
+    return sv_from_cstr(str_cstr(&face->name));
 }
 
 bool cad_capture_edge_between_faces(const CadModel *model, CadEntityId edge, int generating_feature,
@@ -1226,10 +1220,12 @@ bool cad_capture_edge_between_faces(const CadModel *model, CadEntityId edge, int
         array_free(&faces);
         return false;
     }
-    CadEntityName a = cad_capture_face_name(model, faces.items[0], generating_feature,
-                                            face_name_view(cad_model_face(model, faces.items[0])));
-    CadEntityName b = cad_capture_face_name(model, faces.items[1], generating_feature,
-                                            face_name_view(cad_model_face(model, faces.items[1])));
+    CadEntityName a;
+    cad_capture_face_name(model, faces.items[0], generating_feature,
+                          face_name_view(cad_model_face(model, faces.items[0])), &a);
+    CadEntityName b;
+    cad_capture_face_name(model, faces.items[1], generating_feature,
+                          face_name_view(cad_model_face(model, faces.items[1])), &b);
     array_free(&faces);
     cad_entity_name_free(face_a);
     *face_a = a;
@@ -1713,7 +1709,7 @@ static int map_surface(BlendCopy *c, int index) {
     if (*slot < 0) {
         const CadSurface *surface = c->src->surfaces.items[index];
         if (surface != NULL) {
-            CadSurface copy;
+            CadSurface copy = {0};  // the copy frees what it replaces, so start empty
             memset(&copy, 0, sizeof copy);
             cad_surface_copy(&copy, surface);
             *slot = cad_model_add_surface(c->out, copy);
@@ -1935,7 +1931,7 @@ static bool stitch_blend(const CadModel *src, CadEntityId body, const BlendSite 
             }
             const int mapped_surface = map_surface(&c, face->surface);
             array_push(&new_faces, cad_model_add_face(out, mapped_surface, face->orientation, new_loops.items,
-                                                      new_loops.len, face->name != NULL ? face->name : "",
+                                                      new_loops.len, str_cstr(&face->name),
                                                       face->tolerance));
             array_free(&new_loops);
         }
@@ -1943,7 +1939,7 @@ static bool stitch_blend(const CadModel *src, CadEntityId body, const BlendSite 
         array_push(&new_shells, cad_model_add_shell(out, new_faces.items, new_faces.len, shell->is_outer));
         array_free(&new_faces);
     }
-    *out_body = cad_model_add_body(out, new_shells.items, new_shells.len, src_body->name != NULL ? src_body->name : "");
+    *out_body = cad_model_add_body(out, new_shells.items, new_shells.len, str_cstr(&src_body->name));
     array_free(&new_shells);
     free(c.curve_map);
     free(c.surface_map);
@@ -1984,8 +1980,10 @@ bool cad_blend_edges(const CadModel *model, CadEntityId body, const CadEntityId 
     size_t named_count = 0;
     bool ok = true;
     for (size_t i = 0; i < edge_count; ++i) {
-        CadEntityName a = cad_entity_name_init();
-        CadEntityName b = cad_entity_name_init();
+        CadEntityName a;
+        cad_entity_name_init(&a);
+        CadEntityName b;
+        cad_entity_name_init(&b);
         if (!cad_capture_edge_between_faces(model, edges[i], -1, &a, &b)) {
             str_clear(error);
             str_appendf(error, "edge %d does not lie between two faces", edges[i]);
@@ -2091,6 +2089,22 @@ static void result_reset(CadFeatureResult *r) {
     r->volume = 0.0;
 }
 
+void cad_feature_result_init(CadFeatureResult *r) {
+    memset(r, 0, sizeof *r);
+    r->ok = false;
+    r->volume = 0.0;
+}
+
+void cad_feature_result_copy(CadFeatureResult *dst, const CadFeatureResult *src) {
+    cad_feature_result_init(dst);
+    dst->ok = src->ok;
+    dst->error = str_from(str_view(&src->error));
+    ids_assign(&dst->bodies, &src->bodies);
+    dst->volume = src->volume;
+}
+
+void cad_feature_result_free(CadFeatureResult *r) { result_reset(r); }
+
 static void step_free(CadFeatureStep *s) {
     cad_model_free(&s->model);
     array_free(&s->bodies);
@@ -2130,9 +2144,8 @@ void cad_feature_tree_copy(CadFeatureTree *dst, const CadFeatureTree *src) {
         array_push(&dst->features, f);
     }
     for (size_t i = 0; i < src->results.len; ++i) {
-        const CadFeatureResult *r = &src->results.items[i];
-        CadFeatureResult copy = {r->ok, str_from(str_view(&r->error)), CAD_ENTITY_IDS_INIT, r->volume};
-        ids_assign(&copy.bodies, &r->bodies);
+        CadFeatureResult copy;
+        cad_feature_result_copy(&copy, &src->results.items[i]);
         array_push(&dst->results, copy);
     }
     for (size_t i = 0; i < src->steps.len; ++i) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerates src/crystal_lsp_stdlib.cpp from Crystal's own API docs.
+"""Regenerates src/crystal_lsp_stdlib.c from Crystal's own API docs.
 
 mep's own Crystal language server completes, hovers and signature-helps
 the standard library from this table: every documented type (with its
@@ -31,7 +31,7 @@ links anything, so their values only name LibLLVM::VERSION.
 Then, from the repository root:
 
     python3 tools/gen_crystal_vocab.py /dev/shm/crystal-docs/index.json \\
-        --version 1.19.1 -o src/crystal_lsp_stdlib.cpp
+        --version 1.19.1 -o src/crystal_lsp_stdlib.c
 
 Decisions:
 
@@ -304,27 +304,23 @@ def main():
     w('')
     w('#include "crystal_lsp_stdlib.h"')
     w('')
-    w('namespace {')
-    w('')
-    w('const CrystalStdType kTypes[] = {')
+    w('static const CrystalStdType kTypes[] = {')
     for t in types:
         w('    {%s},' % ', '.join(c_str(x) for x in t))
     w('};')
     w('')
-    w('const CrystalStdMethod kMethods[] = {')
+    w('static const CrystalStdMethod kMethods[] = {')
     for m in methods:
         w('    {%s, %s, %s, %s, %d, %s},' % (c_str(m[0]), c_str(m[1]), c_str(m[2]),
                                            c_str(m[3]), m[4], c_str(m[5])))
     w('};')
     w('')
-    w('const CrystalStdConst kConsts[] = {')
+    w('static const CrystalStdConst kConsts[] = {')
     for c in consts:
         w('    {%s},' % ', '.join(c_str(x) for x in c))
     w('};')
     w('')
-    w('} // namespace')
-    w('')
-    w('const char *CrystalStdVersion() { return %s; }' % c_str(opts.version))
+    w('const char *CrystalStdVersion(void) { return %s; }' % c_str(opts.version))
     w('')
     for fn, arr, ty in (('CrystalStdTypes', 'kTypes', 'CrystalStdType'),
                         ('CrystalStdMethods', 'kMethods', 'CrystalStdMethod'),

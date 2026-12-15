@@ -626,6 +626,10 @@ void svg_parse_path_data(StrView data, SvgSubpathList *subpaths) {
                 p.cy = start_y;
             }
             last_op = 'Z';
+            // A number straight after Z has no command to belong to (Z takes
+            // none): an error, so the path stops here as SVG says. The C++
+            // never advanced past it and looped forever ("M1 1Z5 5").
+            if (i < p.tokens.len && !token_is_alpha(&p, i)) break;
             continue;
         }
         if (cmd == 'M') {
@@ -757,7 +761,7 @@ typedef struct UintVec {
     size_t len, cap;
 } UintVec;
 
-static float tri_cross(const float *raw, unsigned a, unsigned b, unsigned c) {
+static inline float tri_cross(const float *raw, unsigned a, unsigned b, unsigned c) {
     const float ax = raw[(size_t)a * 2U], ay = raw[(size_t)a * 2U + 1U];
     const float bx = raw[(size_t)b * 2U], by = raw[(size_t)b * 2U + 1U];
     const float cx = raw[(size_t)c * 2U], cy = raw[(size_t)c * 2U + 1U];
@@ -884,7 +888,9 @@ bool svg_intrinsic_size(const DomNode *svg, float *width, float *height) {
 static Matrix view_box_matrix(const DomNode *svg, float width, float height, float natural_w, float natural_h) {
     HtmlFloatList vb = {NULL, 0, 0};
     view_box_of(svg, &vb);
-    if (!view_box_usable(&vb)) {
+    // Rejects only what is <= 0, as the C++ did: a NaN size here is used
+    // (unlike view_box_usable's `> 0`, which the other callers want).
+    if (vb.len != 4 || vb.items[2] <= 0.0f || vb.items[3] <= 0.0f) {
         array_free(&vb);
         return mat(width / max_f(1.0f, natural_w), 0, 0, height / max_f(1.0f, natural_h), 0, 0);
     }
@@ -1124,7 +1130,7 @@ static void draw(Builder *bld, const DomNode *node, const SvgStyle *parent, cons
         // A nested <svg> is a new viewport at x/y (width/height default to
         // 100%) whose viewBox is fit into it, as at the root.
         const float w = len_attr(bld, node, "width", bld->vw, 0), h = len_attr(bld, node, "height", bld->vh, 1);
-        if (w > 0.0f && h > 0.0f) {
+        if (!(w <= 0.0f || h <= 0.0f)) {  // NaN sizes still draw, as the C++'s early return let them
             const Matrix inner = mat_mul(mat_mul(m, mat(1, 0, 0, 1, len_attr(bld, node, "x", 0.0f, 0), len_attr(bld, node, "y", 0.0f, 1))),
                                          view_box_matrix(node, w, h, w, h));
             const float saved_vw = bld->vw, saved_vh = bld->vh;
@@ -1162,7 +1168,7 @@ static void draw(Builder *bld, const DomNode *node, const SvgStyle *parent, cons
     } else if (sv_is(tag, "rect")) {
         const float x = len_attr(bld, node, "x", 0.0f, 0), y = len_attr(bld, node, "y", 0.0f, 1);
         const float w = len_attr(bld, node, "width", 0.0f, 0), h = len_attr(bld, node, "height", 0.0f, 1);
-        if (w > 0.0f && h > 0.0f) {
+        if (!(w <= 0.0f || h <= 0.0f)) {  // NaN sizes still draw, as the C++'s early return let them
             float rx = attr_f(node, "rx", -1.0f), ry = attr_f(node, "ry", -1.0f);
             if (rx < 0.0f && ry < 0.0f) rx = ry = 0.0f;
             else if (rx < 0.0f) rx = ry;
@@ -1194,7 +1200,7 @@ static void draw(Builder *bld, const DomNode *node, const SvgStyle *parent, cons
         const float cx = len_attr(bld, node, "cx", 0.0f, 0), cy = len_attr(bld, node, "cy", 0.0f, 1);
         const float rx = circle ? len_attr(bld, node, "r", 0.0f, 2) : len_attr(bld, node, "rx", 0.0f, 0);
         const float ry = circle ? rx : len_attr(bld, node, "ry", 0.0f, 1);
-        if (rx > 0.0f && ry > 0.0f) {
+        if (!(rx <= 0.0f || ry <= 0.0f)) {  // NaN radii still draw, as the C++'s early return let them
             // Segment count follows the on-screen radius so large circles
             // stay round and icon-sized ones stay cheap.
             const float screen_r = max_f(rx, ry) * mat_length_scale(&m);

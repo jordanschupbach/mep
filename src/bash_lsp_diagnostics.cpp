@@ -14,6 +14,7 @@
 using bash_lsp::Index;
 using bash_lsp::Occurrence;
 using bash_lsp::OccKind;
+using bash_lsp::VarInfo;
 using bash_lsp::PlainWord;
 
 namespace {
@@ -71,7 +72,7 @@ private:
     }
 
     void Bashism(const BashRange &r, const std::string &what) {
-        if (!ix_.posix_sh || bashisms_ >= 50) return;
+        if (!ix_.records.facts.posix_sh || bashisms_ >= 50) return;
         bashisms_++;
         Add(r, BashLspSeverity::Warning, "bashism",
             what + " is a bash feature, and this script runs with a POSIX sh (its #! line)");
@@ -226,7 +227,7 @@ private:
                         "=value)");
             }
         }
-        if (name == "local" && fn == nullptr && ix_.has_shebang && !in_funsub_) {
+        if (name == "local" && fn == nullptr && ix_.records.facts.has_shebang && !in_funsub_) {
             Add(c.words[0].range, BashLspSeverity::Error, "local-outside-function",
                 "`local` can only be used in a function");
         }
@@ -234,7 +235,7 @@ private:
             Declaration(c, name);
         }
         if (name == "read") Read(c);
-        if (name == "cd" && !checked && !ix_.set_e) {
+        if (name == "cd" && !checked && !ix_.records.facts.set_e) {
             Add(c.words[0].range, BashLspSeverity::Information, "cd-unchecked",
                 "if this cd fails, the commands after it run in the wrong directory: `cd ... || exit` (or "
                 "`|| return`)");
@@ -257,7 +258,7 @@ private:
         if (name == "let" || name == "declare" || name == "typeset" || name == "mapfile" || name == "readarray") {
             Bashism(c.words[0].range, "`" + name + "`");
         }
-        if ((name == "[" || name == "test") && ix_.posix_sh) {
+        if ((name == "[" || name == "test") && ix_.records.facts.posix_sh) {
             for (size_t k = 1; k < c.words.size(); k++) {
                 std::string t;
                 if (PlainWord(c.words[k], &t) && t == "==") Bashism(c.words[k].range, "`==` in test (POSIX has `=`)");
@@ -468,13 +469,8 @@ private:
         }
         // An array named without a subscript is its first element.
         if (BashIsName(p.name) && !p.has_subscript && !p.length && !p.indirect && p.op.empty()) {
-            const BashCommand *scope = nullptr;
-            if (fn) {
-                const auto it = ix_.locals.find(fn);
-                if (it != ix_.locals.end() && it->second.count(p.name)) scope = fn;
-            }
-            const auto info = ix_.info.find({scope, p.name});
-            if (info != ix_.info.end() && info->second.array && !info->second.scalar) {
+            const VarInfo *info = ix_.Info(ix_.Scope(fn, p.name), p.name);
+            if (info && info->array && !info->scalar) {
                 Add(p.range, BashLspSeverity::Warning, "array-as-string",
                     "`" + p.name + "` is an array; " + p.text + " is only its first element (\"${" + p.name +
                         "[@]}\" is all of them)");
@@ -497,46 +493,43 @@ private:
         // Reads, per scope and name.
         std::set<std::pair<const BashCommand *, std::string>> read;
         std::set<std::string> written_anywhere;
-        for (const Occurrence &o : ix_.vars) {
+        for (const Occurrence &o : ix_.Vars()) {
             if (o.kind == OccKind::Read || o.reads_too) read.insert({o.scope, o.name});
             if (o.kind != OccKind::Read) written_anywhere.insert(o.name);
         }
         auto indirect = [&](const std::string &name) {
-            for (const std::string &n : ix_.indirect_names) {
-                if (name == n || (ix_.indirect_prefix && name.rfind(n, 0) == 0)) return true;
-            }
-            return false;
+            return bash_index_reached_indirectly(&ix_.records, sv_make(name.data(), name.size()));
         };
-        const bool global_unknowable = ix_.uses_eval || ix_.sources_files || ix_.indirect_any || ix_.indirect_prefix;
+        const bool global_unknowable = ix_.records.facts.uses_eval || ix_.records.facts.sources_files || ix_.records.facts.indirect_any || ix_.records.facts.indirect_prefix;
 
         // unused-variable: a function's locals, and a script's own globals --
         // only names given a value somewhere: a bare `local x` shields the
         // caller's x from a callee that assigns it.
         std::set<std::pair<const BashCommand *, std::string>> valued;
-        for (const Occurrence &o : ix_.vars) {
+        for (const Occurrence &o : ix_.Vars()) {
             if (o.kind == OccKind::Write) valued.insert({o.scope, o.name});
         }
         std::set<std::pair<const BashCommand *, std::string>> reported;
-        for (const Occurrence &o : ix_.vars) {
+        for (const Occurrence &o : ix_.Vars()) {
             if (o.kind == OccKind::Read || !o.renameable || o.name == "_" || o.name[0] == '_') continue;
             const std::pair<const BashCommand *, std::string> key{o.scope, o.name};
             if (read.count(key) || reported.count(key) || !valued.count(key) || indirect(o.name) ||
-                ix_.string_refs.count(o.name)) {
+                bash_index_has_string_ref(&ix_.records, str_view(o.name.c()))) {
                 continue;
             }
-            const auto info = ix_.info.find(key);
-            if (info != ix_.info.end() && (info->second.exported || info->second.nameref)) continue;
+            const VarInfo *info = ix_.Info(o.scope, o.name);
+            if (info && (info->exported || info->nameref)) continue;
             if (o.scope) {
-                if (ix_.uses_eval || ix_.indirect_any || bash_lsp::IsKnownShellVariable(o.name)) continue;
+                if (ix_.records.facts.uses_eval || ix_.records.facts.indirect_any || bash_lsp::IsKnownShellVariable(o.name)) continue;
                 // A local is visible to the functions it calls (dynamic
                 // scoping): if any read anywhere uses the name, keep quiet.
                 bool used_elsewhere = false;
-                for (const Occurrence &r : ix_.vars) {
+                for (const Occurrence &r : ix_.Vars()) {
                     if (r.name == o.name && (r.kind == OccKind::Read || r.reads_too)) used_elsewhere = true;
                 }
                 if (used_elsewhere) continue;
             } else {
-                if (global_unknowable || !ix_.has_shebang || AllCaps(o.name) || bash_lsp::IsKnownShellVariable(o.name)) {
+                if (global_unknowable || !ix_.records.facts.has_shebang || AllCaps(o.name) || bash_lsp::IsKnownShellVariable(o.name)) {
                     continue;
                 }
             }
@@ -549,16 +542,16 @@ private:
         // undefined-variable: a lower-case name read but never assigned,
         // in a script that is self-contained. Past a handful of them the
         // script is getting its variables from somewhere else.
-        if (global_unknowable || !ix_.has_shebang) return;
+        if (global_unknowable || !ix_.records.facts.has_shebang) return;
         // A nixpkgs builder reads its derivation's attributes ($out, $src,
         // $stdenv, ...) from the environment.
         for (const char *nix : {"out", "stdenv", "NIX_BUILD_TOP"}) {
             bool reads = false;
-            for (const Occurrence &o : ix_.vars) reads = reads || (o.name == nix && o.kind == OccKind::Read);
+            for (const Occurrence &o : ix_.Vars()) reads = reads || (o.name == nix && o.kind == OccKind::Read);
             if (reads && !written_anywhere.count(nix)) return;
         }
         std::map<std::string, const Occurrence *> undefined;
-        for (const Occurrence &o : ix_.vars) {
+        for (const Occurrence &o : ix_.Vars()) {
             if (o.kind != OccKind::Read || o.guarded || written_anywhere.count(o.name)) continue;
             if (AllCaps(o.name) || bash_lsp::IsKnownShellVariable(o.name) || indirect(o.name)) continue;
             if (!undefined.count(o.name)) undefined[o.name] = &o;
@@ -572,9 +565,9 @@ private:
 
     void Functions() {
         std::map<std::pair<const BashCommand *, std::string>, const bash_lsp::FunctionDef *> first;
-        for (const bash_lsp::FunctionDef &d : ix_.functions) {
+        for (const bash_lsp::FunctionDef &d : ix_.Functions()) {
             if (d.conditional) continue;
-            const auto key = std::make_pair(d.parent, d.name);
+            const auto key = std::make_pair(d.parent, d.name.str());
             const auto it = first.find(key);
             if (it == first.end()) {
                 first[key] = &d;
@@ -584,7 +577,7 @@ private:
             // only suspect when the first definition is never called before it.
             const BashRange &a = it->second->cmd->range;
             bool called = false;
-            for (const Occurrence &o : ix_.funcs) {
+            for (const Occurrence &o : ix_.Funcs()) {
                 if (o.name != d.name || o.kind != OccKind::Read) continue;
                 const bool after_first = o.range.line > a.end_line || (o.range.line == a.end_line && o.range.col >= a.end_col);
                 const bool before_second = o.range.line < d.cmd->range.line ||

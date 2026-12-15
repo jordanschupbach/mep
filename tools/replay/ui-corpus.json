@@ -1,0 +1,139 @@
+{
+ "fixtures": {
+  "doc.org": "#+TITLE: Corpus\n* Heading one\nSome *bold* and /italic/ text with no math (math-corpus.json covers it; its preview renders asynchronously).\n| a | b |\n|---+---|\n| 1 | 2 |\n#+begin_src python\nprint('hi')\n#+end_src\n** TODO Sub heading\n- item one\n- item two\n",
+  "doc.md": "# Title\n\nSome `code` and **bold**.\n\n```lua\nlocal x = 1\n```\n",
+  "code.py": "import os\n\ndef alpha(x):\n    return x + 1\n\nclass Beta:\n    def one(self):\n        pass\n"
+ },
+ "steps": [
+  {
+   "checkpoint": "dashboard",
+   "settle_ms": 1200,
+   "screenshot": true
+  },
+  {
+   "method": "file.open",
+   "params": {
+    "path": "doc.org"
+   }
+  },
+  {
+   "checkpoint": "org",
+   "settle_ms": 4000,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 40,
+    "y": 12
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "menu",
+   "settle_ms": 300,
+   "screenshot": true
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": " "
+   },
+   "settle_ms": 1200
+  },
+  {
+   "checkpoint": "whichkey",
+   "screenshot": true
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "z"
+   },
+   "settle_ms": 1000
+  },
+  {
+   "checkpoint": "foldprefix",
+   "screenshot": true
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "vsplit doc.md"
+   },
+   "settle_ms": 2500
+  },
+  {
+   "checkpoint": "split-md",
+   "screenshot": true
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "split code.py"
+   },
+   "settle_ms": 2500
+  },
+  {
+   "checkpoint": "split-py",
+   "screenshot": true
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": ":e"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "cmdline",
+   "screenshot": true
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 400
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "tabnew"
+   },
+   "settle_ms": 800
+  },
+  {
+   "checkpoint": "tabs",
+   "screenshot": true
+  }
+ ]
+}

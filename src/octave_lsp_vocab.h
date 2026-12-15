@@ -6,17 +6,26 @@
 // path (`__list_functions__`), each with its usage lines ("Y = abs (X)").
 // Names and signatures only -- the @deftypefn headers of Octave 11's help
 // texts with the markup removed (tools/gen_octave_vocab.py regenerates
-// src/octave_lsp_vocab.cpp); no prose.
+// src/octave_lsp_vocab.c); no prose.
 
-#include <cstddef>
+#include <stdbool.h>
+#include <stddef.h>
 
-struct OctaveVocabEntry {
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct OctaveVocabEntry {
     const char *name;
     const char *usage;  // one usage line per '\n' ("" when the help has none)
     bool builtin;       // compiled into Octave (else a function file it ships)
-};
+} OctaveVocabEntry;
 
 const OctaveVocabEntry *OctaveVocab(size_t *count);
 const OctaveVocabEntry *OctaveVocabFind(const char *name, size_t len);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif  // MEP_OCTAVE_LSP_VOCAB_H

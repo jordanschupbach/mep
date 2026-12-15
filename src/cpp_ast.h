@@ -2,6 +2,8 @@
 #define MEP_CPP_AST_H
 
 #include <map>
+#include "cpp_ast_fields.h"
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -70,11 +72,6 @@
 // and the server declares `positionEncoding: "utf-8"` to match.
 
 // --- Positions --------------------------------------------------------
-
-struct CppPos {
-    int line = 0;  // 0-based
-    int col = 0;   // 0-based byte column
-};
 
 /** @brief Orders two positions by line, then byte column. */
 bool CppPosLess(const CppPos &a, const CppPos &b);
@@ -195,85 +192,6 @@ struct CppMacro {
 
 // --- Syntax tree ------------------------------------------------------
 
-enum class CppNodeKind {
-    TranslationUnit,
-    // Declarations
-    Namespace,       // name ("" = anonymous), body; str_value = "inline" when inline
-    NamespaceAlias,  // name = alias, str_value = target
-    UsingDirective,  // name = namespace named by `using namespace X;`
-    UsingDecl,       // name = the last component, str_value = the whole qualified id
-    UsingAlias,      // name = alias, kids[0] = aliased type
-    Typedef,         // one node per declarator: name, kids[0] = type
-    Class,           // name, str_value = "class"/"struct"/"union", bases, body
-    Enum,            // name, body = Enumerator nodes; str_value = "enum"/"enum class"
-    Enumerator,      // name, kids[0] = value (optional)
-    Function,        // name, params, kids[0] = return type, kids[1..] = MemberInit, body (when defined)
-    MemberInit,      // a constructor's `: member(args)`: name = member or base, kids[] = arguments
-    Param,           // name, kids[0] = type, kids[1] = default argument
-    Variable,        // name, kids[0] = type, kids[1] = initializer
-    Field,           // a Variable inside a class body (same layout)
-                     // Field and a class member Function both carry the
-                     // access specifier they were declared under in
-                     // `str_value` ("public"/"protected"/"private").
-    BaseSpecifier,   // name = base class, str_value = access
-    Access,          // name = "public"/"protected"/"private"
-    LinkageSpec,     // name = "C"/"C++", body
-    StaticAssert,    // kids[0] = condition, kids[1] = message (optional)
-    TemplateDecl,    // only when the declaration under it would not parse;
-                     // a parsed one carries its own `template_params`
-    TemplateParam,   // name, str_value = "type"/"non-type"/"template", kids[0] = type/default
-    Concept,         // name, kids[0] = constraint expression
-    Friend,          // kids[0] = the befriended declaration
-    ModuleDecl,      // name = module name, str_value = "module"/"export module"/"import"
-    Attribute,       // name = the attribute's spelling, kept for hover
-    Empty,           // a stray `;`
-    // Statements
-    Compound,   // body
-    DeclStmt,   // kids[] = the declarations this statement introduces
-    ExprStmt,   // kids[0] = expression
-    If,         // kids[0] = init (optional), kids[1] = condition, body, orelse
-    For,        // kids[0] = init, kids[1] = condition, kids[2] = increment, body
-    RangeFor,   // kids[0] = init (optional), kids[1] = the loop declaration, kids[2] = range, body
-    While,      // kids[0] = condition, body
-    DoWhile,    // body, kids[0] = condition
-    Switch,     // kids[0] = condition, body
-    Case,       // kids[0] = value, body
-    Default,    // body
-    Return,     // kids[0] = value (optional)
-    Break,
-    Continue,
-    Goto,   // name = label
-    Label,  // name, body[0] = the labelled statement
-    Try,    // body, handlers
-    Catch,  // kids[0] = the exception declaration (a Param, or absent for `...`), body
-    AsmStmt,
-    CoReturn,  // kids[0] = value (optional)
-    // Expressions
-    Id,          // name = the last component, str_value = the whole qualified id
-    Literal,     // name = the literal text; str_value = "number"/"string"/"char"/"bool"/"nullptr"
-    Call,        // kids[0] = callee, kids[1..] = arguments
-    Member,      // kids[0] = object, name = member, str_value = "."/"->"
-    Subscript,   // kids[0] = object, kids[1..] = indices
-    Unary,       // name = operator, str_value = "prefix"/"postfix", kids[0]
-    Binary,      // name = operator, kids[0], kids[1]
-    Conditional, // kids[0] = condition, kids[1] = then, kids[2] = else
-    Cast,        // name = "static_cast"/"c-style"/..., kids[0] = type, kids[1] = operand
-    New,         // kids[0] = type, kids[1..] = placement/constructor arguments
-    Delete,      // kids[0] = operand, str_value = "[]" for `delete[]`
-    Lambda,      // params, body, kids[0] = return type (optional); str_value = capture text
-    SizeOf,      // name = "sizeof"/"alignof"/"decltype"/"typeid"/"noexcept", kids[0]
-    This,
-    InitList,    // kids[] = elements (a braced-init-list, designators included)
-    Designator,  // name = the field, kids[0] = value
-    Throw,       // kids[0] = value (optional)
-    Fold,        // name = operator, kids[] = operands of a fold expression
-    TypeExpr,    // a type used where an expression was expected (`sizeof(int)`)
-    Paren,       // kids[0]; kept so `if ((a = b))` can be told from `if (a = b)`
-    // Types
-    Type,        // see CppNode::type_* below
-    Placeholder, // an omitted slot, or an expression that would not parse
-};
-
 struct CppNode;
 using CppNodePtr = std::unique_ptr<CppNode>;
 
@@ -281,17 +199,11 @@ using CppNodePtr = std::unique_ptr<CppNode>;
 // child vectors wherever the analysis half asks a structural question
 // ("what is this function's body?", "what does this class derive from?"),
 // positional `kids` for everything else, documented per kind above.
-struct CppNode {
-    CppNodeKind kind = CppNodeKind::Placeholder;
-    CppPos start;
-    CppPos end;
+struct CppNode : CppNodeFields {
+    CppNode() : CppNodeFields{} { kind = CppNodeKind::Placeholder; }
+
     std::string name;       // identifier / operator / literal text, per kind
     std::string str_value;  // qualifier, access, capture text, ... per kind
-    // Where `name` itself sits, when that is narrower than the whole node:
-    // the member of `a.b`, the name of a function definition. Hit testing
-    // (hover, go to definition, rename) needs the name's own span.
-    CppPos name_pos;
-    CppPos name_end;
     // A declarator id written with a nested-name-specifier, spelled in
     // full ("Editor::DrawPane"). Empty when the declaration's name was
     // unqualified, which is the usual case.
@@ -307,24 +219,6 @@ struct CppNode {
     // (`RPlot &set_title()` -> "&"), which belongs to the return type but
     // is not part of its decl-specifier spelling.
     std::string return_suffix;
-    int ptr_depth = 0;
-    bool is_ref = false;
-    bool is_const = false;
-    bool is_static = false;
-    bool is_virtual = false;
-    bool is_pure = false;      // `= 0`
-    bool is_explicit = false;
-    bool is_defaulted = false;  // `= default`
-    bool is_deleted = false;    // `= delete`
-    bool is_inline = false;
-    bool is_constexpr = false;
-    bool is_variadic = false;  // `...` in a parameter list or template pack
-    bool is_definition = false;  // a class/function with a body, not just a declaration
-    bool is_template = false;    // the declaration carries template parameters
-    bool is_mutable = false;
-    bool is_extern = false;
-    bool is_override = false;
-    bool is_noexcept = false;
     std::string trailing_qualifiers;  // a member function's `const`, `&&`, `noexcept`, ...
     std::vector<CppNodePtr> kids;
     std::vector<CppNodePtr> params;      // function/lambda parameters

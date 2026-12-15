@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the C# language UI mode's console (src/language_ui_csharp.h) without a window.
+"""Check the C# language UI mode's console (src/embed/language_ui/csharp_repl.cs) without a window.
 
 The console program the mode builds (kReplProgram, kReplProject) is built with
 the real .NET SDK and driven over stdin the way the editor drives it:

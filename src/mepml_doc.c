@@ -594,31 +594,6 @@ void mepml_presentation_pages_free(MepmlPresentationPages *l) {
 // ---------------------------------------------------------------------------
 // The shared text helpers (mepml_doc_internal.h).
 
-bool mepml__is_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
-bool mepml__is_digit(char c) { return c >= '0' && c <= '9'; }
-bool mepml__is_alpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
-bool mepml__is_upper(char c) { return c >= 'A' && c <= 'Z'; }
-
-int mepml__len(StrView s) { return (int)s.len; }
-char mepml__at(StrView s, int i) { return (i >= 0 && i < mepml__len(s)) ? s.ptr[i] : '\0'; }
-StrView mepml__sub(StrView s, int b, int e) {
-    if (b < 0) b = 0;
-    if (e > mepml__len(s)) e = mepml__len(s);
-    if (e <= b) return sv_make("", 0);
-    return sv_make(s.ptr + b, (size_t)(e - b));
-}
-bool mepml__starts_at(StrView s, int i, const char *lit) {
-    for (int k = 0; lit[k]; ++k)
-        if (mepml__at(s, i + k) != lit[k]) return false;
-    return true;
-}
-
-StrView mepml__trim(StrView s) {
-    size_t b = 0, e = s.len;
-    while (b < e && mepml__is_space(s.ptr[b])) ++b;
-    while (e > b && mepml__is_space(s.ptr[e - 1])) --e;
-    return sv_make(s.ptr ? s.ptr + b : "", e - b);
-}
 int mepml__indent(StrView s) {
     int i = 0;
     while (i < mepml__len(s) && (s.ptr[i] == ' ' || s.ptr[i] == '\t')) ++i;
@@ -674,8 +649,11 @@ int mepml__read_group(StrView s, int i, int limit, bool brace_values) {
     if (open != '{' && open != '(') return -1;
     const char close = open == '{' ? '}' : ')';
     int depth = 0;
+    // (Past the string's end every byte reads '\0', which none of these
+    // tests take: the scan may stop there.)
+    if (limit > mepml__len(s)) limit = mepml__len(s);
     for (int j = i; j < limit; ++j) {
-        const char c = mepml__at(s, j);
+        const char c = s.ptr[j];
         if (c == '\\') {
             ++j;
             continue;
@@ -1160,7 +1138,16 @@ static bool in_set(char c, const char *set) {
     return false;
 }
 
-static bool is_marker_char(char c) { return c != '\0' && in_set(c, "*~_^<>|=-+!,"); }
+// (A switch: parse_range asks this of every character.)
+static bool is_marker_char(char c) {
+    switch (c) {
+        case '*': case '~': case '_': case '^': case '<': case '>': case '|':
+        case '=': case '-': case '+': case '!': case ',':
+            return true;
+        default:
+            return false;
+    }
+}
 static bool pre_ok(char c) {
     return c == '\0' || mepml__is_space(c) || c == '(' || c == '[' || c == '{' || c == '"' || c == '\'' || c == '/' ||
            is_marker_char(c);

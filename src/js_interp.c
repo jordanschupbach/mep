@@ -28,8 +28,8 @@
 #include <ucontext.h>
 #endif
 
-_Thread_local JsInterp *g_js_active_interp = NULL;
-_Thread_local HtmlDoc *g_js_active_doc = NULL;
+MEP_TLS_DEFINE(, JsInterp *, g_js_active_interp)
+MEP_TLS_DEFINE(, HtmlDoc *, g_js_active_doc)
 
 JsCompletion js_c_thr(const char *msg) { return js_c_thr_val(js_strc(msg)); }
 JsCompletion js_c_thr_sv(StrView msg) { return js_c_thr_val(js_strv(msg)); }
@@ -188,8 +188,11 @@ struct JsCoroutine {
     JsStackSeg seg;  // for the collector: this stack's used extent while suspended
 };
 
-_Thread_local JsCoroutine *g_js_current_coroutine = NULL;
-static _Thread_local JsCoroutine *g_starting_coroutine = NULL;
+MEP_TLS_DEFINE(, JsCoroutine *, g_js_current_coroutine)
+MEP_TLS_DEFINE(static, JsCoroutine *, g_starting_coroutine)
+#ifdef __TINYC__
+#define g_starting_coroutine (*g_starting_coroutine_slot())
+#endif
 
 static void coroutine_release_stack(JsCoroutine *co) {
     if (!co->stack) return;

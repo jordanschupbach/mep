@@ -21,19 +21,27 @@
 #define WEIGHT_POINT 0.08
 #define WEIGHT_TOTAL (WEIGHT_FEATURE + WEIGHT_ROLE + WEIGHT_KIND + WEIGHT_NEIGHBOURS + WEIGHT_DIRECTION + WEIGHT_POINT)
 
-CadEntityName cad_entity_name_init(void) {
-    CadEntityName n;
-    memset(&n, 0, sizeof n);
-    n.generating_feature = -1;
-    n.surface_kind = CAD_SURFACE_PLANE;
-    n.curve_kind = CAD_CURVE_LINE;
-    n.is_face = true;
-    return n;
+void cad_entity_name_init(CadEntityName *n) {
+    memset(n, 0, sizeof *n);
+    n->generating_feature = -1;
+    n->surface_kind = CAD_SURFACE_PLANE;
+    n->curve_kind = CAD_CURVE_LINE;
+    n->is_face = true;
 }
 
 void cad_entity_name_free(CadEntityName *name) {
     str_free(&name->role);
     array_free(&name->neighbour_features);
+}
+
+void cad_entity_name_copy(CadEntityName *dst, const CadEntityName *src) {
+    memcpy(dst, src, sizeof *dst);
+    dst->role = str_from(str_view(&src->role));
+    dst->neighbour_features = (CadInts){NULL, 0, 0};
+    array_resize(&dst->neighbour_features, src->neighbour_features.len);
+    if (src->neighbour_features.len != 0)
+        memcpy(dst->neighbour_features.items, src->neighbour_features.items,
+               src->neighbour_features.len * sizeof *src->neighbour_features.items);
 }
 
 void cad_resolve_result_free(CadResolveResult *result) {
@@ -73,7 +81,7 @@ int cad_naming_name_hash(StrView name) {
     return (int)(std_hash_bytes((const unsigned char *)(name.ptr != NULL ? name.ptr : ""), name.len) & 0x7fffffff);
 }
 
-static StrView face_name(const CadFace *f) { return sv_from_cstr(f->name != NULL ? f->name : ""); }
+static StrView face_name(const CadFace *f) { return sv_from_cstr(str_cstr(&f->name)); }
 
 // Jaccard similarity of two sorted multisets of feature ids (counted as
 // std::set_intersection and std::set_union would merge them).
@@ -275,8 +283,9 @@ static double model_scale(const CadModel *model) {
     return (1e-12 < diagonal) ? diagonal : 1e-12;
 }
 
-CadEntityName cad_capture_face_name(const CadModel *model, CadEntityId face_id, int generating_feature, StrView role) {
-    CadEntityName name = cad_entity_name_init();
+static CadEntityName capture_face_name(const CadModel *model, CadEntityId face_id, int generating_feature, StrView role) {
+    CadEntityName name;
+    cad_entity_name_init(&name);
     name.is_face = true;
     name.generating_feature = generating_feature;
     str_set(&name.role, role);
@@ -301,8 +310,9 @@ CadEntityName cad_capture_face_name(const CadModel *model, CadEntityId face_id, 
     return name;
 }
 
-CadEntityName cad_capture_edge_name(const CadModel *model, CadEntityId edge_id, int generating_feature, StrView role) {
-    CadEntityName name = cad_entity_name_init();
+static CadEntityName capture_edge_name(const CadModel *model, CadEntityId edge_id, int generating_feature, StrView role) {
+    CadEntityName name;
+    cad_entity_name_init(&name);
     name.is_face = false;
     name.generating_feature = generating_feature;
     str_set(&name.role, role);
@@ -320,6 +330,16 @@ CadEntityName cad_capture_edge_name(const CadModel *model, CadEntityId edge_id, 
     return name;
 }
 
+void cad_capture_face_name(const CadModel *model, CadEntityId face, int generating_feature, StrView role,
+                           CadEntityName *out) {
+    *out = capture_face_name(model, face, generating_feature, role);
+}
+
+void cad_capture_edge_name(const CadModel *model, CadEntityId edge, int generating_feature, StrView role,
+                           CadEntityName *out) {
+    *out = capture_edge_name(model, edge, generating_feature, role);
+}
+
 void cad_resolve_face(const CadModel *model, const CadEntityName *name, const CadNamingOptions *options,
                       CadResolveResult *out) {
     const double scale = model_scale(model);
@@ -330,7 +350,7 @@ void cad_resolve_face(const CadModel *model, const CadEntityName *name, const Ca
         // feature and role, so that those two signals compare equal only
         // when the candidate genuinely carries them -- which for a face
         // is recorded in its name until Part E gives features real ids.
-        CadEntityName candidate = cad_capture_face_name(model, face->id, name->generating_feature, face_name(face));
+        CadEntityName candidate = capture_face_name(model, face->id, name->generating_feature, face_name(face));
         const double score = score_candidate(name, &candidate, scale);
         if (score >= options->accept_threshold) {
             const Scored s = {score, face->id};
@@ -349,7 +369,7 @@ void cad_resolve_edge(const CadModel *model, const CadEntityName *name, const Ca
     for (size_t i = 0; i < model->edges.len; ++i) {
         const CadEdge *edge = &model->edges.items[i];
         CadEntityName candidate =
-            cad_capture_edge_name(model, edge->id, name->generating_feature, str_view(&name->role));
+            capture_edge_name(model, edge->id, name->generating_feature, str_view(&name->role));
         const double score = score_candidate(name, &candidate, scale);
         if (score >= options->accept_threshold) {
             const Scored s = {score, edge->id};

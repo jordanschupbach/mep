@@ -27,6 +27,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -66,8 +67,8 @@ void Report(bool ok, const std::string &what, const std::string &detail) {
 // The buffer's text as one string, the way it would be written back out.
 std::string BufferText(const Editor &ed, int buffer_id) {
     std::string s;
-    for (const std::string &line : ed.GetBuffer(buffer_id).lines) {
-        s += line;
+    for (const auto &line : ed.GetBuffer(buffer_id).lines) {
+        s += line.view();
         s += "\n";
     }
     return s;
@@ -538,6 +539,36 @@ int main() {
         ed.TickPdfAutoReload(53.0);
         EXPECT(sess->doc->PageCount() == 3, "the rebuilt file is followed",
                std::to_string(sess->doc->PageCount()) + " pages");
+    }
+
+    std::printf("\n== 10. buffer identity survives growth and reopening\n");
+    {
+        const std::string path = dir + "/boxed/reopen.txt";
+        WriteWholeFile(path, "original\n");
+        Editor ed;
+        ed.LoadFile(path);
+        const int id = ed.CurrentBufferId();
+        const auto address = reinterpret_cast<std::uintptr_t>(&ed.GetBuffer(id));
+        ed.RunCommand("vsplit");
+        for (int i = 0; i < 512; ++i) ed.CreateBufferForLua();
+        EXPECT(reinterpret_cast<std::uintptr_t>(&ed.GetBuffer(id)) == address,
+               "growing the buffer table keeps the same Buffer address", "address changed");
+        EXPECT(ed.CurrentBufferId() == id && BufferText(ed, id) == "original\n",
+               "the pane keeps its original buffer and text", BufferText(ed, id));
+
+        ed.BufferDeleteForLua(id, true);
+        EXPECT(!ed.BufferIsLive(id), "deleting hides the buffer id", "buffer still live");
+        WriteWholeFile(path, "reopened\n");
+        ed.LoadFile(path);
+        EXPECT(ed.CurrentBufferId() == id && ed.BufferIsLive(id),
+               "reopening revives the same id", "id changed or stayed deleted");
+        EXPECT(reinterpret_cast<std::uintptr_t>(&ed.GetBuffer(id)) == address,
+               "reviving the slot keeps the same Buffer address", "address changed");
+        EXPECT(BufferText(ed, id) == "reopened\n",
+               "the revived buffer reads current disk contents", BufferText(ed, id));
+        ed.SetLineAt(id, 0, "saved");
+        EXPECT(ed.SaveFile(path) && ReadWholeFile(path) == "saved\n",
+               "saving the revived buffer writes to its original path", ReadWholeFile(path));
     }
 
     std::printf("\n---- %d checks, %d failures ----\n", g_checks, g_failures);

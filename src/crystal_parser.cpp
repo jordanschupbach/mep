@@ -244,19 +244,29 @@ Node *Parser::parse_expressions() {
 }
 
 Node *Parser::parse_expressions_internal() {
-    if (end_token()) return nop();
-    Node *exp = parse_multi_assign();
-    slash_is_regex_on();
-    skip_statement_end();
-    if (end_token()) return exp;
-    std::vector<Node *> exps;
-    exps.push_back(exp);
-    while (true) {
-        exps.push_back(parse_multi_assign());
-        skip_statement_end();
-        if (end_token()) break;
-    }
-    return expressions_from(std::move(exps));
+    struct List {
+        Parser& parser;
+        std::vector<Node*> nodes;
+    };
+    List list{*this, {}};
+    static constexpr CrystalParseExpressionListOps ops{
+        [](void* data) { return static_cast<List*>(data)->parser.end_token(); },
+        [](void* data) -> void* { return static_cast<List*>(data)->parser.nop(); },
+        [](void* data) -> void* { return static_cast<List*>(data)->parser.parse_multi_assign(); },
+        [](void* data, bool first) {
+            auto& parser = static_cast<List*>(data)->parser;
+            if (first) parser.slash_is_regex_on();
+            parser.skip_statement_end();
+        },
+        [](void* data, void* expression) {
+            static_cast<List*>(data)->nodes.push_back(static_cast<Node*>(expression));
+        },
+        [](void* data) -> void* {
+            auto& state = *static_cast<List*>(data);
+            return state.parser.expressions_from(std::move(state.nodes));
+        },
+    };
+    return static_cast<Node*>(crystal_parse_expression_list(&ops, &list));
 }
 
 Node *Parser::parse_multi_assign() {
@@ -415,74 +425,78 @@ Node *Parser::parse_expression_suffix(Node *atomic, Location location) {
         return at_end(at(n, location), exp);
     };
     while (true) {
-        switch (token_.type) {
-            case Tok::SPACE:
+        const CrystalKeyword keyword = token_.vkind == TokValue::Keyword
+            ? static_cast<CrystalKeyword>(token_.kw) : CRYSTAL_KW_None;
+        switch (crystal_parse_suffix(static_cast<CrystalTokenKind>(token_.type), keyword)) {
+            case CRYSTAL_SUFFIX_SPACE:
                 next_token();
                 break;
-            case Tok::IDENT:
-                if (value_is(Keyword::IF)) {
-                    atomic = suffix([&](Node *exp) {
-                        Node *n = make(NodeKind::If);
-                        n->cond = exp;
-                        n->then_ = atomic;
-                        n->else_ = nop();
-                        return n;
-                    });
-                } else if (value_is(Keyword::UNLESS)) {
-                    atomic = suffix([&](Node *exp) {
-                        Node *n = make(NodeKind::Unless);
-                        n->cond = exp;
-                        n->then_ = atomic;
-                        n->else_ = nop();
-                        return n;
-                    });
-                } else if (value_is(Keyword::WHILE)) {
-                    raise_at_token("trailing `while` is not supported", token_);
-                } else if (value_is(Keyword::UNTIL)) {
-                    raise_at_token("trailing `until` is not supported", token_);
-                } else if (value_is(Keyword::RESCUE)) {
-                    const Location rescue_location = token_.location();
-                    next_token_skip_space();
-                    Node *rescue_body = parse_op_assign();
-                    Node *r = make(NodeKind::Rescue);
-                    r->body = rescue_body;
-                    at_end(at(r, rescue_location), rescue_body);
-                    Node *ex = make(NodeKind::ExceptionHandler);
-                    ex->exps = {r};
-                    ex->has_exps = true;
-                    if (atomic->is(NodeKind::Assign)) {
-                        ex->body = atomic->value_node;
-                        atomic->value_node = ex;
-                    } else {
-                        ex->body = atomic;
-                        atomic = ex;
-                    }
-                    at_end(at(ex, location), rescue_body);
-                    ex->suffix_ = true;
-                } else if (value_is(Keyword::ENSURE)) {
-                    const Location ensure_location = token_.location();
-                    next_token_skip_space();
-                    Node *ensure_body = parse_op_assign();
-                    Node *ex = make(NodeKind::ExceptionHandler);
-                    ex->ensure_ = ensure_body;
-                    if (atomic->is(NodeKind::Assign)) {
-                        ex->body = atomic->value_node;
-                        atomic->value_node = ex;
-                    } else {
-                        ex->body = atomic;
-                        atomic = ex;
-                    }
-                    at_end(at(ex, location), ensure_body);
-                    ex->ensure_location = ensure_location;
-                    ex->suffix_ = true;
-                } else {
-                    return atomic;
-                }
+            case CRYSTAL_SUFFIX_IF:
+                atomic = suffix([&](Node *exp) {
+                    Node *n = make(NodeKind::If);
+                    n->cond = exp;
+                    n->then_ = atomic;
+                    n->else_ = nop();
+                    return n;
+                });
                 break;
-            case Tok::OP_RPAREN: case Tok::OP_COMMA: case Tok::OP_SEMICOLON: case Tok::OP_PERCENT_RCURLY:
-            case Tok::NEWLINE: case Tok::EOF_:
+            case CRYSTAL_SUFFIX_UNLESS:
+                atomic = suffix([&](Node *exp) {
+                    Node *n = make(NodeKind::Unless);
+                    n->cond = exp;
+                    n->then_ = atomic;
+                    n->else_ = nop();
+                    return n;
+                });
+                break;
+            case CRYSTAL_SUFFIX_WHILE:
+                raise_at_token("trailing `while` is not supported", token_);
+                break;
+            case CRYSTAL_SUFFIX_UNTIL:
+                raise_at_token("trailing `until` is not supported", token_);
+                break;
+            case CRYSTAL_SUFFIX_RESCUE: {
+                const Location rescue_location = token_.location();
+                next_token_skip_space();
+                Node *rescue_body = parse_op_assign();
+                Node *r = make(NodeKind::Rescue);
+                r->body = rescue_body;
+                at_end(at(r, rescue_location), rescue_body);
+                Node *ex = make(NodeKind::ExceptionHandler);
+                ex->exps = {r};
+                ex->has_exps = true;
+                if (atomic->is(NodeKind::Assign)) {
+                    ex->body = atomic->value_node;
+                    atomic->value_node = ex;
+                } else {
+                    ex->body = atomic;
+                    atomic = ex;
+                }
+                at_end(at(ex, location), rescue_body);
+                ex->suffix_ = true;
+                break;
+            }
+            case CRYSTAL_SUFFIX_ENSURE: {
+                const Location ensure_location = token_.location();
+                next_token_skip_space();
+                Node *ensure_body = parse_op_assign();
+                Node *ex = make(NodeKind::ExceptionHandler);
+                ex->ensure_ = ensure_body;
+                if (atomic->is(NodeKind::Assign)) {
+                    ex->body = atomic->value_node;
+                    atomic->value_node = ex;
+                } else {
+                    ex->body = atomic;
+                    atomic = ex;
+                }
+                at_end(at(ex, location), ensure_body);
+                ex->ensure_location = ensure_location;
+                ex->suffix_ = true;
+                break;
+            }
+            case CRYSTAL_SUFFIX_STOP:
                 return atomic;
-            default:
+            case CRYSTAL_SUFFIX_CHECK_END:
                 if (end_token()) return atomic;
                 unexpected_token();
         }
@@ -496,20 +510,22 @@ Node *Parser::parse_op_assign_no_control(bool allow_ops, bool allow_suffix) {
 
 Node *Parser::parse_op_assign(bool allow_ops, bool allow_suffix) {
     const bool has_doc = token_.has_doc;
-    const std::string doc = token_.doc;
+    const std::string doc = token_.doc_string();
     const Location location = token_.location();
 
     Node *atomic = parse_question_colon();
 
     while (true) {
         const Location name_location = token_.location();
-        if (token_.type == Tok::SPACE) {
+        const auto action = crystal_parse_assignment(static_cast<CrystalTokenKind>(token_.type),
+                                                     allow_ops, allow_suffix);
+        if (action == CRYSTAL_ASSIGN_STOP) break;
+        if (action == CRYSTAL_ASSIGN_UNEXPECTED) unexpected_token();
+        if (action == CRYSTAL_ASSIGN_SPACE) {
             next_token();
             continue;
-        } else if (token_.type == Tok::IDENT) {
-            if (!allow_suffix) unexpected_token();
-            break;
-        } else if (token_.type == Tok::OP_EQ) {
+        }
+        if (action == CRYSTAL_ASSIGN_SIMPLE) {
             slash_is_regex_on();
             if (!can_be_assigned(atomic)) break;
 
@@ -536,16 +552,9 @@ Node *Parser::parse_op_assign(bool allow_ops, bool allow_suffix) {
 
                 next_token_skip_space_or_newline();
 
-                bool needs_new_scope = false;
-                switch (atomic->kind) {
-                    case NodeKind::Path: needs_new_scope = true; break;
-                    case NodeKind::InstanceVar: needs_new_scope = def_nest_ == 0; break;
-                    case NodeKind::ClassVar: needs_new_scope = def_nest_ == 0; break;
-                    case NodeKind::Var:
-                        if (atomic->special_var()) assigns_special_var_ = true;
-                        break;
-                    default: needs_new_scope = false;
-                }
+                const bool needs_new_scope =
+                    crystal_parse_assignment_scope(static_cast<CrystalNodeKind>(atomic->kind), def_nest_ != 0);
+                if (atomic->is(NodeKind::Var) && atomic->special_var()) assigns_special_var_ = true;
 
                 bool returned_uninitialized = false;
                 Node *atomic_value = with_isolated_var_scope(needs_new_scope, [&]() -> Node * {
@@ -582,8 +591,7 @@ Node *Parser::parse_op_assign(bool allow_ops, bool allow_suffix) {
                 a->assign_doc(has_doc, doc);
                 atomic = a;
             }
-        } else if (IsAssignmentOperator(token_.type)) {
-            if (!allow_ops) unexpected_token();
+        } else {
             if (!can_be_assigned(atomic)) break;
             if (atomic->is(NodeKind::Path)) raise("can't reassign to constant");
             if (atomic->is(NodeKind::Var) && atomic->name == "self") raise("can't change the value of self", location);
@@ -603,8 +611,6 @@ Node *Parser::parse_op_assign(bool allow_ops, bool allow_suffix) {
             at(op, location);
             op->name_location = name_location;
             atomic = op;
-        } else {
-            break;
         }
         allow_ops = true;
     }
@@ -612,45 +618,57 @@ Node *Parser::parse_op_assign(bool allow_ops, bool allow_suffix) {
 }
 
 Node *Parser::parse_question_colon() {
-    Node *cond = parse_range();
-    while (token_.type == Tok::OP_QUESTION) {
-        const Location location = token_.location();
-        check_void_value(cond, location);
-        next_token_skip_space_or_newline();
-        no_type_declaration_++;
-        Node *true_val = parse_question_colon();
-        skip_space_or_newline();
-        check(Tok::OP_COLON);
-        next_token_skip_space_or_newline();
-        Node *false_val = parse_question_colon();
-        no_type_declaration_--;
-        Node *n = make(NodeKind::If);
-        n->cond = cond;
-        n->then_ = true_val;
-        n->else_ = false_val;
-        n->ternary = true;
-        cond = at_end(at(n, cond), false_val);
-    }
-    return cond;
+    static constexpr CrystalParseTernaryOps ops{
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Parser*>(data)->token_.type);
+        },
+        [](void* data) -> void* { return static_cast<Parser*>(data)->parse_range(); },
+        [](void* data, void* condition) {
+            auto& parser = *static_cast<Parser*>(data);
+            parser.check_void_value(static_cast<Node*>(condition), parser.token_.location());
+            parser.next_token_skip_space_or_newline();
+            ++parser.no_type_declaration_;
+        },
+        [](void* data) {
+            auto& parser = *static_cast<Parser*>(data);
+            parser.skip_space_or_newline();
+            parser.check(Tok::OP_COLON);
+            parser.next_token_skip_space_or_newline();
+        },
+        [](void* data, void* condition, void* true_value, void* false_value) -> void* {
+            auto& parser = *static_cast<Parser*>(data);
+            --parser.no_type_declaration_;
+            Node* n = parser.make(NodeKind::If);
+            n->cond = static_cast<Node*>(condition);
+            n->then_ = static_cast<Node*>(true_value);
+            n->else_ = static_cast<Node*>(false_value);
+            n->ternary = true;
+            return parser.at_end(parser.at(n, n->cond), n->else_);
+        },
+    };
+    return static_cast<Node*>(crystal_parse_ternary(&ops, this));
 }
 
 Node *Parser::parse_range() {
-    const Location location = token_.location();
-    Node *exp;
-    if (token_.type == Tok::OP_PERIOD_PERIOD || token_.type == Tok::OP_PERIOD_PERIOD_PERIOD) {
-        exp = nop();
-    } else {
-        exp = parse_or();
-    }
-    while (true) {
-        if (token_.type == Tok::OP_PERIOD_PERIOD) {
-            exp = new_range(exp, location, false);
-        } else if (token_.type == Tok::OP_PERIOD_PERIOD_PERIOD) {
-            exp = new_range(exp, location, true);
-        } else {
-            return exp;
-        }
-    }
+    struct Range {
+        Parser& parser;
+        Location location;
+    };
+    Range range{*this, token_.location()};
+    static constexpr CrystalParseRangeOps ops{
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Range*>(data)->parser.token_.type);
+        },
+        [](void* data, bool omitted) -> void* {
+            auto& parser = static_cast<Range*>(data)->parser;
+            return omitted ? parser.nop() : parser.parse_or();
+        },
+        [](void* data, void* lhs, bool exclusive) -> void* {
+            auto& state = *static_cast<Range*>(data);
+            return state.parser.new_range(static_cast<Node*>(lhs), state.location, exclusive);
+        },
+    };
+    return static_cast<Node*>(crystal_parse_range(&ops, &range));
 }
 
 Node *Parser::new_range(Node *exp, Location location, bool exclusive) {
@@ -659,8 +677,8 @@ Node *Parser::new_range(Node *exp, Location location, bool exclusive) {
     next_token_skip_space();
     check_void_expression_keyword();
     Node *right;
-    if (end_token() || token_.type == Tok::OP_RPAREN || token_.type == Tok::OP_COMMA ||
-        token_.type == Tok::OP_SEMICOLON || token_.type == Tok::OP_EQ_GT || token_.type == Tok::NEWLINE) {
+    const bool at_end_token = end_token();
+    if (crystal_parse_omits_range_end(static_cast<CrystalTokenKind>(token_.type), at_end_token)) {
         right = nop();
     } else {
         right = parse_or();
@@ -673,110 +691,96 @@ Node *Parser::new_range(Node *exp, Location location, bool exclusive) {
     return at_end(at(r, location), end_location);
 }
 
-namespace {
-bool TokIn(Tok t, std::initializer_list<Tok> ts) {
-    for (Tok x : ts) {
-        if (x == t) return true;
-    }
-    return false;
-}
-}  // namespace
-
-// parse_operator: one binary-operator precedence level.
-#define CRYSTAL_PARSE_OPERATOR(fname, next, kind, right_assoc, ...)                       \
-    Node *Parser::fname() {                                                               \
-        const Location location = token_.location();                                     \
-        Node *left = next();                                                              \
-        while (true) {                                                                    \
-            if (token_.type == Tok::SPACE) {                                              \
-                next_token();                                                             \
-            } else if (TokIn(token_.type, {__VA_ARGS__})) {                               \
-                check_void_value(left, location);                                         \
-                const std::string method = TokName(token_.type);                         \
-                const Location name_location = token_.location();                        \
-                slash_is_regex_on();                                                      \
-                next_token_skip_space_or_newline();                                       \
-                Node *right = right_assoc ? fname() : next();                            \
-                Node *n;                                                                  \
-                if (kind == NodeKind::Call) {                                             \
-                    n = call_node(left, method, {right});                                 \
-                } else {                                                                  \
-                    n = make(kind);                                                       \
-                    n->left = left;                                                       \
-                    n->right = right;                                                     \
-                }                                                                         \
-                left = at_end(at(n, location), right);                                    \
-                if (left->is(NodeKind::Call)) left->name_location = name_location;        \
-            } else {                                                                      \
-                return left;                                                              \
-            }                                                                             \
-        }                                                                                 \
-    }
-
-CRYSTAL_PARSE_OPERATOR(parse_or, parse_and, NodeKind::Or, false, Tok::OP_BAR_BAR)
-CRYSTAL_PARSE_OPERATOR(parse_and, parse_equality, NodeKind::And, false, Tok::OP_AMP_AMP)
-CRYSTAL_PARSE_OPERATOR(parse_equality, parse_cmp, NodeKind::Call, false, Tok::OP_LT, Tok::OP_LT_EQ, Tok::OP_GT,
-                       Tok::OP_GT_EQ, Tok::OP_LT_EQ_GT)
-CRYSTAL_PARSE_OPERATOR(parse_cmp, parse_logical_or, NodeKind::Call, false, Tok::OP_EQ_EQ, Tok::OP_BANG_EQ,
-                       Tok::OP_EQ_TILDE, Tok::OP_BANG_TILDE, Tok::OP_EQ_EQ_EQ)
-CRYSTAL_PARSE_OPERATOR(parse_logical_or, parse_logical_and, NodeKind::Call, false, Tok::OP_BAR, Tok::OP_CARET)
-CRYSTAL_PARSE_OPERATOR(parse_logical_and, parse_shift, NodeKind::Call, false, Tok::OP_AMP)
-CRYSTAL_PARSE_OPERATOR(parse_shift, parse_add_or_sub, NodeKind::Call, false, Tok::OP_LT_LT, Tok::OP_GT_GT)
-CRYSTAL_PARSE_OPERATOR(parse_mul_or_div, parse_pow, NodeKind::Call, false, Tok::OP_STAR, Tok::OP_SLASH,
-                       Tok::OP_SLASH_SLASH, Tok::OP_PERCENT, Tok::OP_AMP_STAR)
-CRYSTAL_PARSE_OPERATOR(parse_pow, parse_prefix, NodeKind::Call, true, Tok::OP_STAR_STAR, Tok::OP_AMP_STAR_STAR)
-
-#undef CRYSTAL_PARSE_OPERATOR
-
-Node *Parser::parse_add_or_sub() {
-    const Location location = token_.location();
-    Node *left = parse_mul_or_div();
-    while (true) {
-        if (token_.type == Tok::SPACE) {
-            next_token();
-        } else if (TokIn(token_.type, {Tok::OP_PLUS, Tok::OP_MINUS, Tok::OP_AMP_PLUS, Tok::OP_AMP_MINUS})) {
-            check_void_value(left, location);
-            const std::string method = TokName(token_.type);
-            const Location name_location = token_.location();
-            next_token_skip_space_or_newline();
-            Node *right = parse_mul_or_div();
-            left = at_end(at(call_node(left, method, {right}), location), right);
-            left->name_location = name_location;
-        } else if (token_.type == Tok::NUMBER) {
-            const std::string v = token_.value_s();
-            const char c = v.empty() ? '\0' : v[0];
-            if (c == '+' || c == '-') {
-                const std::string method(1, c);
-                const Location name_location = token_.location();
-                // Go back to the +/-, advance one char and continue from there.
-                set_current_pos(token_.start + 1);
-                next_token();
-                Node *right = parse_mul_or_div();
-                left = at_end(at(call_node(left, method, {right}), location), right);
-                left->name_location = name_location;
+Node* Parser::parse_binary(CrystalPrecedence precedence, ParseOperand operand) {
+    struct Binary {
+        Parser& parser;
+        ParseOperand operand;
+        Location location;
+        CrystalPrecedence precedence;
+    };
+    Binary context{*this, operand, token_.location(), precedence};
+    static constexpr CrystalParseBinaryOps ops{
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Binary*>(data)->parser.token_.type);
+        },
+        [](void* data) { static_cast<Binary*>(data)->parser.next_token(); },
+        [](void* data) -> void* {
+            auto& state = *static_cast<Binary*>(data);
+            return (state.parser.*state.operand)();
+        },
+        [](const void* data) -> char {
+            const std::string value = static_cast<const Binary*>(data)->parser.token_.value_s();
+            return value.empty() ? '\0' : value.front();
+        },
+        [](void* data, void* lhs, CrystalNodeKind kind, bool right_associative, char signed_prefix) -> void* {
+            auto& state = *static_cast<Binary*>(data);
+            auto& parser = state.parser;
+            auto* left = static_cast<Node*>(lhs);
+            if (!signed_prefix) parser.check_void_value(left, state.location);
+            const std::string method = signed_prefix ? std::string(1, signed_prefix) : TokName(parser.token_.type);
+            const Location name_location = parser.token_.location();
+            if (signed_prefix) {
+                // Resume immediately after the sign so the right operand sees an unsigned token.
+                parser.set_current_pos(parser.token_.start + 1);
+                parser.next_token();
             } else {
-                return left;
+                if (state.precedence != CRYSTAL_PREC_ADD) parser.slash_is_regex_on();
+                parser.next_token_skip_space_or_newline();
             }
-        } else {
-            return left;
-        }
-    }
+            Node* right = right_associative ? parser.parse_pow() : (parser.*state.operand)();
+            Node* n;
+            if (kind == CRYSTAL_NODE_Call) {
+                n = parser.call_node(left, method, {right});
+            } else {
+                n = parser.make(static_cast<NodeKind>(kind));
+                n->left = left;
+                n->right = right;
+            }
+            n = parser.at_end(parser.at(n, state.location), right);
+            if (n->is(NodeKind::Call)) n->name_location = name_location;
+            return n;
+        },
+    };
+    return static_cast<Node*>(crystal_parse_binary(precedence, &ops, &context));
 }
+
+Node* Parser::parse_or() { return parse_binary(CRYSTAL_PREC_OR, &Parser::parse_and); }
+Node* Parser::parse_and() { return parse_binary(CRYSTAL_PREC_AND, &Parser::parse_equality); }
+Node* Parser::parse_equality() { return parse_binary(CRYSTAL_PREC_ORDER, &Parser::parse_cmp); }
+Node* Parser::parse_cmp() { return parse_binary(CRYSTAL_PREC_COMPARE, &Parser::parse_logical_or); }
+Node* Parser::parse_logical_or() { return parse_binary(CRYSTAL_PREC_BIT_OR, &Parser::parse_logical_and); }
+Node* Parser::parse_logical_and() { return parse_binary(CRYSTAL_PREC_BIT_AND, &Parser::parse_shift); }
+Node* Parser::parse_shift() { return parse_binary(CRYSTAL_PREC_SHIFT, &Parser::parse_add_or_sub); }
+Node* Parser::parse_mul_or_div() { return parse_binary(CRYSTAL_PREC_MULTIPLY, &Parser::parse_pow); }
+Node* Parser::parse_pow() { return parse_binary(CRYSTAL_PREC_POWER, &Parser::parse_prefix); }
+
+Node* Parser::parse_add_or_sub() { return parse_binary(CRYSTAL_PREC_ADD, &Parser::parse_mul_or_div); }
 
 Node *Parser::parse_prefix() {
-    const Location name_location = token_.location();
-    const Tok token_type = token_.type;
-    if (IsUnaryOperator(token_type)) {
-        const Location location = token_.location();
-        next_token_skip_space_or_newline();
-        check_void_expression_keyword();
-        Node *arg = parse_prefix();
-        if (token_type == Tok::OP_BANG) return at_end(at(unary(NodeKind::Not, arg), location), arg);
-        Node *call = at_end(at(call_node(arg, TokName(token_type)), location), arg);
-        call->name_location = name_location;
-        return call;
-    }
-    return parse_atomic_with_method();
+    static constexpr CrystalParsePrefixOps ops{
+        [](const void* data) {
+            const auto& token = static_cast<const Parser*>(data)->token_;
+            const Location loc = token.location();
+            return CrystalParseToken{static_cast<CrystalTokenKind>(token.type), {loc.line, loc.column}};
+        },
+        [](void* data) {
+            auto& parser = *static_cast<Parser*>(data);
+            parser.next_token_skip_space_or_newline();
+            parser.check_void_expression_keyword();
+        },
+        [](void* data) -> void* { return static_cast<Parser*>(data)->parse_atomic_with_method(); },
+        [](void* data, CrystalParseToken token, CrystalNodeKind kind, void* operand) -> void* {
+            auto& parser = *static_cast<Parser*>(data);
+            Location location{token.location.line, token.location.column};
+            auto* arg = static_cast<Node*>(operand);
+            if (kind == CRYSTAL_NODE_Not)
+                return parser.at_end(parser.at(parser.unary(NodeKind::Not, arg), location), arg);
+            Node* call = parser.at_end(parser.at(parser.call_node(arg, crystal_token_name(token.kind)), location), arg);
+            call->name_location = location;
+            return call;
+        },
+    };
+    return static_cast<Node*>(crystal_parse_prefix(&ops, this));
 }
 
 namespace {
@@ -798,15 +802,12 @@ Node *Parser::parse_atomic_with_method() {
 
 Node *Parser::parse_atomic_method_suffix(Node *atomic, Location location) {
     while (true) {
-        switch (token_.type) {
-            case Tok::SPACE:
+        switch (crystal_receiver_suffix(static_cast<CrystalTokenKind>(token_.type),
+                                        static_cast<CrystalNodeKind>(atomic->kind), false)) {
+            case CRYSTAL_RECEIVER_SPACE:
                 next_token();
                 break;
-            case Tok::NEWLINE: {
-                if (atomic->is(NodeKind::ClassDef) || atomic->is(NodeKind::ModuleDef) || atomic->is(NodeKind::EnumDef) ||
-                    atomic->is(NodeKind::FunDef) || atomic->is(NodeKind::Def)) {
-                    return atomic;
-                }
+            case CRYSTAL_RECEIVER_NEWLINE: {
                 // Allow '.' after newline for chaining calls.
                 const bool ok = lookahead(
                     [&] {
@@ -817,7 +818,7 @@ Node *Parser::parse_atomic_method_suffix(Node *atomic, Location location) {
                 if (!ok) return atomic;
                 break;
             }
-            case Tok::OP_PERIOD: {
+            case CRYSTAL_RECEIVER_DOT: {
                 check_void_value(atomic, location);
                 wants_regex_ = false;
                 wants_def_or_macro_name_begin();
@@ -836,16 +837,8 @@ Node *Parser::parse_atomic_method_suffix(Node *atomic, Location location) {
 
                 check(kAtomicWithMethodCheck);
 
-                if (value_is(Keyword::IS_A_QUESTION)) {
-                    atomic = at(parse_is_a(atomic), location);
-                } else if (value_is(Keyword::AS)) {
-                    atomic = at(parse_as(atomic), location);
-                } else if (value_is(Keyword::AS_QUESTION)) {
-                    atomic = at(parse_as(atomic, NodeKind::NilableCast), location);
-                } else if (value_is(Keyword::RESPONDS_TO_QUESTION)) {
-                    atomic = at(parse_responds_to(atomic), location);
-                } else if (!in_macro_expression_ && value_is(Keyword::NIL_QUESTION)) {
-                    atomic = at(parse_nil_q(atomic), location);
+                if (Node* special = parse_special_receiver_method(atomic, special_receiver_method())) {
+                    atomic = at(special, location);
                 } else if (token_.type == Tok::OP_BANG) {
                     atomic = at(parse_negation_suffix(atomic), location);
                     atomic = parse_atomic_method_suffix_special(atomic, location);
@@ -867,34 +860,18 @@ Node *Parser::parse_atomic_method_suffix(Node *atomic, Location location) {
                         space_consumed = true;
                     }
 
-                    if (token_.type == Tok::OP_EQ) {
+                    const auto assignment = crystal_method_assignment(static_cast<CrystalTokenKind>(token_.type));
+                    if (assignment == CRYSTAL_METHOD_SETTER) {
                         Node *call = call_node(atomic, name);
                         if (!can_be_assigned(call)) unexpected_token();
-                        next_token();
-                        Node *arg;
-                        if (token_.type == Tok::OP_LPAREN) {
-                            if (current_char() == '*') {
-                                next_token_skip_space();
-                                arg = parse_single_arg();
-                                check(Tok::OP_RPAREN);
-                                end_location = token_end_location();
-                                next_token();
-                            } else {
-                                arg = parse_op_assign_no_control();
-                                end_location = EndLoc(arg);
-                            }
-                        } else {
-                            skip_space_or_newline();
-                            arg = parse_single_arg();
-                            end_location = EndLoc(arg);
-                        }
+                        Node* arg = parse_setter_argument(end_location);
                         at_end(at(call, location), end_location);
                         call->name = name + "=";
                         call->args = {arg};
                         call->name_location = name_location;
                         atomic = call;
                         break;
-                    } else if (IsAssignmentOperator(token_.type)) {
+                    } else if (assignment == CRYSTAL_METHOD_COMPOUND_ASSIGN) {
                         Node *call = call_node(atomic, name);
                         if (!can_be_assigned(call)) unexpected_token();
                         const Location op_name_location = token_.location();
@@ -947,75 +924,112 @@ Node *Parser::parse_atomic_method_suffix(Node *atomic, Location location) {
                 }
                 break;
             }
-            case Tok::OP_LSQUARE_RSQUARE: {
-                check_void_value(atomic, location);
-                const Location name_location = token_.location();
-                const Location end_location = token_end_location();
-                wants_regex_ = false;
-                next_token_skip_space();
-                Node *call = at(call_node(atomic, "[]"), location);
-                call->name_location = name_location;
-                call->end_location = end_location;
-                call->name_size_ = 0;
-                atomic = call;
+            case CRYSTAL_RECEIVER_EMPTY_INDEX:
+                atomic = parse_index_suffix(atomic, location, true);
                 break;
-            }
-            case Tok::OP_LSQUARE: {
-                check_void_value(atomic, location);
-                const Location name_location = token_.location();
-                next_token_skip_space_or_newline();
-                std::optional<CallArgs> call_args = preserve_stop_on_do(false, [&] {
-                    return parse_call_args_space_consumed(false, true, true, Tok::OP_RSQUARE, true);
-                });
-                skip_space_or_newline();
-                check(Tok::OP_RSQUARE);
-                Location end_location = token_end_location();
-                wants_regex_ = false;
-                next_token();
-
-                std::vector<Node *> args;
-                Node *block = nullptr;
-                Node *block_arg = nullptr;
-                std::vector<Node *> named_args;
-                bool has_named = false;
-                if (call_args) {
-                    args = call_args->args;
-                    block = call_args->block;
-                    block_arg = call_args->block_arg;
-                    named_args = call_args->named_args;
-                    has_named = call_args->has_named_args;
-                }
-
-                std::string method_name;
-                if (token_.type == Tok::OP_QUESTION) {
-                    method_name = "[]?";
-                    end_location = token_end_location();
-                    next_token_skip_space();
-                } else {
-                    method_name = "[]";
-                    skip_space();
-                }
-
-                Node *call =
-                    at(call_node(atomic, method_name, args, block, block_arg, has_named ? &named_args : nullptr), location);
-                call->name_location = name_location;
-                call->end_location = end_location;
-                call->name_size_ = 0;
-                call->args_in_brackets = true;
-                atomic = call;
+            case CRYSTAL_RECEIVER_INDEX:
+                atomic = parse_index_suffix(atomic, location, false);
                 break;
-            }
             default:
                 return atomic;
         }
     }
 }
 
+Node *Parser::parse_index_suffix(Node* receiver, Location location, bool empty) {
+    check_void_value(receiver, location);
+    const Location name_location = token_.location();
+    struct Context {
+        Parser* parser;
+        std::optional<CallArgs> args{};
+        Location end{};
+    } context{this};
+    static const CrystalIndexSuffixParseOps ops{
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            c.end = p.token_end_location();
+            p.wants_regex_ = false;
+            p.next_token_skip_space();
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            p.next_token_skip_space_or_newline();
+            c.args = p.preserve_stop_on_do(false, [&] {
+                return p.parse_call_args_space_consumed(false, true, true, Tok::OP_RSQUARE, true);
+            });
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            p.skip_space_or_newline();
+            p.check(Tok::OP_RSQUARE);
+            c.end = p.token_end_location();
+            p.wants_regex_ = false;
+            p.next_token();
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data, bool question) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            if (question) {
+                c.end = p.token_end_location();
+                p.next_token_skip_space();
+            } else {
+                p.skip_space();
+            }
+        },
+    };
+    const bool question = crystal_parse_index_suffix(&ops, &context, empty);
+    const CallArgs args = context.args ? std::move(*context.args) : CallArgs{};
+    Node* call = at(call_node(receiver, question ? "[]?" : "[]", args.args, args.block, args.block_arg,
+                              args.has_named_args ? &args.named_args : nullptr), location);
+    call->name_location = name_location;
+    call->end_location = context.end;
+    call->name_size_ = 0;
+    if (!empty) call->args_in_brackets = true;
+    return call;
+}
+
 Node *Parser::parse_atomic_method_suffix_special(Node *call, Location location) {
-    if (token_.type == Tok::OP_PERIOD || token_.type == Tok::OP_LSQUARE || token_.type == Tok::OP_LSQUARE_RSQUARE) {
+    if (crystal_receiver_suffix(static_cast<CrystalTokenKind>(token_.type),
+                                static_cast<CrystalNodeKind>(call->kind), true) != CRYSTAL_RECEIVER_STOP) {
         return parse_atomic_method_suffix(call, location);
     }
     return call;
+}
+
+Node *Parser::parse_setter_argument(Location& end) {
+    struct Context {
+        Parser* parser;
+        Location& end;
+    } context{this, end};
+    static const CrystalSetterArgParseOps ops{
+        [](void* data, bool skip_space) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            if (skip_space) p.next_token_skip_space();
+            else p.next_token();
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data) -> uint32_t { return static_cast<Context*>(data)->parser->current_char(); },
+        [](void* data) { static_cast<Context*>(data)->parser->skip_space_or_newline(); },
+        [](void* data, bool allow_splat) -> void* {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            Node* argument = allow_splat ? p.parse_single_arg() : p.parse_op_assign_no_control();
+            c.end = EndLoc(argument);
+            return argument;
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            p.check(Tok::OP_RPAREN);
+            c.end = p.token_end_location();
+            p.next_token();
+        },
+    };
+    return static_cast<Node*>(crystal_parse_setter_argument(&ops, &context));
 }
 
 Node *Parser::parse_single_arg() {
@@ -1211,33 +1225,16 @@ Node *Parser::parse_atomic_without_location() {
                 },
                 true);
             if (eq) raise("global match data cannot be assigned to");
-            std::string value = value_s();
-            std::string method;
-            if (!value.empty() && value.back() == '?') {
-                method = "[]?";
-                value.pop_back();
-            } else {
-                method = "[]";
+            const std::string value = value_s();
+            const CrystalMatchIndex index = crystal_parse_match_index(sv_make(value.data(), value.size()));
+            if (!index.valid) {
+                raise("Index $" + std::string(index.digits.ptr, index.digits.len) + " doesn't fit in an Int32");
             }
             const Location location = token_.location();
-            long long index = 0;
-            bool fits = !value.empty();
-            for (char c : value) {
-                if (c < '0' || c > '9') {
-                    fits = false;
-                    break;
-                }
-                index = index * 10 + (c - '0');
-                if (index > 2147483647LL) {
-                    fits = false;
-                    break;
-                }
-            }
-            if (!fits) raise("Index $" + value + " doesn't fit in an Int32");
             Node *g = make(NodeKind::Global);
             g->name = "$~";
             at(g, location);
-            return node_and_next_token(call_node(g, method, {number_literal(index)}));
+            return node_and_next_token(call_node(g, index.question ? "[]?" : "[]", {number_literal(index.value)}));
         }
         case Tok::MAGIC_LINE:
             return node_and_next_token(number_literal(token_.location().line));
@@ -1246,12 +1243,8 @@ Node *Parser::parse_atomic_without_location() {
         case Tok::MAGIC_FILE:
             return node_and_next_token(string_literal(filename.empty() ? "?" : filename));
         case Tok::MAGIC_DIR: {
-            std::string dir = "?";
-            if (!filename.empty()) {
-                const size_t slash = filename.find_last_of('/');
-                dir = slash == std::string::npos ? "." : (slash == 0 ? "/" : filename.substr(0, slash));
-            }
-            return node_and_next_token(string_literal(dir));
+            const StrView dir = crystal_magic_directory(sv_make(filename.data(), filename.size()));
+            return node_and_next_token(string_literal(std::string(dir.ptr, dir.len)));
         }
         case Tok::IDENT:
             if (token_.vkind == TokValue::Keyword) {
@@ -1381,34 +1374,42 @@ Node *Parser::parse_atomic_without_location() {
 }
 
 Node *Parser::parse_type_declaration(Node *var) {
-    next_token_skip_space_or_newline();
-    Node *var_type = parse_bare_proc_type();
-    skip_space();
-    Node *value = nullptr;
-    if (token_.type == Tok::OP_EQ) {
-        next_token_skip_space_or_newline();
-        value = parse_op_assign_no_control();
-    }
-    Node *n = make(NodeKind::TypeDeclaration);
-    n->var = var;
-    n->declared_type = var_type;
-    n->value_node = value;
-    at(n, var);
-    return at_end(n, value ? value : var_type);
+    struct Context {
+        Parser* parser;
+        Node* type = nullptr;
+        Node* value = nullptr;
+    } context{this};
+    static const CrystalVariableDeclarationParseOps ops{
+        [](void* data) { static_cast<Context*>(data)->parser->next_token_skip_space_or_newline(); },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            c.type = p.parse_bare_proc_type();
+            p.skip_space();
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.value = c.parser->parse_op_assign_no_control();
+        },
+    };
+    crystal_parse_variable_declaration(&ops, &context);
+    Node* node = make(NodeKind::TypeDeclaration);
+    node->var = var;
+    node->declared_type = context.type;
+    node->value_node = context.value;
+    at(node, var);
+    return at_end(node, context.value ? context.value : context.type);
 }
 
 bool Parser::next_comes_colon_space() {
     if (no_type_declaration_ != 0) return false;
-    const int pos = current_pos();
-    auto ws = [](char32_t c) { return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'; };
-    while (ws(current_char())) next_char_no_column_increment();
-    bool comes_colon_space = current_char() == ':';
-    if (comes_colon_space) {
-        next_char_no_column_increment();
-        comes_colon_space = ws(current_char());
-    }
-    set_current_pos(pos);
-    return comes_colon_space;
+    const int position = current_pos();
+    const bool matches = crystal_lookahead_colon_space(current_char(), [](void* data) -> uint32_t {
+        return static_cast<Parser*>(data)->next_char_no_column_increment();
+    }, this);
+    set_current_pos(position);
+    return matches;
 }
 
 Node *Parser::new_node_check_type_declaration(NodeKind klass) {
@@ -1438,23 +1439,38 @@ Node *Parser::parse_generic_or_custom_literal() {
 }
 
 Node *Parser::parse_custom_literal(Node *type) {
-    if (token_.type == Tok::OP_LCURLY) {
-        Node *tuple_or_hash = parse_hash_or_tuple_literal(false);
-        skip_space();
-        if (tok_kw(Keyword::OF)) unexpected_token();
-        if (tuple_or_hash->is(NodeKind::TupleLiteral)) {
-            Node *ary = make(NodeKind::ArrayLiteral);
-            ary->exps = tuple_or_hash->exps;
-            ary->name_node = type;
-            return at(ary, tuple_or_hash);
-        }
-        if (tuple_or_hash->is(NodeKind::HashLiteral)) {
-            tuple_or_hash->name_node = type;
-            return tuple_or_hash;
-        }
-        raise("BUG: tuple_or_hash should be tuple or hash");
+    struct Context {
+        Parser* parser;
+        Node* body = nullptr;
+    } context{this};
+    static const CrystalTypedLiteralParseOps ops{
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.body = c.parser->parse_hash_or_tuple_literal(false);
+            return static_cast<CrystalNodeKind>(c.body->kind);
+        },
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            p.skip_space();
+            return p.tok_kw(Keyword::OF);
+        },
+        [](void* data, bool has_of) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            if (has_of) p.unexpected_token();
+            p.raise("BUG: tuple_or_hash should be tuple or hash");
+        },
+    };
+    const auto kind = static_cast<NodeKind>(crystal_typed_literal(&ops, &context,
+                                                                  static_cast<CrystalTokenKind>(token_.type)));
+    if (kind == NodeKind::Nop) return type;
+    Node* literal = context.body;
+    if (kind == NodeKind::ArrayLiteral) {
+        literal = make(kind);
+        literal->exps = context.body->exps;
+        at(literal, context.body);
     }
-    return type;
+    literal->name_node = type;
+    return literal;
 }
 
 Node *Parser::parse_annotation() {
@@ -1521,69 +1537,74 @@ Node *Parser::parse_begin() {
 }
 
 std::pair<Node *, Location> Parser::parse_exception_handler(Node *exp, bool implicit, Location begin_location) {
-    bool has_rescues = false;
-    std::vector<Node *> rescues;
-    Node *a_else = nullptr;
-    Node *a_ensure = nullptr;
-    if (!begin_location.known()) begin_location = Loc(exp);
-    Location else_location, ensure_location;
+    struct Context {
+        Parser* parser;
+        Location begin;
+        Location rescue_location{};
+        Location else_location{};
+        Location ensure_location{};
+        Location end_location{};
+        std::vector<Node*> rescues{};
+        Node* else_body = nullptr;
+        Node* ensure_body = nullptr;
+    } context{this, begin_location.known() ? begin_location : Loc(exp)};
+    static const CrystalExceptionParseOps ops{
+        [](void* data) -> CrystalKeyword {
+            const auto& token = static_cast<Context*>(data)->parser->token_;
+            return token.type == Tok::IDENT && token.vkind == TokValue::Keyword
+                ? static_cast<CrystalKeyword>(token.kw) : CRYSTAL_KW_None;
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            c.rescue_location = p.token_.location();
+            if (!c.begin.known()) c.begin = c.rescue_location;
+            Node* rescue = p.parse_rescue();
+            c.rescues.push_back(rescue);
+            return rescue->has_exps;
+        },
+        [](void* data, CrystalKeyword keyword) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            const bool is_else = keyword == CRYSTAL_KW_ELSE;
+            Location& location = is_else ? c.else_location : c.ensure_location;
+            Node*& body = is_else ? c.else_body : c.ensure_body;
+            location = p.token_.location();
+            if (!c.begin.known()) c.begin = location;
+            p.next_token_skip_statement_end();
+            body = p.parse_expressions();
+            p.skip_statement_end();
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            c.end_location = p.token_end_location();
+            p.check_ident(Keyword::END);
+            p.slash_is_not_regex();
+            p.next_token_skip_space();
+        },
+        [](void* data, const char* message, bool at_else) {
+            auto& c = *static_cast<Context*>(data);
+            if (at_else) c.parser->raise_at_token(message, c.parser->token_, 4);
+            c.parser->raise(message, c.rescue_location);
+        },
+    };
+    const bool has_rescues = crystal_parse_exception_clauses(&ops, &context);
+    if (!has_rescues && !context.ensure_body) return {exp, context.end_location};
 
-    if (tok_kw(Keyword::RESCUE)) {
-        has_rescues = true;
-        bool found_catch_all = false;
-        while (true) {
-            if (!begin_location.known()) begin_location = token_.location();
-            const Location location = token_.location();
-            Node *a_rescue = parse_rescue();
-            if (a_rescue->has_exps) {
-                if (found_catch_all) raise("specific rescue must come before catch-all rescue", location);
-            } else {
-                if (found_catch_all) raise("catch-all rescue can only be specified once", location);
-                found_catch_all = true;
-            }
-            rescues.push_back(a_rescue);
-            if (!tok_kw(Keyword::RESCUE)) break;
-        }
+    Node* handler = make(NodeKind::ExceptionHandler);
+    handler->body = exp;
+    if (has_rescues) {
+        handler->exps = std::move(context.rescues);
+        handler->has_exps = true;
     }
-
-    if (tok_kw(Keyword::ELSE)) {
-        if (!has_rescues) raise_at_token("'else' is useless without 'rescue'", token_, 4);
-        else_location = token_.location();
-        if (!begin_location.known()) begin_location = token_.location();
-        next_token_skip_statement_end();
-        a_else = parse_expressions();
-        skip_statement_end();
-    }
-
-    if (tok_kw(Keyword::ENSURE)) {
-        ensure_location = token_.location();
-        if (!begin_location.known()) begin_location = token_.location();
-        next_token_skip_statement_end();
-        a_ensure = parse_expressions();
-        skip_statement_end();
-    }
-
-    const Location end_location = token_end_location();
-    check_ident(Keyword::END);
-    slash_is_not_regex();
-    next_token_skip_space();
-
-    if (has_rescues || a_ensure) {
-        Node *ex = make(NodeKind::ExceptionHandler);
-        ex->body = exp;
-        if (has_rescues) {
-            ex->exps = std::move(rescues);
-            ex->has_exps = true;
-        }
-        ex->else_ = a_else;
-        ex->ensure_ = a_ensure;
-        at_end(at(ex, begin_location), end_location);
-        if (implicit) ex->implicit = true;
-        ex->else_location = else_location;
-        ex->ensure_location = ensure_location;
-        return {ex, end_location};
-    }
-    return {exp, end_location};
+    handler->else_ = context.else_body;
+    handler->ensure_ = context.ensure_body;
+    at_end(at(handler, context.begin), context.end_location);
+    if (implicit) handler->implicit = true;
+    handler->else_location = context.else_location;
+    handler->ensure_location = context.ensure_location;
+    return {handler, context.end_location};
 }
 
 Node *Parser::parse_rescue() {
@@ -1591,29 +1612,42 @@ Node *Parser::parse_rescue() {
     Location end_location = token_end_location();
     next_token_skip_space();
 
-    bool has_name = false;
-    std::string name;
-    bool has_types = false;
-    std::vector<Node *> types;
-
-    if (token_.type == Tok::IDENT) {
-        name = value_s();
-        has_name = true;
-        push_var_name(name);
-        end_location = token_end_location();
-        next_token_skip_space();
-        if (token_.type == Tok::OP_COLON) {
-            next_token_skip_space_or_newline();
-            check({Tok::CONST, Tok::OP_COLON_COLON});
-            types = parse_rescue_types();
-            has_types = true;
-            end_location = EndLoc(types.back());
-        }
-    } else if (token_.type == Tok::CONST || token_.type == Tok::OP_COLON_COLON) {
-        types = parse_rescue_types();
-        has_types = true;
-        end_location = EndLoc(types.back());
-    }
+    struct Context {
+        Parser* parser;
+        Location& end;
+        bool has_name = false;
+        std::string name{};
+        std::vector<Node*> types{};
+    } context{this, end_location};
+    static const CrystalRescueHeaderOps ops{
+        [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Context*>(data)->parser->token_.type); },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            c.name = p.value_s();
+            c.has_name = true;
+            p.push_var_name(c.name);
+            c.end = p.token_end_location();
+            p.next_token_skip_space();
+        },
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            p.next_token_skip_space_or_newline();
+            p.check({Tok::CONST, Tok::OP_COLON_COLON});
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.types.push_back(c.parser->parse_generic());
+            c.parser->skip_space();
+        },
+        [](void* data) { static_cast<Context*>(data)->parser->next_token_skip_space(); },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.parser->skip_space();
+            c.end = EndLoc(c.types.back());
+        },
+    };
+    crystal_parse_rescue_header(&ops, &context);
 
     check({Tok::OP_SEMICOLON, Tok::NEWLINE});
     next_token_skip_space_or_newline();
@@ -1627,108 +1661,112 @@ Node *Parser::parse_rescue() {
 
     Node *r = make(NodeKind::Rescue);
     r->body = body ? body : nop();
-    if (has_types) {
-        r->exps = std::move(types);
+    if (!context.types.empty()) {
+        r->exps = std::move(context.types);
         r->has_exps = true;
     }
-    if (has_name) {
-        r->name = name;
+    if (context.has_name) {
+        r->name = context.name;
         r->has_name = true;
     }
     return at_end(at(r, location), end_location);
 }
 
-std::vector<Node *> Parser::parse_rescue_types() {
-    std::vector<Node *> types;
-    while (true) {
-        types.push_back(parse_generic());
-        skip_space();
-        if (token_.type == Tok::OP_BAR) {
-            next_token_skip_space();
-        } else {
-            skip_space();
-            break;
-        }
-    }
-    return types;
-}
-
 Node *Parser::parse_while_or_until(NodeKind klass) {
-    slash_is_regex_on();
-    next_token_skip_space_or_newline();
-    Node *cond = parse_op_assign_no_control(true, false);
-    slash_is_regex_on();
-    skip_statement_end();
-    Node *body = parse_expressions();
-    skip_statement_end();
-    const Location end_location = token_end_location();
-    check_ident(Keyword::END);
-    next_token_skip_space();
-    Node *n = make(klass);
-    n->cond = cond;
-    n->body = body;
-    return at_end(n, end_location);
+    Node* cond = parse_control_condition();
+    return parse_conditional_body(klass, cond, Location(), true);
 }
 
 bool Parser::call_block_arg_follows() {
-    const char32_t c = current_char();
-    const bool ws = c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';
-    return token_.type == Tok::OP_AMP && !ws;
+    return crystal_call_block_arg_follows(static_cast<CrystalTokenKind>(token_.type), current_char());
 }
 
 Parser::CallArgs Parser::parse_call_block_arg(std::vector<Node *> args, bool check_paren,
                                               const std::vector<Node *> *named_args) {
-    const Location location = token_.location();
-    next_token_skip_space();
-
-    Node *block = nullptr;
-    Node *block_arg = nullptr;
-    Location end_location;
-
-    if (token_.type == Tok::OP_PERIOD) {
-        const std::string block_arg_name = temp_arg_name();
-        Node *obj = var_node(block_arg_name);
-        wants_regex_ = false;
-        if (current_char() == '%') {
-            next_char();
-            token_.type = Tok::OP_PERCENT;
-            token_.column_number += 1;
-            skip_space();
-        } else {
-            next_token_skip_space();
-        }
-        Node *call = parse_call_block_arg_after_dot(obj);
-        block = make(NodeKind::Block);
-        block->exps = {var_node(block_arg_name)};
-        block->body = call;
-        at(block, location);
-        end_location = EndLoc(call);
-    } else {
-        block_arg = parse_op_assign();
-        end_location = EndLoc(block_arg);
-    }
-
-    if (check_paren) {
-        skip_space_or_newline();
-        check(Tok::OP_RPAREN);
-        end_location = token_end_location();
-        next_token_skip_space();
-    } else {
-        skip_space();
-    }
+    struct Context {
+        Parser* parser;
+        Location location;
+        Location end{};
+        Node* block = nullptr;
+        Node* block_arg = nullptr;
+    } context{this, token_.location()};
+    static const CrystalBlockArgParseOps ops{
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            p.next_token_skip_space();
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data) -> uint32_t { return static_cast<Context*>(data)->parser->current_char(); },
+        [](void* data, bool percent) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            const std::string name = p.temp_arg_name();
+            Node* obj = p.var_node(name);
+            p.wants_regex_ = false;
+            if (percent) {
+                p.next_char();
+                p.token_.type = Tok::OP_PERCENT;
+                p.token_.column_number += 1;
+                p.skip_space();
+            } else {
+                p.next_token_skip_space();
+            }
+            Node* call = p.parse_call_block_arg_after_dot(obj);
+            c.block = p.make(NodeKind::Block);
+            c.block->exps = {p.var_node(name)};
+            c.block->body = call;
+            p.at(c.block, c.location);
+            c.end = EndLoc(call);
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.block_arg = c.parser->parse_op_assign();
+            c.end = EndLoc(c.block_arg);
+        },
+        [](void* data, bool parenthesized) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            if (parenthesized) {
+                p.skip_space_or_newline();
+                p.check(Tok::OP_RPAREN);
+                c.end = p.token_end_location();
+                p.next_token_skip_space();
+            } else {
+                p.skip_space();
+            }
+        },
+    };
+    crystal_parse_block_arg(&ops, &context, check_paren);
 
     CallArgs ca;
     ca.args = std::move(args);
     ca.has_args = true;
-    ca.block = block;
-    ca.block_arg = block_arg;
+    ca.block = context.block;
+    ca.block_arg = context.block_arg;
     if (named_args) {
         ca.named_args = *named_args;
         ca.has_named_args = true;
     }
-    ca.end_location = end_location;
+    ca.end_location = context.end;
     ca.has_parentheses = check_paren;
     return ca;
+}
+
+CrystalSpecialMethod Parser::special_receiver_method(bool honor_macro_context) const {
+    const auto keyword = token_.vkind == TokValue::Keyword ? static_cast<CrystalKeyword>(token_.kw)
+                                                            : static_cast<CrystalKeyword>(CRYSTAL_KW_None);
+    return crystal_special_method(keyword, honor_macro_context && in_macro_expression_);
+}
+
+Node *Parser::parse_special_receiver_method(Node* obj, CrystalSpecialMethod method) {
+    switch (method) {
+        case CRYSTAL_SPECIAL_METHOD_IS_A: return parse_is_a(obj);
+        case CRYSTAL_SPECIAL_METHOD_AS: return parse_as(obj);
+        case CRYSTAL_SPECIAL_METHOD_NILABLE_AS: return parse_as(obj, NodeKind::NilableCast);
+        case CRYSTAL_SPECIAL_METHOD_RESPONDS_TO: return parse_responds_to(obj);
+        case CRYSTAL_SPECIAL_METHOD_NIL: return parse_nil_q(obj);
+        default: return nullptr;
+    }
 }
 
 Node *Parser::parse_call_block_arg_after_dot(Node *obj) {
@@ -1741,20 +1779,14 @@ Node *Parser::parse_call_block_arg_after_dot(Node *obj) {
 
     check(kAtomicWithMethodCheck);
 
-    Node *call;
-    if (value_is(Keyword::IS_A_QUESTION)) {
-        call = parse_atomic_method_suffix_special(at(parse_is_a(obj), location), location);
-    } else if (value_is(Keyword::AS)) {
-        call = parse_atomic_method_suffix_special(at(parse_as(obj), location), location);
-    } else if (value_is(Keyword::AS_QUESTION)) {
-        call = parse_atomic_method_suffix_special(at(parse_as(obj, NodeKind::NilableCast), location), location);
-    } else if (value_is(Keyword::RESPONDS_TO_QUESTION)) {
-        call = parse_atomic_method_suffix_special(at(parse_responds_to(obj), location), location);
-    } else if (!in_macro_expression_ && value_is(Keyword::NIL_QUESTION)) {
-        call = parse_atomic_method_suffix_special(at(parse_nil_q(obj), location), location);
-    } else if (token_.type == Tok::OP_BANG) {
-        call = parse_atomic_method_suffix_special(at(parse_negation_suffix(obj), location), location);
-    } else if (token_.type == Tok::OP_LSQUARE) {
+    if (Node* special = parse_special_receiver_method(obj, special_receiver_method())) {
+        return parse_atomic_method_suffix_special(at(special, location), location);
+    }
+    if (token_.type == Tok::OP_BANG) {
+        return parse_atomic_method_suffix_special(at(parse_negation_suffix(obj), location), location);
+    }
+    Node* call;
+    if (token_.type == Tok::OP_LSQUARE) {
         call = parse_atomic_method_suffix(obj, location);
         if (token_.type == Tok::OP_EQ && call->is(NodeKind::Call) && can_be_assigned(call)) {
             next_token_skip_space();
@@ -1817,98 +1849,57 @@ const std::initializer_list<Tok> kStatementEnd = {Tok::OP_SEMICOLON, Tok::NEWLIN
 Node *Parser::parse_class_def(bool is_abstract, bool is_struct, const Token *doc_token) {
     type_nest_++;
     bool has_doc = doc_token ? doc_token->has_doc : false;
-    std::string doc = doc_token ? doc_token->doc : std::string();
+    std::string doc = doc_token ? doc_token->doc_string() : std::string();
     if (!has_doc) {
         has_doc = token_.has_doc;
-        doc = token_.doc;
+        doc = token_.doc_string();
     }
 
-    next_token_skip_space_or_newline();
-    const Location name_location = token_.location();
-
-    Node *name = parse_path();
-    bool found_space = token_.type == Tok::SPACE;
-    skip_space();
-
-    bool has_type_vars = false;
-    std::vector<std::string> type_vars;
-    int splat_index = -1;
-    parse_type_vars(&has_type_vars, &type_vars, &splat_index);
-
-    if (has_type_vars) {
-        found_space = token_.type == Tok::SPACE;
-        skip_space();
-    }
-
-    Node *superclass = nullptr;
-    if (token_.type == Tok::OP_LT) {
-        next_token_skip_space_or_newline();
-        if (tok_kw(Keyword::SELF)) {
-            superclass = at(make(NodeKind::Self), token_.location());
-            next_token();
-        } else {
-            superclass = parse_generic();
-        }
-    }
-
-    if (superclass || !found_space) check(kStatementEnd);
-    skip_statement_end();
-
-    Node *body = push_visibility([&] { return parse_expressions(); });
-
-    const Location end_location = token_end_location();
-    check_ident(Keyword::END);
-    next_token_skip_space();
-
-    type_nest_--;
-
-    Node *class_def = make(NodeKind::ClassDef);
-    class_def->name_node = name;
-    class_def->body = body ? body : nop();
-    class_def->superclass = superclass;
-    if (has_type_vars) {
-        class_def->names = std::move(type_vars);
-        class_def->has_names = true;
-    }
-    class_def->is_abstract = is_abstract;
-    class_def->is_struct = is_struct;
-    class_def->splat_index = splat_index;
-    class_def->assign_doc(has_doc, doc);
-    class_def->name_location = name_location;
-    class_def->end_location = end_location;
-    set_visibility(class_def);
-    return class_def;
+    Node* node = parse_type_declaration(NodeKind::ClassDef, has_doc, doc);
+    node->is_abstract = is_abstract;
+    node->is_struct = is_struct;
+    return node;
 }
 
 void Parser::parse_type_vars(bool *has, std::vector<std::string> *type_vars, int *splat_index) {
-    *has = false;
-    *splat_index = -1;
-    if (token_.type == Tok::OP_LPAREN) {
-        *has = true;
-        next_token_skip_space_or_newline();
-        int index = 0;
-        while (token_.type != Tok::OP_RPAREN) {
-            if (token_.type == Tok::OP_STAR) {
-                if (*splat_index >= 0) raise_at_token("splat type parameter already specified", token_);
-                *splat_index = index;
-                next_token();
-            }
-            const std::string type_var_name = check_const();
-            if (std::find(type_vars->begin(), type_vars->end(), type_var_name) != type_vars->end()) {
-                raise_at_token("duplicated type parameter name: " + type_var_name, token_);
-            }
-            type_vars->push_back(type_var_name);
-            next_token_skip_space();
-            if (token_.type == Tok::OP_COMMA) {
-                next_token_skip_space_or_newline();
-            } else {
-                skip_space_or_newline();
-                check(Tok::OP_RPAREN);
-            }
-            index++;
-        }
-        if (type_vars->empty()) raise("must specify at least one type var");
-        next_token();
+    struct Context {
+        Parser* parser;
+        std::string name{};
+        StrList names = STRLIST_INIT;
+        ~Context() { strlist_free(&names); }
+    } context{this};
+    static const CrystalTypeVarsParseOps ops{
+        [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Context*>(data)->parser->token_.type); },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.name = c.parser->check_const();
+            return sv_make(c.name.data(), c.name.size());
+        },
+        [](void* data) { static_cast<Context*>(data)->parser->next_token(); },
+        [](void* data, bool newline) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            if (newline) p.next_token_skip_space_or_newline();
+            else p.next_token_skip_space();
+        },
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            p.skip_space_or_newline();
+            p.check(Tok::OP_RPAREN);
+        },
+    };
+    const auto result = crystal_parse_type_vars(&ops, &context, &context.names, splat_index);
+    switch (result) {
+        case CRYSTAL_TYPE_VARS_DUPLICATE_SPLAT: raise_at_token("splat type parameter already specified", token_);
+        case CRYSTAL_TYPE_VARS_DUPLICATE_NAME: raise_at_token("duplicated type parameter name: " + context.name, token_);
+        case CRYSTAL_TYPE_VARS_EMPTY: raise("must specify at least one type var");
+        case CRYSTAL_TYPE_VARS_ABSENT:
+        case CRYSTAL_TYPE_VARS_PRESENT:
+            break;
+    }
+    *has = result == CRYSTAL_TYPE_VARS_PRESENT;
+    for (size_t i = 0; i < context.names.len; ++i) {
+        const Str& name = context.names.items[i];
+        type_vars->emplace_back(str_cstr(&name), name.len);
     }
 }
 
@@ -1916,103 +1907,147 @@ Node *Parser::parse_module_def() {
     type_nest_++;
     bool has_doc;
     const std::string doc = doc_or_empty(has_doc);
-    next_token_skip_space_or_newline();
-    const Location name_location = token_.location();
-    Node *name = parse_path();
-    const bool found_space = token_.type == Tok::SPACE;
-    skip_space();
-
-    bool has_type_vars = false;
-    std::vector<std::string> type_vars;
-    int splat_index = -1;
-    parse_type_vars(&has_type_vars, &type_vars, &splat_index);
-
-    if (has_type_vars || !found_space) check(kStatementEnd);
-    skip_statement_end();
-
-    Node *body = push_visibility([&] { return parse_expressions(); });
-
-    const Location end_location = token_end_location();
-    check_ident(Keyword::END);
-    next_token_skip_space();
-
-    type_nest_--;
-
-    Node *m = make(NodeKind::ModuleDef);
-    m->name_node = name;
-    m->body = body ? body : nop();
-    if (has_type_vars) {
-        m->names = std::move(type_vars);
-        m->has_names = true;
-    }
-    m->splat_index = splat_index;
-    m->assign_doc(has_doc, doc);
-    m->name_location = name_location;
-    m->end_location = end_location;
-    set_visibility(m);
-    return m;
+    return parse_type_declaration(NodeKind::ModuleDef, has_doc, doc);
 }
 
 Node *Parser::parse_annotation_def() {
     bool has_doc;
     const std::string doc = doc_or_empty(has_doc);
-    next_token_skip_space_or_newline();
-    const Location name_location = token_.location();
-    Node *name = parse_path();
-    check(kStatementEnd);
-    skip_statement_end();
-    const Location end_location = token_end_location();
-    check_ident(Keyword::END);
-    next_token_skip_space();
-    Node *a = make(NodeKind::AnnotationDef);
-    a->name_node = name;
-    a->assign_doc(has_doc, doc);
-    a->name_location = name_location;
-    a->end_location = end_location;
-    return a;
+    return parse_type_declaration(NodeKind::AnnotationDef, has_doc, doc);
+}
+
+Node *Parser::parse_type_declaration(NodeKind kind, bool has_doc, const std::string& doc) {
+    struct Context {
+        Parser* parser;
+        Node* name = nullptr;
+        Node* superclass = nullptr;
+        Node* body = nullptr;
+        Location name_location{};
+        Location end_location{};
+        bool has_type_vars = false;
+        int splat_index = -1;
+        std::vector<std::string> type_vars{};
+    } context{this};
+    static const CrystalTypeDeclarationParseOps ops{
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            p.next_token_skip_space_or_newline();
+            c.name_location = p.token_.location();
+            c.name = p.parse_path();
+        },
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            const bool found_space = p.token_.type == Tok::SPACE;
+            p.skip_space();
+            return found_space;
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.parser->parse_type_vars(&c.has_type_vars, &c.type_vars, &c.splat_index);
+            return c.has_type_vars;
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            if (p.token_.type != Tok::OP_LT) return false;
+            p.next_token_skip_space_or_newline();
+            if (p.tok_kw(Keyword::SELF)) {
+                c.superclass = p.at(p.make(NodeKind::Self), p.token_.location());
+                p.next_token();
+            } else {
+                c.superclass = p.parse_generic();
+            }
+            return c.superclass != nullptr;
+        },
+        [](void* data, bool required) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            if (required) p.check(kStatementEnd);
+            p.skip_statement_end();
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            c.body = p.push_visibility([&] { return p.parse_expressions(); });
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            c.end_location = p.token_end_location();
+            p.check_ident(Keyword::END);
+            p.next_token_skip_space();
+        },
+    };
+    crystal_parse_type_declaration(&ops, &context, static_cast<CrystalNodeKind>(kind));
+    if (kind != NodeKind::AnnotationDef) type_nest_--;
+
+    Node* node = make(kind);
+    node->name_node = context.name;
+    node->assign_doc(has_doc, doc);
+    node->name_location = context.name_location;
+    node->end_location = context.end_location;
+    if (kind != NodeKind::AnnotationDef) {
+        node->body = context.body ? context.body : nop();
+        if (kind == NodeKind::ClassDef) node->superclass = context.superclass;
+        if (context.has_type_vars) {
+            node->names = std::move(context.type_vars);
+            node->has_names = true;
+        }
+        node->splat_index = context.splat_index;
+        set_visibility(node);
+    }
+    return node;
 }
 
 Node *Parser::parse_parenthesized_expression() {
-    const Location location = token_.location();
-    slash_is_regex_on();
-    next_token_skip_space_or_newline();
-
-    if (token_.type == Tok::OP_RPAREN) {
-        const Location end_location = token_end_location();
-        Node *node = at_end(at(new_expressions({nop()}), location), end_location);
-        node->keyword = ExpressionsKeyword::Paren;
-        return node_and_next_token(node);
-    }
-
-    std::vector<Node *> exps;
-    stop_on_do_ = false;
-    Location end_location;
-
-    while (true) {
-        exps.push_back(parse_expression());
-        if (token_.type == Tok::OP_RPAREN) {
-            wants_regex_ = false;
-            end_location = token_end_location();
-            next_token_skip_space();
-            break;
-        } else if (token_.type == Tok::NEWLINE || token_.type == Tok::OP_SEMICOLON) {
-            next_token_skip_statement_end();
-            if (token_.type == Tok::OP_RPAREN) {
-                wants_regex_ = false;
-                end_location = token_end_location();
-                next_token_skip_space();
-                break;
+    struct Context {
+        Parser* parser;
+        Location start;
+        std::vector<Node*> expressions{};
+        Node* result = nullptr;
+    } context{this, token_.location()};
+    static const CrystalParenExpressionParseOps ops{
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            p.slash_is_regex_on();
+            p.next_token_skip_space_or_newline();
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data) { static_cast<Context*>(data)->parser->stop_on_do_ = false; },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.expressions.push_back(c.parser->parse_expression());
+            return static_cast<CrystalTokenKind>(c.parser->token_.type);
+        },
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            p.next_token_skip_statement_end();
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data, bool empty) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            if (empty) {
+                const Location end = p.token_end_location();
+                Node* node = p.at_end(p.at(p.new_expressions({p.nop()}), c.start), end);
+                node->keyword = ExpressionsKeyword::Paren;
+                c.result = p.node_and_next_token(node);
+                return;
             }
-        } else {
-            raise("unterminated parenthesized expression", location);
-        }
-    }
-
-    if (token_.type == Tok::OP_LPAREN) unexpected_token();
-
-    Node *node = at_end(at(new_expressions(std::move(exps)), location), end_location);
-    node->keyword = ExpressionsKeyword::Paren;
-    return node;
+            p.wants_regex_ = false;
+            const Location end = p.token_end_location();
+            p.next_token_skip_space();
+            if (p.token_.type == Tok::OP_LPAREN) p.unexpected_token();
+            c.result = p.at_end(p.at(p.new_expressions(std::move(c.expressions)), c.start), end);
+            c.result->keyword = ExpressionsKeyword::Paren;
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.parser->raise("unterminated parenthesized expression", c.start);
+        },
+    };
+    crystal_parse_paren_expression(&ops, &context);
+    return context.result;
 }
 
 Node *Parser::parse_fun_literal() {
@@ -2234,7 +2269,7 @@ Node *Parser::parse_delimiter(bool want_skip_space) {
     if (delimiter_state.is_heredoc()) {
         if (inside_interpolation_) raise("heredoc cannot be used inside interpolation", location);
         Node *node = at(make(NodeKind::StringInterpolation), location);
-        heredocs.push_back(HeredocEntry{delimiter_state, node});
+        heredocs.push(delimiter_state, node);
         next_token();
         return node;
     }
@@ -2249,12 +2284,12 @@ Node *Parser::parse_delimiter(bool want_skip_space) {
 
     consume_delimiter(pieces, delimiter_state, has_interpolation, options, end_location);
 
-    if (want_skip_space && delimiter_state.kind == DelimiterKind::STRING) {
+    if (want_skip_space && delimiter_state.kind() == DelimiterKind::STRING) {
         while (true) {
             const bool passed_backslash_newline = token_.passed_backslash_newline;
             skip_space();
             if (passed_backslash_newline && token_.type == Tok::DELIMITER_START &&
-                token_.delimiter_state.kind == DelimiterKind::STRING) {
+                token_.delimiter_state.kind() == DelimiterKind::STRING) {
                 next_string_token(delimiter_state);
                 delimiter_state = token_.delimiter_state;
                 consume_delimiter(pieces, delimiter_state, has_interpolation, options, end_location);
@@ -2273,9 +2308,9 @@ Node *Parser::parse_delimiter(bool want_skip_space) {
         result = string_literal(combine_pieces(pieces, delimiter_state));
     }
 
-    if (delimiter_state.kind == DelimiterKind::COMMAND) {
+    if (delimiter_state.kind() == DelimiterKind::COMMAND) {
         result = at(call_node(nullptr, "`", {result}), location);
-    } else if (delimiter_state.kind == DelimiterKind::REGEX) {
+    } else if (delimiter_state.kind() == DelimiterKind::REGEX) {
         // The compiler compiles the regex here to report "invalid regex";
         // mep does not check regex syntax.
         Node *r = make(NodeKind::RegexLiteral);
@@ -2288,100 +2323,133 @@ Node *Parser::parse_delimiter(bool want_skip_space) {
     return result;
 }
 
+namespace {
+
+struct AssembledHeredoc {
+    CrystalHeredocPieces pieces{};
+    ~AssembledHeredoc() { crystal_free_heredoc_pieces(&pieces); }
+};
+
+}  // namespace
+
+CrystalHeredocInput Parser::read_literal_piece(void* data, size_t index) {
+    const auto& piece = (*static_cast<const std::vector<Piece>*>(data))[index];
+    return {sv_make(piece.str.data(), piece.str.size()), piece.node, piece.line_number, piece.is_string};
+}
+
+void Parser::assemble_heredoc(std::vector<Piece>& pieces, int indent, CrystalHeredocPieces& out) {
+    int error_line;
+    if (!crystal_assemble_heredoc(pieces.size(), static_cast<size_t>(indent), read_literal_piece, &pieces,
+                                  &out, &error_line)) {
+        raise("heredoc line must have an indent greater than or equal to " + std::to_string(indent), error_line, 1);
+    }
+}
+
 std::vector<Node *> Parser::combine_interpolation_pieces(std::vector<Piece> &pieces, const DelimiterState &ds) {
-    if (needs_heredoc_indent_removed(ds)) return remove_heredoc_indent(pieces, ds.heredoc_indent);
-    std::vector<Node *> out;
-    for (Piece &p : pieces) out.push_back(p.is_string ? string_literal(p.str) : p.node);
+    std::vector<Node*> out;
+    if (needs_heredoc_indent_removed(ds)) {
+        AssembledHeredoc assembled;
+        assemble_heredoc(pieces, ds.heredoc_indent, assembled.pieces);
+        out.reserve(assembled.pieces.len);
+        for (size_t i = 0; i < assembled.pieces.len; ++i) {
+            const auto& piece = assembled.pieces.items[i];
+            if (piece.is_string) out.push_back(string_literal(std::string(str_cstr(&piece.text), piece.text.len)));
+            else out.push_back(static_cast<Node*>(piece.node));
+        }
+    } else {
+        out.reserve(pieces.size());
+        for (const Piece& piece : pieces) out.push_back(piece.is_string ? string_literal(piece.str) : piece.node);
+    }
     return out;
 }
 
 std::string Parser::combine_pieces(std::vector<Piece> &pieces, const DelimiterState &ds) {
-    std::string out;
+    struct Text {
+        Str value = STR_INIT;
+        ~Text() { str_free(&value); }
+    } text;
     if (needs_heredoc_indent_removed(ds)) {
-        for (Node *n : remove_heredoc_indent(pieces, ds.heredoc_indent)) out += n->value;
-        return out;
+        AssembledHeredoc assembled;
+        assemble_heredoc(pieces, ds.heredoc_indent, assembled.pieces);
+        crystal_collect_heredoc_text(&text.value, &assembled.pieces);
+    } else {
+        crystal_collect_literal_text(&text.value, pieces.size(), read_literal_piece, &pieces);
     }
-    for (Piece &p : pieces) out += p.str;
-    return out;
+    return std::string(str_cstr(&text.value), text.value.len);
 }
 
 void Parser::consume_delimiter(std::vector<Piece> &pieces, DelimiterState &delimiter_state, bool &has_interpolation,
                                unsigned &options, Location &end_location) {
     options = 0;
     end_location = Location();
-    while (true) {
-        if (token_.type == Tok::STRING) {
-            pieces.push_back(Piece{true, value_s(), nullptr, token_.line_number});
-            next_string_token(delimiter_state);
-            delimiter_state = token_.delimiter_state;
-        } else if (token_.type == Tok::DELIMITER_END) {
-            if (delimiter_state.kind == DelimiterKind::REGEX) options = consume_regex_options();
-            end_location = token_end_location();
-            next_token();
-            break;
-        } else if (token_.type == Tok::EOF_) {
-            switch (delimiter_state.kind) {
-                case DelimiterKind::COMMAND: raise("Unterminated command");
-                case DelimiterKind::REGEX: raise("Unterminated regular expression");
-                case DelimiterKind::HEREDOC: raise("Unterminated heredoc");
-                default: raise("Unterminated string literal");
-            }
-        } else {
-            const int line_number = token_.line_number;
-            delimiter_state = token_.delimiter_state;
-            next_token_skip_space_or_newline();
-            const bool old_inside_interpolation = inside_interpolation_;
-            inside_interpolation_ = true;
-            Node *exp = preserve_stop_on_do(false, [&] { return parse_expression(); });
+    struct Context {
+        Parser* parser;
+        std::vector<Piece>& pieces;
+        DelimiterState& delimiter;
+        bool& has_interpolation;
+        unsigned& options;
+        Location& end;
+    } context{this, pieces, delimiter_state, has_interpolation, options, end_location};
+    static const CrystalDelimiterParseOps ops{
+        [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Context*>(data)->parser->token_.type); },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            c.pieces.push_back(Piece{true, p.value_s(), nullptr, p.token_.line_number});
+            p.next_string_token(c.delimiter);
+            c.delimiter = p.token_.delimiter_state;
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            const int line_number = p.token_.line_number;
+            c.delimiter = p.token_.delimiter_state;
+            p.next_token_skip_space_or_newline();
+            const bool old_inside_interpolation = p.inside_interpolation_;
+            p.inside_interpolation_ = true;
+            Node* exp = p.preserve_stop_on_do(false, [&] { return p.parse_expression(); });
 
-            if (exp->is(NodeKind::StringLiteral) && !delimiter_state.is_heredoc()) {
-                pieces.push_back(Piece{true, exp->value, nullptr, line_number});
+            if (exp->is(NodeKind::StringLiteral) && !c.delimiter.is_heredoc()) {
+                c.pieces.push_back(Piece{true, exp->value, nullptr, line_number});
             } else {
-                pieces.push_back(Piece{false, std::string(), exp, line_number});
-                has_interpolation = true;
+                c.pieces.push_back(Piece{false, std::string(), exp, line_number});
+                c.has_interpolation = true;
             }
 
-            skip_space_or_newline();
-            if (token_.type != Tok::OP_RCURLY) raise("Unterminated string interpolation");
+            p.skip_space_or_newline();
+            if (p.token_.type != Tok::OP_RCURLY) p.raise("Unterminated string interpolation");
 
-            token_.delimiter_state = delimiter_state;
-            next_string_token(delimiter_state);
-            inside_interpolation_ = old_inside_interpolation;
-            delimiter_state = token_.delimiter_state;
-        }
-    }
+            p.token_.delimiter_state = c.delimiter;
+            p.next_string_token(c.delimiter);
+            p.inside_interpolation_ = old_inside_interpolation;
+            c.delimiter = p.token_.delimiter_state;
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            if (c.delimiter.kind() == DelimiterKind::REGEX) c.options = p.consume_regex_options();
+            c.end = p.token_end_location();
+            p.next_token();
+        },
+    };
+    if (!crystal_parse_delimiter_parts(&ops, &context))
+        raise(crystal_unterminated_delimiter(delimiter_state.delimiter_kind));
 }
 
 unsigned Parser::consume_regex_options() {
-    unsigned options = 0;
-    while (true) {
-        const char32_t c = current_char();
-        if (c == 'i') {
-            options |= kRegexIgnoreCase;
-            next_char();
-        } else if (c == 'm') {
-            options |= kRegexMultiline;
-            next_char();
-        } else if (c == 'x') {
-            options |= kRegexExtended;
-            next_char();
-        } else {
-            const char32_t lower = (c >= 'A' && c <= 'Z') ? c + 32 : c;
-            if (lower >= 'a' && lower <= 'z') raise("unknown regex option: " + Utf8Encode(c));
-            break;
-        }
-    }
+    uint32_t bad_option = 0;
+    unsigned options = crystal_regex_options(current_char(),
+        [](void* context) -> uint32_t { return static_cast<Parser*>(context)->next_char(); }, this, &bad_option);
+    if (bad_option) raise("unknown regex option: " + Utf8Encode(bad_option));
     return options;
 }
 
 void Parser::consume_heredocs() {
     consuming_heredocs_ = true;
-    std::reverse(heredocs.begin(), heredocs.end());
-    while (!heredocs.empty()) {
-        HeredocEntry h = heredocs.back();
-        heredocs.pop_back();
-        consume_heredoc(h.state, static_cast<Node *>(h.item));
-    }
+    heredocs.reverse();
+    DelimiterState delimiter;
+    void* item;
+    while (heredocs.take(delimiter, item)) consume_heredoc(delimiter, static_cast<Node*>(item));
     consuming_heredocs_ = false;
 }
 
@@ -2407,129 +2475,6 @@ void Parser::consume_heredoc(const DelimiterState &ds_in, Node *node) {
     node->end_location = end_location;
 }
 
-namespace {
-
-bool AsciiWhitespace(char32_t c) { return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'; }
-
-// Decodes the characters of a UTF-8 string (for heredoc indentation, which
-// counts characters).
-std::vector<std::pair<char32_t, size_t>> Chars(const std::string &s) {
-    std::vector<std::pair<char32_t, size_t>> out;  // (char, byte offset)
-    size_t i = 0;
-    while (i < s.size()) {
-        const auto b = static_cast<unsigned char>(s[i]);
-        size_t w = b < 0x80 ? 1 : (b & 0xE0) == 0xC0 ? 2 : (b & 0xF0) == 0xE0 ? 3 : (b & 0xF8) == 0xF0 ? 4 : 1;
-        if (i + w > s.size()) w = 1;
-        char32_t c = b < 0x80 ? b : 0xFFFD;
-        out.push_back({c, i});
-        i += w;
-    }
-    return out;
-}
-
-// line[indent..-1] in characters.
-std::string FromChar(const std::string &s, size_t indent) {
-    std::vector<std::pair<char32_t, size_t>> cs = Chars(s);
-    if (indent >= cs.size()) return std::string();
-    return s.substr(cs[indent].second);
-}
-
-bool FirstCharsWhitespace(const std::string &s, size_t n) {
-    std::vector<std::pair<char32_t, size_t>> cs = Chars(s);
-    for (size_t k = 0; k < n && k < cs.size(); k++) {
-        if (!AsciiWhitespace(cs[k].first)) return false;
-    }
-    return true;
-}
-
-}  // namespace
-
-std::vector<Node *> Parser::remove_heredoc_indent(std::vector<Piece> &pieces, int indent_i) {
-    const size_t indent = static_cast<size_t>(indent_i);
-    std::string current_line;
-    bool remove_indent = true;
-    struct NP {
-        bool is_string;
-        std::string str;
-        Node *node;
-    };
-    std::vector<NP> new_pieces;
-    auto add_string = [&](const std::string &piece) {
-        if (!new_pieces.empty() && new_pieces.back().is_string) {
-            new_pieces.back().str += piece;
-        } else {
-            new_pieces.push_back(NP{true, piece, nullptr});
-        }
-    };
-    int previous_line_number = 0;
-    for (size_t i = 0; i < pieces.size(); i++) {
-        Piece &piece = pieces[i];
-        const int line_number = piece.line_number;
-        const bool this_piece_is_in_new_line = line_number != previous_line_number;
-        const bool next_piece_is_in_new_line = i == pieces.size() - 1 || pieces[i + 1].line_number != line_number;
-        if (piece.is_string) {
-            const std::string &value = piece.str;
-            if (value == "\n" || value == "\r\n") {
-                current_line += value;
-                if (this_piece_is_in_new_line || next_piece_is_in_new_line) {
-                    std::string line = current_line;
-                    if (remove_indent) line = remove_heredoc_from_line(line, indent_i, line_number - 1);
-                    add_string(line);
-                    current_line.clear();
-                    remove_indent = true;
-                }
-            } else if (!value.empty() && (value[0] == '\n' || value.rfind("\r\n", 0) == 0)) {
-                const bool slash_n = value[0] == '\n';
-                current_line += slash_n ? "\n" : "\r\n";
-                std::string line = current_line;
-                if (remove_indent) line = remove_heredoc_from_line(line, indent_i, line_number - 1);
-                add_string(line);
-                current_line.clear();
-                remove_indent = true;
-                current_line += value.substr(slash_n ? 1 : 2);
-            } else {
-                current_line += value;
-            }
-        } else {
-            if (remove_indent) {
-                std::string line = current_line;
-                if (Chars(line).size() < indent || !FirstCharsWhitespace(line, indent)) {
-                    raise("heredoc line must have an indent greater than or equal to " + std::to_string(indent_i),
-                          line_number, 1);
-                }
-                line = FromChar(line, indent);
-                if (!line.empty()) add_string(line);
-                new_pieces.push_back(NP{false, std::string(), piece.node});
-                remove_indent = false;
-                current_line.clear();
-            } else {
-                if (!current_line.empty()) {
-                    add_string(current_line);
-                    current_line.clear();
-                }
-                new_pieces.push_back(NP{false, std::string(), piece.node});
-            }
-        }
-        previous_line_number = line_number;
-    }
-    if (!current_line.empty()) {
-        std::string line = current_line;
-        if (remove_indent) line = remove_heredoc_from_line(line, indent_i, pieces.back().line_number);
-        add_string(line);
-    }
-    std::vector<Node *> out;
-    for (NP &p : new_pieces) out.push_back(p.is_string ? string_literal(p.str) : p.node);
-    return out;
-}
-
-std::string Parser::remove_heredoc_from_line(const std::string &line, int indent, int line_number) {
-    if (FirstCharsWhitespace(line, static_cast<size_t>(indent))) {
-        if (static_cast<int>(Chars(line).size()) - 1 < indent) return "\n";
-        return FromChar(line, static_cast<size_t>(indent));
-    }
-    raise("heredoc line must have an indent greater than or equal to " + std::to_string(indent), line_number, 1);
-}
-
 std::string Parser::parse_string_without_interpolation(const std::string &context, bool want_skip_space) {
     return parse_string_literal_without_interpolation(context, want_skip_space)->value;
 }
@@ -2544,23 +2489,30 @@ Node *Parser::parse_string_literal_without_interpolation(const std::string &cont
 
 Node *Parser::parse_string_or_symbol_array(NodeKind klass, const char *elements_type) {
     std::vector<Node *> strings;
-    Location end_location;
-    while (true) {
-        next_string_array_token();
-        if (token_.type == Tok::STRING) {
-            Node *s = make(klass);
-            s->value = value_s();
-            strings.push_back(at_end(at(s, token_.location()), token_end_location()));
-        } else if (token_.type == Tok::STRING_ARRAY_END) {
-            end_location = token_end_location();
-            next_token();
-            break;
-        } else {
-            std::string lower = elements_type;
-            for (char &ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-            raise("Unterminated " + lower + " array literal");
-        }
+    struct Context {
+        Parser* parser;
+        std::vector<Node*>& elements;
+        NodeKind kind;
+    } context{this, strings, klass};
+    static const CrystalPercentArrayParseOps ops{
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            p.next_string_array_token();
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            Node* element = p.make(c.kind);
+            element->value = p.value_s();
+            c.elements.push_back(p.at_end(p.at(element, p.token_.location()), p.token_end_location()));
+        },
+    };
+    if (!crystal_parse_percent_array(&ops, &context)) {
+        raise(klass == NodeKind::StringLiteral ? "Unterminated string array literal" : "Unterminated symbol array literal");
     }
+    const Location end_location = token_end_location();
+    next_token();
     Node *a = make(NodeKind::ArrayLiteral);
     a->exps = std::move(strings);
     a->of = path_global(elements_type);
@@ -2571,14 +2523,63 @@ Node *Parser::parse_empty_array_literal() {
     const int line = line_number;
     const int column = token_.column_number;
     next_token_skip_space();
-    if (tok_kw(Keyword::OF)) {
-        next_token_skip_space_or_newline();
-        Node *of = parse_bare_proc_type();
-        Node *a = make(NodeKind::ArrayLiteral);
-        a->of = of;
-        return at_end(a, of);
+    Node* of = parse_collection_types(false, true, true, line, column).first;
+    Node* array = make(NodeKind::ArrayLiteral);
+    array->of = of;
+    return at_end(array, of);
+}
+
+std::pair<Node*, Node*> Parser::parse_collection_types(bool hash, bool allow_types, bool empty, int line, int column) {
+    struct Context {
+        Parser* parser;
+        Node* element = nullptr;
+        Node* value = nullptr;
+    } context{this};
+    static const CrystalCollectionTypesParseOps ops{
+        [](void* data) { static_cast<Context*>(data)->parser->next_token_skip_space_or_newline(); },
+        [](void* data, bool value) {
+            auto& c = *static_cast<Context*>(data);
+            Node*& type = value ? c.value : c.element;
+            type = c.parser->parse_bare_proc_type();
+        },
+        [](void* data) { static_cast<Context*>(data)->parser->check(Tok::OP_EQ_GT); },
+    };
+    if (const char* error = crystal_parse_collection_types(&ops, &context, hash, allow_types,
+                                                           tok_kw(Keyword::OF), empty)) {
+        raise(error, line, column);
     }
-    raise("for empty arrays use '[] of ElementType'", line, column);
+    return {context.element, context.value};
+}
+
+template <typename F>
+void Parser::parse_collection_tail(Tok closing, bool regex_after_comma, F&& element) {
+    struct Context {
+        Parser* parser;
+        F& element;
+        bool regex_after_comma;
+    } context{this, element, regex_after_comma};
+    static const CrystalCollectionParseOps ops{
+        [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Context*>(data)->parser->token_.type); },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            if (c.regex_after_comma) c.parser->slash_is_regex_on();
+            c.parser->next_token_skip_space_or_newline();
+        },
+        [](void* data, bool splat) { static_cast<Context*>(data)->element(splat); },
+        [](void* data, bool newline) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            if (newline) p.skip_space_or_newline();
+            else p.skip_space();
+        },
+    };
+    if (!crystal_parse_collection_tail(static_cast<CrystalTokenKind>(closing), &ops, &context)) check(closing);
+}
+
+Node *Parser::parse_collection_expression(bool splat) {
+    const Location location = token_.location();
+    if (splat) next_token_skip_space_or_newline();
+    Node* element = parse_op_assign_no_control();
+    return splat ? at(unary(NodeKind::Splat, element), location) : element;
 }
 
 Node *Parser::parse_array_literal() {
@@ -2590,40 +2591,17 @@ Node *Parser::parse_array_literal() {
 
     open("array literal", token_.location(), [&] {
         next_token_skip_space_or_newline();
-        while (token_.type != Tok::OP_RSQUARE) {
-            const Location exp_location = token_.location();
-            Node *exp;
-            if (token_.type == Tok::OP_STAR) {
-                next_token_skip_space_or_newline();
-                exp = at(unary(NodeKind::Splat, parse_op_assign_no_control()), exp_location);
-            } else {
-                exp = parse_op_assign_no_control();
-            }
-            exps.push_back(exp);
-            skip_space();
-            if (token_.type == Tok::OP_COMMA) {
-                slash_is_regex_on();
-                next_token_skip_space_or_newline();
-            } else {
-                skip_space_or_newline();
-                check(Tok::OP_RSQUARE);
-                break;
-            }
-        }
+        parse_collection_tail(Tok::OP_RSQUARE, true, [&](bool splat) {
+            exps.push_back(parse_collection_expression(splat));
+        });
         wants_regex_ = false;
         end_location = token_end_location();
         next_token_skip_space();
         return 0;
     });
 
-    Node *of = nullptr;
-    if (tok_kw(Keyword::OF)) {
-        next_token_skip_space_or_newline();
-        of = parse_bare_proc_type();
-        end_location = EndLoc(of);
-    } else if (exps.empty()) {
-        raise("for empty arrays use '[] of ElementType'", line, column);
-    }
+    Node* of = parse_collection_types(false, true, exps.empty(), line, column).first;
+    if (of) end_location = EndLoc(of);
 
     Node *a = make(NodeKind::ArrayLiteral);
     a->exps = std::move(exps);
@@ -2660,32 +2638,33 @@ Node *Parser::parse_hash_or_tuple_literal(bool allow_of) {
     Node *first_key = parse_op_assign_no_control();
     if (first_is_splat) first_key = at(unary(NodeKind::Splat, first_key), location);
 
-    switch (token_.type) {
-        case Tok::OP_COLON:
-            if (first_is_splat) unexpected_token();
-            if (token_.column_number != EndLoc(first_key).column + 1) {
-                raise("space not allowed between named argument name and ':'");
-            }
-            if (first_key->is(NodeKind::StringLiteral)) {
-                if (!allow_of) raise_at_token("can't use named tuple syntax for Hash-like literal, use '=>'", token_);
-                if (first_key->value.empty()) raise("named tuple name cannot be empty", key_location);
-                return parse_named_tuple(location, first_key->value);
-            }
-            check(Tok::OP_EQ_GT);
-            break;
-        case Tok::OP_COMMA:
+    const auto form = crystal_brace_literal(static_cast<CrystalTokenKind>(token_.type), first_is_splat,
+        token_.column_number == EndLoc(first_key).column + 1, first_key->is(NodeKind::StringLiteral),
+        first_key->value.empty(), allow_of);
+    switch (form) {
+        case CRYSTAL_BRACE_INVALID_SPLAT:
+            unexpected_token();
+        case CRYSTAL_BRACE_INVALID_SPACE:
+            raise("space not allowed between named argument name and ':'");
+        case CRYSTAL_BRACE_INVALID_NAMED:
+            raise_at_token("can't use named tuple syntax for Hash-like literal, use '=>'", token_);
+        case CRYSTAL_BRACE_EMPTY_KEY:
+            raise("named tuple name cannot be empty", key_location);
+        case CRYSTAL_BRACE_NAMED_TUPLE:
+            return parse_named_tuple(location, first_key->value);
+        case CRYSTAL_BRACE_TUPLE_COMMA:
             slash_is_regex_on();
             next_token_skip_space_or_newline();
             return parse_tuple(first_key, location);
-        case Tok::OP_RCURLY:
+        case CRYSTAL_BRACE_TUPLE:
             return parse_tuple(first_key, location);
-        case Tok::NEWLINE:
+        case CRYSTAL_BRACE_TUPLE_NEWLINE:
             next_token_skip_space();
             check(Tok::OP_RCURLY);
             return parse_tuple(first_key, location);
-        default:
-            if (first_is_splat) unexpected_token();
+        case CRYSTAL_BRACE_HASH:
             check(Tok::OP_EQ_GT);
+            break;
     }
     slash_is_regex_on();
     next_token_skip_space_or_newline();
@@ -2714,7 +2693,7 @@ Node *Parser::parse_hash_literal(Node *first_key, Location location, bool allow_
                 skip_space_or_newline();
                 check(Tok::OP_RCURLY);
             }
-            while (token_.type != Tok::OP_RCURLY) {
+            parse_collection_tail(Tok::OP_RCURLY, true, [&](bool) {
                 const Location key_loc = token_.location();
                 Node *key = parse_op_assign_no_control();
                 skip_space_or_newline();
@@ -2726,16 +2705,7 @@ Node *Parser::parse_hash_literal(Node *first_key, Location location, bool allow_
                 slash_is_regex_on();
                 next_token_skip_space_or_newline();
                 entries.push_back({key, parse_op_assign()});
-                skip_space();
-                if (token_.type == Tok::OP_COMMA) {
-                    slash_is_regex_on();
-                    next_token_skip_space_or_newline();
-                } else {
-                    skip_space_or_newline();
-                    check(Tok::OP_RCURLY);
-                    break;
-                }
-            }
+            });
             end_location = token_end_location();
             next_token_skip_space();
             return 0;
@@ -2753,25 +2723,9 @@ Node *Parser::parse_tuple(Node *first_exp, Location location) {
     Location end_location;
     open("tuple literal", location, [&] {
         exps.push_back(first_exp);
-        while (token_.type != Tok::OP_RCURLY) {
-            const Location exp_location = token_.location();
-            Node *exp;
-            if (token_.type == Tok::OP_STAR) {
-                next_token_skip_space_or_newline();
-                exp = at(unary(NodeKind::Splat, parse_op_assign_no_control()), exp_location);
-            } else {
-                exp = parse_op_assign_no_control();
-            }
-            exps.push_back(exp);
-            skip_space();
-            if (token_.type == Tok::OP_COMMA) {
-                next_token_skip_space_or_newline();
-            } else {
-                skip_space_or_newline();
-                check(Tok::OP_RCURLY);
-                break;
-            }
-        }
+        parse_collection_tail(Tok::OP_RCURLY, false, [&](bool splat) {
+            exps.push_back(parse_collection_expression(splat));
+        });
         end_location = token_end_location();
         next_token_skip_space();
         return 0;
@@ -2784,19 +2738,12 @@ Node *Parser::parse_tuple(Node *first_exp, Location location) {
 Node *Parser::new_hash_literal(std::vector<std::pair<Node *, Node *>> entries, int line, int column,
                                Location end_location, bool allow_of) {
     Node *h = make(NodeKind::HashLiteral);
-    if (allow_of) {
-        if (tok_kw(Keyword::OF)) {
-            next_token_skip_space_or_newline();
-            Node *of_key = parse_bare_proc_type();
-            check(Tok::OP_EQ_GT);
-            next_token_skip_space_or_newline();
-            Node *of_value = parse_bare_proc_type();
-            h->of_key = of_key;
-            h->of_value = of_value;
-            h->has_of = true;
-            end_location = EndLoc(of_value);
-        }
-        if (entries.empty() && !h->has_of) raise("for empty hashes use '{} of KeyType => ValueType'", line, column);
+    const auto [key, value] = parse_collection_types(true, allow_of, entries.empty(), line, column);
+    if (key) {
+        h->of_key = key;
+        h->of_value = value;
+        h->has_of = true;
+        end_location = EndLoc(value);
     }
     h->entries = std::move(entries);
     return at_end(h, end_location);
@@ -2815,7 +2762,7 @@ Node *Parser::parse_named_tuple(Location location, const std::string &first_key)
 
     if (token_.type == Tok::OP_COMMA) {
         next_token_skip_space_or_newline();
-        while (token_.type != Tok::OP_RCURLY) {
+        parse_collection_tail(Tok::OP_RCURLY, false, [&](bool) {
             const Location key_location = token_.location();
             std::string key = value_s();
             if (named_tuple_start()) {
@@ -2828,20 +2775,19 @@ Node *Parser::parse_named_tuple(Location location, const std::string &first_key)
             if (key.empty()) raise("named tuple name cannot be empty", key_location);
             if (token_.type == Tok::SPACE) raise("space not allowed between named argument name and ':'");
             check(Tok::OP_COLON);
-            for (auto &e : entries) {
-                if (e.first == key) raise_at_token("duplicated key: " + key, token_);
+            const auto name_at = [](void* data, size_t index) {
+                const auto& name = (*static_cast<const std::vector<std::pair<std::string, Node*>>*>(data))[index].first;
+                return sv_make(name.data(), name.size());
+            };
+            if (crystal_check_argument_name(sv_make(key.data(), key.size()), entries.size(), name_at,
+                                            &entries, false) == CRYSTAL_ARGUMENT_NAME_DUPLICATE) {
+                raise_at_token("duplicated key: " + key, token_);
             }
             slash_is_regex_on();
             next_token_skip_space();
             Node *value = parse_op_assign_no_control();
-            skip_space();
             entries.push_back({key, value});
-            if (token_.type == Tok::OP_COMMA) {
-                next_token_skip_space_or_newline();
-            } else {
-                break;
-            }
-        }
+        });
     }
 
     skip_space_or_newline();
@@ -2864,6 +2810,31 @@ Node *Parser::parse_require() {
     return at_end(r, string_literal_node);
 }
 
+template <typename Clause, typename Otherwise, typename Finish>
+bool Parser::parse_branches(bool select, bool has_condition, Clause&& clause, Otherwise&& otherwise, Finish&& finish) {
+    struct Context {
+        Parser* parser;
+        Clause& clause;
+        Otherwise& otherwise;
+        Finish& finish;
+    } context{this, clause, otherwise, finish};
+    static const CrystalBranchParseOps ops{
+        [](void* data) -> CrystalKeyword {
+            const auto& token = static_cast<Context*>(data)->parser->token_;
+            return token.vkind == TokValue::Keyword ? static_cast<CrystalKeyword>(token.kw) : CRYSTAL_KW_None;
+        },
+        [](void* data, bool exhaustive) { static_cast<Context*>(data)->clause(exhaustive); },
+        [](void* data) { static_cast<Context*>(data)->otherwise(); },
+        [](void* data) { static_cast<Context*>(data)->finish(); },
+        [](void* data, const char* message, bool unexpected) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            if (unexpected) p.unexpected_token(message);
+            p.raise(message);
+        },
+    };
+    return crystal_parse_branches(&ops, &context, select, has_condition);
+}
+
 Node *Parser::parse_case() {
     slash_is_regex_on();
     next_token_skip_space_or_newline();
@@ -2877,78 +2848,84 @@ Node *Parser::parse_case() {
 
     std::vector<Node *> whens;
     Node *a_else = nullptr;
-    int exhaustive = -1;  // nil
     std::vector<Node *> when_exps;
     Location end_location;
 
-    while (true) {
-        if (value_is(Keyword::WHEN) || value_is(Keyword::IN)) {
-            if (exhaustive == -1) {
-                exhaustive = value_is(Keyword::IN) ? 1 : 0;
-                if (exhaustive == 1 && !cond) {
-                    raise("exhaustive case (case ... in) requires a case expression (case exp; in ..)");
-                }
-            } else if (exhaustive == 1 && value_is(Keyword::WHEN)) {
-                raise("expected 'in', not 'when'");
-            } else if (exhaustive == 0 && value_is(Keyword::IN)) {
-                raise("expected 'when', not 'in'");
-            }
-
+    const bool is_exhaustive = parse_branches(false, cond != nullptr,
+        [&](bool exhaustive) {
             const Location location = token_.location();
             slash_is_regex_on();
             next_token_skip_space_or_newline();
             std::vector<Node *> when_conds;
 
-            if (cond && cond->is(NodeKind::TupleLiteral)) {
-                for (Node *e : cond->exps) {
-                    if (e->is(NodeKind::Splat)) raise("splat is not allowed inside case expression");
-                }
-                while (true) {
-                    if (token_.type == Tok::OP_LCURLY) {
-                        const Location curly_location = token_.location();
-                        next_token_skip_space_or_newline();
-                        std::vector<Node *> tuple_elements;
-                        while (true) {
-                            Node *exp = parse_when_expression(cond, false, exhaustive == 1);
-                            if (exhaustive == 1) check_valid_exhaustive_expression(exp);
-                            tuple_elements.push_back(exp);
-                            skip_space();
-                            if (token_.type == Tok::OP_COMMA) {
-                                next_token_skip_space_or_newline();
-                            } else {
-                                break;
-                            }
-                        }
-                        if (tuple_elements.size() != cond->exps.size()) {
-                            raise("wrong number of tuple elements (given " + std::to_string(tuple_elements.size()) +
-                                      ", expected " + std::to_string(cond->exps.size()) + ")",
-                                  curly_location);
-                        }
-                        Node *tuple = make(NodeKind::TupleLiteral);
-                        tuple->exps = std::move(tuple_elements);
-                        at(tuple, curly_location);
-                        when_conds.push_back(tuple);
-                        add_when_exp(when_exps, tuple);
-                        check(Tok::OP_RCURLY);
-                        next_token_skip_space();
-                    } else {
-                        Node *exp = parse_when_expression(cond, true, exhaustive == 1);
-                        when_conds.push_back(exp);
-                        add_when_exp(when_exps, exp);
-                        skip_space();
-                    }
-                    if (when_expression_end()) break;
-                }
-            } else {
-                while (true) {
-                    Node *exp = parse_when_expression(cond, true, exhaustive == 1);
-                    if (exhaustive == 1) check_valid_exhaustive_expression(exp);
-                    when_conds.push_back(exp);
-                    add_when_exp(when_exps, exp);
-                    skip_space();
-                    if (when_expression_end()) break;
+            const bool tuple_case = cond && cond->is(NodeKind::TupleLiteral);
+            if (tuple_case) {
+                for (Node* element : cond->exps) {
+                    if (element->is(NodeKind::Splat)) raise("splat is not allowed inside case expression");
                 }
             }
+            struct Context {
+                Parser* parser;
+                Node* cond;
+                bool exhaustive;
+                std::vector<Node*>& conditions;
+                std::vector<Node*>& seen;
+            } context{this, cond, exhaustive, when_conds, when_exps};
+            static const CrystalWhenParseOps ops{
+                [](void* data) { return static_cast<Context*>(data)->parser->token_.type == Tok::OP_LCURLY; },
+                [](void* data) {
+                    auto& c = *static_cast<Context*>(data);
+                    Parser& p = *c.parser;
+                    const Location curly_location = p.token_.location();
+                    p.next_token_skip_space_or_newline();
+                    std::vector<Node *> tuple_elements;
+                    struct TupleContext {
+                        Context& branch;
+                        std::vector<Node*>& elements;
+                    } tuple_context{c, tuple_elements};
+                    static const CrystalWhenTupleOps tuple_ops{
+                        [](void* data) {
+                            auto& tuple = *static_cast<TupleContext*>(data);
+                            auto& branch = tuple.branch;
+                            Parser& parser = *branch.parser;
+                            Node* exp = parser.parse_when_expression(branch.cond, false, branch.exhaustive);
+                            if (branch.exhaustive) parser.check_valid_exhaustive_expression(exp);
+                            tuple.elements.push_back(exp);
+                            parser.skip_space();
+                        },
+                        [](void* data) {
+                            return static_cast<TupleContext*>(data)->branch.parser->token_.type == Tok::OP_COMMA;
+                        },
+                        [](void* data) {
+                            static_cast<TupleContext*>(data)->branch.parser->next_token_skip_space_or_newline();
+                        },
+                    };
+                    crystal_parse_when_tuple(&tuple_ops, &tuple_context);
+                    if (tuple_elements.size() != c.cond->exps.size()) {
+                        p.raise("wrong number of tuple elements (given " + std::to_string(tuple_elements.size()) +
+                                  ", expected " + std::to_string(c.cond->exps.size()) + ")",
+                              curly_location);
+                    }
+                    Node *tuple = p.make(NodeKind::TupleLiteral);
+                    tuple->exps = std::move(tuple_elements);
+                    p.at(tuple, curly_location);
+                    c.conditions.push_back(tuple);
+                    p.add_when_exp(c.seen, tuple);
+                    p.check(Tok::OP_RCURLY);
+                    p.next_token_skip_space();
+                },
+                [](void* data, bool validate) {
+                    auto& c = *static_cast<Context*>(data);
+                    Parser& p = *c.parser;
+                    Node* exp = p.parse_when_expression(c.cond, true, c.exhaustive);
+                    if (validate) p.check_valid_exhaustive_expression(exp);
+                    c.conditions.push_back(exp);
+                    p.add_when_exp(c.seen, exp);
+                    p.skip_space();
+                },
+                [](void* data) { return static_cast<Context*>(data)->parser->when_expression_end(); },
+            };
+            crystal_parse_when_conditions(&ops, &context, tuple_case, exhaustive);
 
             Node *when_body = parse_expressions();
             skip_space_or_newline();
@@ -2957,189 +2934,111 @@ Node *Parser::parse_case() {
             w->body = when_body ? when_body : nop();
             at_end(at(w, location), EndLoc(when_conds.back()));
             whens.push_back(w);
-        } else if (value_is(Keyword::ELSE)) {
-            if (exhaustive == 1) raise("exhaustive case (case ... in) doesn't allow an 'else'");
+        },
+        [&] {
             next_token_skip_statement_end();
             a_else = parse_expressions();
             skip_statement_end();
             check_ident(Keyword::END);
+        },
+        [&] {
             end_location = token_end_location();
             next_token();
-            break;
-        } else if (value_is(Keyword::END)) {
-            end_location = token_end_location();
-            next_token();
-            break;
-        } else {
-            unexpected_token("expecting when, else or end");
-        }
-    }
+        });
 
     Node *c = make(NodeKind::Case);
     c->cond = cond;
     c->exps = std::move(whens);
     c->else_ = a_else;
-    c->exhaustive = exhaustive == 1;
+    c->exhaustive = is_exhaustive;
     for (Node *w : c->exps) w->exhaustive = c->exhaustive;
     return at_end(c, end_location);
 }
 
 void Parser::check_valid_exhaustive_expression(Node *exp) {
-    switch (exp->kind) {
-        case NodeKind::NilLiteral: case NodeKind::BoolLiteral: case NodeKind::Path: case NodeKind::Generic:
-        case NodeKind::Underscore:
-            return;
-        case NodeKind::Call:
-            if (exp->obj && exp->obj->is(NodeKind::ImplicitObj) && !exp->name.empty() && exp->name.back() == '?' &&
-                exp->args.empty() && !exp->has_named_args && !exp->block) {
-                return;
-            }
-            if (exp->obj && (exp->obj->is(NodeKind::Path) || exp->obj->is(NodeKind::Generic)) && exp->name == "class" &&
-                exp->args.empty() && !exp->has_named_args && !exp->block) {
-                return;
-            }
-            break;
-        default: break;
-    }
+    const auto receiver = exp->obj ? exp->obj->kind : NodeKind::Nop;
+    if (crystal_valid_exhaustive_expression(static_cast<CrystalNodeKind>(exp->kind),
+            static_cast<CrystalNodeKind>(receiver), sv_make(exp->name.data(), exp->name.size()),
+            !exp->args.empty() || exp->has_named_args || exp->block)) return;
     raise("expression of exhaustive case (case ... in) must be a constant (like `IO::Memory`), a generic (like "
           "`Array(Int32)`), a bool literal (true or false), a nil literal (nil) or a question method (like `.red?`)",
           Loc(exp));
 }
 
 namespace {
-// ASTNode equality (def_equals_and_hash) for the constant expressions
-// add_when_exp compares: literals, paths, and arrays/tuples/regexes/ranges
-// of them.
-bool NodeEquals(const Node *a, const Node *b) {
-    if (a == b) return true;
-    if (!a || !b) return false;
-    if (a->kind != b->kind) return false;
-    switch (a->kind) {
-        case NodeKind::NilLiteral: case NodeKind::Nop: return true;
-        case NodeKind::BoolLiteral: return a->bool_value == b->bool_value;
-        case NodeKind::CharLiteral: return a->ch == b->ch;
-        case NodeKind::NumberLiteral: return a->value == b->value && a->number_kind == b->number_kind;
-        case NodeKind::StringLiteral: case NodeKind::SymbolLiteral: return a->value == b->value;
-        case NodeKind::Path: return a->names == b->names && a->global == b->global;
-        case NodeKind::ArrayLiteral:
-            if (a->exps.size() != b->exps.size() || !NodeEquals(a->of, b->of) || !NodeEquals(a->name_node, b->name_node))
-                return false;
-            for (size_t i = 0; i < a->exps.size(); i++) {
-                if (!NodeEquals(a->exps[i], b->exps[i])) return false;
-            }
-            return true;
-        case NodeKind::TupleLiteral:
-            if (a->exps.size() != b->exps.size()) return false;
-            for (size_t i = 0; i < a->exps.size(); i++) {
-                if (!NodeEquals(a->exps[i], b->exps[i])) return false;
-            }
-            return true;
-        case NodeKind::RegexLiteral:
-            return NodeEquals(a->value_node, b->value_node) && a->regex_options == b->regex_options;
-        case NodeKind::RangeLiteral:
-            return NodeEquals(a->left, b->left) && NodeEquals(a->right, b->right) && a->exclusive == b->exclusive;
-        default: return false;
-    }
-}
+const CrystalWhenNodeOps when_node_ops{
+    [](const void* data) {
+        const Node& node = *static_cast<const Node*>(data);
+        CrystalWhenNode view{};
+        view.kind = static_cast<CrystalNodeKind>(node.kind);
+        switch (node.kind) {
+            case NodeKind::BoolLiteral: view.flag = node.bool_value; break;
+            case NodeKind::CharLiteral: view.detail = node.ch; break;
+            case NodeKind::NumberLiteral:
+                view.detail = static_cast<unsigned>(node.number_kind);
+                [[fallthrough]];
+            case NodeKind::StringLiteral:
+            case NodeKind::SymbolLiteral:
+                view.text = sv_make(node.value.data(), node.value.size());
+                break;
+            case NodeKind::Path:
+                view.count = node.names.size();
+                view.flag = node.global;
+                break;
+            case NodeKind::ArrayLiteral:
+                view.left = node.of;
+                view.right = node.name_node;
+                [[fallthrough]];
+            case NodeKind::TupleLiteral:
+                view.count = node.exps.size();
+                break;
+            case NodeKind::RegexLiteral:
+                view.left = node.value_node;
+                view.detail = node.regex_options;
+                break;
+            case NodeKind::RangeLiteral:
+                view.left = node.left;
+                view.right = node.right;
+                view.flag = node.exclusive;
+                break;
+            default: break;
+        }
+        return view;
+    },
+    [](const void* data, size_t index) -> const void* {
+        return static_cast<const Node*>(data)->exps[index];
+    },
+    [](const void* data, size_t index) {
+        const auto& name = static_cast<const Node*>(data)->names[index];
+        return sv_make(name.data(), name.size());
+    },
+};
 
-// ASTNode#to_s for the constant when-expressions (the duplicate message).
-std::string ConstToS(const Node *n) {
-    switch (n->kind) {
-        case NodeKind::NilLiteral: return "nil";
-        case NodeKind::BoolLiteral: return n->bool_value ? "true" : "false";
-        case NodeKind::CharLiteral: return CharInspect(n->ch);
-        case NodeKind::NumberLiteral: {
-            std::string s = n->value;
-            if (n->number_kind != NumberKind::I32 && n->number_kind != NumberKind::F64) {
-                s += std::string("_") + NumberKindName(n->number_kind);
-            }
-            return s;
-        }
-        case NodeKind::StringLiteral: return StringInspect(n->value);
-        case NodeKind::SymbolLiteral: {
-            const std::string &v = n->value;
-            bool plain = Lexer::is_ident(v);
-            for (size_t i = 0; plain && i < v.size(); i++) {
-                const char c = v[i];
-                if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<unsigned char>(c) >= 0x80 ||
-                      ((c == '?' || c == '!' || c == '=') && i + 1 == v.size()))) {
-                    plain = false;
-                }
-            }
-            return plain ? ":" + v : ":" + StringInspect(v);
-        }
-        case NodeKind::Path: {
-            std::string s = n->global ? "::" : "";
-            for (size_t i = 0; i < n->names.size(); i++) s += (i ? "::" : "") + n->names[i];
-            return s;
-        }
-        case NodeKind::ArrayLiteral:
-        case NodeKind::TupleLiteral: {
-            std::string s = n->kind == NodeKind::TupleLiteral ? "{" : "[";
-            for (size_t i = 0; i < n->exps.size(); i++) s += (i ? ", " : "") + ConstToS(n->exps[i]);
-            s += n->kind == NodeKind::TupleLiteral ? "}" : "]";
-            return s;
-        }
-        case NodeKind::RangeLiteral:
-            return ConstToS(n->left) + (n->exclusive ? "..." : "..") + ConstToS(n->right);
-        case NodeKind::RegexLiteral: {
-            std::string s = "/";
-            if (n->value_node && n->value_node->is(NodeKind::StringLiteral)) {
-                for (char c : n->value_node->value) {
-                    if (c == '/') s += '\\';
-                    s += c;
-                }
-            }
-            s += "/";
-            if (n->regex_options & kRegexIgnoreCase) s += "i";
-            if ((n->regex_options & kRegexMultiline) == kRegexMultiline) s += "m";
-            if (n->regex_options & kRegexExtended) s += "x";
-            return s;
-        }
-        case NodeKind::Nop: return "";
-        default: return "?";
-    }
-}
 }  // namespace
 
 void Parser::add_when_exp(std::vector<Node *> &when_exps, Node *exp) {
-    if (!when_exp_constant(exp)) return;
+    if (!crystal_when_constant(&when_node_ops, exp)) return;
     for (Node *w : when_exps) {
-        if (NodeEquals(w, exp)) raise("duplicate when " + ConstToS(exp) + " in case", Loc(exp));
+        if (!crystal_when_equal(&when_node_ops, w, exp)) continue;
+        struct Message {
+            Str text = STR_INIT;
+            ~Message() { str_free(&text); }
+        } message;
+        crystal_render_duplicate_when(&message.text, &when_node_ops, exp);
+        raise(std::string(str_cstr(&message.text), message.text.len), Loc(exp));
     }
     when_exps.push_back(exp);
 }
 
-bool Parser::when_exp_constant(Node *exp) {
-    switch (exp->kind) {
-        case NodeKind::NilLiteral: case NodeKind::BoolLiteral: case NodeKind::CharLiteral: case NodeKind::NumberLiteral:
-        case NodeKind::StringLiteral: case NodeKind::SymbolLiteral: case NodeKind::Path:
-            return true;
-        case NodeKind::ArrayLiteral:
-        case NodeKind::TupleLiteral:
-            for (Node *e : exp->exps) {
-                if (!when_exp_constant(e)) return false;
-            }
-            return true;
-        case NodeKind::RegexLiteral: return when_exp_constant(exp->value_node);
-        case NodeKind::RangeLiteral: return when_exp_constant(exp->left) && when_exp_constant(exp->right);
-        default: return false;
-    }
-}
-
 bool Parser::when_expression_end() {
     slash_is_regex_on();
-    if (tok_kw(Keyword::THEN)) {
-        next_token_skip_space_or_newline();
-        return true;
-    }
-    switch (token_.type) {
-        case Tok::OP_COMMA: next_token_skip_space_or_newline(); break;
-        case Tok::NEWLINE: skip_space_or_newline(); return true;
-        case Tok::OP_SEMICOLON: skip_statement_end(); return true;
+    switch (crystal_when_separator(static_cast<CrystalTokenKind>(token_.type), tok_kw(Keyword::THEN))) {
+        case CRYSTAL_WHEN_THEN: next_token_skip_space_or_newline(); return true;
+        case CRYSTAL_WHEN_COMMA: next_token_skip_space_or_newline(); return false;
+        case CRYSTAL_WHEN_NEWLINE: skip_space_or_newline(); return true;
+        case CRYSTAL_WHEN_SEMICOLON: skip_statement_end(); return true;
         default: unexpected_token("expecting ',', ';' or '\\n'");
     }
-    return false;
 }
 
 Node *Parser::parse_when_expression(Node *cond, bool single, bool exhaustive) {
@@ -3157,9 +3056,9 @@ Node *Parser::parse_when_expression(Node *cond, bool single, bool exhaustive) {
         }
         return call;
     }
-    if (single && token_.type == Tok::UNDERSCORE) {
-        if (exhaustive) raise("'when _' is not supported");
-        raise("'when _' is not supported, use 'else' block instead");
+    if (const char* error = crystal_when_underscore_error(static_cast<CrystalTokenKind>(token_.type),
+                                                           single, exhaustive)) {
+        raise(error);
     }
     return parse_op_assign_no_control();
 }
@@ -3173,8 +3072,8 @@ Node *Parser::parse_select() {
     Node *a_else = nullptr;
     Location end_location;
 
-    while (true) {
-        if (value_is(Keyword::WHEN)) {
+    parse_branches(true, false,
+        [&](bool) {
             slash_is_regex_on();
             next_token_skip_space_or_newline();
             const Location location = token_.location();
@@ -3192,25 +3091,18 @@ Node *Parser::parse_select() {
             w->body = body ? body : nop();
             at_end(at(w, location), EndLoc(condition));
             whens.push_back(w);
-        } else if (value_is(Keyword::ELSE)) {
-            if (whens.empty()) unexpected_token("expecting when");
+        },
+        [&] {
             slash_is_regex_on();
             next_token_skip_statement_end();
             a_else = parse_expressions();
             skip_statement_end();
             check_ident(Keyword::END);
+        },
+        [&] {
             end_location = token_end_location();
             next_token();
-            break;
-        } else if (value_is(Keyword::END)) {
-            if (whens.empty()) unexpected_token("expecting when, else or end");
-            end_location = token_end_location();
-            next_token();
-            break;
-        } else {
-            unexpected_token("expecting when, else or end");
-        }
-    }
+        });
 
     Node *s = make(NodeKind::Select);
     s->exps = std::move(whens);
@@ -3219,8 +3111,8 @@ Node *Parser::parse_select() {
 }
 
 bool Parser::valid_select_when(Node *node) {
-    if (node->is(NodeKind::Assign)) return node->value_node->is(NodeKind::Call);
-    return node->is(NodeKind::Call);
+    const auto value = node->is(NodeKind::Assign) ? node->value_node->kind : NodeKind::Nop;
+    return crystal_valid_select_when(static_cast<CrystalNodeKind>(node->kind), static_cast<CrystalNodeKind>(value));
 }
 
 Node *Parser::parse_include_or_extend(NodeKind klass) {
@@ -3241,10 +3133,10 @@ Node *Parser::parse_include_or_extend(NodeKind klass) {
 
 Node *Parser::parse_def(bool is_abstract, const Token *doc_token) {
     bool has_doc = doc_token ? doc_token->has_doc : false;
-    std::string doc = doc_token ? doc_token->doc : std::string();
+    std::string doc = doc_token ? doc_token->doc_string() : std::string();
     if (!has_doc) {
         has_doc = token_.has_doc;
-        doc = token_.doc;
+        doc = token_.doc_string();
     }
 
     prepare_parse_def();
@@ -3298,46 +3190,14 @@ Node *Parser::parse_macro() {
         }
 
         std::vector<Node *> params;
-        bool found_default_value = false;
-        bool found_splat = false;
-        Node *found_double_splat = nullptr;
         int splat_index = -1;
-        Node *double_splat = nullptr;
-        Node *block_param = nullptr;
-        int index = 0;
+        Node* double_splat = nullptr;
+        Node* block_param = nullptr;
 
         switch (token_.type) {
             case Tok::OP_LPAREN:
-                next_token_skip_space_or_newline();
-                while (token_.type != Tok::OP_RPAREN) {
-                    ArgExtras extras = parse_param(params, nullptr, true, found_default_value, found_splat,
-                                                   found_double_splat, false);
-                    if (!found_default_value && extras.default_value) found_default_value = true;
-                    if (splat_index < 0 && extras.splat) {
-                        splat_index = index;
-                        found_splat = true;
-                    }
-                    if (extras.double_splat) {
-                        double_splat = params.back();
-                        params.pop_back();
-                        found_double_splat = double_splat;
-                    }
-                    if (extras.block_arg) {
-                        block_param = extras.block_arg;
-                        check(Tok::OP_RPAREN);
-                        break;
-                    } else if (token_.type == Tok::OP_COMMA) {
-                        next_token_skip_space_or_newline();
-                    } else {
-                        skip_space_or_newline();
-                        check(Tok::OP_RPAREN);
-                    }
-                    index++;
-                }
-                if (splat_index >= 0 && splat_index == static_cast<int>(params.size()) - 1 &&
-                    params.back()->name.empty()) {
-                    raise("named parameters must follow bare *", Loc(params.back()));
-                }
+                splat_index = parse_declared_parameters(params, nullptr, double_splat, block_param);
+                check_declared_parameters(name, params, splat_index, double_splat, block_param, false);
                 next_token();
                 break;
             case Tok::IDENT:
@@ -3381,107 +3241,117 @@ Node *Parser::parse_macro() {
 }
 
 std::pair<Node *, Location> Parser::parse_macro_body(Location start_location, MacroState macro_state) {
-    bool skip_whitespace = check_macro_skip_whitespace();
-    slash_is_regex_on();
-
-    std::vector<Node *> pieces;
-    auto new_macro_expressions = [&](std::vector<Node *> &p) -> Node * {
-        if (p.empty()) return new_expressions({});
-        return expressions_from(p);
+    struct Context {
+        Parser* parser;
+        Location start;
+        MacroState state;
+        std::vector<Node*> pieces{};
+    } context{this, start_location, macro_state};
+    static const CrystalMacroBodyParseOps ops{
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            const bool trim = p.check_macro_skip_whitespace();
+            p.slash_is_regex_on();
+            return trim;
+        },
+        [](void* data, bool trim) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            p.next_macro_token(c.state, trim);
+            c.state = p.token_.macro_state;
+            if (c.state.yields && p.block_arity_ < 0) p.block_arity_ = 0;
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            Node* literal = p.make(NodeKind::MacroLiteral);
+            literal->value = p.value_s();
+            c.pieces.push_back(p.at_end(p.at(literal, p.token_.location()), p.token_end_location()));
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            const Location location = p.token_.location();
+            Node* expression = p.make(NodeKind::MacroExpression);
+            expression->exp = p.parse_macro_expression();
+            p.at(expression, location);
+            p.check_macro_expression_end();
+            const bool trim = p.check_macro_skip_whitespace();
+            c.pieces.push_back(p.at_end(expression, p.token_end_location()));
+            return trim;
+        },
+        [](void* data, bool* trim) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            Node* control = p.parse_macro_control(c.start, c.state);
+            if (!control) return false;
+            p.skip_space_or_newline();
+            p.check(Tok::OP_PERCENT_RCURLY);
+            c.pieces.push_back(control);
+            *trim = p.check_macro_skip_whitespace();
+            return true;
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            const std::string name = p.value_s();
+            const Location location = p.token_.location();
+            if (!name.empty() && name[0] >= 'A' && name[0] <= 'Z') {
+                p.warn(location, "macro fresh variables with constant names are deprecated");
+            }
+            Node* variable = p.make(NodeKind::MacroVar);
+            variable->name = name;
+            if (p.current_char() == '{') {
+                if (Utf8Length(name) == 1) {
+                    p.warn(location, "single-letter macro fresh variables with indices are deprecated");
+                }
+                variable->exps = p.parse_macro_var_exps();
+                variable->has_exps = true;
+            }
+            c.pieces.push_back(p.at_end(p.at(variable, location), p.token_end_location()));
+        },
+        [](void* data, bool eof) {
+            auto& c = *static_cast<Context*>(data);
+            if (eof) c.parser->raise("unterminated macro", c.start);
+            c.parser->unexpected_token();
+        },
     };
-
-    while (true) {
-        next_macro_token(macro_state, skip_whitespace);
-        macro_state = token_.macro_state;
-        if (macro_state.yields) {
-            if (block_arity_ < 0) block_arity_ = 0;
-        }
-        skip_whitespace = false;
-
-        switch (token_.type) {
-            case Tok::MACRO_LITERAL: {
-                Node *l = make(NodeKind::MacroLiteral);
-                l->value = value_s();
-                pieces.push_back(at_end(at(l, token_.location()), token_end_location()));
-                break;
-            }
-            case Tok::MACRO_EXPRESSION_START: {
-                const Location location = token_.location();
-                Node *e = make(NodeKind::MacroExpression);
-                e->exp = parse_macro_expression();
-                at(e, location);
-                check_macro_expression_end();
-                skip_whitespace = check_macro_skip_whitespace();
-                pieces.push_back(at_end(e, token_end_location()));
-                break;
-            }
-            case Tok::MACRO_CONTROL_START: {
-                Node *macro_control = parse_macro_control(start_location, macro_state);
-                if (macro_control) {
-                    skip_space_or_newline();
-                    check(Tok::OP_PERCENT_RCURLY);
-                    pieces.push_back(macro_control);
-                    skip_whitespace = check_macro_skip_whitespace();
-                } else {
-                    return {new_macro_expressions(pieces), Location()};
-                }
-                break;
-            }
-            case Tok::MACRO_VAR: {
-                const std::string macro_var_name = value_s();
-                const Location location = token_.location();
-                const char32_t first = static_cast<unsigned char>(macro_var_name[0]);
-                if (first >= 'A' && first <= 'Z') {
-                    warn(token_.location(), "macro fresh variables with constant names are deprecated");
-                }
-                Node *mv = make(NodeKind::MacroVar);
-                mv->name = macro_var_name;
-                if (current_char() == '{') {
-                    if (Utf8Length(macro_var_name) == 1) {
-                        warn(token_.location(), "single-letter macro fresh variables with indices are deprecated");
-                    }
-                    mv->exps = parse_macro_var_exps();
-                    mv->has_exps = true;
-                }
-                pieces.push_back(at_end(at(mv, location), token_end_location()));
-                break;
-            }
-            case Tok::MACRO_END:
-                goto done;
-            case Tok::EOF_:
-                raise("unterminated macro", start_location);
-            default:
-                unexpected_token();
-        }
+    const bool closed = crystal_parse_macro_body(&ops, &context);
+    Location end_location;
+    if (closed) {
+        end_location = token_end_location();
+        next_token();
     }
-done:
-    const Location end_location = token_end_location();
-    next_token();
-    return {new_macro_expressions(pieces), end_location};
+    Node* body = context.pieces.empty() ? new_expressions({}) : expressions_from(std::move(context.pieces));
+    return {body, end_location};
 }
 
 std::vector<Node *> Parser::parse_macro_var_exps() {
     next_token();  // '{'
     next_token();
-    std::vector<Node *> exps;
-    while (true) {
-        exps.push_back(parse_expression_inside_macro());
-        skip_space();
-        if (token_.type == Tok::OP_COMMA) {
-            next_token_skip_space();
-            if (token_.type == Tok::OP_RCURLY) break;
-        } else if (token_.type == Tok::OP_RCURLY) {
-            break;
-        } else {
-            unexpected_token("expecting \",\" or \"}\"");
-        }
-    }
-    return exps;
+    struct Context {
+        Parser* parser;
+        std::vector<Node*> expressions{};
+    } context{this};
+    static const CrystalCommaListParseOps ops{
+        [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Context*>(data)->parser->token_.type); },
+        [](void* data) { static_cast<Context*>(data)->parser->next_token_skip_space(); },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.expressions.push_back(c.parser->parse_expression_inside_macro());
+            c.parser->skip_space();
+        },
+    };
+    crystal_parse_comma_list(&ops, &context, CRYSTAL_TOK_OP_RCURLY, true);
+    if (token_.type != Tok::OP_RCURLY) unexpected_token("expecting \",\" or \"}\"");
+    return std::move(context.expressions);
 }
 
 bool Parser::check_macro_skip_whitespace() {
     const char32_t p = peek_next_char();
-    if (current_char() == '\\' && (p == ' ' || p == '\t' || p == '\n' || p == '\v' || p == '\f' || p == '\r')) {
+    if (crystal_macro_trim_marker(current_char(), p)) {
         next_char();
         return true;
     }
@@ -3533,56 +3403,47 @@ Node *Parser::parse_macro_control(Location start_location, MacroState macro_stat
     const Location location = token_.location();
     next_token_skip_space_or_newline();
 
-    if (value_is(Keyword::FOR)) {
+    const auto keyword = token_.vkind == TokValue::Keyword ? static_cast<CrystalKeyword>(token_.kw)
+                                                            : static_cast<CrystalKeyword>(CRYSTAL_KW_None);
+    switch (crystal_macro_control(keyword)) {
+    case CRYSTAL_MACRO_CONTROL_FOR: {
         next_token_skip_space();
-        std::vector<Node *> vars;
-        while (true) {
-            std::string var;
-            if (token_.type == Tok::UNDERSCORE) {
-                var = "_";
-            } else if (token_.type == Tok::IDENT) {
-                var = value_s();
-            } else {
-                unexpected_token("expecting ident or underscore");
-            }
-            vars.push_back(at_end(at(var_node(var), token_.location()), token_end_location()));
-            next_token_skip_space();
-            if (token_.type == Tok::OP_COMMA) {
-                next_token_skip_space();
-            } else {
-                break;
-            }
-        }
+        struct Context {
+            Parser* parser;
+            std::vector<Node*> vars{};
+        } context{this};
+        static const CrystalCommaListParseOps ops{
+            [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Context*>(data)->parser->token_.type); },
+            [](void* data) { static_cast<Context*>(data)->parser->next_token_skip_space(); },
+            [](void* data) {
+                auto& c = *static_cast<Context*>(data);
+                Parser& p = *c.parser;
+                std::string var;
+                if (p.token_.type == Tok::UNDERSCORE) var = "_";
+                else if (p.token_.type == Tok::IDENT) var = p.value_s();
+                else p.unexpected_token("expecting ident or underscore");
+                c.vars.push_back(p.at_end(p.at(p.var_node(var), p.token_.location()), p.token_end_location()));
+                p.next_token_skip_space();
+            },
+        };
+        crystal_parse_comma_list(&ops, &context, CRYSTAL_TOK_IDENT, false);
         check_ident(Keyword::IN);
         next_token_skip_space();
         Node *exp = parse_expression_inside_macro();
-        check(Tok::OP_PERCENT_RCURLY);
-        macro_state.control_nest++;
-        auto [body, end_location] = parse_macro_body(start_location, macro_state);
-        (void)end_location;
-        macro_state.control_nest--;
-        check_ident(Keyword::END);
-        next_token_skip_space();
-        check(Tok::OP_PERCENT_RCURLY);
+        Node* body = parse_nested_macro_body(start_location, macro_state);
         Node *f = make(NodeKind::MacroFor);
-        f->exps = std::move(vars);
+        f->exps = std::move(context.vars);
         f->exp = exp;
         f->body = body;
         return at_end(f, token_end_location());
-    } else if (value_is(Keyword::IF)) {
+    }
+    case CRYSTAL_MACRO_CONTROL_IF:
         return at(parse_macro_if(start_location, macro_state), location);
-    } else if (value_is(Keyword::UNLESS)) {
+    case CRYSTAL_MACRO_CONTROL_UNLESS:
         return at(parse_macro_if(start_location, macro_state, true, true), location);
-    } else if (value_is(Keyword::BEGIN)) {
+    case CRYSTAL_MACRO_CONTROL_BEGIN: {
         next_token_skip_space();
-        check(Tok::OP_PERCENT_RCURLY);
-        macro_state.control_nest++;
-        auto [body, end_location] = parse_macro_body(start_location, macro_state);
-        (void)end_location;
-        macro_state.control_nest--;
-        check_ident(Keyword::END);
-        next_token_skip_space();
-        check(Tok::OP_PERCENT_RCURLY);
+        Node* body = parse_nested_macro_body(start_location, macro_state);
         Node *mi = make(NodeKind::MacroIf);
         Node *t = make(NodeKind::BoolLiteral);
         t->bool_value = true;
@@ -3590,21 +3451,18 @@ Node *Parser::parse_macro_control(Location start_location, MacroState macro_stat
         mi->then_ = body ? body : nop();
         mi->else_ = nop();
         return at_end(at(mi, location), token_end_location());
-    } else if (value_is(Keyword::ELSE) || value_is(Keyword::ELSIF) || value_is(Keyword::END)) {
+    }
+    case CRYSTAL_MACRO_CONTROL_STOP:
         return nullptr;
-    } else if (value_is(Keyword::VERBATIM)) {
+    case CRYSTAL_MACRO_CONTROL_VERBATIM: {
         next_token_skip_space();
         if (!tok_kw(Keyword::DO)) unexpected_token("expecting 'do'");
         next_token_skip_space();
-        check(Tok::OP_PERCENT_RCURLY);
-        macro_state.control_nest++;
-        auto [body, end_location] = parse_macro_body(start_location, macro_state);
-        (void)end_location;
-        macro_state.control_nest--;
-        check_ident(Keyword::END);
-        next_token_skip_space();
-        check(Tok::OP_PERCENT_RCURLY);
+        Node* body = parse_nested_macro_body(start_location, macro_state);
         return at_end(unary(NodeKind::MacroVerbatim, body), token_end_location());
+    }
+    case CRYSTAL_MACRO_CONTROL_EXPRESSION:
+        break;
     }
 
     in_macro_expression_ = true;
@@ -3616,90 +3474,103 @@ Node *Parser::parse_macro_control(Location start_location, MacroState macro_stat
     return at_end(at(e, location), token_end_location());
 }
 
-Node *Parser::parse_macro_if(Location start_location, MacroState macro_state, bool check_end, bool is_unless) {
-    const Location location = token_.location();
-    next_token_skip_space();
-
-    in_macro_expression_ = true;
-    Node *cond = parse_op_assign();
-    in_macro_expression_ = false;
-
-    if (token_.type != Tok::OP_PERCENT_RCURLY && check_end) {
-        in_macro_expression_ = true;
-        Node *node = is_unless ? parse_unless_after_condition(cond, location)
-                               : parse_if_after_condition(cond, location, true);
-        skip_statement_end();
-        Node *exps = parse_expressions();
-        in_macro_expression_ = false;
-        check(Tok::OP_PERCENT_RCURLY);
-        exps = concat_expressions(node, exps);
-        Node *e = make(NodeKind::MacroExpression);
-        e->exp = exps;
-        e->output = false;
-        return at_end(e, token_end_location());
-    }
-
+Node *Parser::parse_nested_macro_body(Location start_location, MacroState state) {
     check(Tok::OP_PERCENT_RCURLY);
+    ++state.control_nest;
+    Node* body = parse_macro_body(start_location, state).first;
+    check_ident(Keyword::END);
+    next_token_skip_space();
+    check(Tok::OP_PERCENT_RCURLY);
+    return body;
+}
 
-    macro_state.control_nest++;
-    auto r = parse_macro_body(start_location, macro_state);
-    Node *a_then = r.first;
-    macro_state.control_nest--;
-
-    Node *a_else = nullptr;
-    if (value_is(Keyword::ELSE)) {
-        next_token_skip_space();
-        check(Tok::OP_PERCENT_RCURLY);
-        macro_state.control_nest++;
-        auto r2 = parse_macro_body(start_location, macro_state);
-        a_else = r2.first;
-        macro_state.control_nest--;
-        if (check_end) {
-            check_ident(Keyword::END);
-            next_token_skip_space();
-            check(Tok::OP_PERCENT_RCURLY);
-        }
-    } else if (value_is(Keyword::ELSIF)) {
-        if (is_unless) unexpected_token();
-        const Location start_loc = token_.location();
-        a_else = at(parse_macro_if(start_location, macro_state, false), start_loc);
-        if (check_end) {
-            check_ident(Keyword::END);
-            next_token_skip_space();
-            check(Tok::OP_PERCENT_RCURLY);
-        }
-    } else if (value_is(Keyword::END)) {
-        if (check_end) {
-            next_token_skip_space();
-            check(Tok::OP_PERCENT_RCURLY);
-        }
-    } else {
-        unexpected_token();
-    }
-
-    if (is_unless) std::swap(a_then, a_else);
-    Node *mi = make(NodeKind::MacroIf);
-    mi->cond = cond;
-    mi->then_ = a_then ? a_then : nop();
-    mi->else_ = a_else ? a_else : nop();
-    mi->is_unless = is_unless;
-    return at_end(mi, token_end_location());
+Node *Parser::parse_macro_if(Location start_location, MacroState macro_state, bool check_end, bool is_unless) {
+    struct Context {
+        Parser* parser;
+        Location start;
+        Location location;
+        MacroState state;
+        bool is_unless;
+        Node* condition = nullptr;
+        Node* then_body = nullptr;
+        Node* else_body = nullptr;
+    } context{this, start_location, token_.location(), macro_state, is_unless};
+    static const CrystalMacroIfParseOps ops{
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            p.next_token_skip_space();
+            p.in_macro_expression_ = true;
+            c.condition = p.parse_op_assign();
+            p.in_macro_expression_ = false;
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data) -> void* {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            p.in_macro_expression_ = true;
+            Node* branch = c.is_unless ? p.parse_unless_after_condition(c.condition, c.location)
+                                       : p.parse_if_after_condition(c.condition, c.location, true);
+            p.skip_statement_end();
+            Node* expressions = p.parse_expressions();
+            p.in_macro_expression_ = false;
+            p.check(Tok::OP_PERCENT_RCURLY);
+            Node* expression = p.make(NodeKind::MacroExpression);
+            expression->exp = p.concat_expressions(branch, expressions);
+            expression->output = false;
+            return p.at_end(expression, p.token_end_location());
+        },
+        [](void* data) -> CrystalKeyword {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            p.check(Tok::OP_PERCENT_RCURLY);
+            MacroState nested = c.state;
+            ++nested.control_nest;
+            c.then_body = p.parse_macro_body(c.start, nested).first;
+            return p.token_.vkind == TokValue::Keyword ? static_cast<CrystalKeyword>(p.token_.kw) : CRYSTAL_KW_None;
+        },
+        [](void* data, bool elsif) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            if (elsif) {
+                const Location location = p.token_.location();
+                c.else_body = p.at(p.parse_macro_if(c.start, c.state, false), location);
+            } else {
+                p.next_token_skip_space();
+                p.check(Tok::OP_PERCENT_RCURLY);
+                MacroState nested = c.state;
+                ++nested.control_nest;
+                c.else_body = p.parse_macro_body(c.start, nested).first;
+            }
+        },
+        [](void* data, bool check_keyword) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            if (check_keyword) p.check_ident(Keyword::END);
+            p.next_token_skip_space();
+            p.check(Tok::OP_PERCENT_RCURLY);
+        },
+        [](void* data) -> void* {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            if (c.is_unless) std::swap(c.then_body, c.else_body);
+            Node* branch = p.make(NodeKind::MacroIf);
+            branch->cond = c.condition;
+            branch->then_ = c.then_body ? c.then_body : p.nop();
+            branch->else_ = c.else_body ? c.else_body : p.nop();
+            branch->is_unless = c.is_unless;
+            return p.at_end(branch, p.token_end_location());
+        },
+        [](void* data) { static_cast<Context*>(data)->parser->unexpected_token(); },
+    };
+    return static_cast<Node*>(crystal_parse_macro_if(&ops, &context, check_end, is_unless));
 }
 
 Node *Parser::parse_expression_inside_macro() {
     in_macro_expression_ = true;
-    Node *exp;
-    if (token_.type == Tok::OP_STAR) {
-        next_token_skip_space();
-        exp = parse_expression();
-        exp = at(unary(NodeKind::Splat, exp), exp);
-    } else if (token_.type == Tok::OP_STAR_STAR) {
-        next_token_skip_space();
-        exp = parse_expression();
-        exp = at(unary(NodeKind::DoubleSplat, exp), exp);
-    } else {
-        exp = parse_expression();
-    }
+    const auto splat = crystal_macro_splat(static_cast<CrystalTokenKind>(token_.type));
+    if (splat != CRYSTAL_NODE_Nop) next_token_skip_space();
+    Node* exp = parse_expression();
+    if (splat != CRYSTAL_NODE_Nop) exp = at(unary(static_cast<NodeKind>(splat), exp), exp);
     skip_space_or_newline();
     in_macro_expression_ = false;
     return exp;
@@ -3801,59 +3672,17 @@ Node *Parser::parse_def_helper(bool is_abstract) {
         }
     }
 
-    bool found_default_value = false;
-    bool found_splat = false;
-    Node *found_double_splat = nullptr;
-    bool found_block = false;
-    int index = 0;
     int splat_index = -1;
-    Node *double_splat = nullptr;
-    Node *block_param = nullptr;
+    Node* double_splat = nullptr;
+    Node* block_param = nullptr;
 
     switch (token_.type) {
         case Tok::OP_LPAREN: {
-            next_token_skip_space_or_newline();
-            while (token_.type != Tok::OP_RPAREN) {
-                ArgExtras extras = parse_param(params, &extra_assigns, true, found_default_value, found_splat,
-                                               found_double_splat, true);
-                if (!found_default_value && extras.default_value) found_default_value = true;
-                if (splat_index < 0 && extras.splat) {
-                    splat_index = index;
-                    found_splat = true;
-                }
-                if (extras.double_splat) {
-                    double_splat = params.back();
-                    params.pop_back();
-                    found_double_splat = double_splat;
-                }
-                if (extras.block_arg) {
-                    block_param = extras.block_arg;
-                    compute_block_arg_yields(block_param);
-                    check(Tok::OP_RPAREN);
-                    found_block = true;
-                    break;
-                } else if (token_.type == Tok::OP_COMMA) {
-                    next_token_skip_space_or_newline();
-                } else {
-                    skip_space_or_newline();
-                    check(Tok::OP_RPAREN);
-                }
-                index++;
-            }
+            splat_index = parse_declared_parameters(params, &extra_assigns, double_splat, block_param);
 
             end_location = token_end_location();
 
-            if (Lexer::is_setter(name)) {
-                if (params.size() > 1 || found_splat || found_double_splat) {
-                    raise("setter method '" + name + "' cannot have more than one parameter");
-                } else if (found_block) {
-                    raise("setter method '" + name + "' cannot have a block");
-                }
-            }
-
-            if (splat_index >= 0 && splat_index == static_cast<int>(params.size()) - 1 && params.back()->name.empty()) {
-                raise("named parameters must follow bare *", Loc(params.back()));
-            }
+            check_declared_parameters(name, params, splat_index, double_splat, block_param, true);
 
             next_token();
             last_was_space = token_.type == Tok::SPACE;
@@ -3874,52 +3703,73 @@ Node *Parser::parse_def_helper(bool is_abstract) {
             if (!(is_abstract && token_.type == Tok::EOF_)) unexpected_token();
     }
 
-    Node *return_type = nullptr;
-    if (token_.type == Tok::OP_COLON) {
-        if (!last_was_space) {
-            warn(token_.location(),
-                 "space required before colon in return type restriction (run `crystal tool format` to fix this)");
-        }
-        next_token_skip_space();
-        return_type = parse_bare_proc_type();
-        end_location = EndLoc(return_type);
-    }
-
-    skip_space();
-    bool has_free_vars = false;
-    std::vector<std::string> free_vars;
-    if (token_.type == Tok::IDENT && value_is_str("forall")) {
-        next_token_skip_space();
-        free_vars = parse_def_free_vars();
-        has_free_vars = true;
-    }
-
-    Node *body;
-    if (is_abstract) {
-        body = nop();
-    } else {
-        slash_is_regex_on();
-        skip_statement_end();
-        end_location = token_end_location();
-        if (tok_kw(Keyword::END)) {
-            body = at(expressions_from(extra_assigns), token_.location());
-            next_token_skip_space();
-        } else {
-            body = parse_expressions();
-            if (!extra_assigns.empty()) {
-                std::vector<Node *> exps = extra_assigns;
+    struct Tail {
+        Parser* parser;
+        bool last_was_space;
+        Location& end;
+        const std::vector<Node*>& extra_assigns;
+        Node* return_type = nullptr;
+        Node* body = nullptr;
+        bool has_free_vars = false;
+        std::vector<std::string> free_vars{};
+    } tail{this, last_was_space, end_location, extra_assigns};
+    static const CrystalMethodTailParseOps ops{
+        [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Tail*>(data)->parser->token_.type); },
+        [](void* data) {
+            auto& c = *static_cast<Tail*>(data);
+            Parser& p = *c.parser;
+            if (!c.last_was_space) {
+                p.warn(p.token_.location(),
+                       "space required before colon in return type restriction (run `crystal tool format` to fix this)");
+            }
+            p.next_token_skip_space();
+            c.return_type = p.parse_bare_proc_type();
+            c.end = EndLoc(c.return_type);
+        },
+        [](void* data) {
+            Parser& p = *static_cast<Tail*>(data)->parser;
+            p.skip_space();
+            return p.token_.type == Tok::IDENT && p.value_is_str("forall");
+        },
+        [](void* data) {
+            auto& c = *static_cast<Tail*>(data);
+            c.parser->next_token_skip_space();
+            c.free_vars = c.parser->parse_def_free_vars();
+            c.has_free_vars = true;
+        },
+        [](void* data) {
+            auto& c = *static_cast<Tail*>(data);
+            Parser& p = *c.parser;
+            p.slash_is_regex_on();
+            p.skip_statement_end();
+            c.end = p.token_end_location();
+            return p.tok_kw(Keyword::END);
+        },
+        [](void* data, bool empty) {
+            auto& c = *static_cast<Tail*>(data);
+            Parser& p = *c.parser;
+            if (empty) {
+                c.body = p.at(p.expressions_from(c.extra_assigns), p.token_.location());
+                p.next_token_skip_space();
+                return;
+            }
+            Node* body = p.parse_expressions();
+            if (!c.extra_assigns.empty()) {
+                std::vector<Node*> exps = c.extra_assigns;
                 if (body->is(NodeKind::Expressions)) {
                     exps.insert(exps.end(), body->exps.begin(), body->exps.end());
                 } else {
                     exps.push_back(body);
                 }
-                body = at(expressions_from(exps), body);
+                body = p.at(p.expressions_from(exps), body);
             }
-            auto r = parse_exception_handler(body, true);
-            body = r.first;
-            end_location = r.second;
-        }
-    }
+            const auto handled = p.parse_exception_handler(body, true);
+            c.body = handled.first;
+            c.end = handled.second;
+        },
+    };
+    crystal_parse_method_tail(&ops, &tail, is_abstract);
+    if (is_abstract) tail.body = nop();
 
     def_nest_--;
     doc_enabled = wants_doc_;
@@ -3927,17 +3777,17 @@ Node *Parser::parse_def_helper(bool is_abstract) {
     Node *node = make(NodeKind::Def);
     node->name = name;
     node->args = std::move(params);
-    node->body = body ? body : nop();
+    node->body = tail.body ? tail.body : nop();
     node->receiver = receiver;
     node->block_arg = block_param;
-    node->return_type = return_type;
+    node->return_type = tail.return_type;
     node->macro_def = is_macro_def_;
     node->block_arity = block_arity_;
     node->is_abstract = is_abstract;
     node->splat_index = splat_index;
     node->double_splat = double_splat;
-    if (has_free_vars) {
-        node->names = std::move(free_vars);
+    if (tail.has_free_vars) {
+        node->names = std::move(tail.free_vars);
         node->has_names = true;
     }
     node->name_location = name_location;
@@ -3947,8 +3797,7 @@ Node *Parser::parse_def_helper(bool is_abstract) {
 }
 
 void Parser::check_valid_def_name() {
-    if (value_is(Keyword::IS_A_QUESTION) || value_is(Keyword::AS) || value_is(Keyword::AS_QUESTION) ||
-        value_is(Keyword::RESPONDS_TO_QUESTION) || value_is(Keyword::NIL_QUESTION)) {
+    if (special_receiver_method(false) != CRYSTAL_SPECIAL_METHOD_NONE) {
         raise_at_token("'" + value_s() + "' is a pseudo-method and can't be redefined", token_);
     }
 }
@@ -3958,21 +3807,34 @@ void Parser::check_valid_def_op_name() {
 }
 
 std::vector<std::string> Parser::parse_def_free_vars() {
+    struct Context {
+        Parser* parser;
+        std::string current{};
+        StrList names = STRLIST_INIT;
+        ~Context() { strlist_free(&names); }
+    } context{this};
+    static const CrystalFreeVarsParseOps ops{
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.current = c.parser->check_const();
+            return sv_make(c.current.data(), c.current.size());
+        },
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            p.next_token_skip_space();
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.parser->raise_at_token("duplicated free variable name: " + c.current, c.parser->token_);
+        },
+    };
+    crystal_parse_free_vars(&ops, &context, &context.names);
     std::vector<std::string> free_vars;
-    while (true) {
-        check(Tok::CONST);
-        const std::string free_var = value_s();
-        if (std::find(free_vars.begin(), free_vars.end(), free_var) != free_vars.end()) {
-            raise_at_token("duplicated free variable name: " + free_var, token_);
-        }
-        free_vars.push_back(free_var);
-        next_token_skip_space();
-        if (token_.type == Tok::OP_COMMA) {
-            next_token_skip_space();
-            check(Tok::CONST);
-        } else {
-            break;
-        }
+    free_vars.reserve(context.names.len);
+    for (size_t i = 0; i < context.names.len; ++i) {
+        const Str& name = context.names.items[i];
+        free_vars.emplace_back(str_cstr(&name), name.len);
     }
     return free_vars;
 }
@@ -3983,6 +3845,59 @@ void Parser::compute_block_arg_yields(Node *block_arg) {
         block_arity_ = r->has_exps ? static_cast<int>(r->exps.size()) : 0;
     } else {
         block_arity_ = 0;
+    }
+}
+
+int Parser::parse_declared_parameters(std::vector<Node*>& params, std::vector<Node*>* extra_assigns,
+                                      Node*& double_splat, Node*& block_param) {
+    struct Context {
+        Parser* parser;
+        std::vector<Node*>& params;
+        std::vector<Node*>* extra_assigns;
+        Node*& double_splat;
+        Node*& block_param;
+    } context{this, params, extra_assigns, double_splat, block_param};
+    static const CrystalDeclaredParamsParseOps ops{
+        [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Context*>(data)->parser->token_.type); },
+        [](void* data) { static_cast<Context*>(data)->parser->next_token_skip_space_or_newline(); },
+        [](void* data, bool found_default, bool found_splat) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            const bool method = c.extra_assigns != nullptr;
+            const ArgExtras extras = p.parse_param(c.params, c.extra_assigns, true, found_default, found_splat,
+                                                   c.double_splat, method);
+            if (extras.double_splat) {
+                c.double_splat = c.params.back();
+                c.params.pop_back();
+            }
+            if (extras.block_arg) {
+                c.block_param = extras.block_arg;
+                if (method) p.compute_block_arg_yields(c.block_param);
+            }
+            return CrystalDeclaredParam{extras.default_value, extras.splat, extras.block_arg != nullptr};
+        },
+        [](void* data, bool skip_space) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            if (skip_space) p.skip_space_or_newline();
+            p.check(Tok::OP_RPAREN);
+        },
+    };
+    return crystal_parse_declared_parameters(&ops, &context);
+}
+
+void Parser::check_declared_parameters(const std::string& name, const std::vector<Node*>& params, int splat_index,
+                                       const Node* double_splat, const Node* block_param, bool method) {
+    const auto result = crystal_check_declared_parameters(sv_make(name.data(), name.size()), params.size(), splat_index,
+        !params.empty() && params.back()->name.empty(), double_splat != nullptr, block_param != nullptr, method);
+    switch (result) {
+        case CRYSTAL_DECLARED_PARAMS_SETTER_ARITY:
+            raise("setter method '" + name + "' cannot have more than one parameter");
+        case CRYSTAL_DECLARED_PARAMS_SETTER_BLOCK:
+            raise("setter method '" + name + "' cannot have a block");
+        case CRYSTAL_DECLARED_PARAMS_BARE_SPLAT:
+            raise("named parameters must follow bare *", Loc(params.back()));
+        case CRYSTAL_DECLARED_PARAMS_OK:
+            break;
     }
 }
 
@@ -3998,7 +3913,9 @@ Parser::ArgExtras Parser::parse_param(std::vector<Node *> &params, std::vector<N
         skip_space_or_newline();
     }
 
-    if (token_.type == Tok::OP_AMP) {
+    const auto prefix = crystal_parameter_prefix(static_cast<CrystalTokenKind>(token_.type), found_splat,
+                                                 found_double_splat != nullptr);
+    if (prefix == CRYSTAL_PARAM_PREFIX_BLOCK) {
         next_token();
         const bool space_after_amp = token_.type == Tok::SPACE;
         skip_space_or_newline();
@@ -4020,23 +3937,14 @@ Parser::ArgExtras Parser::parse_param(std::vector<Node *> &params, std::vector<N
         return e;
     }
 
-    if (found_double_splat) raise("only block parameter is allowed after double splat");
+    if (prefix == CRYSTAL_PARAM_PREFIX_AFTER_DOUBLE_SPLAT) raise("only block parameter is allowed after double splat");
+    if (prefix == CRYSTAL_PARAM_PREFIX_DUPLICATE_SPLAT) unexpected_token();
 
-    bool splat = false;
-    bool double_splat = false;
+    const bool splat = prefix == CRYSTAL_PARAM_PREFIX_SPLAT;
+    const bool double_splat = prefix == CRYSTAL_PARAM_PREFIX_DOUBLE_SPLAT;
     Location param_location = token_.location();
-    bool allow_external_name = true;
-
-    if (token_.type == Tok::OP_STAR) {
-        if (found_splat) unexpected_token();
-        splat = true;
-        allow_external_name = false;
-        next_token_skip_space();
-    } else if (token_.type == Tok::OP_STAR_STAR) {
-        double_splat = true;
-        allow_external_name = false;
-        next_token_skip_space();
-    }
+    const bool allow_external_name = !splat && !double_splat;
+    if (!allow_external_name) next_token_skip_space();
 
     bool found_space = false;
     std::string param_name;
@@ -4054,13 +3962,20 @@ Parser::ArgExtras Parser::parse_param(std::vector<Node *> &params, std::vector<N
         external_name = pn.external_name;
         found_space = pn.found_space;
 
-        for (Node *param : params) {
-            if (param->name == param_name) raise("duplicated def parameter name: " + param_name, param_location);
-            // `param.external_name == external_name`: external_name may be nil
-            // (no external name given), which never equals a String.
-            if (has_external_name && param->external_name == external_name) {
+        const CrystalParameterNames names{sv_make(param_name.data(), param_name.size()),
+                                           sv_make(external_name.data(), external_name.size())};
+        const auto previous_names = [](void* data, size_t index) {
+            const Node& param = *(*static_cast<const std::vector<Node*>*>(data))[index];
+            return CrystalParameterNames{sv_make(param.name.data(), param.name.size()),
+                                         sv_make(param.external_name.data(), param.external_name.size())};
+        };
+        switch (crystal_check_parameter_names(names, has_external_name, params.size(), previous_names, &params)) {
+            case CRYSTAL_PARAM_DUPLICATE_INTERNAL:
+                raise("duplicated def parameter name: " + param_name, param_location);
+            case CRYSTAL_PARAM_DUPLICATE_EXTERNAL:
                 raise("duplicated def parameter external name: " + external_name, param_location);
-            }
+            case CRYSTAL_PARAM_NAMES_OK:
+                break;
         }
 
         if (token_.type == Tok::SYMBOL) raise_at_token("space required after colon in type restriction", token_);
@@ -4087,9 +4002,12 @@ Parser::ArgExtras Parser::parse_param(std::vector<Node *> &params, std::vector<N
         found_colon = true;
     }
 
-    if (token_.type == Tok::OP_EQ) {
-        if (splat) raise_at_token("splat parameter can't have default value", token_);
-        if (double_splat) raise_at_token("double splat parameter can't have default value", token_);
+    const bool has_default = token_.type == Tok::OP_EQ;
+    if (const char* error = crystal_parameter_default_error(prefix, has_default, found_default_value, found_splat)) {
+        if (has_default) raise_at_token(error, token_);
+        raise(error, param_location);
+    }
+    if (has_default) {
         slash_is_regex_on();
         next_token_skip_space_or_newline();
         if (IsMagic(token_.type)) {
@@ -4103,10 +4021,6 @@ Parser::ArgExtras Parser::parse_param(std::vector<Node *> &params, std::vector<N
             no_type_declaration_--;
         }
         skip_space();
-    } else {
-        if (found_default_value && !found_splat && !splat && !double_splat) {
-            raise("parameter must have a default value", param_location);
-        }
     }
 
     if (!found_colon) {
@@ -4304,34 +4218,12 @@ Parser::ParamName Parser::parse_param_name(Location location, std::vector<Node *
     return r;
 }
 
-bool Parser::invalid_internal_name_kw(Keyword k) {
-    switch (k) {
-        case Keyword::BEGIN: case Keyword::NIL: case Keyword::TRUE: case Keyword::FALSE: case Keyword::YIELD:
-        case Keyword::WITH: case Keyword::ABSTRACT: case Keyword::DEF: case Keyword::MACRO: case Keyword::REQUIRE:
-        case Keyword::CASE: case Keyword::SELECT: case Keyword::IF: case Keyword::UNLESS: case Keyword::INCLUDE:
-        case Keyword::EXTEND: case Keyword::CLASS: case Keyword::STRUCT: case Keyword::MODULE: case Keyword::ENUM:
-        case Keyword::WHILE: case Keyword::UNTIL: case Keyword::RETURN: case Keyword::NEXT: case Keyword::BREAK:
-        case Keyword::LIB: case Keyword::FUN: case Keyword::ALIAS: case Keyword::POINTEROF: case Keyword::SIZEOF:
-        case Keyword::OFFSETOF: case Keyword::INSTANCE_SIZEOF: case Keyword::TYPEOF: case Keyword::PRIVATE:
-        case Keyword::PROTECTED: case Keyword::ASM: case Keyword::OUT: case Keyword::SELF: case Keyword::IN:
-        case Keyword::END: case Keyword::ALIGNOF: case Keyword::INSTANCE_ALIGNOF:
-            return true;
-        default:
-            return false;
-    }
+bool Parser::invalid_internal_name_kw(Keyword keyword) {
+    return crystal_invalid_parameter_keyword(static_cast<CrystalKeyword>(keyword));
 }
 
-bool Parser::invalid_internal_name_str(const std::string &s) {
-    static const char *const kNames[] = {
-        "begin", "nil", "true", "false", "yield", "with", "abstract", "def", "macro", "require", "case", "select",
-        "if", "unless", "include", "extend", "class", "struct", "module", "enum", "while", "until", "return",
-        "next", "break", "lib", "fun", "alias", "pointerof", "sizeof", "offsetof", "instance_sizeof", "typeof",
-        "private", "protected", "asm", "out", "self", "in", "end", "alignof", "instance_alignof",
-    };
-    for (const char *n : kNames) {
-        if (s == n) return true;
-    }
-    return false;
+bool Parser::invalid_internal_name_str(const std::string& name) {
+    return crystal_invalid_parameter_keyword(crystal_keyword_lookup(name.data(), name.size()));
 }
 
 void Parser::check_valid_param_name(const Token &token) {
@@ -4341,82 +4233,85 @@ void Parser::check_valid_param_name(const Token &token) {
     }
 }
 
-Node *Parser::parse_if(bool check_end) {
-    const Location location = token_.location();
+Node *Parser::parse_control_condition() {
     slash_is_regex_on();
     next_token_skip_space_or_newline();
-    Node *cond = parse_op_assign_no_control(true, false);
+    return parse_op_assign_no_control(true, false);
+}
+
+Node *Parser::parse_if(bool check_end) {
+    const Location location = token_.location();
+    Node* cond = parse_control_condition();
     return parse_if_after_condition(cond, location, check_end);
 }
 
 Node *Parser::parse_if_after_condition(Node *cond, Location location, bool check_end) {
-    slash_is_regex_on();
-    skip_statement_end();
-
-    Node *a_then = parse_expressions();
-    skip_statement_end();
-
-    Location else_location;
-    Node *a_else = nullptr;
-    if (token_.type == Tok::IDENT) {
-        if (value_is(Keyword::ELSE)) {
-            else_location = token_.location();
-            next_token_skip_statement_end();
-            a_else = parse_expressions();
-        } else if (value_is(Keyword::ELSIF)) {
-            else_location = token_.location();
-            a_else = parse_if(false);
-        }
-    }
-
-    const Location end_location = token_end_location();
-    if (check_end) {
-        check_ident(Keyword::END);
-        next_token_skip_space();
-    }
-
-    Node *node = make(NodeKind::If);
-    node->cond = cond;
-    node->then_ = a_then ? a_then : nop();
-    node->else_ = a_else ? a_else : nop();
-    at_end(at(node, location), end_location);
-    node->else_location = else_location;
-    return node;
+    return parse_conditional_body(NodeKind::If, cond, location, check_end);
 }
 
 Node *Parser::parse_unless() {
     const Location location = token_.location();
-    slash_is_regex_on();
-    next_token_skip_space_or_newline();
-    Node *cond = parse_op_assign_no_control(true, false);
+    Node* cond = parse_control_condition();
     return parse_unless_after_condition(cond, location);
 }
 
 Node *Parser::parse_unless_after_condition(Node *cond, Location location) {
-    slash_is_regex_on();
-    skip_statement_end();
+    return parse_conditional_body(NodeKind::Unless, cond, location, true);
+}
 
-    Node *a_then = parse_expressions();
-    skip_statement_end();
-
-    Node *a_else = nullptr;
-    Location else_location;
-    if (tok_kw(Keyword::ELSE)) {
-        else_location = token_.location();
-        next_token_skip_statement_end();
-        a_else = parse_expressions();
-    }
-
-    check_ident(Keyword::END);
-    const Location end_location = token_end_location();
-    next_token_skip_space();
-
-    Node *node = make(NodeKind::Unless);
+Node *Parser::parse_conditional_body(NodeKind kind, Node* cond, Location location, bool check_end) {
+    struct Context {
+        Parser* parser;
+        Node* then_body = nullptr;
+        Node* else_body = nullptr;
+        Location else_location{};
+        Location end_location{};
+    } context{this};
+    static const CrystalConditionalParseOps ops{
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            p.slash_is_regex_on();
+            p.skip_statement_end();
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.then_body = c.parser->parse_expressions();
+            c.parser->skip_statement_end();
+        },
+        [](void* data) -> CrystalKeyword {
+            const auto& token = static_cast<Context*>(data)->parser->token_;
+            return token.type == Tok::IDENT && token.vkind == TokValue::Keyword
+                ? static_cast<CrystalKeyword>(token.kw) : CRYSTAL_KW_None;
+        },
+        [](void* data, bool elsif) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            c.else_location = p.token_.location();
+            if (elsif) {
+                c.else_body = p.parse_if(false);
+            } else {
+                p.next_token_skip_statement_end();
+                c.else_body = p.parse_expressions();
+            }
+        },
+        [](void* data) { static_cast<Context*>(data)->parser->check_ident(Keyword::END); },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.end_location = c.parser->token_end_location();
+        },
+        [](void* data) { static_cast<Context*>(data)->parser->next_token_skip_space(); },
+    };
+    crystal_parse_conditional(&ops, &context, static_cast<CrystalNodeKind>(kind), check_end);
+    Node* node = make(kind);
     node->cond = cond;
-    node->then_ = a_then ? a_then : nop();
-    node->else_ = a_else ? a_else : nop();
-    at_end(at(node, location), end_location);
-    node->else_location = else_location;
+    if (kind == NodeKind::While || kind == NodeKind::Until) {
+        node->body = context.then_body;
+        return at_end(node, context.end_location);
+    }
+    node->then_ = context.then_body ? context.then_body : nop();
+    node->else_ = context.else_body ? context.else_body : nop();
+    at_end(at(node, location), context.end_location);
+    node->else_location = context.else_location;
     return node;
 }
 
@@ -4429,7 +4324,7 @@ Node *Parser::parse_var_or_call(bool global, bool force_call, std::optional<Loca
     const Location location = location_opt ? *location_opt : token_.location();
     Location end_location = token_end_location();
     const bool has_doc = token_.has_doc;
-    const std::string doc = token_.doc;
+    const std::string doc = token_.doc_string();
 
     check(kAtomicWithMethodCheck);
 
@@ -4438,11 +4333,9 @@ Node *Parser::parse_var_or_call(bool global, bool force_call, std::optional<Loca
         return parse_negation_suffix(obj);
     }
 
-    if (value_is(Keyword::IS_A_QUESTION)) return parse_is_a(at(var_node("self"), location));
-    if (value_is(Keyword::AS)) return parse_as(at(var_node("self"), location));
-    if (value_is(Keyword::AS_QUESTION)) return parse_as(at(var_node("self"), location), NodeKind::NilableCast);
-    if (value_is(Keyword::RESPONDS_TO_QUESTION)) return parse_responds_to(at(var_node("self"), location));
-    if (value_is(Keyword::NIL_QUESTION) && !in_macro_expression_) return parse_nil_q(at(var_node("self"), location));
+    if (const auto special = special_receiver_method(); special != CRYSTAL_SPECIAL_METHOD_NONE) {
+        return parse_special_receiver_method(at(var_node("self"), location), special);
+    }
 
     std::string name = value_s();
     const Location name_location = token_.location();
@@ -4559,35 +4452,42 @@ Node *Parser::parse_var_or_call(bool global, bool force_call, std::optional<Loca
 }
 
 bool Parser::next_comes_plus_or_minus() {
-    const int pos = current_pos();
-    auto ws = [](char32_t c) { return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'; };
-    while (ws(current_char())) next_char_no_column_increment();
-    const bool comes = current_char() == '+' || current_char() == '-';
-    set_current_pos(pos);
-    return comes;
+    const int position = current_pos();
+    const bool matches = crystal_lookahead_sign(current_char(), [](void* data) -> uint32_t {
+        return static_cast<Parser*>(data)->next_char_no_column_increment();
+    }, this);
+    set_current_pos(position);
+    return matches;
 }
 
 Node *Parser::parse_block(Node *block, bool stop_on_do) {
-    if (tok_kw(Keyword::DO)) {
-        if (stop_on_do) return block;
-        if (block) raise("block already specified with &");
-        return parse_block2([&](Node *body) { return parse_exception_handler(body, true); });
-    }
-    return parse_curly_block(block);
+    const auto start = crystal_block_start(static_cast<CrystalTokenKind>(token_.type), tok_kw(Keyword::DO),
+                                           stop_on_do, block != nullptr);
+    return parse_block_start(block, start);
 }
 
 Node *Parser::parse_curly_block(Node *block) {
-    if (token_.type == Tok::OP_LCURLY) {
-        if (block) raise("block already specified with &");
-        return parse_block2([&](Node *body) {
-            check(Tok::OP_RCURLY);
-            const Location end_location = token_end_location();
-            slash_is_not_regex();
-            next_token_skip_space();
-            return std::pair<Node *, Location>{body, end_location};
-        });
+    const auto start = crystal_block_start(static_cast<CrystalTokenKind>(token_.type), false, false, block != nullptr);
+    return parse_block_start(block, start);
+}
+
+Node *Parser::parse_block_start(Node* block, CrystalBlockStart start) {
+    switch (start) {
+        case CRYSTAL_BLOCK_DUPLICATE:
+            raise("block already specified with &");
+        case CRYSTAL_BLOCK_DO:
+            return parse_block2([&](Node* body) { return parse_exception_handler(body, true); });
+        case CRYSTAL_BLOCK_CURLY:
+            return parse_block2([&](Node* body) {
+                check(Tok::OP_RCURLY);
+                const Location end_location = token_end_location();
+                slash_is_not_regex();
+                next_token_skip_space();
+                return std::pair<Node*, Location>{body, end_location};
+            });
+        default:
+            return block;
     }
-    return block;
 }
 
 template <typename F>
@@ -4614,40 +4514,59 @@ Node *Parser::parse_block2(F &&f) {
     });
 }
 
+template <typename F>
+void Parser::parse_block_parameter_list(Tok closing, F&& parameter) {
+    struct Context {
+        Parser* parser;
+        F& parameter;
+        Tok closing;
+    } context{this, parameter, closing};
+    static const CrystalBlockParamsParseOps ops{
+        [](void* data, bool found_splat, int index) {
+            return static_cast<Context*>(data)->parameter(found_splat, index);
+        },
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            p.next_token_skip_space_or_newline();
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            p.raise_at_token(std::string("expecting ',' or '") + TokName(c.closing) + "', not " + p.token_.to_s(),
+                             p.token_);
+        },
+    };
+    crystal_parse_block_parameters(&ops, &context, static_cast<CrystalTokenKind>(closing));
+}
+
 void Parser::parse_block_params(Location, std::vector<Node *> &block_params, int &splat_index,
                                 std::map<int, Node *> &unpacks, bool &has_unpacks) {
-    std::vector<std::string> all_names;
-    int param_index = 0;
+    struct Names {
+        StrList list = STRLIST_INIT;
+        ~Names() { strlist_free(&list); }
+    } all_names;
     slash_is_regex_on();
     next_token_skip_space();
     if (token_.type == Tok::OP_BAR) {
         next_token_skip_space_or_newline();
-        while (true) {
-            BlockParam bp = parse_block_param(splat_index >= 0, all_names);
-            if (splat_index < 0 && bp.found_splat) splat_index = param_index;
+        parse_block_parameter_list(Tok::OP_BAR, [&](bool found_splat, int index) {
+            BlockParam bp = parse_block_param(found_splat, all_names.list);
+            if (!found_splat && bp.found_splat) splat_index = index;
             block_params.push_back(bp.var);
             if (bp.has_unpack) {
                 has_unpacks = true;
-                unpacks[param_index] = new_expressions(bp.unpack_expressions);
+                unpacks[index] = new_expressions(bp.unpack_expressions);
             }
-            next_token_skip_space_or_newline();
-            if (token_.type == Tok::OP_COMMA) {
-                next_token_skip_space_or_newline();
-                if (token_.type == Tok::OP_BAR) break;
-            } else if (token_.type == Tok::OP_BAR) {
-                break;
-            } else {
-                raise_at_token("expecting ',' or '|', not " + token_.to_s(), token_);
-            }
-            param_index++;
-        }
+            return bp.found_splat;
+        });
         next_token_skip_statement_end();
     } else {
         skip_statement_end();
     }
 }
 
-Parser::BlockParam Parser::parse_block_param(bool found_splat, std::vector<std::string> &all_names) {
+Parser::BlockParam Parser::parse_block_param(bool found_splat, StrList& all_names) {
     if (token_.type == Tok::OP_STAR) {
         if (found_splat) raise_at_token("splat block parameter already specified", token_);
         found_splat = true;
@@ -4664,19 +4583,17 @@ Parser::BlockParam Parser::parse_block_param(bool found_splat, std::vector<std::
         }
         param_name = value_s();
         check_valid_param_name(token_);
-        if (std::find(all_names.begin(), all_names.end(), param_name) != all_names.end()) {
+        if (!crystal_record_unique_parameter_name(&all_names, sv_make(param_name.data(), param_name.size()))) {
             raise_at_token("duplicated block parameter name: " + param_name, token_);
         }
-        all_names.push_back(param_name);
     } else if (token_.type == Tok::UNDERSCORE) {
         param_name = "_";
     } else if (token_.type == Tok::OP_LPAREN) {
         next_token_skip_space_or_newline();
         std::vector<Node *> unpack_expressions;
-        bool found_splat_in_nested_expression = false;
-        while (true) {
+        parse_block_parameter_list(Tok::OP_RPAREN, [&](bool nested_splat, int) {
             const Location sub_location = token_.location();
-            BlockParam sub = parse_block_param(found_splat_in_nested_expression, all_names);
+            BlockParam sub = parse_block_param(nested_splat, all_names);
             Node *unpack_expression;
             if (sub.has_unpack) {
                 unpack_expression = at(new_expressions(sub.unpack_expressions), sub_location);
@@ -4685,22 +4602,12 @@ Parser::BlockParam Parser::parse_block_param(bool found_splat, std::vector<std::
             } else {
                 unpack_expression = sub.var;
             }
-            if (sub.found_splat && !found_splat_in_nested_expression) {
+            if (sub.found_splat && !nested_splat) {
                 unpack_expression = at(unary(NodeKind::Splat, unpack_expression), sub_location);
             }
-            found_splat_in_nested_expression = sub.found_splat;
             unpack_expressions.push_back(unpack_expression);
-
-            next_token_skip_space_or_newline();
-            if (token_.type == Tok::OP_COMMA) {
-                next_token_skip_space_or_newline();
-                if (token_.type == Tok::OP_RPAREN) break;
-            } else if (token_.type == Tok::OP_RPAREN) {
-                break;
-            } else {
-                raise_at_token("expecting ',' or ')', not " + token_.to_s(), token_);
-            }
-        }
+            return sub.found_splat;
+        });
         param_name = "";
         r.has_unpack = true;
         r.unpack_expressions = std::move(unpack_expressions);
@@ -4726,165 +4633,138 @@ void Parser::push_block_vars(Node *node) {
 }
 
 std::optional<Parser::CallArgs> Parser::parse_call_args(bool stop_on_do_after_space, bool allow_curly, bool control) {
-    switch (token_.type) {
-        case Tok::OP_LCURLY:
-            return std::nullopt;
-        case Tok::OP_LPAREN: {
+    struct Context {
+        Parser* parser;
+        Location end{};
+    } context{this};
+    const auto entry = crystal_call_entry(static_cast<CrystalTokenKind>(token_.type), stop_on_do_after_space, control,
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            p.slash_is_not_regex();
+            c.end = p.token_end_location();
+            p.next_token();
+            return p.tok_kw(Keyword::DO);
+        }, &context);
+    switch (entry) {
+        case CRYSTAL_CALL_ENTRY_PAREN:
             slash_is_regex_on();
-            std::vector<Node *> args;
-            Location end_location;
-            std::optional<CallArgs> early;
-            open("call", token_.location(), [&] {
-                stop_on_do_ = false;
-                bool found_double_splat = false;
-                next_token_skip_space_or_newline();
-                while (token_.type != Tok::OP_RPAREN) {
-                    if (call_block_arg_follows()) {
-                        early = parse_call_block_arg(args, true);
-                        return 0;
-                    }
-                    if (named_tuple_start()) {
-                        early = parse_call_args_named_args(token_.location(), args, nullptr, true);
-                        return 0;
-                    }
-                    Node *arg = parse_call_arg(found_double_splat);
-                    if (token_.type == Tok::OP_COLON && arg->is(NodeKind::StringLiteral)) {
-                        early = parse_call_args_named_args(Loc(arg), args, &arg->value, true);
-                        return 0;
-                    }
-                    args.push_back(arg);
-                    found_double_splat = arg->is(NodeKind::DoubleSplat);
-                    skip_space();
-                    if (token_.type == Tok::OP_COMMA) {
-                        slash_is_regex_on();
-                        next_token_skip_space_or_newline();
-                    } else {
-                        skip_space_or_newline();
-                        check(Tok::OP_RPAREN);
-                        break;
-                    }
-                }
-                end_location = token_end_location();
-                wants_regex_ = false;
-                next_token_skip_space();
-                return 0;
-            });
-            if (early) return early;
-            CallArgs ca;
-            ca.args = std::move(args);
-            ca.has_args = true;
-            ca.end_location = end_location;
-            ca.has_parentheses = true;
-            return ca;
-        }
-        case Tok::SPACE: {
-            slash_is_not_regex();
-            const Location end_location = token_end_location();
-            next_token();
-            if (stop_on_do_after_space && tok_kw(Keyword::DO)) {
-                CallArgs ca;
-                ca.stopped_on_do_after_space = true;
-                ca.end_location = end_location;
-                return ca;
-            }
-            if (control && tok_kw(Keyword::DO)) unexpected_token();
+            return parse_call_list(true, Tok::OP_RPAREN);
+        case CRYSTAL_CALL_ENTRY_COMMAND:
             return parse_call_args_space_consumed(true, allow_curly, control);
+        case CRYSTAL_CALL_ENTRY_STOPPED_DO: {
+            CallArgs result;
+            result.stopped_on_do_after_space = true;
+            result.end_location = context.end;
+            return result;
         }
+        case CRYSTAL_CALL_ENTRY_INVALID_DO:
+            unexpected_token();
         default:
             return std::nullopt;
     }
 }
 
+Parser::CallArgs Parser::parse_call_list(bool parenthesized, Tok end_token) {
+    struct Context {
+        Parser* parser;
+        bool parenthesized;
+        Tok end_token;
+        std::vector<Node*> args{};
+        Location end{};
+        std::optional<CallArgs> early{};
+    } context{this, parenthesized, end_token};
+    static const CrystalCallListParseOps ops{
+        [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Context*>(data)->parser->token_.type); },
+        [](void* data, bool comma) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            const Location location = comma && !c.parenthesized ? p.token_.location() : Location();
+            if (comma) p.slash_is_regex_on();
+            p.next_token_skip_space_or_newline();
+            if (comma && !c.parenthesized &&
+                ((p.tok_kw(Keyword::END) && !p.next_comes_colon_space()) || p.token_.type == Tok::EOF_)) {
+                p.raise("invalid trailing comma in call", location);
+            }
+        },
+        [](void* data, CrystalTokenKind token) {
+            auto& c = *static_cast<Context*>(data);
+            return token == CRYSTAL_TOK_NEWLINE || token == CRYSTAL_TOK_OP_SEMICOLON ||
+                   token == CRYSTAL_TOK_EOF_ || token == static_cast<CrystalTokenKind>(c.end_token) ||
+                   token == CRYSTAL_TOK_OP_COLON || c.parser->end_token();
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            if (!c.parser->call_block_arg_follows()) return false;
+            c.early = c.parser->parse_call_block_arg(c.args, c.parenthesized);
+            return true;
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            const bool named = c.parenthesized ? p.named_tuple_start()
+                                               : p.token_.type == Tok::IDENT && p.current_char() == ':';
+            if (!named) return false;
+            c.early = p.parse_call_args_named_args(p.token_.location(), c.args, nullptr, c.parenthesized);
+            return true;
+        },
+        [](void* data, bool after_double_splat) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            Node* arg = p.parse_call_arg(after_double_splat);
+            if (p.token_.type == Tok::OP_COLON && arg->is(NodeKind::StringLiteral)) {
+                c.early = p.parse_call_args_named_args(Loc(arg), c.args, &arg->value, c.parenthesized);
+                return CRYSTAL_CALL_NAMED;
+            }
+            c.args.push_back(arg);
+            if (!c.parenthesized) c.end = EndLoc(arg);
+            return arg->is(NodeKind::DoubleSplat) ? CRYSTAL_CALL_DOUBLE_SPLAT : CRYSTAL_CALL_POSITIONAL;
+        },
+        [](void* data) { static_cast<Context*>(data)->parser->skip_space(); },
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            p.skip_space_or_newline();
+            p.check(Tok::OP_RPAREN);
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            c.end = p.token_end_location();
+            p.wants_regex_ = false;
+            p.next_token_skip_space();
+        },
+    };
+    if (parenthesized) {
+        open("call", token_.location(), [&] {
+            stop_on_do_ = false;
+            crystal_parse_call_list(&ops, &context, true);
+            return 0;
+        });
+    } else {
+        crystal_parse_call_list(&ops, &context, false);
+    }
+    if (context.early) return std::move(*context.early);
+    CallArgs result;
+    result.args = std::move(context.args);
+    result.has_args = true;
+    result.end_location = context.end;
+    result.has_parentheses = parenthesized;
+    return result;
+}
+
 std::optional<Parser::CallArgs> Parser::parse_call_args_space_consumed(bool check_plus_and_minus, bool allow_curly,
                                                                        bool control, Tok end_tok,
                                                                        bool allow_beginless_range) {
-    if (tok_kw(Keyword::END) && !next_comes_colon_space()) return std::nullopt;
-
-    auto ws = [](char32_t c) { return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'; };
-
-    switch (token_.type) {
-        case Tok::OP_AMP:
-            if (ws(current_char())) return std::nullopt;
-            break;
-        case Tok::OP_PLUS:
-        case Tok::OP_MINUS:
-            if (check_plus_and_minus && ws(current_char())) return std::nullopt;
-            break;
-        case Tok::OP_LCURLY:
-            if (!allow_curly) return std::nullopt;
-            break;
-        case Tok::CHAR: case Tok::STRING: case Tok::DELIMITER_START: case Tok::STRING_ARRAY_START:
-        case Tok::SYMBOL_ARRAY_START: case Tok::NUMBER: case Tok::IDENT: case Tok::SYMBOL: case Tok::INSTANCE_VAR:
-        case Tok::CLASS_VAR: case Tok::CONST: case Tok::GLOBAL: case Tok::OP_DOLLAR_TILDE:
-        case Tok::OP_DOLLAR_QUESTION: case Tok::GLOBAL_MATCH_DATA_INDEX: case Tok::OP_LPAREN: case Tok::OP_BANG:
-        case Tok::OP_LSQUARE: case Tok::OP_LSQUARE_RSQUARE: case Tok::OP_TILDE: case Tok::OP_MINUS_GT:
-        case Tok::OP_LCURLY_LCURLY: case Tok::MAGIC_DIR: case Tok::MAGIC_END_LINE: case Tok::MAGIC_FILE:
-        case Tok::MAGIC_LINE: case Tok::UNDERSCORE:
-            break;
-        case Tok::OP_STAR:
-        case Tok::OP_STAR_STAR:
-            if (ws(current_char())) return std::nullopt;
-            break;
-        case Tok::OP_COLON_COLON:
-            if (ws(current_char())) return std::nullopt;
-            break;
-        case Tok::OP_PERIOD_PERIOD:
-        case Tok::OP_PERIOD_PERIOD_PERIOD:
-            if (!allow_beginless_range) return std::nullopt;
-            break;
-        default:
-            return std::nullopt;
+    const auto keyword = token_.vkind == TokValue::Keyword ? static_cast<CrystalKeyword>(token_.kw)
+                                                            : static_cast<CrystalKeyword>(CRYSTAL_KW_None);
+    if (!crystal_command_argument_start(static_cast<CrystalTokenKind>(token_.type), keyword, current_char(),
+            check_plus_and_minus, allow_curly, allow_beginless_range, stop_on_yield_ > 0,
+            [](void* data) { return static_cast<Parser*>(data)->next_comes_colon_space(); }, this)) {
+        return std::nullopt;
     }
-
-    if (value_is(Keyword::IF) || value_is(Keyword::UNLESS) || value_is(Keyword::WHILE) || value_is(Keyword::UNTIL) ||
-        value_is(Keyword::RESCUE) || value_is(Keyword::ENSURE)) {
-        if (!next_comes_colon_space()) return std::nullopt;
-    } else if (value_is(Keyword::YIELD)) {
-        if (stop_on_yield_ > 0 && !next_comes_colon_space()) return std::nullopt;
-    }
-
-    std::vector<Node *> args;
-    Location end_location;
 
     if (!control) stop_on_do_ = true;
-
-    bool found_double_splat = false;
-
-    while (token_.type != Tok::NEWLINE && token_.type != Tok::OP_SEMICOLON && token_.type != Tok::EOF_ &&
-           token_.type != end_tok && token_.type != Tok::OP_COLON && !end_token()) {
-        if (call_block_arg_follows()) return parse_call_block_arg(args, false);
-
-        if (token_.type == Tok::IDENT && current_char() == ':') {
-            return parse_call_args_named_args(token_.location(), args, nullptr, false);
-        }
-        Node *arg = parse_call_arg(found_double_splat);
-        if (token_.type == Tok::OP_COLON && arg->is(NodeKind::StringLiteral)) {
-            return parse_call_args_named_args(Loc(arg), args, &arg->value, false);
-        }
-        args.push_back(arg);
-        found_double_splat = arg->is(NodeKind::DoubleSplat);
-        end_location = EndLoc(arg);
-
-        skip_space();
-
-        if (token_.type == Tok::OP_COMMA) {
-            const Location location = token_.location();
-            slash_is_regex_on();
-            next_token_skip_space_or_newline();
-            if ((tok_kw(Keyword::END) && !next_comes_colon_space()) || token_.type == Tok::EOF_) {
-                raise("invalid trailing comma in call", location);
-            }
-        } else {
-            break;
-        }
-    }
-
-    CallArgs ca;
-    ca.args = std::move(args);
-    ca.has_args = true;
-    ca.end_location = end_location;
-    ca.has_parentheses = false;
-    return ca;
+    return parse_call_list(false, end_tok);
 }
 
 Parser::CallArgs Parser::parse_call_args_named_args(Location location, std::vector<Node *> args,
@@ -4914,66 +4794,76 @@ Parser::CallArgs Parser::parse_call_args_named_args(Location location, std::vect
     return ca;
 }
 
+static StrView argument_name_at(void* data, size_t index) {
+    const auto& name = (*static_cast<const std::vector<Node*>*>(data))[index]->name;
+    return sv_make(name.data(), name.size());
+}
+
 std::vector<Node *> Parser::parse_named_args(Location location, const std::string *first_name_in, bool allow_newline) {
-    std::vector<Node *> named_args;
-    bool has_first = first_name_in != nullptr;
-    std::string first_name = first_name_in ? *first_name_in : std::string();
-    while (true) {
-        std::string name;
-        if (has_first) {
-            name = first_name;
-            has_first = false;
-        } else {
-            if (named_tuple_start()) {
-                name = value_s();
-                next_token_never_a_symbol();
-            } else if (string_literal_start()) {
-                name = parse_string_without_interpolation("named argument");
+    struct Context {
+        Parser* parser;
+        Location location;
+        std::optional<std::string> first_name;
+        std::vector<Node*> args{};
+    } context{this, location, first_name_in ? std::optional<std::string>(*first_name_in) : std::nullopt};
+    static const CrystalNamedCallParseOps ops{
+        [](void* data, bool first) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            if (!first) c.location = p.token_.location();
+            std::string name;
+            if (first && c.first_name) {
+                name = *c.first_name;
+            } else if (p.named_tuple_start()) {
+                name = p.value_s();
+                p.next_token_never_a_symbol();
+            } else if (p.string_literal_start()) {
+                name = p.parse_string_without_interpolation("named argument");
             } else {
-                raise("expected named argument, not " + token_.to_s(), location);
+                p.raise("expected named argument, not " + p.token_.to_s(), c.location);
             }
-        }
 
-        if (name.empty()) raise("named argument cannot have an empty name", location);
-        for (Node *a : named_args) {
-            if (a->name == name) raise("duplicated named argument: " + name, location);
-        }
-
-        check(Tok::OP_COLON);
-        slash_is_regex_on();
-        next_token_skip_space_or_newline();
-
-        Node *value;
-        if (tok_kw(Keyword::OUT)) {
-            value = parse_out();
-        } else {
-            call_args_start_locations_.push_back(token_.location());
-            try {
-                value = parse_op_assign();
-            } catch (...) {
-                call_args_start_locations_.pop_back();
-                throw;
+            switch (crystal_check_argument_name(sv_make(name.data(), name.size()), c.args.size(),
+                                                argument_name_at, &c.args, true)) {
+                case CRYSTAL_ARGUMENT_NAME_EMPTY: p.raise("named argument cannot have an empty name", c.location);
+                case CRYSTAL_ARGUMENT_NAME_DUPLICATE: p.raise("duplicated named argument: " + name, c.location);
+                case CRYSTAL_ARGUMENT_NAME_OK: break;
             }
-            call_args_start_locations_.pop_back();
-        }
 
-        Node *na = make(NodeKind::NamedArgument);
-        na->name = name;
-        na->value_node = value;
-        named_args.push_back(at(na, location));
-        skip_space();
-        if (token_.type == Tok::OP_COMMA) {
-            next_token_skip_space_or_newline();
-            if (token_.type == Tok::OP_RPAREN || token_.type == Tok::OP_AMP || token_.type == Tok::OP_RSQUARE) break;
-        } else if (token_.type == Tok::NEWLINE && allow_newline) {
-            skip_space_or_newline();
-            break;
-        } else {
-            break;
-        }
-        location = token_.location();
-    }
-    return named_args;
+            p.check(Tok::OP_COLON);
+            p.slash_is_regex_on();
+            p.next_token_skip_space_or_newline();
+
+            Node *value;
+            if (p.tok_kw(Keyword::OUT)) {
+                value = p.parse_out();
+            } else {
+                p.call_args_start_locations_.push_back(p.token_.location());
+                try {
+                    value = p.parse_op_assign();
+                } catch (...) {
+                    p.call_args_start_locations_.pop_back();
+                    throw;
+                }
+                p.call_args_start_locations_.pop_back();
+            }
+
+            Node *na = p.make(NodeKind::NamedArgument);
+            na->name = name;
+            na->value_node = value;
+            c.args.push_back(p.at(na, c.location));
+            p.skip_space();
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            p.next_token_skip_space_or_newline();
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data) { static_cast<Context*>(data)->parser->skip_space_or_newline(); },
+    };
+    crystal_parse_named_call_args(&ops, &context, allow_newline);
+    return std::move(context.args);
 }
 
 Node *Parser::parse_call_arg(bool found_double_splat) {
@@ -4983,37 +4873,28 @@ Node *Parser::parse_call_arg(bool found_double_splat) {
         ~Pop() { p->call_args_start_locations_.pop_back(); }
     } pop{this};
 
-    if (tok_kw(Keyword::OUT)) {
-        if (found_double_splat) raise("out argument not allowed after double splat");
-        return parse_out();
-    }
-
-    const Location location = token_.location();
-    int splat = 0;  // 1 single, 2 double
-    auto ws = [](char32_t c) { return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'; };
-    if (token_.type == Tok::OP_STAR) {
-        if (!ws(current_char())) {
-            if (found_double_splat) raise("splat not allowed after double splat");
-            splat = 1;
-            next_token();
-        }
-    } else if (token_.type == Tok::OP_STAR_STAR) {
-        if (!ws(current_char())) {
-            splat = 2;
-            next_token();
-        }
-    }
-
-    Node *arg = parse_op_assign_no_control();
-
-    if (found_double_splat && splat != 2) raise("argument not allowed after double splat", Loc(arg));
-
-    if (splat == 1) {
-        arg = at_end(at(unary(NodeKind::Splat, arg), location), arg);
-    } else if (splat == 2) {
-        arg = at_end(at(unary(NodeKind::DoubleSplat, arg), location), arg);
-    }
-    return arg;
+    struct Context {
+        Parser* parser;
+        Location location;
+    } context{this, token_.location()};
+    static const CrystalCallArgumentParseOps ops{
+        [](void* data) { static_cast<Context*>(data)->parser->next_token(); },
+        [](void* data) -> void* { return static_cast<Context*>(data)->parser->parse_out(); },
+        [](void* data) -> void* { return static_cast<Context*>(data)->parser->parse_op_assign_no_control(); },
+        [](void* data, void* node, CrystalNodeKind kind) -> void* {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            auto* argument = static_cast<Node*>(node);
+            return p.at_end(p.at(p.unary(static_cast<NodeKind>(kind), argument), c.location), argument);
+        },
+        [](void* data, const char* message, void* node) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            if (node) p.raise(message, Loc(static_cast<Node*>(node)));
+            p.raise(message);
+        },
+    };
+    return static_cast<Node*>(crystal_parse_call_argument(&ops, &context, static_cast<CrystalTokenKind>(token_.type),
+                                                         tok_kw(Keyword::OUT), current_char(), found_double_splat));
 }
 
 Node *Parser::parse_out() {
@@ -5054,35 +4935,44 @@ Node *Parser::parse_generic_or_global_call() {
     unexpected_token();
 }
 
+bool Parser::parse_type_list_tail(std::vector<Node*>& types, bool proc) {
+    struct Context {
+        Parser* parser;
+        std::vector<Node*>& types;
+        bool proc;
+    } context{this, types, proc};
+    static const CrystalTypeListParseOps ops{
+        [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Context*>(data)->parser->token_.type); },
+        [](void* data) { return static_cast<Context*>(data)->parser->type_start(true); },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            p.next_token_skip_space_or_newline();
+            Node* type = c.proc ? p.parse_type_splat([&] { return p.parse_union_type(); })
+                                : p.parse_atomic_type_with_suffix();
+            c.types.push_back(type);
+        },
+    };
+    return crystal_parse_type_list_tail(&ops, &context, proc);
+}
+
 Node *Parser::parse_bare_proc_type() {
-    Node *type = parse_type_splat([&] { return parse_union_type(); });
-
-    if (!(token_.type == Tok::OP_MINUS_GT || (token_.type == Tok::OP_COMMA && type_start(true)))) {
-        if (type->is(NodeKind::Splat)) raise("invalid type splat", Loc(type));
-        return type;
+    Node* type = parse_type_splat([&] { return parse_union_type(); });
+    if (token_.type == Tok::OP_COMMA || token_.type == Tok::OP_MINUS_GT) {
+        std::vector<Node*> input_types = {type};
+        if (parse_type_list_tail(input_types, true)) return parse_proc_type_output(&input_types, Loc(type));
     }
-
-    std::vector<Node *> input_types = {type};
-    if (token_.type != Tok::OP_MINUS_GT) {
-        while (true) {
-            next_token_skip_space_or_newline();
-            input_types.push_back(parse_type_splat([&] { return parse_union_type(); }));
-            if (!(token_.type == Tok::OP_COMMA && type_start(true))) break;
-        }
-    }
-    return parse_proc_type_output(&input_types, Loc(input_types.front()));
+    if (type->is(NodeKind::Splat)) raise("invalid type splat", Loc(type));
+    return type;
 }
 
 Node *Parser::parse_union_type() {
-    Node *type = parse_atomic_type_with_suffix();
+    Node* type = parse_atomic_type_with_suffix();
     if (token_.type != Tok::OP_BAR) return type;
-    std::vector<Node *> types = {type};
-    while (token_.type == Tok::OP_BAR) {
-        next_token_skip_space_or_newline();
-        types.push_back(parse_atomic_type_with_suffix());
-    }
-    Node *u = make(NodeKind::Union);
-    Node *last = types.back();
+    std::vector<Node*> types = {type};
+    parse_type_list_tail(types, false);
+    Node* u = make(NodeKind::Union);
+    Node* last = types.back();
     u->exps = std::move(types);
     at(u, type);
     return at_end(u, last);
@@ -5095,28 +4985,28 @@ Node *Parser::parse_atomic_type_with_suffix() {
 
 Node *Parser::parse_atomic_type() {
     const Location location = token_.location();
-    switch (token_.type) {
-        case Tok::IDENT:
-            if (value_is(Keyword::SELF)) {
-                next_token_skip_space();
-                return at(make(NodeKind::Self), location);
-            } else if (value_is_str("self?")) {
-                next_token_skip_space();
-                return make_nilable_type(at(make(NodeKind::Self), location));
-            } else if (value_is(Keyword::TYPEOF)) {
-                return parse_typeof();
-            }
-            unexpected_token();
-        case Tok::UNDERSCORE:
+    const auto keyword = token_.vkind == TokValue::Keyword ? static_cast<CrystalKeyword>(token_.kw)
+                                                            : static_cast<CrystalKeyword>(CRYSTAL_KW_None);
+    const auto identifier = token_.vkind == TokValue::String ? token_.string_value() : std::string_view{};
+    switch (crystal_atomic_type(static_cast<CrystalTokenKind>(token_.type), keyword,
+                               sv_make(identifier.data(), identifier.size()))) {
+        case CRYSTAL_ATOMIC_TYPE_SELF:
+            next_token_skip_space();
+            return at(make(NodeKind::Self), location);
+        case CRYSTAL_ATOMIC_TYPE_NILABLE_SELF:
+            next_token_skip_space();
+            return make_nilable_type(at(make(NodeKind::Self), location));
+        case CRYSTAL_ATOMIC_TYPE_TYPEOF:
+            return parse_typeof();
+        case CRYSTAL_ATOMIC_TYPE_UNDERSCORE:
             next_token_skip_space();
             return at(make(NodeKind::Underscore), location);
-        case Tok::CONST:
-        case Tok::OP_COLON_COLON: {
+        case CRYSTAL_ATOMIC_TYPE_GENERIC: {
             Node *type = parse_generic();
             skip_space();
             return type;
         }
-        case Tok::OP_LCURLY: {
+        case CRYSTAL_ATOMIC_TYPE_TUPLE: {
             next_token_skip_space_or_newline();
             Node *type;
             if (named_tuple_start() || token_.type == Tok::DELIMITER_START) {
@@ -5129,55 +5019,70 @@ Node *Parser::parse_atomic_type() {
             next_token_skip_space();
             return at_end(at(type, location), end_location);
         }
-        case Tok::OP_MINUS_GT:
+        case CRYSTAL_ATOMIC_TYPE_PROC:
             return parse_proc_type_output(nullptr, location);
-        case Tok::OP_LPAREN: {
-            next_token_skip_space_or_newline();
-            Node *type = parse_type_splat([&] { return parse_union_type(); });
-            if (type->is(NodeKind::Union)) at_end(at(type, location), token_.location());
-            if (token_.type == Tok::OP_RPAREN) {
-                next_token_skip_space();
-                if (token_.type == Tok::OP_MINUS_GT) {
-                    std::vector<Node *> in = {type};
-                    type = parse_proc_type_output(&in, location);
-                } else if (type->is(NodeKind::Splat)) {
-                    raise("invalid type splat", Loc(type));
-                }
-            } else {
-                std::vector<Node *> input_types = {type};
-                while (token_.type == Tok::OP_COMMA) {
-                    next_token_skip_space_or_newline();
-                    if (token_.type == Tok::OP_RPAREN) break;
-                    input_types.push_back(parse_type_splat([&] { return parse_union_type(); }));
-                }
-                if (token_.type == Tok::OP_MINUS_GT) {
-                    type = parse_proc_type_output(&input_types, Loc(input_types.front()));
-                    check(Tok::OP_RPAREN);
-                    next_token_skip_space();
-                } else {
-                    check(Tok::OP_RPAREN);
-                    next_token_skip_space();
-                    type = parse_proc_type_output(&input_types, location);
-                }
-            }
-            return type;
-        }
+        case CRYSTAL_ATOMIC_TYPE_GROUP:
+            return parse_grouped_type(location);
         default:
             unexpected_token();
     }
 }
 
-std::vector<Node *> Parser::parse_union_types(Tok end_tok, bool allow_splats) {
-    auto one = [&] {
-        return allow_splats ? parse_type_splat([&] { return parse_union_type(); }) : parse_union_type();
+Node *Parser::parse_grouped_type(Location location) {
+    struct Context {
+        Parser* parser;
+        Location location;
+        std::vector<Node*> inputs{};
+        Node* type = nullptr;
+    } context{this, location};
+    static const CrystalGroupedTypeParseOps ops{
+        [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Context*>(data)->parser->token_.type); },
+        [](void* data) { static_cast<Context*>(data)->parser->next_token_skip_space_or_newline(); },
+        [](void* data, bool first) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            Node* input = p.parse_type_splat([&] { return p.parse_union_type(); });
+            if (first && input->is(NodeKind::Union)) p.at_end(p.at(input, c.location), p.token_.location());
+            c.inputs.push_back(input);
+        },
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            p.check(Tok::OP_RPAREN);
+            p.next_token_skip_space();
+        },
+        [](void* data, bool arrow_inside) {
+            auto& c = *static_cast<Context*>(data);
+            const Location start = arrow_inside ? Loc(c.inputs.front()) : c.location;
+            c.type = c.parser->parse_proc_type_output(&c.inputs, start);
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.type = c.inputs.front();
+            if (c.type->is(NodeKind::Splat)) c.parser->raise("invalid type splat", Loc(c.type));
+        },
     };
-    std::vector<Node *> types = {one()};
-    while (token_.type == Tok::OP_COMMA) {
-        next_token_skip_space_or_newline();
-        if (token_.type == end_tok) break;
-        types.push_back(one());
-    }
-    return types;
+    crystal_parse_grouped_type(&ops, &context);
+    return context.type;
+}
+
+std::vector<Node *> Parser::parse_union_types(Tok end_tok, bool allow_splats) {
+    struct Context {
+        Parser* parser;
+        bool allow_splats;
+        std::vector<Node*> types{};
+    } context{this, allow_splats};
+    static const CrystalCommaListParseOps ops{
+        [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Context*>(data)->parser->token_.type); },
+        [](void* data) { static_cast<Context*>(data)->parser->next_token_skip_space_or_newline(); },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            c.types.push_back(c.allow_splats ? p.parse_type_splat([&] { return p.parse_union_type(); })
+                                             : p.parse_union_type());
+        },
+    };
+    crystal_parse_comma_list(&ops, &context, static_cast<CrystalTokenKind>(end_tok), true);
+    return std::move(context.types);
 }
 
 Node *Parser::parse_generic(bool expression) {
@@ -5212,21 +5117,28 @@ Node *Parser::parse_path() {
 }
 
 Node *Parser::parse_path(bool global, Location location) {
-    std::vector<std::string> names = {check_const()};
-    Location end_location = token_end_location();
-    wants_regex_ = false;
-    next_token();
-    while (token_.type == Tok::OP_COLON_COLON) {
-        next_token_skip_space_or_newline();
-        names.push_back(check_const());
-        end_location = token_end_location();
-        wants_regex_ = false;
-        next_token();
-    }
-    Node *p = make(NodeKind::Path);
-    p->names = std::move(names);
-    p->global = global;
-    return at_end(at(p, location), end_location);
+    struct Context {
+        Parser* parser;
+        std::vector<std::string> names{};
+        Location end{};
+    } context{this};
+    static const CrystalPathParseOps ops{
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            c.names.push_back(p.check_const());
+            c.end = p.token_end_location();
+            p.wants_regex_ = false;
+            p.next_token();
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data) { static_cast<Context*>(data)->parser->next_token_skip_space_or_newline(); },
+    };
+    crystal_parse_path_segments(&ops, &context);
+    Node* path = make(NodeKind::Path);
+    path->names = std::move(context.names);
+    path->global = global;
+    return at_end(at(path, location), context.end);
 }
 
 Node *Parser::parse_type_args(Node *name) {
@@ -5239,21 +5151,23 @@ Node *Parser::parse_type_args(Node *name) {
     if (named_tuple_start() || string_literal_start()) {
         named_args = parse_named_type_args(Tok::OP_RPAREN);
         has_named = true;
-    } else if (token_.type != Tok::OP_RPAREN) {
-        args.push_back(parse_type_splat([&] { return parse_type_arg(); }));
-        while (token_.type == Tok::OP_COMMA) {
-            next_token_skip_space_or_newline();
-            if (token_.type == Tok::OP_RPAREN) break;
-            args.push_back(parse_type_splat([&] { return parse_type_arg(); }));
-        }
-        bool has_int = false;
-        for (Node *a : args) {
-            if (a->is(NodeKind::NumberLiteral) || a->is(NodeKind::SizeOf) || a->is(NodeKind::InstanceSizeOf) ||
-                a->is(NodeKind::AlignOf) || a->is(NodeKind::InstanceAlignOf) || a->is(NodeKind::OffsetOf)) {
-                has_int = true;
-            }
-        }
-        if (token_.type == Tok::OP_MINUS_GT && !has_int) {
+    } else {
+        struct Context {
+            Parser* parser;
+            std::vector<Node*>& args;
+        } context{this, args};
+        static const CrystalGenericArgsParseOps ops{
+            [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Context*>(data)->parser->token_.type); },
+            [](void* data) { static_cast<Context*>(data)->parser->next_token_skip_space_or_newline(); },
+            [](void* data) {
+                auto& c = *static_cast<Context*>(data);
+                Parser& p = *c.parser;
+                Node* argument = p.parse_type_splat([&] { return p.parse_type_arg(); });
+                c.args.push_back(argument);
+                return static_cast<CrystalNodeKind>(argument->kind);
+            },
+        };
+        if (crystal_parse_generic_arguments(&ops, &context)) {
             args = {parse_proc_type_output(&args, Loc(args.front()))};
         }
     }
@@ -5276,7 +5190,7 @@ Node *Parser::parse_type_args(Node *name) {
 
 std::vector<Node *> Parser::parse_named_type_args(Tok end_tok) {
     std::vector<Node *> named_args;
-    while (token_.type != end_tok) {
+    parse_collection_tail(end_tok, false, [&](bool) {
         const Location name_location = token_.location();
         std::string name;
         if (named_tuple_start()) {
@@ -5288,86 +5202,100 @@ std::vector<Node *> Parser::parse_named_type_args(Tok end_tok) {
             raise_at_token(std::string("expected '") + TokName(end_tok) + "' or named argument, not " + token_.to_s(),
                            token_);
         }
-        if (name.empty()) raise("named argument cannot have an empty name", name_location);
-        for (Node *a : named_args) {
-            if (a->name == name) raise_at_token("duplicated key: " + name, token_);
+        switch (crystal_check_argument_name(sv_make(name.data(), name.size()), named_args.size(),
+                                            argument_name_at, &named_args, true)) {
+            case CRYSTAL_ARGUMENT_NAME_EMPTY: raise("named argument cannot have an empty name", name_location);
+            case CRYSTAL_ARGUMENT_NAME_DUPLICATE: raise_at_token("duplicated key: " + name, token_);
+            case CRYSTAL_ARGUMENT_NAME_OK: break;
         }
         check(Tok::OP_COLON);
         next_token_skip_space_or_newline();
         Node *type = parse_bare_proc_type();
-        skip_space();
         Node *na = make(NodeKind::NamedArgument);
         na->name = name;
         na->value_node = type;
         named_args.push_back(at(na, name_location));
-        if (token_.type == Tok::OP_COMMA) {
-            next_token_skip_space_or_newline();
-        } else {
-            skip_space_or_newline();
-            check(end_tok);
-            break;
-        }
-    }
+    });
     return named_args;
 }
 
 Node *Parser::parse_type_arg() {
-    if (token_.type == Tok::NUMBER) {
-        Node *num = make(NodeKind::NumberLiteral);
-        num->value = value_s();
-        num->number_kind = token_.number_kind;
-        at(num, token_.location());
-        next_token_skip_space();
-        return num;
+    const auto keyword = token_.vkind == TokValue::Keyword ? static_cast<CrystalKeyword>(token_.kw)
+                                                            : static_cast<CrystalKeyword>(CRYSTAL_KW_None);
+    const auto kind = static_cast<NodeKind>(crystal_type_argument_kind(static_cast<CrystalTokenKind>(token_.type),
+                                                                       keyword));
+    switch (kind) {
+        case NodeKind::NumberLiteral: {
+            Node* num = make(kind);
+            num->value = value_s();
+            num->number_kind = token_.number_kind;
+            at(num, token_.location());
+            next_token_skip_space();
+            return num;
+        }
+        case NodeKind::SizeOf: case NodeKind::InstanceSizeOf: case NodeKind::AlignOf: case NodeKind::InstanceAlignOf:
+            return parse_sizeof(kind);
+        case NodeKind::OffsetOf:
+            return parse_offsetof();
+        default:
+            return parse_union_type();
     }
-    if (tok_kw(Keyword::SIZEOF)) return parse_sizeof(NodeKind::SizeOf);
-    if (tok_kw(Keyword::INSTANCE_SIZEOF)) return parse_sizeof(NodeKind::InstanceSizeOf);
-    if (tok_kw(Keyword::ALIGNOF)) return parse_sizeof(NodeKind::AlignOf);
-    if (tok_kw(Keyword::INSTANCE_ALIGNOF)) return parse_sizeof(NodeKind::InstanceAlignOf);
-    if (tok_kw(Keyword::OFFSETOF)) return parse_offsetof();
-    return parse_union_type();
 }
 
 Node *Parser::parse_type_suffix(Node *type) {
-    while (true) {
-        Location end_location = token_end_location();
-        switch (token_.type) {
-            case Tok::OP_PERIOD: {
-                next_token_skip_space_or_newline();
-                check_ident(Keyword::CLASS);
-                end_location = token_end_location();
-                next_token_skip_space();
-                Node *m = make(NodeKind::Metaclass);
-                m->name_node = type;
-                type = at_end(at(m, type), end_location);
-                break;
+    struct Context {
+        Parser* parser;
+        Node* type;
+        Node* size = nullptr;
+        Location end{};
+    } context{this, type};
+    static const CrystalTypeSuffixParseOps ops{
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.end = c.parser->token_end_location();
+            return static_cast<CrystalTokenKind>(c.parser->token_.type);
+        },
+        [](void* data, bool newline) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            if (newline) p.next_token_skip_space_or_newline();
+            else p.next_token_skip_space();
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.parser->check_ident(Keyword::CLASS);
+            c.end = c.parser->token_end_location();
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.size = c.parser->parse_type_arg();
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.parser->skip_space_or_newline();
+            c.parser->check(Tok::OP_RSQUARE);
+            c.end = c.parser->token_end_location();
+        },
+        [](void* data, CrystalTokenKind suffix) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            Node* wrapped;
+            switch (suffix) {
+                case CRYSTAL_TOK_OP_PERIOD:
+                    wrapped = p.make(NodeKind::Metaclass);
+                    wrapped->name_node = c.type;
+                    p.at(wrapped, c.type);
+                    break;
+                case CRYSTAL_TOK_OP_QUESTION: wrapped = p.make_nilable_type(c.type); break;
+                case CRYSTAL_TOK_OP_STAR: wrapped = p.make_pointer_type(c.type); break;
+                case CRYSTAL_TOK_OP_STAR_STAR: wrapped = p.make_pointer_type(p.make_pointer_type(c.type)); break;
+                case CRYSTAL_TOK_OP_LSQUARE: wrapped = p.make_static_array_type(c.type, c.size); break;
+                default: return;
             }
-            case Tok::OP_QUESTION:
-                next_token_skip_space();
-                type = at_end(make_nilable_type(type), end_location);
-                break;
-            case Tok::OP_STAR:
-                next_token_skip_space();
-                type = at_end(make_pointer_type(type), end_location);
-                break;
-            case Tok::OP_STAR_STAR:
-                next_token_skip_space();
-                type = at_end(make_pointer_type(make_pointer_type(type)), end_location);
-                break;
-            case Tok::OP_LSQUARE: {
-                next_token_skip_space_or_newline();
-                Node *size = parse_type_arg();
-                skip_space_or_newline();
-                check(Tok::OP_RSQUARE);
-                end_location = token_end_location();
-                next_token_skip_space();
-                type = at_end(make_static_array_type(type, size), end_location);
-                break;
-            }
-            default:
-                return type;
-        }
-    }
+            c.type = p.at_end(wrapped, c.end);
+        },
+    };
+    crystal_parse_type_suffixes(&ops, &context);
+    return context.type;
 }
 
 Node *Parser::parse_proc_type_output(const std::vector<Node *> *input_types, Location location) {
@@ -5460,58 +5388,27 @@ bool Parser::type_start(bool consume_newlines) {
 }
 
 bool Parser::type_start_here() {
-    while (token_.type == Tok::OP_LPAREN || token_.type == Tok::OP_LCURLY) next_token_skip_space_or_newline();
-    switch (token_.type) {
-        case Tok::IDENT:
-            if (named_tuple_start()) return false;
-            if (value_is(Keyword::TYPEOF)) return true;
-            if (value_is(Keyword::SELF) || value_is_str("self?")) {
-                next_token_skip_space();
-                return delimiter_or_type_suffix();
+    static constexpr CrystalParseTypeOps ops{
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Parser*>(data)->token_.type);
+        },
+        [](const void* data) -> CrystalKeyword {
+            const auto& token = static_cast<const Parser*>(data)->token_;
+            return token.vkind == TokValue::Keyword ? static_cast<CrystalKeyword>(token.kw) : CRYSTAL_KW_None;
+        },
+        [](void* data) { return static_cast<Parser*>(data)->named_tuple_start(); },
+        [](const void* data) { return static_cast<const Parser*>(data)->value_is_str("self?"); },
+        [](void* data, CrystalParseTypeMove move) {
+            auto& parser = *static_cast<Parser*>(data);
+            switch (move) {
+            case CRYSTAL_TYPE_NEXT: parser.next_token(); break;
+            case CRYSTAL_TYPE_NEXT_SPACE: parser.next_token_skip_space(); break;
+            case CRYSTAL_TYPE_NEXT_LINE: parser.next_token_skip_space_or_newline(); break;
+            case CRYSTAL_TYPE_SKIP_SPACE: parser.skip_space(); break;
             }
-            return false;
-        case Tok::CONST:
-            if (named_tuple_start()) return false;
-            return type_path_start();
-        case Tok::OP_COLON_COLON:
-            next_token();
-            return type_path_start();
-        case Tok::UNDERSCORE:
-        case Tok::OP_MINUS_GT:
-            return true;
-        case Tok::OP_STAR:
-            next_token_skip_space_or_newline();
-            return type_start_here();
-        default:
-            return false;
-    }
-}
-
-bool Parser::type_path_start() {
-    while (token_.type == Tok::CONST) {
-        next_token();
-        if (token_.type != Tok::OP_COLON_COLON) break;
-        next_token_skip_space_or_newline();
-    }
-    skip_space();
-    return delimiter_or_type_suffix();
-}
-
-bool Parser::delimiter_or_type_suffix() {
-    switch (token_.type) {
-        case Tok::OP_PERIOD:
-            next_token_skip_space_or_newline();
-            return tok_kw(Keyword::CLASS);
-        case Tok::OP_QUESTION: case Tok::OP_STAR: case Tok::OP_STAR_STAR:
-            next_token_skip_space();
-            return delimiter_or_type_suffix();
-        case Tok::OP_MINUS_GT: case Tok::OP_BAR: case Tok::OP_COMMA: case Tok::OP_EQ_GT: case Tok::NEWLINE:
-        case Tok::EOF_: case Tok::OP_EQ: case Tok::OP_SEMICOLON: case Tok::OP_LPAREN: case Tok::OP_RPAREN:
-        case Tok::OP_LSQUARE: case Tok::OP_RSQUARE:
-            return true;
-        default:
-            return false;
-    }
+        },
+    };
+    return crystal_parse_type_start(&ops, this);
 }
 
 Node *Parser::parse_typeof() {
@@ -5521,20 +5418,27 @@ Node *Parser::parse_typeof() {
     next_token_skip_space_or_newline();
     if (token_.type == Tok::OP_RPAREN) raise("missing typeof argument");
     return with_lexical_var_scope([&]() -> Node * {
-        std::vector<Node *> exps;
-        while (token_.type != Tok::OP_RPAREN) {
-            exps.push_back(parse_op_assign());
-            if (token_.type == Tok::OP_COMMA) {
-                next_token_skip_space_or_newline();
-            } else {
-                skip_space_or_newline();
-                check(Tok::OP_RPAREN);
-            }
+        struct Context {
+            Parser* parser;
+            std::vector<Node*> expressions{};
+        } context{this};
+        static const CrystalCommaListParseOps ops{
+            [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Context*>(data)->parser->token_.type); },
+            [](void* data) { static_cast<Context*>(data)->parser->next_token_skip_space_or_newline(); },
+            [](void* data) {
+                auto& c = *static_cast<Context*>(data);
+                c.expressions.push_back(c.parser->parse_op_assign());
+            },
+        };
+        crystal_parse_comma_list(&ops, &context, CRYSTAL_TOK_OP_RPAREN, true);
+        if (token_.type != Tok::OP_RPAREN) {
+            skip_space_or_newline();
+            check(Tok::OP_RPAREN);
         }
         const Location end_location = token_end_location();
         next_token_skip_space();
         Node *t = make(NodeKind::TypeOf);
-        t->exps = std::move(exps);
+        t->exps = std::move(context.expressions);
         return at_end(at(t, location), end_location);
     });
 }
@@ -5712,8 +5616,7 @@ Node *Parser::parse_yield(Node *scope, std::optional<Location> location_opt) {
         end_location = Location();
     }
 
-    if (block_arity_ < 0) block_arity_ = 0;
-    if (has_args && static_cast<int>(args.size()) > block_arity_) block_arity_ = static_cast<int>(args.size());
+    block_arity_ = crystal_yield_arity(block_arity_, has_args, args.size());
 
     Node *y = make(NodeKind::Yield);
     y->exps = std::move(args);
@@ -5730,43 +5633,96 @@ Node *Parser::parse_control_expression(NodeKind klass) {
     std::vector<Node *> args;
     if (call_args) args = call_args->args;
 
-    if (!args.empty()) {
-        if (args.size() == 1 && !args.front()->is(NodeKind::Splat)) return unary(klass, args.front());
-        Node *tuple = make(NodeKind::TupleLiteral);
-        Node *first = args.front();
-        Node *last = args.back();
-        tuple->exps = std::move(args);
-        at(tuple, first);
-        at_end(tuple, last);
-        return unary(klass, tuple);
+    const auto first_kind = args.empty() ? NodeKind::Nop : args.front()->kind;
+    switch (crystal_control_value(args.size(), static_cast<CrystalNodeKind>(first_kind))) {
+        case CRYSTAL_CONTROL_SINGLE_VALUE:
+            return unary(klass, args.front());
+        case CRYSTAL_CONTROL_TUPLE_VALUE: {
+            Node* tuple = make(NodeKind::TupleLiteral);
+            Node* first = args.front();
+            Node* last = args.back();
+            tuple->exps = std::move(args);
+            at(tuple, first);
+            at_end(tuple, last);
+            return unary(klass, tuple);
+        }
+        default:
+            return at_end(unary(klass, nullptr), end_location);
     }
-    return at_end(unary(klass, nullptr), end_location);
 }
 
 Node *Parser::parse_lib() {
+    return parse_member_declaration(true);
+}
+
+Node *Parser::parse_member_declaration(bool library) {
+    const Location location = token_.location();
     bool has_doc;
     const std::string doc = doc_or_empty(has_doc);
-    const Location location = token_.location();
-    next_token_skip_space_or_newline();
-
-    const Location name_location = token_.location();
-    Node *name = parse_path();
-    check(kStatementEnd);
-    skip_statement_end();
-
-    Node *body = push_visibility([&] { return expressions_from(parse_lib_body_expressions()); });
-
-    check_ident(Keyword::END);
-    const Location end_location = token_end_location();
-    next_token_skip_space();
-
-    Node *lib_def = make(NodeKind::LibDef);
-    lib_def->name_node = name;
-    lib_def->body = body;
-    at_end(at(lib_def, location), end_location);
-    lib_def->name_location = name_location;
-    lib_def->assign_doc(has_doc, doc);
-    return lib_def;
+    struct Context {
+        Parser* parser;
+        Node* name = nullptr;
+        Node* restriction = nullptr;
+        Node* body = nullptr;
+        std::vector<Node*> members{};
+        Location name_location{};
+        Location end_location{};
+    } context{this};
+    static const CrystalMemberDeclarationParseOps ops{
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            p.next_token_skip_space_or_newline();
+            c.name_location = p.token_.location();
+            c.name = p.parse_path();
+        },
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            p.skip_space();
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            p.next_token_skip_space_or_newline();
+            c.restriction = p.parse_path();
+            p.skip_space();
+        },
+        [](void* data, bool library) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            if (library) p.check(kStatementEnd);
+            else p.check({Tok::OP_SEMICOLON, Tok::NEWLINE});
+            p.skip_statement_end();
+        },
+        [](void* data, bool library) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            if (library) {
+                c.body = p.push_visibility([&] { return p.expressions_from(p.parse_lib_body_expressions()); });
+            } else {
+                c.members = p.parse_enum_body_expressions();
+            }
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            p.check_ident(Keyword::END);
+            c.end_location = p.token_end_location();
+            p.next_token_skip_space();
+        },
+    };
+    crystal_parse_member_declaration(&ops, &context, library);
+    Node* node = make(library ? NodeKind::LibDef : NodeKind::EnumDef);
+    node->name_node = context.name;
+    if (library) {
+        node->body = context.body;
+        node->name_location = context.name_location;
+    } else {
+        node->exps = std::move(context.members);
+        node->restriction = context.restriction;
+    }
+    node->assign_doc(has_doc, doc);
+    return at_end(at(node, location), context.end_location);
 }
 
 Node *Parser::parse_lib_body() {
@@ -5775,13 +5731,32 @@ Node *Parser::parse_lib_body() {
 }
 
 std::vector<Node *> Parser::parse_lib_body_expressions() {
-    std::vector<Node *> expressions;
-    while (true) {
-        skip_statement_end();
-        if (end_token()) break;
-        expressions.push_back(parse_lib_body_exp());
-    }
-    return expressions;
+    return parse_declaration_members(true);
+}
+
+std::vector<Node *> Parser::parse_declaration_members(bool library) {
+    struct Context {
+        Parser* parser;
+        bool library;
+        std::vector<Node*> members{};
+    } context{this, library};
+    static const CrystalDeclarationBodyOps ops{
+        [](void* data) { static_cast<Context*>(data)->parser->skip_statement_end(); },
+        [](void* data) { return static_cast<Context*>(data)->parser->end_token(); },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Node* member = c.library ? c.parser->parse_lib_body_exp() : c.parser->parse_enum_member();
+            if (member) c.members.push_back(member);
+        },
+    };
+    crystal_parse_declaration_body(&ops, &context, library);
+    return std::move(context.members);
+}
+
+CrystalDeclarationMember Parser::declaration_member(bool library) const {
+    const auto keyword = token_.vkind == TokValue::Keyword ? static_cast<CrystalKeyword>(token_.kw)
+                                                            : static_cast<CrystalKeyword>(CRYSTAL_KW_None);
+    return crystal_declaration_member(library, static_cast<CrystalTokenKind>(token_.type), keyword);
 }
 
 Node *Parser::parse_lib_body_exp() {
@@ -5790,22 +5765,20 @@ Node *Parser::parse_lib_body_exp() {
 }
 
 Node *Parser::parse_lib_body_exp_without_location() {
-    switch (token_.type) {
-        case Tok::OP_AT_LSQUARE: return parse_annotation();
-        case Tok::IDENT:
-            if (value_is(Keyword::ALIAS)) return parse_alias();
-            if (value_is(Keyword::FUN)) return parse_fun_def(false);
-            if (value_is(Keyword::TYPE)) return parse_type_def();
-            if (value_is(Keyword::STRUCT)) {
-                inside_c_struct_ = true;
-                Node *node = parse_c_struct_or_union(false);
-                inside_c_struct_ = false;
-                return node;
-            }
-            if (value_is(Keyword::UNION)) return parse_c_struct_or_union(true);
-            if (value_is(Keyword::ENUM)) return parse_enum_def();
-            unexpected_token();
-        case Tok::CONST: {
+    switch (declaration_member(true)) {
+        case CRYSTAL_MEMBER_ANNOTATION: return parse_annotation();
+        case CRYSTAL_MEMBER_ALIAS: return parse_alias();
+        case CRYSTAL_MEMBER_FUN: return parse_fun_def(false);
+        case CRYSTAL_MEMBER_TYPE: return parse_type_def();
+        case CRYSTAL_MEMBER_STRUCT: {
+            inside_c_struct_ = true;
+            Node* node = parse_c_struct_or_union(false);
+            inside_c_struct_ = false;
+            return node;
+        }
+        case CRYSTAL_MEMBER_UNION: return parse_c_struct_or_union(true);
+        case CRYSTAL_MEMBER_ENUM: return parse_enum_def();
+        case CRYSTAL_MEMBER_CONSTANT: {
             Node *ident = parse_path(false, token_.location());
             skip_space();
             check(Tok::OP_EQ);
@@ -5817,66 +5790,75 @@ Node *Parser::parse_lib_body_exp_without_location() {
             a->value_node = value;
             return a;
         }
-        case Tok::GLOBAL: {
-            bool has_doc;
-            const std::string doc = doc_or_empty(has_doc);
-            const Location location = token_.location();
-            const std::string name = value_s().substr(1);
-            next_token_skip_space_or_newline();
-            bool has_real_name = false;
-            std::string real_name;
-            if (token_.type == Tok::OP_EQ) {
-                next_token_skip_space();
-                check({Tok::IDENT, Tok::CONST});
-                real_name = value_s();
-                has_real_name = true;
-                next_token_skip_space();
-            }
-            check(Tok::OP_COLON);
-            next_token_skip_space_or_newline();
-            Node *type = parse_bare_proc_type();
-            if (!name.empty() && name[0] >= 'A' && name[0] <= 'Z') {
-                // `name.underscore` and `type.to_s`, for the common cases.
-                std::string underscore;
-                for (size_t i = 0; i < name.size(); i++) {
-                    const char c = name[i];
-                    if (c >= 'A' && c <= 'Z') {
-                        if (i > 0 && name[i - 1] != '_' &&
-                            ((name[i - 1] >= 'a' && name[i - 1] <= 'z') || (name[i - 1] >= '0' && name[i - 1] <= '9') ||
-                             (i + 1 < name.size() && name[i + 1] >= 'a' && name[i + 1] <= 'z'))) {
-                            underscore += '_';
-                        }
-                        underscore += static_cast<char>(c + 32);
-                    } else {
-                        underscore += c;
-                    }
-                }
-                std::string type_s;
-                if (type->is(NodeKind::Path)) {
-                    for (size_t i = 0; i < type->names.size(); i++) type_s += (i ? "::" : "") + type->names[i];
-                } else {
-                    type_s = "?";
-                }
-                raise("external variables must start with lowercase, use for example `$" + underscore + " = " + name +
-                          " : " + type_s + "`",
-                      location);
-            }
-            skip_statement_end();
-            Node *ev = make(NodeKind::ExternalVar);
-            ev->name = name;
-            ev->restriction = type;
-            if (has_real_name) {
-                ev->value = real_name;
-                ev->has_real_name = true;
-            }
-            at(ev, location);
-            ev->assign_doc(has_doc, doc);
-            return ev;
-        }
-        case Tok::OP_LCURLY_LCURLY: return parse_percent_macro_expression();
-        case Tok::OP_LCURLY_PERCENT: return parse_percent_macro_control();
+        case CRYSTAL_MEMBER_EXTERNAL_VAR: return parse_external_var();
+        case CRYSTAL_MEMBER_MACRO_EXPRESSION: return parse_percent_macro_expression();
+        case CRYSTAL_MEMBER_MACRO_CONTROL: return parse_percent_macro_control();
         default: unexpected_token();
     }
+}
+
+Node *Parser::parse_external_var() {
+    bool has_doc;
+    const std::string doc = doc_or_empty(has_doc);
+    const Location location = token_.location();
+    const std::string name = value_s().substr(1);
+    struct Context {
+        Parser* parser;
+        const std::string& name;
+        Location location;
+        std::string external_name{};
+        Node* type = nullptr;
+        bool has_external_name = false;
+    } context{this, name, location};
+    static const CrystalExternalVarParseOps ops{
+        [](void* data, bool newline) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            if (newline) p.next_token_skip_space_or_newline();
+            else p.next_token_skip_space();
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.parser->check({Tok::IDENT, Tok::CONST});
+            c.external_name = c.parser->value_s();
+            c.has_external_name = true;
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            p.check(Tok::OP_COLON);
+            p.next_token_skip_space_or_newline();
+            c.type = p.parse_bare_proc_type();
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            std::string type;
+            if (c.type->is(NodeKind::Path)) {
+                for (size_t i = 0; i < c.type->names.size(); ++i) type += (i ? "::" : "") + c.type->names[i];
+            } else {
+                type = "?";
+            }
+            struct Message {
+                Str text = STR_INIT;
+                ~Message() { str_free(&text); }
+            } message;
+            crystal_render_external_var_error(&message.text, sv_make(c.name.data(), c.name.size()),
+                                               sv_make(type.data(), type.size()));
+            c.parser->raise(std::string(str_cstr(&message.text), message.text.len), c.location);
+        },
+        [](void* data) { static_cast<Context*>(data)->parser->skip_statement_end(); },
+    };
+    crystal_parse_external_var(&ops, &context, sv_make(name.data(), name.size()));
+    Node* var = make(NodeKind::ExternalVar);
+    var->name = name;
+    var->restriction = context.type;
+    if (context.has_external_name) {
+        var->value = context.external_name;
+        var->has_real_name = true;
+    }
+    at(var, location);
+    var->assign_doc(has_doc, doc);
+    return var;
 }
 
 Node *Parser::parse_fun_def(bool top_level, bool require_body) {
@@ -5885,92 +5867,105 @@ Node *Parser::parse_fun_def(bool top_level, bool require_body) {
     const std::string doc = doc_or_empty(has_doc);
 
     return with_isolated_var_scope(require_body, [&]() -> Node * {
-        next_token_skip_space_or_newline();
-        const Location name_location = token_.location();
-        std::string name;
-        if (top_level) {
-            name = check_ident();
-        } else {
-            check({Tok::IDENT, Tok::CONST});
-            name = value_s();
-        }
-        next_token_skip_space_or_newline();
-
-        std::string real_name;
-        if (token_.type == Tok::OP_EQ) {
-            next_token_skip_space_or_newline();
-            if (token_.type == Tok::IDENT || token_.type == Tok::CONST) {
-                real_name = value_s();
-                next_token_skip_space_or_newline();
-            } else if (token_.type == Tok::DELIMITER_START) {
-                real_name = parse_string_without_interpolation("fun name");
-                skip_space();
-            } else {
-                unexpected_token();
-            }
-        } else {
-            real_name = name;
-        }
-
-        std::vector<Node *> params;
-        bool varargs = false;
-        Location end_location;
-
-        if (token_.type == Tok::OP_LPAREN) {
-            next_token_skip_space_or_newline();
-            while (token_.type != Tok::OP_RPAREN) {
-                if (token_.type == Tok::OP_PERIOD_PERIOD_PERIOD) {
-                    varargs = true;
-                    next_token_skip_space_or_newline();
-                    check(Tok::OP_RPAREN);
-                    break;
+        struct Signature {
+            Parser* parser;
+            bool require_body;
+            std::vector<Node*> items{};
+            Location end{};
+            Location name_location{};
+            std::string name{};
+            std::string external_name{};
+            Node* return_type = nullptr;
+            Node* parameter_type = nullptr;
+            Location parameter_location{};
+            std::string parameter_name{};
+        } signature{this, require_body};
+        static const CrystalFunParseOps ops{
+            [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Signature*>(data)->parser->token_.type); },
+            [](void* data) { static_cast<Signature*>(data)->parser->next_token_skip_space_or_newline(); },
+            [](void* data, bool named) {
+                auto& c = *static_cast<Signature*>(data);
+                Parser& p = *c.parser;
+                if (!named) {
+                    c.parameter_type = p.parse_union_type();
+                    return sv_make("", 0);
                 }
-                if (token_.type == Tok::IDENT) {
-                    const std::string param_name = value_s();
-                    const Location param_location = token_.location();
-                    next_token_skip_space_or_newline();
-                    check(Tok::OP_COLON);
-                    next_token_skip_space_or_newline();
-                    Node *param_type = parse_bare_proc_type();
-                    skip_space_or_newline();
-                    for (Node *p : params) {
-                        if (p->name == param_name) {
-                            raise("duplicated fun parameter name: " + param_name, param_location);
-                        }
-                    }
-                    Node *arg = make(NodeKind::Arg);
-                    arg->name = param_name;
-                    arg->external_name = param_name;
-                    arg->restriction = param_type;
-                    params.push_back(at(arg, param_location));
-                    if (require_body) push_var_name(param_name);
+                c.parameter_name = p.value_s();
+                c.parameter_location = p.token_.location();
+                p.next_token_skip_space_or_newline();
+                p.check(Tok::OP_COLON);
+                p.next_token_skip_space_or_newline();
+                c.parameter_type = p.parse_bare_proc_type();
+                p.skip_space_or_newline();
+                return sv_make(c.parameter_name.data(), c.parameter_name.size());
+            },
+            [](void* data, size_t index) {
+                return argument_name_at(&static_cast<Signature*>(data)->items, index);
+            },
+            [](void* data, bool named) {
+                auto& c = *static_cast<Signature*>(data);
+                Parser& p = *c.parser;
+                Node* arg = p.make(NodeKind::Arg);
+                arg->restriction = c.parameter_type;
+                if (!named) {
+                    c.items.push_back(p.at(arg, c.parameter_type));
+                    return;
+                }
+                arg->name = c.parameter_name;
+                arg->external_name = c.parameter_name;
+                c.items.push_back(p.at(arg, c.parameter_location));
+                if (c.require_body) p.push_var_name(c.parameter_name);
+            },
+            [](void* data) {
+                auto& c = *static_cast<Signature*>(data);
+                c.parser->raise("duplicated fun parameter name: " + c.parameter_name, c.parameter_location);
+            },
+            [](void* data) {
+                Parser& p = *static_cast<Signature*>(data)->parser;
+                p.raise_at_token("top-level fun parameter must have a name", p.token_);
+            },
+            [](void* data, bool skip_space) {
+                Parser& p = *static_cast<Signature*>(data)->parser;
+                if (skip_space) p.skip_space_or_newline();
+                p.check(Tok::OP_RPAREN);
+            },
+            [](void* data) {
+                auto& c = *static_cast<Signature*>(data);
+                c.end = c.parser->token_end_location();
+                c.parser->next_token_skip_statement_end();
+            },
+            [](void* data, bool top_level_name) {
+                auto& c = *static_cast<Signature*>(data);
+                Parser& p = *c.parser;
+                c.name_location = p.token_.location();
+                if (top_level_name) {
+                    c.name = p.check_ident();
                 } else {
-                    if (top_level) raise_at_token("top-level fun parameter must have a name", token_);
-                    Node *param_type = parse_union_type();
-                    Node *arg = make(NodeKind::Arg);
-                    arg->restriction = param_type;
-                    params.push_back(at(arg, param_type));
+                    p.check({Tok::IDENT, Tok::CONST});
+                    c.name = p.value_s();
                 }
-                if (token_.type == Tok::OP_COMMA) {
-                    next_token_skip_space_or_newline();
+                c.external_name = c.name;
+            },
+            [](void* data, bool quoted) {
+                auto& c = *static_cast<Signature*>(data);
+                Parser& p = *c.parser;
+                if (quoted) {
+                    c.external_name = p.parse_string_without_interpolation("fun name");
+                    p.skip_space();
                 } else {
-                    skip_space_or_newline();
-                    check(Tok::OP_RPAREN);
-                    break;
+                    c.external_name = p.value_s();
                 }
-            }
-            end_location = token_end_location();
-            next_token_skip_statement_end();
-        }
-
-        Node *return_type = nullptr;
-        if (token_.type == Tok::OP_COLON) {
-            next_token_skip_space_or_newline();
-            end_location = token_end_location();
-            return_type = parse_bare_proc_type();
-        }
-
-        skip_statement_end();
+            },
+            [](void* data) {
+                auto& c = *static_cast<Signature*>(data);
+                c.end = c.parser->token_end_location();
+                c.return_type = c.parser->parse_bare_proc_type();
+            },
+            [](void* data) { static_cast<Signature*>(data)->parser->skip_statement_end(); },
+            [](void* data) { static_cast<Signature*>(data)->parser->unexpected_token(); },
+        };
+        const bool varargs = crystal_parse_fun_signature(&ops, &signature, top_level);
+        Location end_location = signature.end;
 
         Node *body = nullptr;
         if (require_body) {
@@ -5989,13 +5984,13 @@ Node *Parser::parse_fun_def(bool top_level, bool require_body) {
         }
 
         Node *fun_def = make(NodeKind::FunDef);
-        fun_def->name = name;
-        fun_def->args = std::move(params);
-        fun_def->return_type = return_type;
+        fun_def->name = signature.name;
+        fun_def->args = std::move(signature.items);
+        fun_def->return_type = signature.return_type;
         fun_def->varargs = varargs;
         fun_def->body = body;
-        fun_def->value = real_name;
-        fun_def->name_location = name_location;
+        fun_def->value = signature.external_name;
+        fun_def->name_location = signature.name_location;
         fun_def->assign_doc(has_doc, doc);
         return at_end(at(fun_def, location), end_location);
     });
@@ -6021,65 +6016,85 @@ Node *Parser::parse_alias() {
 }
 
 Node *Parser::parse_pointerof() {
-    next_token_skip_space();
-    check(Tok::OP_LPAREN);
-    next_token_skip_space_or_newline();
-    if (tok_kw(Keyword::SELF)) raise("can't take address of self", token_.line_number, token_.column_number);
-    Node *exp = parse_op_assign();
-    skip_space_or_newline();
-    const Location end_location = token_end_location();
-    check(Tok::OP_RPAREN);
-    next_token_skip_space();
-    return at_end(unary(NodeKind::PointerOf, exp), end_location);
+    return parse_type_intrinsic(NodeKind::PointerOf);
 }
 
-Node *Parser::parse_sizeof(NodeKind klass) {
-    const Location sizeof_location = token_.location();
-    next_token_skip_space();
-    check(Tok::OP_LPAREN);
-    next_token_skip_space_or_newline();
-    const Location location = token_.location();
-    Node *exp = at(parse_bare_proc_type(), location);
-    skip_space_or_newline();
-    const Location end_location = token_end_location();
-    check(Tok::OP_RPAREN);
-    next_token_skip_space();
-    return at_end(at(unary(klass, exp), sizeof_location), end_location);
+Node *Parser::parse_sizeof(NodeKind kind) {
+    return parse_type_intrinsic(kind);
 }
 
 Node *Parser::parse_offsetof() {
-    const Location offsetof_location = token_.location();
-    next_token_skip_space();
-    check(Tok::OP_LPAREN);
-    next_token_skip_space_or_newline();
-    const Location type_location = token_.location();
-    Node *type = at(parse_bare_proc_type(), type_location);
-    skip_space();
-    check(Tok::OP_COMMA);
-    next_token_skip_space_or_newline();
-    Node *offset;
-    if (token_.type == Tok::INSTANCE_VAR) {
-        offset = make(NodeKind::InstanceVar);
-        offset->name = value_s();
-    } else if (token_.type == Tok::NUMBER) {
-        if (token_.number_kind != NumberKind::I32) {
-            raise_at_token("expecting an integer offset, not '" + token_.to_s() + "'", token_);
-        }
-        offset = make(NodeKind::NumberLiteral);
-        offset->value = value_s();
-        offset->number_kind = token_.number_kind;
+    return parse_type_intrinsic(NodeKind::OffsetOf);
+}
+
+Node *Parser::parse_type_intrinsic(NodeKind kind) {
+    const Location location = token_.location();
+    struct Context {
+        Parser* parser;
+        Node* type = nullptr;
+        Node* offset = nullptr;
+        Location end{};
+    } context{this};
+    static const CrystalIntrinsicParseOps ops{
+        [](void* data, bool newline) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            if (newline) p.next_token_skip_space_or_newline();
+            else p.next_token_skip_space();
+        },
+        [](void* data, CrystalTokenKind token) { static_cast<Context*>(data)->parser->check(static_cast<Tok>(token)); },
+        [](void* data, CrystalNodeKind intrinsic) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            if (intrinsic == CRYSTAL_NODE_PointerOf) {
+                if (p.tok_kw(Keyword::SELF)) {
+                    p.raise("can't take address of self", p.token_.line_number, p.token_.column_number);
+                }
+                c.type = p.parse_op_assign();
+            } else {
+                const Location type_location = p.token_.location();
+                c.type = p.at(p.parse_bare_proc_type(), type_location);
+            }
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            const auto token = static_cast<CrystalTokenKind>(p.token_.type);
+            const auto number = static_cast<CrystalNumberKind>(p.token_.number_kind);
+            if (const char* error = crystal_offset_operand_error(token, number)) {
+                p.raise_at_token(std::string(error) + p.token_.to_s() + "'", p.token_);
+            }
+            if (p.token_.type == Tok::INSTANCE_VAR) {
+                c.offset = p.make(NodeKind::InstanceVar);
+                c.offset->name = p.value_s();
+            } else {
+                c.offset = p.make(NodeKind::NumberLiteral);
+                c.offset->value = p.value_s();
+                c.offset->number_kind = p.token_.number_kind;
+            }
+            p.at(c.offset, p.token_.location());
+        },
+        [](void* data, bool newline) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            if (newline) p.skip_space_or_newline();
+            else p.skip_space();
+        },
+        [](void* data) {
+            auto& c = *static_cast<Context*>(data);
+            c.end = c.parser->token_end_location();
+        },
+    };
+    const bool has_offset = kind == NodeKind::OffsetOf;
+    crystal_parse_intrinsic(&ops, &context, static_cast<CrystalNodeKind>(kind));
+    Node* node;
+    if (has_offset) {
+        node = make(kind);
+        node->left = context.type;
+        node->right = context.offset;
     } else {
-        raise_at_token("expecting an instance variable or a integer offset, not '" + token_.to_s() + "'", token_);
+        node = unary(kind, context.type);
     }
-    at(offset, token_.location());
-    next_token_skip_space_or_newline();
-    const Location end_location = token_end_location();
-    check(Tok::OP_RPAREN);
-    next_token_skip_space();
-    Node *o = make(NodeKind::OffsetOf);
-    o->left = type;
-    o->right = offset;
-    return at_end(at(o, offsetof_location), end_location);
+    if (kind != NodeKind::PointerOf) at(node, location);
+    return at_end(node, context.end);
 }
 
 Node *Parser::parse_type_def() {
@@ -6124,50 +6139,64 @@ Node *Parser::parse_c_struct_or_union(bool is_union) {
 }
 
 std::vector<Node *> Parser::parse_c_struct_or_union_body_expressions() {
-    std::vector<Node *> exps;
-    while (true) {
-        if (token_.type == Tok::IDENT) {
-            if (value_is(Keyword::INCLUDE)) {
-                if (inside_c_struct_) {
-                    const Location location = token_.location();
-                    exps.push_back(at(parse_include_or_extend(NodeKind::Include), location));
-                } else {
-                    parse_c_struct_or_union_fields(exps);
+    struct Context {
+        Parser* parser;
+        std::vector<Node*> expressions{};
+    } context{this};
+    static const CrystalCFieldsParseOps ops{
+        [](void* data) { return static_cast<CrystalTokenKind>(static_cast<Context*>(data)->parser->token_.type); },
+        [](void* data) -> CrystalKeyword {
+            const auto& token = static_cast<Context*>(data)->parser->token_;
+            return token.vkind == TokValue::Keyword ? static_cast<CrystalKeyword>(token.kw) : CRYSTAL_KW_None;
+        },
+        [](void* data, CrystalCFieldAction action) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            switch (action) {
+                case CRYSTAL_C_FIELD_INCLUDE: {
+                    const Location location = p.token_.location();
+                    c.expressions.push_back(p.at(p.parse_include_or_extend(NodeKind::Include), location));
+                    break;
                 }
-            } else if (value_is(Keyword::END)) {
-                break;
-            } else {
-                parse_c_struct_or_union_fields(exps);
+                case CRYSTAL_C_FIELD_GROUP: p.parse_c_struct_or_union_fields(c.expressions); break;
+                case CRYSTAL_C_FIELD_MACRO_EXPRESSION:
+                    c.expressions.push_back(p.parse_percent_macro_expression());
+                    break;
+                case CRYSTAL_C_FIELD_MACRO_CONTROL: c.expressions.push_back(p.parse_percent_macro_control()); break;
+                case CRYSTAL_C_FIELD_SEPARATOR: p.skip_statement_end(); break;
             }
-        } else if (token_.type == Tok::OP_LCURLY_LCURLY) {
-            exps.push_back(parse_percent_macro_expression());
-        } else if (token_.type == Tok::OP_LCURLY_PERCENT) {
-            exps.push_back(parse_percent_macro_control());
-        } else if (token_.type == Tok::NEWLINE || token_.type == Tok::OP_SEMICOLON) {
-            skip_statement_end();
-        } else {
-            break;
-        }
-    }
-    return exps;
+        },
+    };
+    crystal_parse_c_fields(&ops, &context, inside_c_struct_);
+    return std::move(context.expressions);
 }
 
 void Parser::parse_c_struct_or_union_fields(std::vector<Node *> &exps) {
     bool has_doc;
     const std::string doc = doc_or_empty(has_doc);
-    std::vector<Node *> vars = {at_end(at(var_node(value_s()), token_.location()), token_end_location())};
-    next_token_skip_space_or_newline();
-    while (token_.type == Tok::OP_COMMA) {
-        next_token_skip_space_or_newline();
-        const std::string n = check_ident();
-        vars.push_back(at_end(at(var_node(n), token_.location()), token_end_location()));
-        next_token_skip_space_or_newline();
-    }
+    struct Context {
+        Parser* parser;
+        std::vector<Node*> vars{};
+    } context{this};
+    static const CrystalCFieldNamesOps ops{
+        [](void* data) {
+            Parser& p = *static_cast<Context*>(data)->parser;
+            p.next_token_skip_space_or_newline();
+            return static_cast<CrystalTokenKind>(p.token_.type);
+        },
+        [](void* data, bool first) {
+            auto& c = *static_cast<Context*>(data);
+            Parser& p = *c.parser;
+            const std::string name = first ? p.value_s() : p.check_ident();
+            c.vars.push_back(p.at_end(p.at(p.var_node(name), p.token_.location()), p.token_end_location()));
+        },
+    };
+    crystal_parse_c_field_names(&ops, &context);
     check(Tok::OP_COLON);
     next_token_skip_space_or_newline();
     Node *type = parse_bare_proc_type();
     skip_statement_end();
-    for (Node *var : vars) {
+    for (Node *var : context.vars) {
         var->assign_doc(has_doc, doc);
         Node *td = make(NodeKind::TypeDeclaration);
         td->var = var;
@@ -6178,122 +6207,95 @@ void Parser::parse_c_struct_or_union_fields(std::vector<Node *> &exps) {
 }
 
 Node *Parser::parse_enum_def() {
-    const Location location = token_.location();
-    bool has_doc;
-    const std::string doc = doc_or_empty(has_doc);
-    next_token_skip_space_or_newline();
-    Node *name = parse_path();
-    skip_space();
-    Node *base_type = nullptr;
-    if (token_.type == Tok::OP_COLON) {
-        next_token_skip_space_or_newline();
-        base_type = parse_path();
-        skip_space();
-    }
-    check({Tok::OP_SEMICOLON, Tok::NEWLINE});
-    skip_statement_end();
-    std::vector<Node *> members = parse_enum_body_expressions();
-    check_ident(Keyword::END);
-    const Location end_location = token_end_location();
-    next_token_skip_space();
-    Node *e = make(NodeKind::EnumDef);
-    e->name_node = name;
-    e->exps = std::move(members);
-    e->restriction = base_type;
-    e->assign_doc(has_doc, doc);
-    return at_end(at(e, location), end_location);
+    return parse_member_declaration(false);
 }
 
 std::vector<Node *> Parser::parse_enum_body_expressions() {
-    std::vector<Node *> members;
-    while (!end_token()) {
-        const Location location = token_.location();
-        switch (token_.type) {
-            case Tok::CONST: {
-                const std::string constant_name = value_s();
-                const bool member_has_doc = token_.has_doc;
-                const std::string member_doc = token_.doc;
-                next_token_skip_space();
-                Node *constant_value = nullptr;
-                if (token_.type == Tok::OP_EQ) {
-                    next_token_skip_space_or_newline();
-                    constant_value = parse_logical_or();
-                }
-                skip_space();
-                if (token_.type == Tok::NEWLINE || token_.type == Tok::OP_SEMICOLON || token_.type == Tok::EOF_) {
-                    next_token_skip_statement_end();
-                } else {
-                    if (!tok_kw(Keyword::END)) raise("expecting ';', 'end' or newline after enum member", location);
-                }
-                Node *arg = make(NodeKind::Arg);
-                arg->name = constant_name;
-                arg->external_name = constant_name;
-                arg->default_value = constant_value;
-                at(arg, location);
-                if (constant_value) {
-                    at_end(arg, constant_value);
-                } else {
-                    at_end(arg, location);
-                }
-                arg->assign_doc(member_has_doc, member_doc);
-                members.push_back(arg);
-                break;
-            }
-            case Tok::IDENT: {
-                bool has_vis = false;
-                Visibility visibility = Visibility::Public;
-                if (value_is(Keyword::PRIVATE)) {
-                    has_vis = true;
-                    visibility = Visibility::Private;
-                    next_token_skip_space();
-                } else if (value_is(Keyword::PROTECTED)) {
-                    has_vis = true;
-                    visibility = Visibility::Protected;
-                    next_token_skip_space();
-                }
-                const Location def_location = token_.location();
-                Node *member;
-                if (value_is(Keyword::DEF)) {
-                    member = at(parse_def(), def_location);
-                } else if (value_is(Keyword::MACRO)) {
-                    member = at(parse_macro(), def_location);
-                } else {
-                    unexpected_token();
-                }
-                if (has_vis) {
-                    Node *m = make(NodeKind::VisibilityModifier);
-                    m->modifier = visibility;
-                    m->exp = member;
-                    member = at(m, location);
-                }
-                members.push_back(member);
-                break;
-            }
-            case Tok::CLASS_VAR: {
-                Node *class_var = make(NodeKind::ClassVar);
-                class_var->name = value_s();
-                at(class_var, location);
-                next_token_skip_space();
-                check(Tok::OP_EQ);
+    return parse_declaration_members(false);
+}
+
+Node *Parser::parse_enum_member() {
+    const Location location = token_.location();
+    switch (declaration_member(false)) {
+        case CRYSTAL_MEMBER_CONSTANT: {
+            const std::string constant_name = value_s();
+            const bool member_has_doc = token_.has_doc;
+            const std::string member_doc = token_.doc_string();
+            next_token_skip_space();
+            Node *constant_value = nullptr;
+            if (token_.type == Tok::OP_EQ) {
                 next_token_skip_space_or_newline();
-                Node *value = parse_op_assign();
-                Node *a = make(NodeKind::Assign);
-                a->target = class_var;
-                a->value_node = value;
-                members.push_back(at(a, class_var));
-                break;
+                constant_value = parse_logical_or();
             }
-            case Tok::OP_LCURLY_LCURLY: members.push_back(parse_percent_macro_expression()); break;
-            case Tok::OP_LCURLY_PERCENT: members.push_back(at(parse_percent_macro_control(), location)); break;
-            case Tok::OP_AT_LSQUARE: members.push_back(parse_annotation()); break;
-            case Tok::NEWLINE:
-            case Tok::OP_SEMICOLON:
-                skip_statement_end();
-                break;
-            default: unexpected_token();
+            skip_space();
+            if (token_.type == Tok::NEWLINE || token_.type == Tok::OP_SEMICOLON || token_.type == Tok::EOF_) {
+                next_token_skip_statement_end();
+            } else {
+                if (!tok_kw(Keyword::END)) raise("expecting ';', 'end' or newline after enum member", location);
+            }
+            Node *arg = make(NodeKind::Arg);
+            arg->name = constant_name;
+            arg->external_name = constant_name;
+            arg->default_value = constant_value;
+            at(arg, location);
+            if (constant_value) {
+                at_end(arg, constant_value);
+            } else {
+                at_end(arg, location);
+            }
+            arg->assign_doc(member_has_doc, member_doc);
+            return arg;
         }
+        case CRYSTAL_MEMBER_METHOD: {
+            bool has_vis = false;
+            Visibility visibility = Visibility::Public;
+            if (value_is(Keyword::PRIVATE)) {
+                has_vis = true;
+                visibility = Visibility::Private;
+                next_token_skip_space();
+            } else if (value_is(Keyword::PROTECTED)) {
+                has_vis = true;
+                visibility = Visibility::Protected;
+                next_token_skip_space();
+            }
+            const Location def_location = token_.location();
+            Node *member;
+            if (value_is(Keyword::DEF)) {
+                member = at(parse_def(), def_location);
+            } else if (value_is(Keyword::MACRO)) {
+                member = at(parse_macro(), def_location);
+            } else {
+                unexpected_token();
+            }
+            if (has_vis) {
+                Node *m = make(NodeKind::VisibilityModifier);
+                m->modifier = visibility;
+                m->exp = member;
+                member = at(m, location);
+            }
+            return member;
+        }
+        case CRYSTAL_MEMBER_CLASS_VAR: {
+            Node *class_var = make(NodeKind::ClassVar);
+            class_var->name = value_s();
+            at(class_var, location);
+            next_token_skip_space();
+            check(Tok::OP_EQ);
+            next_token_skip_space_or_newline();
+            Node *value = parse_op_assign();
+            Node *a = make(NodeKind::Assign);
+            a->target = class_var;
+            a->value_node = value;
+            return at(a, class_var);
+        }
+        case CRYSTAL_MEMBER_MACRO_EXPRESSION: return parse_percent_macro_expression();
+        case CRYSTAL_MEMBER_MACRO_CONTROL: return at(parse_percent_macro_control(), location);
+        case CRYSTAL_MEMBER_ANNOTATION: return parse_annotation();
+        case CRYSTAL_MEMBER_SEPARATOR:
+            skip_statement_end();
+            return nullptr;
+        default: unexpected_token();
     }
-    return members;
 }
 
 Node *Parser::node_and_next_token(Node *node) {
@@ -6303,34 +6305,24 @@ Node *Parser::node_and_next_token(Node *node) {
 }
 
 bool Parser::end_token() {
-    switch (token_.type) {
-        case Tok::OP_RCURLY: case Tok::OP_RSQUARE: case Tok::OP_PERCENT_RCURLY: case Tok::EOF_: return true;
-        default: break;
-    }
-    if (token_.vkind == TokValue::Keyword) {
-        switch (token_.kw) {
-            case Keyword::DO: case Keyword::END: case Keyword::ELSE: case Keyword::ELSIF: case Keyword::WHEN:
-            case Keyword::IN: case Keyword::RESCUE: case Keyword::ENSURE: case Keyword::THEN:
-                return !next_comes_colon_space();
-            default: return false;
-        }
+    CrystalKeyword keyword = token_.vkind == TokValue::Keyword ? static_cast<CrystalKeyword>(token_.kw)
+                                                               : static_cast<CrystalKeyword>(CRYSTAL_KW_None);
+    switch (crystal_parse_end_token(static_cast<CrystalTokenKind>(token_.type), keyword)) {
+    case CRYSTAL_IS_END: return true;
+    case CRYSTAL_END_UNLESS_COLON: return !next_comes_colon_space();
+    case CRYSTAL_NOT_END: return false;
     }
     return false;
 }
 
 bool Parser::can_be_assigned(Node *node) {
-    switch (node->kind) {
-        case NodeKind::Var: case NodeKind::InstanceVar: case NodeKind::ClassVar: case NodeKind::Path:
-        case NodeKind::Global: case NodeKind::Underscore:
-            return true;
-        case NodeKind::Call: {
-            if (node->has_parentheses) return false;
-            const bool no_args = node->args.empty() && !node->has_named_args && !node->block;
-            if (Lexer::is_ident(node->name) && no_args) return true;
-            return node->name == "[]" && (node->args_in_brackets || no_args);
-        }
-        default: return false;
+    bool assignable_call = false;
+    if (node->is(NodeKind::Call) && !node->has_parentheses) {
+        const bool no_args = node->args.empty() && !node->has_named_args && !node->block;
+        assignable_call = (no_args && Lexer::is_ident(node->name)) ||
+                          (node->name == "[]" && (node->args_in_brackets || no_args));
     }
+    return crystal_parse_assignable(static_cast<CrystalNodeKind>(node->kind), assignable_call);
 }
 
 std::string Parser::consume_def_or_macro_name() {

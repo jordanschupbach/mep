@@ -1683,20 +1683,49 @@ void mepml_export_hidden(const MepmlDocument *doc, MepmlBools *out) {
 // ---------------------------------------------------------------------------
 // Tables
 
-void mepml_table_cells(StrView s, MepmlIntPairs *cells) {
+// Small int lists on the stack (heap past `small`): the block parser asks
+// for the cells of most table-looking lines, twice.
+typedef struct CellInts {
+    int *p;
+    size_t n, cap;
+    int small[64];
+} CellInts;
+static void cell_ints_init(CellInts *l) {
+    l->p = l->small;
+    l->n = 0;
+    l->cap = sizeof l->small / sizeof l->small[0];
+}
+static void cell_ints_push(CellInts *l, int v) {
+    if (l->n == l->cap) {
+        int *grown = (int *)xmalloc(xmul(l->cap * 2, sizeof *grown));
+        memcpy(grown, l->p, l->n * sizeof *grown);
+        if (l->p != l->small) free(l->p);
+        l->p = grown;
+        l->cap *= 2;
+    }
+    l->p[l->n++] = v;
+}
+static void cell_ints_free(CellInts *l) {
+    if (l->p != l->small) free(l->p);
+}
+
+// The cell pipes of a table line into *pipes; *first and *last bound the
+// line less its indent and trailing blanks.
+static void table_pipes(StrView s, CellInts *pipes, int *first, int *last) {
     // A `|` inside `verbatim`, or inside a bracket pair that closes on the
     // line -- a link's `[text|url]` -- is the cell's own.
-    MepmlInts pipes = {NULL, 0, 0}, open = {NULL, 0, 0};
-    MepmlIntPairs brackets = {NULL, 0, 0};
+    CellInts open, brackets;  // brackets: open, close, open, close ...
+    cell_ints_init(&open);
+    cell_ints_init(&brackets);
     const int len = mepml__len(s);
     for (int c = 0; c < len; ++c) {
         const char ch = s.ptr[c];
         if (ch == '\\') ++c;
-        else if (ch == '[') array_push(&open, c);
-        else if (ch == ']' && open.len != 0) {
-            const MepmlIntPair p = {open.items[open.len - 1], c};
-            array_push(&brackets, p);
-            open.len--;
+        else if (ch == '[') cell_ints_push(&open, c);
+        else if (ch == ']' && open.n != 0) {
+            cell_ints_push(&brackets, open.p[open.n - 1]);
+            cell_ints_push(&brackets, c);
+            open.n--;
         }
     }
     bool tick = false;
@@ -1709,26 +1738,50 @@ void mepml_table_cells(StrView s, MepmlIntPairs *cells) {
         if (ch == '`') tick = !tick;
         if (ch != '|' || tick) continue;
         bool linked = false;
-        for (size_t k = 0; k < brackets.len; k++) linked = linked || (brackets.items[k].first < c && c < brackets.items[k].second);
-        if (!linked) array_push(&pipes, c);
+        for (size_t k = 0; k + 1 < brackets.n; k += 2) linked = linked || (brackets.p[k] < c && c < brackets.p[k + 1]);
+        if (!linked) cell_ints_push(pipes, c);
     }
-    if (pipes.len != 0) {
-        const int first = mepml__indent(s);
-        int last = len;
-        while (last > first && mepml__is_space(s.ptr[last - 1])) --last;
-        const bool lead = pipes.items[0] == first, trail = pipes.items[pipes.len - 1] == last - 1;
-        int cb = lead ? pipes.items[0] + 1 : first;
-        for (size_t k = lead ? 1 : 0; k < pipes.len; ++k) {
-            const MepmlIntPair p = {cb, pipes.items[k]};
+    cell_ints_free(&open);
+    cell_ints_free(&brackets);
+    *first = mepml__indent(s);
+    *last = len;
+    while (*last > *first && mepml__is_space(s.ptr[*last - 1])) --*last;
+}
+
+void mepml_table_cells(StrView s, MepmlIntPairs *cells) {
+    // (No pipe at all, no cells: most lines, as the block parser asks.)
+    if (s.len == 0 || !memchr(s.ptr, '|', s.len)) return;
+    CellInts pipes;
+    cell_ints_init(&pipes);
+    int first, last;
+    table_pipes(s, &pipes, &first, &last);
+    if (pipes.n != 0) {
+        const bool lead = pipes.p[0] == first, trail = pipes.p[pipes.n - 1] == last - 1;
+        int cb = lead ? pipes.p[0] + 1 : first;
+        for (size_t k = lead ? 1 : 0; k < pipes.n; ++k) {
+            const MepmlIntPair p = {cb, pipes.p[k]};
             array_push(cells, p);
-            cb = pipes.items[k] + 1;
+            cb = pipes.p[k] + 1;
         }
         if (!trail) {
             const MepmlIntPair p = {cb, last};
             array_push(cells, p);
         }
     }
-    free(pipes.items);
-    free(open.items);
-    free(brackets.items);
+    cell_ints_free(&pipes);
+}
+
+size_t mepml__table_cell_count(StrView s) {
+    if (s.len == 0 || !memchr(s.ptr, '|', s.len)) return 0;
+    CellInts pipes;
+    cell_ints_init(&pipes);
+    int first, last;
+    table_pipes(s, &pipes, &first, &last);
+    size_t n = 0;
+    if (pipes.n != 0) {
+        const bool lead = pipes.p[0] == first, trail = pipes.p[pipes.n - 1] == last - 1;
+        n = pipes.n - (lead ? 1 : 0) + (trail ? 0 : 1);
+    }
+    cell_ints_free(&pipes);
+    return n;
 }

@@ -8,7 +8,7 @@
 // format (sequence area columns 1-6, indicator column 7, Area A 8-11, Area
 // B 12-72, identification area 73-80) and free format alike. The format of
 // each line is read the way mep-cobol-lsp reads it (cobol_syntax.h's
-// CobolLineFormats: `>>SOURCE` / `$SET SOURCEFORMAT` directives, else a
+// cobol_line_formats: `>>SOURCE` / `$SET SOURCEFORMAT` directives, else a
 // guess from the sequence area).
 //
 // The layout ("Area A" is column 8 in fixed format and column 1 in free
@@ -43,24 +43,54 @@
 // before; anything else is refused (ok = false, text = the input).
 // Formatting formatted text changes nothing.
 
-#include <string>
-#include <string_view>
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct CobolFormatOptions {
+    int indent;       // columns per scope level and per data level
+    bool align_pic;   // line PICTURE clauses up
+} CobolFormatOptions;
+
+typedef struct CobolFormatResult {
+    bool ok;
+    Str text;          // owned by the caller, including on failure
+    const char *error; // static diagnostic, or NULL on success
+    int error_line;    // 1-based, or 0 when not tied to a line
+} CobolFormatResult;
+
+#define COBOL_FORMAT_OPTIONS_DEFAULT {4, true}
+
+/** @brief Formats fixed or free COBOL. On failure, text is a copy of the input. */
+CobolFormatResult cobol_format(StrView source, CobolFormatOptions options);
+
+#ifdef __cplusplus
+}
+
+#include "base/cxx_shim.h"
 
 namespace cobolfmt {
 
 struct Options {
-    int indent = 4;          // columns per scope level and per data level
-    bool align_pic = true;   // line PICTURE clauses up (see above)
+    int indent = 4;
+    bool align_pic = true;
 };
 
 struct Result {
     bool ok = false;
     std::string text;
     std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
+    int error_line = 0;
 };
 
-/** @brief Formats COBOL source (fixed or free format); on failure `ok` is false and `text` is the input. */
-Result Format(std::string_view src, const Options &opts = {});
+inline Result Format(std::string_view source, const Options &options = {}) {
+    auto result = cobol_format(mepc::sv(source), {options.indent, options.align_pic});
+    mepc::OwnedStr text;
+    *text.get() = result.text;
+    return {result.ok, text.str(), result.error ? result.error : "", result.error_line};
+}
 
 }  // namespace cobolfmt
+#endif

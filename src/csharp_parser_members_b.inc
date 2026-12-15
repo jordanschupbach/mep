@@ -8,6 +8,8 @@ bool IsTypeDeclarationStart();
 GreenNode *ParseMemberDeclaration();
 GreenNode *ParseMemberDeclarationOrStatement(SyntaxKind parentKind);
 GreenNode *ParseMemberDeclarationOrStatementCore(SyntaxKind parentKind);
+struct IncompleteMemberContext { LanguageParser* parser; SyntaxListBuilder modifiers; };
+static const CsIncompleteMemberOps& IncompleteMemberOps();
 bool IsMisplacedModifier(SyntaxListBuilder modifiers, SyntaxList attributes, GreenNode *type, GreenNode *&result);
 bool IsNoneOrIncompleteMember(SyntaxKind parentKind, SyntaxList attributes, SyntaxListBuilder modifiers, GreenNode *type,
                               GreenNode *explicitInterfaceOpt, GreenNode *identifierOrThisOpt,
@@ -25,12 +27,11 @@ bool IsStartOfPropertyBody(int index);
 GreenNode *ParseMemberDeclaration(SyntaxKind parentKind);
 GreenNode *ParseMemberDeclarationCore(SyntaxKind parentKind);
 bool IsExtensionContainerStart();
-static bool ReconsiderTypeAsAsyncModifier(SyntaxListBuilder &modifiers, GreenNode *type, GreenNode *identifierOrThisOpt);
 bool IsFieldDeclaration(bool isEvent, bool isGlobalScriptLevel);
 bool IsOperatorKeyword();
 static bool IsComplete(GreenNode *node);
 GreenNode *ParseConstructorDeclaration(SyntaxList attributes, SyntaxListBuilder modifiers);
-GreenNode *TryParseConstructorInitializer();
+static const CsMemberBodyOps& MemberBodyOps();
 GreenNode *ParseConstructorInitializer();
 GreenNode *ParseDestructorDeclaration(SyntaxList attributes, SyntaxListBuilder modifiers);
 void ParseBlockAndExpressionBodiesWithSemicolon(GreenNode *&blockBody, GreenNode *&expressionBody,
@@ -49,12 +50,15 @@ GreenNode *TryParseConversionOperatorDeclaration(SyntaxList attributes, SyntaxLi
 GreenNode *TryEatCheckedOrHandleUnchecked(GreenNode *&operatorKeyword);
 GreenNode *ParseOperatorDeclaration(SyntaxList attributes, SyntaxListBuilder modifiers, GreenNode *type,
                                     GreenNode *explicitInterfaceOpt);
+static const CsPropertyParserOps& PropertyParserOps();
 GreenNode *ParseIndexerDeclaration(SyntaxList attributes, SyntaxListBuilder modifiers, GreenNode *type,
                                    GreenNode *explicitInterfaceOpt, GreenNode *thisKeyword,
                                    GreenNode *typeParameterList);
 GreenNode *ParsePropertyDeclaration(SyntaxList attributes, SyntaxListBuilder modifiers, GreenNode *type,
                                     GreenNode *explicitInterfaceOpt, GreenNode *identifier,
                                     GreenNode *typeParameterList);
+struct AccessorParseContext { LanguageParser* parser; AccessorDeclaringKind kind; };
+static const CsAccessorParserOps& AccessorParserOps();
 GreenNode *ParseAccessorList(AccessorDeclaringKind declaringKind);
 GreenNode *ParseArrowExpressionClause();
 GreenNode *ParsePossibleRefExpression();
@@ -88,25 +92,19 @@ PostSkipAction SkipBadTokensWithErrorCode(const std::function<bool(LanguageParse
                                           ErrorCode errorCode, GreenNode *&trailingTrivia);
 GreenNode *ParseAccessorDeclaration(AccessorDeclaringKind declaringKind);
 GreenNode *EatAccessorSemicolon();
-static SyntaxKind GetAccessorKind(GreenNode *accessorName);
+GreenNode *ParseParameterListNode(bool bracketed, bool required);
 GreenNode *ParseParenthesizedParameterList(bool forExtensionOrUnion);
 GreenNode *ParseBracketedParameterList();
-SeparatedSyntaxList ParseParameterList(GreenNode *&open, GreenNode *&close, SyntaxKind openKind, SyntaxKind closeKind,
-                                       bool forExtensionOrUnion);
 bool IsEndOfParameterList();
+static const CsParameterParserOps& ParameterParserOps();
 bool IsPossibleParameter();
 GreenNode *ParseParameter(bool identifierIsOptional);
 static bool NoTriviaBetween(GreenNode *token1, GreenNode *token2);
 static bool IsParameterModifierIncludingScoped(GreenNode *token);
 static bool IsParameterModifierExcludingScoped(GreenNode *token);
 void ParseParameterModifiers(SyntaxListBuilder modifiers, bool isFunctionPointerParameter, bool isLambdaParameter);
+static const CsFieldParserOps& FieldParserOps();
 GreenNode *ParseFixedSizeBufferDeclaration(SyntaxList attributes, SyntaxListBuilder modifiers, SyntaxKind parentKind);
 GreenNode *ParseEventDeclaration(SyntaxList attributes, SyntaxListBuilder modifiers, SyntaxKind parentKind);
-GreenNode *ParseEventDeclarationWithAccessors(SyntaxList attributes, SyntaxListBuilder modifiers, GreenNode *eventToken,
-                                              GreenNode *type);
-/** @brief EatUnexpectedTrailingSemicolon<TNode>. */
-GreenNode *EatUnexpectedTrailingSemicolon(GreenNode *decl);
 GreenNode *ParseNormalFieldDeclaration(SyntaxList attributes, SyntaxListBuilder modifiers, GreenNode *type,
                                        SyntaxKind parentKind);
-GreenNode *ParseEventFieldDeclaration(SyntaxList attributes, SyntaxListBuilder modifiers, GreenNode *eventToken,
-                                      GreenNode *type, SyntaxKind parentKind);

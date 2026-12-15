@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def builtin(name):
-    source = (ROOT / 'src/main.cpp').read_text(encoding='utf-8').split('const char *' + name + ' =', 1)[1]
+    source = (ROOT / 'src/builtin_lua.c').read_text(encoding='utf-8').split('const char *' + name + ' =', 1)[1]
     parts = []
     for line in source.splitlines():
         match = re.fullmatch(r'\s*("(?:[^"\\]|\\.)*")(;?)\s*', line)

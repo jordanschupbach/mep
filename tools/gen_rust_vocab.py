@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/rust_lsp_vocab_data.cpp: the Rust standard library's
+"""Generate src/rust_lsp_vocab_data.c: the Rust standard library's
 vocabulary for mep-rust-lsp (hover, completion, signature help).
 
     just rust-lsp-vocab
@@ -1006,7 +1006,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tarball", default=DEFAULT_TARBALL)
     ap.add_argument("--work", default=DEFAULT_WORK)
-    ap.add_argument("--out", default=os.path.join(ROOT, "src/rust_lsp_vocab_data.cpp"))
+    ap.add_argument("--out", default=os.path.join(ROOT, "src/rust_lsp_vocab_data.c"))
     ap.add_argument("--skip-rustdoc", action="store_true", help="reuse the JSON already in WORK/json")
     args = ap.parse_args()
 
@@ -1350,14 +1350,12 @@ def write_output(args, lib, entries, aliases, variant_aliases, impl_rows, prelud
     o.append("//")
     o.append("// The attribute table and the reserved-keyword lines are mep's own text.")
     o.append("")
-    o.append('#include "rust_lsp_vocab.h"')
+    o.append('#include "rust_lsp_vocab_data.h"')
     o.append("")
     rows = sorted(entries.values(), key=lambda e: (e["path"].encode(), e["name"].encode(), e["kind"]))
-    o.append("extern const RustVocabEntry kRustVocab[];")
-    o.append("extern const size_t kRustVocabCount;")
     o.append("const RustVocabEntry kRustVocab[] = {")
     for e in rows:
-        o.append("    {%s, %s, RustVocabKind('%s'), %s,\n     %s, %s, %s, %s}," % (
+        o.append("    {%s, %s, '%s', %s,\n     %s, %s, %s, %s}," % (
             cstr(e["path"]), cstr(e["name"]), e["kind"], cstr(e["sig"]), cstr(e["doc"]), cstr(e["since"]),
             "true" if e["deprecated"] else "false", "true" if e["prelude"] else "false"))
     o.append("};")
@@ -1373,8 +1371,6 @@ def write_output(args, lib, entries, aliases, variant_aliases, impl_rows, prelud
             continue
         seen.add(a[0])
         dedup.append(a)
-    o.append("extern const RustVocabAlias kRustVocabAliases[];")
-    o.append("extern const size_t kRustVocabAliasCount;")
     o.append("const RustVocabAlias kRustVocabAliases[] = {")
     for a, c, n in dedup:
         o.append("    {%s, %s, %s}," % (cstr(a), cstr(c), cstr(n)))
@@ -1385,14 +1381,10 @@ def write_output(args, lib, entries, aliases, variant_aliases, impl_rows, prelud
     irows = sorted(impl_rows.values(), key=lambda r: (r["owner"].encode(), r["trait"].encode(), r["sig"].encode()))
     counts = collections.Counter(r["sig"] for r in irows)
     pool = {}
-    o.append("namespace {")
     for s, n in sorted(counts.items()):
         if n >= 3:
             pool[s] = "kImpl%d" % len(pool)
-            o.append("const char %s[] = %s;" % (pool[s], cstr(s)))
-    o.append("}  // namespace")
-    o.append("extern const RustVocabImpl kRustVocabImpls[];")
-    o.append("extern const size_t kRustVocabImplCount;")
+            o.append("static const char %s[] = %s;" % (pool[s], cstr(s)))
     o.append("const RustVocabImpl kRustVocabImpls[] = {")
     for r in irows:
         o.append("    {%s, %s, %s, %s, %s, %s, %s}," % (
@@ -1401,36 +1393,28 @@ def write_output(args, lib, entries, aliases, variant_aliases, impl_rows, prelud
     o.append("};")
     o.append("const size_t kRustVocabImplCount = sizeof(kRustVocabImpls) / sizeof(kRustVocabImpls[0]);")
     o.append("")
-    o.append("extern const RustVocabPreludeName kRustVocabPrelude[];")
-    o.append("extern const size_t kRustVocabPreludeCount;")
     o.append("const RustVocabPreludeName kRustVocabPrelude[] = {")
     for (name, target, kc), mask in sorted(prelude.items(), key=lambda x: (x[0][0].encode(), x[0][2])):
-        o.append("    {%s, %s, RustVocabKind('%s'), %d}," % (cstr(name), cstr(target), kc, mask))
+        o.append("    {%s, %s, '%s', %d}," % (cstr(name), cstr(target), kc, mask))
     o.append("};")
     o.append("const size_t kRustVocabPreludeCount = sizeof(kRustVocabPrelude) / sizeof(kRustVocabPrelude[0]);")
     o.append("")
-    o.append("extern const RustVocabSupertrait kRustVocabSupertraits[];")
-    o.append("extern const size_t kRustVocabSupertraitCount;")
     o.append("const RustVocabSupertrait kRustVocabSupertraits[] = {")
     for t, s in sorted(set(supertraits)):
         o.append("    {%s, %s}," % (cstr(t), cstr(s)))
     o.append("};")
     o.append("const size_t kRustVocabSupertraitCount = sizeof(kRustVocabSupertraits) / sizeof(kRustVocabSupertraits[0]);")
     o.append("")
-    o.append("extern const RustVocabEntry kRustVocabKeywords[];")
-    o.append("extern const size_t kRustVocabKeywordCount;")
     o.append("const RustVocabEntry kRustVocabKeywords[] = {")
     for kw, d, ed in keywords:
-        o.append("    {\"\", %s, RustVocabKind('k'), %s,\n     %s, %s, false, true}," % (
+        o.append("    {\"\", %s, 'k', %s,\n     %s, %s, false, true}," % (
             cstr(kw), cstr(kw), cstr(d), cstr(ed)))
     o.append("};")
     o.append("const size_t kRustVocabKeywordCount = sizeof(kRustVocabKeywords) / sizeof(kRustVocabKeywords[0]);")
     o.append("")
-    o.append("extern const RustVocabEntry kRustVocabAttributes[];")
-    o.append("extern const size_t kRustVocabAttributeCount;")
     o.append("const RustVocabEntry kRustVocabAttributes[] = {")
     for name, usage, d in attrs:
-        o.append("    {\"\", %s, RustVocabKind('#'), %s,\n     %s, \"\", false, true}," % (
+        o.append("    {\"\", %s, '#', %s,\n     %s, \"\", false, true}," % (
             cstr(name), cstr(usage), cstr(d)))
     o.append("};")
     o.append("const size_t kRustVocabAttributeCount = sizeof(kRustVocabAttributes) / sizeof(kRustVocabAttributes[0]);")

@@ -1,6 +1,45 @@
 #ifndef MEP_PYTHON_LSP_H
 #define MEP_PYTHON_LSP_H
 
+#include "python_ast_native.h"
+#include "python_lsp_analysis.h"
+#include "python_lsp_completion.h"
+#include "python_lsp_definition.h"
+#include "python_lsp_diagnostics.h"
+#include "python_lsp_folds.h"
+#include "python_lsp_hover.h"
+#include "python_lsp_import.h"
+#include "python_lsp_refs.h"
+#include "python_lsp_semantic.h"
+#include "python_lsp_signature.h"
+#include "python_lsp_symbols.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    PythonLspSource source;
+    PythonParseResult parse;
+    PythonLspAnalysis analysis;
+} PythonLspDocument;
+
+// Source lines must outlive the document. The document owns its parse and analysis.
+void python_lsp_document_init(PythonLspDocument *document, PythonLspSource source);
+void python_lsp_document_free(PythonLspDocument *document);
+
+#ifdef __cplusplus
+}  // extern "C"
+#endif
+
+#ifdef __cplusplus
+// --- C++ shim
+#include <span>
+#include <string_view>
+
+#include "base/cxx_shim.h"
+#include "python_lsp_vocab.h"
+
 #include <functional>
 #include <string>
 #include <vector>
@@ -388,33 +427,29 @@ struct PythonLspSignature {
  */
 PythonLspSignature PythonLspSignatureHelp(const std::vector<std::string> &lines, int line, int col);
 
-// --- Shared vocabulary (exposed for tests, hover and completion) ------
+// --- C++ vocabulary adapters -----------------------------------------
 
-// One entry of the server's built-in Python vocabulary: a keyword,
-// builtin, exception, dunder method, module or module member, with the
-// short annotation a completion list shows (`detail`, a signature where
-// there is one) and the sentence hover shows (`doc`).
-struct PythonLspVocabEntry {
-    const char *name;
-    const char *detail;
-    const char *doc;
-};
+using PythonLspVocabView = std::span<const PythonLspVocabEntry>;
 
-/** @brief The reserved-keyword vocabulary. */
-const std::vector<PythonLspVocabEntry> &PythonLspKeywordVocab();
-/** @brief The builtin function/type/constant vocabulary (`len`, `dict`, `None`, ...). */
-const std::vector<PythonLspVocabEntry> &PythonLspBuiltinVocab();
-/** @brief The builtin exception vocabulary, offered after `raise` and `except`. */
-const std::vector<PythonLspVocabEntry> &PythonLspExceptionVocab();
-/** @brief The dunder-method vocabulary, offered after `def` inside a class body. */
-const std::vector<PythonLspVocabEntry> &PythonLspDunderVocab();
-/** @brief The standard-library module vocabulary, offered after `import`. */
-const std::vector<PythonLspVocabEntry> &PythonLspModuleVocab();
-/** @brief A known module's members, or nullptr when this server has no table for it. */
-const std::vector<PythonLspVocabEntry> *PythonLspModuleMembers(const std::string &module);
-/** @brief A builtin type's members ("str", "list", "dict", ...), or nullptr when there is no table for it. */
-const std::vector<PythonLspVocabEntry> *PythonLspTypeMembers(const std::string &type);
-/** @brief Reports whether a name is a builtin (function, type, constant or exception). */
-bool PythonLspIsBuiltin(const std::string &name);
+inline PythonLspVocabView PythonLspVocabSpan(PythonLspVocab vocab) {
+    return {vocab.items, vocab.len};
+}
 
+inline PythonLspVocabView PythonLspKeywordVocab() { return PythonLspVocabSpan(python_lsp_keyword_vocab()); }
+inline PythonLspVocabView PythonLspBuiltinVocab() { return PythonLspVocabSpan(python_lsp_builtin_vocab()); }
+inline PythonLspVocabView PythonLspExceptionVocab() { return PythonLspVocabSpan(python_lsp_exception_vocab()); }
+inline PythonLspVocabView PythonLspDunderVocab() { return PythonLspVocabSpan(python_lsp_dunder_vocab()); }
+inline PythonLspVocabView PythonLspModuleVocab() { return PythonLspVocabSpan(python_lsp_module_vocab()); }
+
+inline PythonLspVocabView PythonLspModuleMembers(std::string_view name) {
+    return PythonLspVocabSpan(python_lsp_module_members(mepc::sv(name)));
+}
+
+inline PythonLspVocabView PythonLspTypeMembers(std::string_view name) {
+    return PythonLspVocabSpan(python_lsp_type_members(mepc::sv(name)));
+}
+
+inline bool PythonLspIsBuiltin(std::string_view name) { return python_lsp_is_builtin(mepc::sv(name)); }
+
+#endif  // __cplusplus
 #endif  // MEP_PYTHON_LSP_H

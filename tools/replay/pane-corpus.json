@@ -1,0 +1,184 @@
+{
+ "fixtures": {
+  "data.csv": "name,qty,price,total,note,date,flag,id\nitem0,0,0.00,0.00,note 0 with text,2026-01-01,no,1000\nitem1,3,1.25,3.75,note 1 with text,2026-01-02,yes,1001\nitem2,6,2.50,15.00,note 2 with text,2026-01-03,no,1002\nitem3,9,3.75,33.75,note 3 with text,2026-01-04,yes,1003\nitem4,12,5.00,60.00,note 4 with text,2026-01-05,no,1004\nitem5,15,6.25,93.75,note 5 with text,2026-01-06,yes,1005\nitem6,18,7.50,135.00,note 6 with text,2026-01-07,no,1006\nitem7,21,8.75,183.75,note 7 with text,2026-01-08,yes,1007\nitem8,24,10.00,240.00,note 8 with text,2026-01-09,no,1008\nitem9,27,11.25,303.75,note 9 with text,2026-01-10,yes,1009\nitem10,30,12.50,375.00,note 10 with text,2026-01-11,no,1010\nitem11,33,13.75,453.75,note 11 with text,2026-01-12,yes,1011\nitem12,36,15.00,540.00,note 12 with text,2026-01-13,no,1012\nitem13,39,16.25,633.75,note 13 with text,2026-01-14,yes,1013\nitem14,42,17.50,735.00,note 14 with text,2026-01-15,no,1014\nitem15,45,18.75,843.75,note 15 with text,2026-01-16,yes,1015\nitem16,48,20.00,960.00,note 16 with text,2026-01-17,no,1016\nitem17,51,21.25,1083.75,note 17 with text,2026-01-18,yes,1017\nitem18,54,22.50,1215.00,note 18 with text,2026-01-19,no,1018\nitem19,57,23.75,1353.75,note 19 with text,2026-01-20,yes,1019\nitem20,60,25.00,1500.00,note 20 with text,2026-01-21,no,1020\nitem21,63,26.25,1653.75,note 21 with text,2026-01-22,yes,1021\nitem22,66,27.50,1815.00,note 22 with text,2026-01-23,no,1022\nitem23,69,28.75,1983.75,note 23 with text,2026-01-24,yes,1023\nitem24,72,30.00,2160.00,note 24 with text,2026-01-25,no,1024\nitem25,75,31.25,2343.75,note 25 with text,2026-01-26,yes,1025\nitem26,78,32.50,2535.00,note 26 with text,2026-01-27,no,1026\nitem27,81,33.75,2733.75,note 27 with text,2026-01-28,yes,1027\nitem28,84,35.00,2940.00,note 28 with text,2026-01-01,no,1028\nitem29,87,36.25,3153.75,note 29 with text,2026-01-02,yes,1029\nitem30,90,37.50,3375.00,note 30 with text,2026-01-03,no,1030\nitem31,93,38.75,3603.75,note 31 with text,2026-01-04,yes,1031\nitem32,96,40.00,3840.00,note 32 with text,2026-01-05,no,1032\nitem33,99,41.25,4083.75,note 33 with text,2026-01-06,yes,1033\nitem34,102,42.50,4335.00,note 34 with text,2026-01-07,no,1034\nitem35,105,43.75,4593.75,note 35 with text,2026-01-08,yes,1035\nitem36,108,45.00,4860.00,note 36 with text,2026-01-09,no,1036\nitem37,111,46.25,5133.75,note 37 with text,2026-01-10,yes,1037\nitem38,114,47.50,5415.00,note 38 with text,2026-01-11,no,1038\nitem39,117,48.75,5703.75,note 39 with text,2026-01-12,yes,1039\n",
+  "page.html": "<!doctype html><html><head><title>Corpus page</title><style>\nbody{font-family:sans-serif} h1{color:#336699} .box{border:2px solid #999;padding:8px;background:#eef} table{border-collapse:collapse} td,th{border:1px solid #666;padding:4px}\ncode{background:#ddd} .r{text-align:right}</style></head><body>\n<h1>Heading one</h1><p>Paragraph with <b>bold</b>, <i>italic</i>, <a href=\"#x\">a link</a> and <code>code</code>. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet. </p>\n<div class=\"box\">A styled box<ul><li>one</li><li>two<ul><li>nested</li></ul></li><li>three</li></ul></div>\n<table><tr><th>A</th><th>B</th><th class=\"r\">C</th></tr><tr><td>1</td><td>two</td><td class=\"r\">3.0</td></tr><tr><td>4</td><td>five</td><td class=\"r\">6.5</td></tr></table>\n<pre>preformatted\n  text   block</pre><blockquote>A quote.</blockquote><ol><li>first</li><li>second</li></ol><h2 id=\"x\">Second</h2><p>More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. More text here. </p></body></html>\n",
+  "doc.org": "#+TITLE: Pane corpus\n* TODO Heading one :tag:\nSome *bold*, /italic/, =verbatim=, ~code~ and [[https://example.com][a link]].\n| name | value | note        |\n|------+-------+-------------|\n| a    |     1 | first row   |\n| b    |    22 | second row  |\n#+begin_src python :results output\nfor i in range(3):\n    print(i)\n#+end_src\n** DONE Sub heading\n- item one\n- item two\n  - nested\n1. ordered\n2. list\n* Another heading\nLong line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line Long line \nline 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40\nline 41\nline 42\nline 43\nline 44\nline 45\nline 46\nline 47\nline 48\nline 49\nline 50\nline 51\nline 52\nline 53\nline 54\nline 55\nline 56\nline 57\nline 58\nline 59\n",
+  "code.py": "import os\n\ndef func0(a, b):\n    '''Doc 0.'''\n    return a + b * 0  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func1(a, b):\n    '''Doc 1.'''\n    return a + b * 1  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func2(a, b):\n    '''Doc 2.'''\n    return a + b * 2  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func3(a, b):\n    '''Doc 3.'''\n    return a + b * 3  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func4(a, b):\n    '''Doc 4.'''\n    return a + b * 4  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func5(a, b):\n    '''Doc 5.'''\n    return a + b * 5  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func6(a, b):\n    '''Doc 6.'''\n    return a + b * 6  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func7(a, b):\n    '''Doc 7.'''\n    return a + b * 7  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func8(a, b):\n    '''Doc 8.'''\n    return a + b * 8  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func9(a, b):\n    '''Doc 9.'''\n    return a + b * 9  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func10(a, b):\n    '''Doc 10.'''\n    return a + b * 10  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func11(a, b):\n    '''Doc 11.'''\n    return a + b * 11  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func12(a, b):\n    '''Doc 12.'''\n    return a + b * 12  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func13(a, b):\n    '''Doc 13.'''\n    return a + b * 13  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func14(a, b):\n    '''Doc 14.'''\n    return a + b * 14  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func15(a, b):\n    '''Doc 15.'''\n    return a + b * 15  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func16(a, b):\n    '''Doc 16.'''\n    return a + b * 16  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func17(a, b):\n    '''Doc 17.'''\n    return a + b * 17  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func18(a, b):\n    '''Doc 18.'''\n    return a + b * 18  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func19(a, b):\n    '''Doc 19.'''\n    return a + b * 19  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func20(a, b):\n    '''Doc 20.'''\n    return a + b * 20  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func21(a, b):\n    '''Doc 21.'''\n    return a + b * 21  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func22(a, b):\n    '''Doc 22.'''\n    return a + b * 22  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func23(a, b):\n    '''Doc 23.'''\n    return a + b * 23  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func24(a, b):\n    '''Doc 24.'''\n    return a + b * 24  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func25(a, b):\n    '''Doc 25.'''\n    return a + b * 25  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func26(a, b):\n    '''Doc 26.'''\n    return a + b * 26  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func27(a, b):\n    '''Doc 27.'''\n    return a + b * 27  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func28(a, b):\n    '''Doc 28.'''\n    return a + b * 28  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n\ndef func29(a, b):\n    '''Doc 29.'''\n    return a + b * 29  # comment comment comment comment comment comment comment comment comment comment comment comment comment comment comment \n",
+  "doc.md": "# Title\n\nSome `code`, **bold**, _em_.\n\n```lua\nlocal x = 1\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- list\n- items\n\n> quote\nParagraph 0. Paragraph 0. Paragraph 0. Paragraph 0. Paragraph 0. Paragraph 0. Paragraph 0. Paragraph 0. \nParagraph 1. Paragraph 1. Paragraph 1. Paragraph 1. Paragraph 1. Paragraph 1. Paragraph 1. Paragraph 1. \nParagraph 2. Paragraph 2. Paragraph 2. Paragraph 2. Paragraph 2. Paragraph 2. Paragraph 2. Paragraph 2. \nParagraph 3. Paragraph 3. Paragraph 3. Paragraph 3. Paragraph 3. Paragraph 3. Paragraph 3. Paragraph 3. \nParagraph 4. Paragraph 4. Paragraph 4. Paragraph 4. Paragraph 4. Paragraph 4. Paragraph 4. Paragraph 4. \nParagraph 5. Paragraph 5. Paragraph 5. Paragraph 5. Paragraph 5. Paragraph 5. Paragraph 5. Paragraph 5. \nParagraph 6. Paragraph 6. Paragraph 6. Paragraph 6. Paragraph 6. Paragraph 6. Paragraph 6. Paragraph 6. \nParagraph 7. Paragraph 7. Paragraph 7. Paragraph 7. Paragraph 7. Paragraph 7. Paragraph 7. Paragraph 7. \nParagraph 8. Paragraph 8. Paragraph 8. Paragraph 8. Paragraph 8. Paragraph 8. Paragraph 8. Paragraph 8. \nParagraph 9. Paragraph 9. Paragraph 9. Paragraph 9. Paragraph 9. Paragraph 9. Paragraph 9. Paragraph 9. \nParagraph 10. Paragraph 10. Paragraph 10. Paragraph 10. Paragraph 10. Paragraph 10. Paragraph 10. Paragraph 10. \nParagraph 11. Paragraph 11. Paragraph 11. Paragraph 11. Paragraph 11. Paragraph 11. Paragraph 11. Paragraph 11. \nParagraph 12. Paragraph 12. Paragraph 12. Paragraph 12. Paragraph 12. Paragraph 12. Paragraph 12. Paragraph 12. \nParagraph 13. Paragraph 13. Paragraph 13. Paragraph 13. Paragraph 13. Paragraph 13. Paragraph 13. Paragraph 13. \nParagraph 14. Paragraph 14. Paragraph 14. Paragraph 14. Paragraph 14. Paragraph 14. Paragraph 14. Paragraph 14. \nParagraph 15. Paragraph 15. Paragraph 15. Paragraph 15. Paragraph 15. Paragraph 15. Paragraph 15. Paragraph 15. \nParagraph 16. Paragraph 16. Paragraph 16. Paragraph 16. Paragraph 16. Paragraph 16. Paragraph 16. Paragraph 16. \nParagraph 17. Paragraph 17. Paragraph 17. Paragraph 17. Paragraph 17. Paragraph 17. Paragraph 17. Paragraph 17. \nParagraph 18. Paragraph 18. Paragraph 18. Paragraph 18. Paragraph 18. Paragraph 18. Paragraph 18. Paragraph 18. \nParagraph 19. Paragraph 19. Paragraph 19. Paragraph 19. Paragraph 19. Paragraph 19. Paragraph 19. Paragraph 19. \n"
+ },
+ "steps": [
+  {
+   "method": "file.open",
+   "params": {
+    "path": "doc.org"
+   }
+  },
+  {
+   "checkpoint": "org",
+   "settle_ms": 1500
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "jjjjVjj"
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "org-visual",
+   "settle_ms": 200
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "Gkk"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "org-end",
+   "settle_ms": 200
+  },
+  {
+   "method": "file.open",
+   "params": {
+    "path": "code.py"
+   }
+  },
+  {
+   "checkpoint": "python",
+   "settle_ms": 1500
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "set wrap"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "10j"
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "python-wrap",
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "set nowrap"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "zc"
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "python-fold",
+   "settle_ms": 200
+  },
+  {
+   "method": "file.open",
+   "params": {
+    "path": "doc.md"
+   }
+  },
+  {
+   "checkpoint": "markdown",
+   "settle_ms": 1500
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "lua mep.html_open(\"page.html\")"
+   }
+  },
+  {
+   "checkpoint": "html",
+   "settle_ms": 1500
+  },
+  {
+   "method": "ui.scroll",
+   "params": {
+    "x": 400,
+    "y": 400,
+    "dy": -3
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "html-scrolled",
+   "settle_ms": 200
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "lua assert(mep.doc_export_html_to_odt(\"<h1>Office title</h1><p>Body <b>bold</b> <i>italic</i> <u>under</u>.</p><p>Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. Paragraph words go here. </p><ul><li>alpha</li><li>beta</li></ul><table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table><h2>Section</h2><p>Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. Second paragraph text. </p>\", \"office.odt\", \"Office\", \"\", \".\")); mep.open(\"office.odt\")"
+   }
+  },
+  {
+   "checkpoint": "office",
+   "settle_ms": 1500
+  },
+  {
+   "method": "ui.scroll",
+   "params": {
+    "x": 400,
+    "y": 400,
+    "dy": -3
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "office-scrolled",
+   "settle_ms": 200
+  },
+  {
+   "method": "file.open",
+   "params": {
+    "path": "data.csv"
+   }
+  },
+  {
+   "checkpoint": "sheet",
+   "settle_ms": 1500
+  },
+  {
+   "method": "ui.type_text",
+   "params": {
+    "text": "jjjlll"
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "sheet-moved",
+   "settle_ms": 200
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "vsplit doc.org"
+   },
+   "settle_ms": 1200
+  },
+  {
+   "checkpoint": "split",
+   "settle_ms": 200
+  }
+ ]
+}

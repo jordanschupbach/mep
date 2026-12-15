@@ -41,8 +41,8 @@
 #endif
 
 #include "json.h"
-#include "clojure_format.h"
-#include "clojure_lsp.h"
+#include "clojure_format_cxx.h"
+#include "clojure_lsp_cxx.h"
 #include "rpc_framing.h"
 
 namespace {

@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "rust_parse_internal.h"
+#include "rust_parse_pat.h"
 
 namespace rust {
 namespace detail {
@@ -127,71 +128,74 @@ Pat* Parser::parse_pat_no_top_guard(Expected expected, RecoverComma rc, RecoverC
 /// recovered).
 std::pair<Pat*, bool> Parser::parse_pat_no_top_guard_inner(Expected expected, RecoverComma rc, RecoverColon ra,
                                                             CommaRecoveryMode rt, PatternLocation syntax_loc) {
-    // We use `parse_pat_allow_top_alt` regardless of whether we actually want top-level
-    // or-patterns so that we can detect when a user tries to use it. This allows us to print a
-    // better error message.
-    OptSpan leading_vert_span;
-    bool trailing_vert = false;
-    switch (eat_or_separator(OptSpan())) {
-    case EatOrResult::AteOr: leading_vert_span = OptSpan(prev_token.span); break;
-    case EatOrResult::TrailingVert: trailing_vert = true; break;
-    case EatOrResult::None: break;
-    }
-
-    // Parse the first pattern (`p_0`).
-    Pat* first_pat = nullptr;
-    try {
-        first_pat = parse_pat_no_top_alt(expected, syntax_loc);
-    } catch (PErr& err) {
-        if (tok_is_reserved_ident(token) && !tok_is_keyword(token, Kw::In) && !tok_is_keyword(token, Kw::If)) {
-            emit(err);
-            bump();
-            first_pat = mk_pat(token.span, PatKind::Wild);
-        } else {
-            throw;
-        }
-    }
-    if (rc == RecoverComma::Yes && !pat_could_be_never_pattern(first_pat)) maybe_recover_unexpected_comma(first_pat->span, rt);
-
-    // If the next token is not a `|`,
-    // this is not an or-pattern and we should exit here.
-    if (!check(EXP(Or)) && token.kind != Tok::OrOr) {
-        // If we parsed a leading `|` which should be gated,
-        // then we should really gate the leading `|`.
-        // This complicated procedure is done purely for diagnostics UX.
-
-        // Check if the user wrote `foo:bar` instead of `foo::bar`.
-        if (ra == RecoverColon::Yes && token.kind == Tok::Colon) first_pat = recover_colon_colon_in_pat_typo(first_pat, expected);
-
-        if (leading_vert_span.has) {
-            // If there was a leading vert, treat this as an or-pattern. This improves
-            // diagnostics.
-            Span span = leading_vert_span.span.to(prev_token.span);
-            Pat* p = mk_pat(span, PatKind::Or);
-            p->elems.push_back(first_pat);
-            return {p, trailing_vert};
-        }
-        return {first_pat, trailing_vert};
-    }
-
-    // Parse the patterns `p_1 | ... | p_n` where `n > 0`.
-    Span lo = leading_vert_span.has ? leading_vert_span.span : first_pat->span;
-    std::vector<Pat*> pats{first_pat};
-    for (;;) {
-        EatOrResult r = eat_or_separator(OptSpan(lo));
-        if (r == EatOrResult::None) break;
-        if (r == EatOrResult::TrailingVert) {
-            trailing_vert = true;
-            break;
-        }
-        Pat* pat = parse_pat_no_top_alt(expected, syntax_loc);
-        if (rc == RecoverComma::Yes && !pat_could_be_never_pattern(pat)) maybe_recover_unexpected_comma(pat->span, rt);
-        pats.push_back(pat);
-    }
-    Span or_pattern_span = lo.to(prev_token.span);
-    Pat* p = mk_pat(or_pattern_span, PatKind::Or);
-    p->elems = std::move(pats);
-    return {p, trailing_vert};
+    struct Context {
+        Parser* parser;
+        Expected expected;
+        RecoverComma recover_comma;
+        RecoverColon recover_colon;
+        CommaRecoveryMode comma_mode;
+        PatternLocation location;
+        OptSpan leading;
+        Span lo;
+        std::vector<Pat*> patterns;
+    } context{this, expected, rc, ra, rt, syntax_loc, {}, {}, {}};
+    static const RustParseOrOps ops{
+        [](void* opaque, bool leading) {
+            auto& ctx = *static_cast<Context*>(opaque);
+            Parser* p = ctx.parser;
+            switch (p->eat_or_separator(leading ? OptSpan() : OptSpan(ctx.lo))) {
+            case EatOrResult::AteOr:
+                if (leading) ctx.leading = OptSpan(p->prev_token.span);
+                return RUST_PAT_ATE_OR;
+            case EatOrResult::TrailingVert: return RUST_PAT_TRAILING_OR;
+            case EatOrResult::None: return RUST_PAT_NO_OR;
+            }
+            return RUST_PAT_NO_OR;
+        },
+        [](void* opaque, bool first) -> void* {
+            auto& ctx = *static_cast<Context*>(opaque);
+            Parser* p = ctx.parser;
+            Pat* pattern;
+            try {
+                pattern = p->parse_pat_no_top_alt(ctx.expected, ctx.location);
+            } catch (PErr& err) {
+                if (!first || !p->tok_is_reserved_ident(p->token) ||
+                    p->tok_is_keyword(p->token, Kw::In) || p->tok_is_keyword(p->token, Kw::If)) throw;
+                p->emit(err);
+                p->bump();
+                pattern = p->mk_pat(p->token.span, PatKind::Wild);
+            }
+            if (ctx.recover_comma == RecoverComma::Yes && !pat_could_be_never_pattern(pattern))
+                p->maybe_recover_unexpected_comma(pattern->span, ctx.comma_mode);
+            return pattern;
+        },
+        [](void* opaque) {
+            Parser* p = static_cast<Context*>(opaque)->parser;
+            return p->check(EXP(Or)) || p->token.kind == Tok::OrOr;
+        },
+        [](void* opaque, void* pattern) -> void* {
+            auto& ctx = *static_cast<Context*>(opaque);
+            auto* pat = static_cast<Pat*>(pattern);
+            if (ctx.recover_colon == RecoverColon::Yes && ctx.parser->token.kind == Tok::Colon)
+                return ctx.parser->recover_colon_colon_in_pat_typo(pat, ctx.expected);
+            return pat;
+        },
+        [](void* opaque, void* pattern) {
+            auto& ctx = *static_cast<Context*>(opaque);
+            auto* pat = static_cast<Pat*>(pattern);
+            if (ctx.patterns.empty()) ctx.lo = ctx.leading.has ? ctx.leading.span : pat->span;
+            ctx.patterns.push_back(pat);
+        },
+        [](void* opaque) -> void* {
+            auto& ctx = *static_cast<Context*>(opaque);
+            Pat* pat = ctx.parser->mk_pat(ctx.lo.to(ctx.parser->prev_token.span), PatKind::Or);
+            pat->elems = std::move(ctx.patterns);
+            return pat;
+        },
+    };
+    bool trailing;
+    auto* pattern = static_cast<Pat*>(rust_parse_or_pattern(&ops, &context, &trailing));
+    return {pattern, trailing};
 }
 
 /// Parse a pattern and (maybe) a `Colon` in positions where a pattern may be followed by a type

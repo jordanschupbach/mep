@@ -1311,6 +1311,35 @@ void mail_message_free(MailMessage *m) {
     mail_message_init(m);
 }
 
+void mail_message_copy(MailMessage *dst, const MailMessage *src) {
+    if (dst == src) return;
+    mail_message_free(dst);
+    for (size_t i = 0; i < src->headers.len; ++i) {
+        const MailHeader *header = &src->headers.items[i];
+        array_push(&dst->headers, ((MailHeader){str_from(sv_of(&header->name)), str_from(sv_of(&header->value))}));
+    }
+    dst->subject = str_from(sv_of(&src->subject));
+    address_list_copy(&dst->from, &src->from);
+    address_list_copy(&dst->to, &src->to);
+    address_list_copy(&dst->cc, &src->cc);
+    address_list_copy(&dst->reply_to, &src->reply_to);
+    dst->date = src->date;
+    dst->date_raw = str_from(sv_of(&src->date_raw));
+    dst->message_id = str_from(sv_of(&src->message_id));
+    dst->in_reply_to = str_from(sv_of(&src->in_reply_to));
+    dst->references = str_from(sv_of(&src->references));
+    dst->text = str_from(sv_of(&src->text));
+    dst->text_from_html = src->text_from_html;
+    dst->html = str_from(sv_of(&src->html));
+    for (size_t i = 0; i < src->attachments.len; ++i) {
+        const MailAttachment *attachment = &src->attachments.items[i];
+        array_push(&dst->attachments, ((MailAttachment){
+            str_from(sv_of(&attachment->filename)), str_from(sv_of(&attachment->content_type)),
+            str_from(sv_of(&attachment->data)), str_from(sv_of(&attachment->content_id)),
+        }));
+    }
+}
+
 void mail_parse_message(StrView raw, MailMessage *m) {
     StrView head, body;
     split_head_body(raw, &head, &body);

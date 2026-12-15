@@ -3,209 +3,92 @@
 
 #include "crystal_ast.h"
 
+#include <cstddef>
 #include <cstdio>
-#include <functional>
+#include <memory>
 
 namespace crystal {
 
-const char *NodeKindName(NodeKind k) {
-    switch (k) {
-        case NodeKind::Nop: return "Nop";
-        case NodeKind::Expressions: return "Expressions";
-        case NodeKind::NilLiteral: return "NilLiteral";
-        case NodeKind::BoolLiteral: return "BoolLiteral";
-        case NodeKind::NumberLiteral: return "NumberLiteral";
-        case NodeKind::CharLiteral: return "CharLiteral";
-        case NodeKind::StringLiteral: return "StringLiteral";
-        case NodeKind::StringInterpolation: return "StringInterpolation";
-        case NodeKind::SymbolLiteral: return "SymbolLiteral";
-        case NodeKind::ArrayLiteral: return "ArrayLiteral";
-        case NodeKind::HashLiteral: return "HashLiteral";
-        case NodeKind::NamedTupleLiteral: return "NamedTupleLiteral";
-        case NodeKind::RangeLiteral: return "RangeLiteral";
-        case NodeKind::RegexLiteral: return "RegexLiteral";
-        case NodeKind::TupleLiteral: return "TupleLiteral";
-        case NodeKind::Var: return "Var";
-        case NodeKind::Block: return "Block";
-        case NodeKind::Call: return "Call";
-        case NodeKind::NamedArgument: return "NamedArgument";
-        case NodeKind::If: return "If";
-        case NodeKind::Unless: return "Unless";
-        case NodeKind::Assign: return "Assign";
-        case NodeKind::OpAssign: return "OpAssign";
-        case NodeKind::MultiAssign: return "MultiAssign";
-        case NodeKind::InstanceVar: return "InstanceVar";
-        case NodeKind::ReadInstanceVar: return "ReadInstanceVar";
-        case NodeKind::ClassVar: return "ClassVar";
-        case NodeKind::Global: return "Global";
-        case NodeKind::And: return "And";
-        case NodeKind::Or: return "Or";
-        case NodeKind::Arg: return "Arg";
-        case NodeKind::ProcNotation: return "ProcNotation";
-        case NodeKind::Def: return "Def";
-        case NodeKind::Macro: return "Macro";
-        case NodeKind::Not: return "Not";
-        case NodeKind::PointerOf: return "PointerOf";
-        case NodeKind::SizeOf: return "SizeOf";
-        case NodeKind::InstanceSizeOf: return "InstanceSizeOf";
-        case NodeKind::AlignOf: return "AlignOf";
-        case NodeKind::InstanceAlignOf: return "InstanceAlignOf";
-        case NodeKind::Out: return "Out";
-        case NodeKind::OffsetOf: return "OffsetOf";
-        case NodeKind::VisibilityModifier: return "VisibilityModifier";
-        case NodeKind::IsA: return "IsA";
-        case NodeKind::RespondsTo: return "RespondsTo";
-        case NodeKind::Require: return "Require";
-        case NodeKind::When: return "When";
-        case NodeKind::Case: return "Case";
-        case NodeKind::Select: return "Select";
-        case NodeKind::ImplicitObj: return "ImplicitObj";
-        case NodeKind::Path: return "Path";
-        case NodeKind::ClassDef: return "ClassDef";
-        case NodeKind::ModuleDef: return "ModuleDef";
-        case NodeKind::AnnotationDef: return "AnnotationDef";
-        case NodeKind::While: return "While";
-        case NodeKind::Until: return "Until";
-        case NodeKind::Generic: return "Generic";
-        case NodeKind::TypeDeclaration: return "TypeDeclaration";
-        case NodeKind::UninitializedVar: return "UninitializedVar";
-        case NodeKind::Rescue: return "Rescue";
-        case NodeKind::ExceptionHandler: return "ExceptionHandler";
-        case NodeKind::ProcLiteral: return "ProcLiteral";
-        case NodeKind::ProcPointer: return "ProcPointer";
-        case NodeKind::Union: return "Union";
-        case NodeKind::Self: return "Self";
-        case NodeKind::Return: return "Return";
-        case NodeKind::Break: return "Break";
-        case NodeKind::Next: return "Next";
-        case NodeKind::Yield: return "Yield";
-        case NodeKind::Include: return "Include";
-        case NodeKind::Extend: return "Extend";
-        case NodeKind::LibDef: return "LibDef";
-        case NodeKind::FunDef: return "FunDef";
-        case NodeKind::TypeDef: return "TypeDef";
-        case NodeKind::CStructOrUnionDef: return "CStructOrUnionDef";
-        case NodeKind::EnumDef: return "EnumDef";
-        case NodeKind::ExternalVar: return "ExternalVar";
-        case NodeKind::Alias: return "Alias";
-        case NodeKind::Metaclass: return "Metaclass";
-        case NodeKind::Cast: return "Cast";
-        case NodeKind::NilableCast: return "NilableCast";
-        case NodeKind::TypeOf: return "TypeOf";
-        case NodeKind::Annotation: return "Annotation";
-        case NodeKind::MacroExpression: return "MacroExpression";
-        case NodeKind::MacroLiteral: return "MacroLiteral";
-        case NodeKind::MacroVerbatim: return "MacroVerbatim";
-        case NodeKind::MacroIf: return "MacroIf";
-        case NodeKind::MacroFor: return "MacroFor";
-        case NodeKind::MacroVar: return "MacroVar";
-        case NodeKind::Underscore: return "Underscore";
-        case NodeKind::Splat: return "Splat";
-        case NodeKind::DoubleSplat: return "DoubleSplat";
-        case NodeKind::MagicConstant: return "MagicConstant";
-        case NodeKind::Asm: return "Asm";
-        case NodeKind::AsmOperand: return "AsmOperand";
+const char* NodeKindName(NodeKind kind) {
+    return crystal_node_kind_name(static_cast<CrystalNodeKind>(kind));
+}
+
+static void DestroyNode(void* node) { std::destroy_at(static_cast<Node*>(node)); }
+
+Ast::~Ast() { crystal_ast_storage_free(storage_, DestroyNode); }
+
+Ast::Ast(Ast&& other) noexcept : storage_(std::exchange(other.storage_, nullptr)) {}
+
+Ast& Ast::operator=(Ast&& other) noexcept {
+    if (this != &other) {
+        crystal_ast_storage_free(storage_, DestroyNode);
+        storage_ = std::exchange(other.storage_, nullptr);
     }
-    return "?";
+    return *this;
 }
 
-Location Loc(const Node *n) {
-    if (!n) return Location();
-    if (n->location.known()) return n->location;
-    if (n->kind == NodeKind::Expressions && !n->exps.empty()) return Loc(n->exps.front());
-    return n->location;
+Node* Ast::make(NodeKind kind) {
+    static_assert(alignof(Node) <= alignof(std::max_align_t));
+    return static_cast<Node*>(crystal_ast_storage_make(&storage_, sizeof(Node), static_cast<CrystalNodeKind>(kind),
+        [](void* address, CrystalNodeKind id) {
+            auto* node = std::construct_at(static_cast<Node*>(address));
+            node->kind = static_cast<NodeKind>(id);
+        }));
 }
 
-Location EndLoc(const Node *n) {
-    if (!n) return Location();
-    if (n->end_location.known()) return n->end_location;
-    switch (n->kind) {
-        case NodeKind::Expressions:
-            return n->exps.empty() ? Location() : EndLoc(n->exps.back());
-        case NodeKind::Assign:
-        case NodeKind::OpAssign:
-        case NodeKind::NamedArgument:
-            return EndLoc(n->value_node);
-        case NodeKind::MultiAssign:
-            return n->exps2.empty() ? Location() : EndLoc(n->exps2.back());
-        case NodeKind::And:
-        case NodeKind::Or:
-            return EndLoc(n->right);
-        case NodeKind::VisibilityModifier:
-            return EndLoc(n->exp);
-        case NodeKind::Yield:
-            return n->exps.empty() ? Location() : EndLoc(n->exps.back());
-        case NodeKind::Include:
-        case NodeKind::Extend:
-            return EndLoc(n->name_node);
-        case NodeKind::Cast:
-        case NodeKind::NilableCast:
-            return EndLoc(n->right);
-        case NodeKind::Return:
-        case NodeKind::Break:
-        case NodeKind::Next:
-            return n->exp ? EndLoc(n->exp) : Location();
-        default:
-            if (n->is_unary_expression()) return EndLoc(n->exp);
-            return n->end_location;
-    }
+static CrystalAstLocationView ReadLocation(const void* node) {
+    const auto& n = *static_cast<const Node*>(node);
+    return {
+        static_cast<CrystalNodeKind>(n.kind),
+        {n.location.line, n.location.column},
+        {n.end_location.line, n.end_location.column},
+        !n.exps.empty(),
+        n.exps.empty() ? nullptr : n.exps.front(),
+        n.exps.empty() ? nullptr : n.exps.back(),
+        n.exps2.empty() ? nullptr : n.exps2.back(),
+        n.value_node, n.right, n.exp, n.name_node,
+    };
 }
 
-int NameSize(Node *n) {
-    switch (n->kind) {
-        case NodeKind::Call:
-            if (n->name_size_ == -1) {
-                const bool trim = !n->name.empty() && (n->name.back() == '=' || n->name.back() == '@');
-                n->name_size_ = static_cast<int>(Utf8Length(n->name)) - (trim ? 1 : 0);
-            }
-            return n->name_size_;
-        case NodeKind::Var: case NodeKind::InstanceVar: case NodeKind::Global: case NodeKind::Arg: case NodeKind::Def:
-        case NodeKind::Macro:
-            return static_cast<int>(Utf8Length(n->name));
-        case NodeKind::Path: {
-            int s = 0;
-            for (const std::string &x : n->names) s += static_cast<int>(Utf8Length(x));
-            return s + (static_cast<int>(n->names.size()) + (n->global ? 0 : -1)) * 2;
+Location Loc(const Node* n) {
+    CrystalAstLocation loc = crystal_ast_location(n, false, ReadLocation);
+    return {loc.line, loc.column};
+}
+
+Location EndLoc(const Node* n) {
+    CrystalAstLocation loc = crystal_ast_location(n, true, ReadLocation);
+    return {loc.line, loc.column};
+}
+
+static CrystalAstText AstText(std::string_view text) { return {text.data(), text.size()}; }
+
+int NameSize(Node* n) {
+    CrystalAstName name{
+        static_cast<CrystalNodeKind>(n->kind),
+        AstText(n->name),
+        n->var ? AstText(n->var->name) : CrystalAstText{},
+        static_cast<CrystalNodeKind>(n->var ? n->var->kind : NodeKind::Nop),
+        n->names.size(), n->global,
+    };
+    return crystal_ast_name_size(name, &n->name_size_, [](const void* node, size_t index) {
+        return AstText(static_cast<const Node*>(node)->names[index]);
+    }, n);
+}
+
+void Node::assign_doc(bool has, const std::string& documentation) {
+    if (!crystal_ast_accepts_doc(static_cast<CrystalNodeKind>(kind))) return;
+    has_doc = has;
+    doc = has ? documentation : std::string();
+}
+
+void Node::set_visibility(Visibility new_visibility) {
+    Node* node = this;
+    while (node) {
+        switch (crystal_ast_visibility_action(static_cast<CrystalNodeKind>(node->kind))) {
+        case CRYSTAL_VISIBILITY_IGNORE: return;
+        case CRYSTAL_VISIBILITY_SET: node->visibility = new_visibility; return;
+        case CRYSTAL_VISIBILITY_TARGET: node = node->target; break;
         }
-        case NodeKind::TypeDeclaration:
-        case NodeKind::UninitializedVar: {
-            Node *v = n->var;
-            if (v && (v->is(NodeKind::Var) || v->is(NodeKind::InstanceVar) || v->is(NodeKind::ClassVar))) {
-                return static_cast<int>(Utf8Length(v->name));
-            }
-            return 0;
-        }
-        default:
-            return 0;
-    }
-}
-
-void Node::assign_doc(bool has, const std::string &d) {
-    switch (kind) {
-        case NodeKind::Var: case NodeKind::Call: case NodeKind::Assign: case NodeKind::Arg: case NodeKind::Def:
-        case NodeKind::Macro: case NodeKind::VisibilityModifier: case NodeKind::ClassDef: case NodeKind::ModuleDef:
-        case NodeKind::AnnotationDef: case NodeKind::TypeDeclaration: case NodeKind::LibDef: case NodeKind::FunDef:
-        case NodeKind::TypeDef: case NodeKind::CStructOrUnionDef: case NodeKind::EnumDef: case NodeKind::ExternalVar:
-        case NodeKind::Alias: case NodeKind::Annotation:
-            has_doc = has;
-            doc = has ? d : std::string();
-            break;
-        default:
-            break;
-    }
-}
-
-void Node::set_visibility(Visibility v) {
-    switch (kind) {
-        case NodeKind::Call: case NodeKind::Def: case NodeKind::Macro: case NodeKind::Path: case NodeKind::ClassDef:
-        case NodeKind::ModuleDef: case NodeKind::LibDef: case NodeKind::EnumDef: case NodeKind::Alias:
-            visibility = v;
-            break;
-        case NodeKind::Assign:
-            if (target) target->set_visibility(v);
-            break;
-        default:
-            break;
     }
 }
 
@@ -213,62 +96,11 @@ void Node::set_visibility(Visibility v) {
 
 namespace {
 
-std::string Hex2(unsigned v) {
-    char buf[8];
-    std::snprintf(buf, sizeof buf, "\\x%02X", v & 0xFF);
-    return buf;
-}
-
-std::string Escape(std::string_view s, char quote) {
+std::string Escape(std::string_view text, char quote) {
     std::string out;
-    size_t i = 0;
-    while (i < s.size()) {
-        const auto b = static_cast<unsigned char>(s[i]);
-        if (b < 0x80) {
-            const char c = static_cast<char>(b);
-            if (c == quote) {
-                out += '\\';
-                out += c;
-            } else if (c == '\\') {
-                out += "\\\\";
-            } else if (c == '\n') {
-                out += "\\n";
-            } else if (c == '\t') {
-                out += "\\t";
-            } else if (c == '\r') {
-                out += "\\r";
-            } else if (b < 0x20 || b == 0x7F) {
-                out += Hex2(b);
-            } else {
-                out += c;
-            }
-            i++;
-            continue;
-        }
-        // Multi-byte: copy a valid sequence, escape each byte of an invalid one.
-        int n = (b & 0xE0) == 0xC0 ? 2 : (b & 0xF0) == 0xE0 ? 3 : (b & 0xF8) == 0xF0 ? 4 : 0;
-        bool ok = n > 0 && i + static_cast<size_t>(n) <= s.size();
-        char32_t c = n == 2 ? (b & 0x1F) : n == 3 ? (b & 0x0F) : (b & 0x07);
-        for (int k = 1; ok && k < n; k++) {
-            const auto bb = static_cast<unsigned char>(s[i + static_cast<size_t>(k)]);
-            if ((bb & 0xC0) != 0x80) {
-                ok = false;
-            } else {
-                c = (c << 6) | (bb & 0x3F);
-            }
-        }
-        if (ok && ((n == 2 && c < 0x80) || (n == 3 && c < 0x800) || (n == 4 && (c < 0x10000 || c > 0x10FFFF)) ||
-                   (c >= 0xD800 && c <= 0xDFFF))) {
-            ok = false;
-        }
-        if (ok) {
-            out.append(s.substr(i, static_cast<size_t>(n)));
-            i += static_cast<size_t>(n);
-        } else {
-            out += Hex2(b);
-            i++;
-        }
-    }
+    crystal_ast_dump_escape(AstText(text), quote, [](void* data, const char* value, size_t length) {
+        static_cast<std::string*>(data)->append(value, length);
+    }, &out);
     return out;
 }
 
@@ -297,44 +129,36 @@ std::string StrArray(const std::vector<std::string> &v) {
     return s + "]";
 }
 
-class Dumper {
+class DumpProjection {
 public:
-    std::string out;
-
-    void node(const Node *n, int depth, const std::string &label) {
-        std::string line(static_cast<size_t>(depth) * 2, ' ');
-        if (!label.empty()) line += label + ": ";
-        line += NodeKindName(n->kind);
-        line += " " + LocS(Loc(n)) + "-" + LocS(EndLoc(n));
-        Fields f;
-        fields(n, f);
-        for (auto &s : f.scalars) line += " " + s;
-        out += line + "\n";
-        for (auto &c : f.children) c(depth + 1);
-    }
-
-private:
-    struct Fields {
-        std::vector<std::string> scalars;
-        std::vector<std::function<void(int)>> children;
-        void scalar(const char *name, const std::string &value) { scalars.push_back(std::string(name) + "=" + value); }
+    struct Child {
+        CrystalAstDumpChildKind kind;
+        std::string label;
+        std::string key;
+        const Node* first;
+        const Node* second;
     };
 
-    void child(Fields &f, const char *name, const Node *c) {
-        if (!c) return;
-        const std::string label = name;
-        f.children.push_back([this, label, c](int d) { node(c, d, label); });
+    struct Fields {
+        std::vector<std::string> scalars;
+        std::vector<Child> children;
+        void scalar(const char* name, const std::string& value) { scalars.push_back(std::string(name) + "=" + value); }
+    };
+
+    static void child(Fields& f, const char* name, const Node* node) {
+        if (node) f.children.push_back({CRYSTAL_DUMP_NODE, name, {}, node, nullptr});
     }
-    void list(Fields &f, const char *name, const std::vector<Node *> &v) {
-        for (size_t i = 0; i < v.size(); i++) {
-            const std::string label = std::string(name) + "[" + std::to_string(i) + "]";
-            const Node *c = v[i];
-            f.children.push_back([this, label, c](int d) { node(c, d, label); });
+
+    static void list(Fields& f, const char* name, const std::vector<Node*>& nodes) {
+        for (size_t i = 0; i < nodes.size(); ++i) {
+            std::string label = std::string(name) + "[" + std::to_string(i) + "]";
+            f.children.push_back({CRYSTAL_DUMP_NODE, std::move(label), {}, nodes[i], nullptr});
         }
     }
+
     static std::string B(bool b) { return b ? "true" : "false"; }
 
-    void fields(const Node *n, Fields &f) {
+    static void fields(const Node *n, Fields &f) {
         switch (n->kind) {
             case NodeKind::Nop: case NodeKind::NilLiteral: case NodeKind::ImplicitObj: case NodeKind::Self:
             case NodeKind::Underscore:
@@ -370,12 +194,12 @@ private:
                     const std::string label = "entries[" + std::to_string(i) + "]";
                     const Node *k = n->entries[i].first;
                     const Node *v = n->entries[i].second;
-                    f.children.push_back([this, label, k, v](int d) { entry(label, k, v, d); });
+                    f.children.push_back({CRYSTAL_DUMP_HASH_ENTRY, label, {}, k, v});
                 }
                 if (n->has_of) {
                     const Node *k = n->of_key;
                     const Node *v = n->of_value;
-                    f.children.push_back([this, k, v](int d) { entry("of", k, v, d); });
+                    f.children.push_back({CRYSTAL_DUMP_HASH_ENTRY, "of", {}, k, v});
                 }
                 child(f, "name", n->name_node);
                 break;
@@ -385,11 +209,7 @@ private:
                     const std::string label = "entries[" + std::to_string(i) + "]";
                     const std::string key = n->named_entries[i].first;
                     const Node *v = n->named_entries[i].second;
-                    f.children.push_back([this, label, key, v](int d) {
-                        out += std::string(static_cast<size_t>(d) * 2, ' ') + label +
-                               ": NamedTupleLiteral::Entry key=" + Str(key) + "\n";
-                        node(v, d + 1, "value");
-                    });
+                    f.children.push_back({CRYSTAL_DUMP_NAMED_ENTRY, label, key, v, nullptr});
                 }
                 break;
             case NodeKind::RangeLiteral:
@@ -412,7 +232,7 @@ private:
                 for (const auto &kv : n->unpacks) {
                     const std::string label = "unpacks{" + std::to_string(kv.first) + "}";
                     const Node *c = kv.second;
-                    f.children.push_back([this, label, c](int d) { node(c, d, label); });
+                    f.children.push_back({CRYSTAL_DUMP_NODE, label, {}, c, nullptr});
                 }
                 break;
             case NodeKind::Call:
@@ -720,19 +540,36 @@ private:
         }
     }
 
-    void entry(const std::string &label, const Node *k, const Node *v, int d) {
-        out += std::string(static_cast<size_t>(d) * 2, ' ') + label + ": HashLiteral::Entry\n";
-        node(k, d + 1, "key");
-        node(v, d + 1, "value");
-    }
+
 };
 
 }  // namespace
 
 std::string DumpAst(const Node *root) {
-    Dumper d;
-    d.node(root, 0, "");
-    return d.out;
+    static constexpr CrystalAstDumpOps ops{
+        [](const void* opaque) {
+            const auto* node = static_cast<const Node*>(opaque);
+            auto fields = std::make_unique<DumpProjection::Fields>();
+            DumpProjection::fields(node, *fields);
+            size_t scalar_count = fields->scalars.size();
+            size_t child_count = fields->children.size();
+            return CrystalAstDumpNode{static_cast<CrystalNodeKind>(node->kind), fields.release(),
+                                      scalar_count, child_count};
+        },
+        [](const void* fields, size_t index) {
+            return AstText(static_cast<const DumpProjection::Fields*>(fields)->scalars[index]);
+        },
+        [](const void* fields, size_t index) {
+            const auto& child = static_cast<const DumpProjection::Fields*>(fields)->children[index];
+            return CrystalAstDumpChild{child.kind, AstText(child.label), AstText(child.key), child.first, child.second};
+        },
+        [](const void* fields) { delete static_cast<const DumpProjection::Fields*>(fields); },
+        ReadLocation,
+        [](void* data, const char* text, size_t length) { static_cast<std::string*>(data)->append(text, length); },
+    };
+    std::string result;
+    crystal_ast_dump(root, &ops, &result);
+    return result;
 }
 
 }  // namespace crystal

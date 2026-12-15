@@ -17,25 +17,26 @@
 // unbalanced continuations it cannot map back), and any result whose tokens,
 // re-read by its own free-form lexer, differ from the input's.
 
-#include <string>
-#include <string_view>
+#include "base/str.h"
 
-namespace fortranfmt {
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-struct Options {
-    int width = 132;          // fprettify --line-length (0 means 1024, as in fprettify)
-    int indent = 3;           // spaces per scope level
-    bool fixed_form = false;  // .f/.for/.F source: refused
-};
+typedef struct FortranFormatOptions {
+    int width, indent;
+    bool fixed_form;
+} FortranFormatOptions;
 
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
-};
+typedef struct FortranFormatResult {
+    bool ok;
+    Str text, error;
+    int error_line;
+} FortranFormatResult;
 
-/** @brief Formats free-form Fortran; on failure `ok` is false and `text` is the input unchanged. */
-Result Format(std::string_view src, const Options &opts = {});
+FortranFormatResult fortran_format(StrView input, const FortranFormatOptions *options);
+void fortran_format_result_free(FortranFormatResult *result);
 
-}  // namespace fortranfmt
+#ifdef __cplusplus
+}
+#endif

@@ -13,7 +13,8 @@
 
 #include "gfx/backend.h"
 #include "gfx/backend_native.h"
-#include "treesitter.h"
+#include "treesitter_extract.h"
+#include <span>
 
 #include <cstdio>
 #include <cstdlib>
@@ -53,7 +54,7 @@ void Report(bool ok, const std::string &what, const std::string &detail) {
 
 #define EXPECT(cond, what, detail) Report((cond), (what), (detail))
 
-std::string FoldsToString(const std::vector<Fold> &folds) {
+std::string FoldsToString(std::span<const Fold> folds) {
     std::string s;
     for (const Fold &f : folds) {
         s += "[" + std::to_string(f.start_row) + ".." + std::to_string(f.end_row) + " " +
@@ -110,14 +111,14 @@ std::string ScratchDir() {
     return (std::filesystem::temp_directory_path() / "mep-fold-test").string();
 }
 
-const Fold *FindFold(const std::vector<Fold> &folds, int start, int end) {
+const Fold *FindFold(std::span<const Fold> folds, int start, int end) {
     for (const Fold &f : folds) {
         if (f.start_row == start && f.end_row == end) return &f;
     }
     return nullptr;
 }
 
-int CountFolds(const std::vector<Fold> &folds, int start, int end) {
+int CountFolds(std::span<const Fold> folds, int start, int end) {
     int n = 0;
     for (const Fold &f : folds) {
         if (f.start_row == start && f.end_row == end) n++;
@@ -161,7 +162,7 @@ int main() {
         ed.LoadFile(WriteTempPython(dir, "t1.py"));
         // The body of `def alpha` as a user would select it: rows 4..8.
         ed.CreateFold(4, 8, /*closed=*/true, "manual");
-        const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+        std::span<const Fold> folds = ed.CurrentBufferFolds();
         EXPECT(folds.size() == 1, "one fold exists", FoldsToString(folds));
         EXPECT(FindFold(folds, 4, 8) != nullptr, "fold is exactly 4..8", FoldsToString(folds));
         int hidden_start = -1;
@@ -179,7 +180,7 @@ int main() {
         ed.CreateFold(11, 14, /*closed=*/true, "manual");  // def beta
         ed.RunCommand("normal gg");
         ed.RunCommand("normal oimport json");  // insert a line at row 1
-        const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+        std::span<const Fold> folds = ed.CurrentBufferFolds();
         EXPECT(FindFold(folds, 12, 15) != nullptr, "fold shifted 11..14 -> 12..15", FoldsToString(folds));
     }
 
@@ -195,14 +196,14 @@ int main() {
         ed.RunCommand("normal gg");
         ed.RunCommand("normal dd");  // delete `import os` (row 0)
         {
-            const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+            std::span<const Fold> folds = ed.CurrentBufferFolds();
             EXPECT(FindFold(folds, 10, 13) != nullptr, "after dd the fold is 10..13", FoldsToString(folds));
         }
         ed.RunCommand("normal u");  // undo it
         EXPECT(ed.LineCountForLua() == lines_before, "undo restored the line count",
                std::to_string(ed.LineCountForLua()) + " != " + std::to_string(lines_before));
         {
-            const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+            std::span<const Fold> folds = ed.CurrentBufferFolds();
             EXPECT(FindFold(folds, 11, 14) != nullptr, "after undo the fold is 11..14 again",
                    FoldsToString(folds) + " -- fold did not follow the undo");
             EXPECT(ed.GetLineForLua(11) == "def beta(y):", "row 11 is `def beta` again",
@@ -222,7 +223,7 @@ int main() {
             ed.RunCommand("normal dd");
             ed.RunCommand("normal u");
         }
-        const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+        std::span<const Fold> folds = ed.CurrentBufferFolds();
         EXPECT(FindFold(folds, 17, 22) != nullptr, "fold is still 17..22 after 5 rounds",
                FoldsToString(folds) + " -- expected [17..22]");
     }
@@ -239,7 +240,7 @@ int main() {
         ed.RunCommand("normal gg");
         ed.RunCommand("normal 20dd");  // delete 20 lines from the top
         ed.RunCommand("normal u");
-        const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+        std::span<const Fold> folds = ed.CurrentBufferFolds();
         EXPECT(FindFold(folds, 17, 22) != nullptr, "fold survived the delete+undo as 17..22",
                FoldsToString(folds) + " -- expected [17..22]");
     }
@@ -304,7 +305,7 @@ int main() {
         ed.RunCommand("e!");
         EXPECT(ed.GetLineForLua(20) == "class Gamma:", "class Gamma moved to row 20",
                "row 20 is \"" + ed.GetLineForLua(20) + "\"");
-        const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+        std::span<const Fold> folds = ed.CurrentBufferFolds();
         EXPECT(FindFold(folds, 17, 22) == nullptr, "the stale 17..22 fold was not kept verbatim",
                FoldsToString(folds) + " -- fold still claims rows 17..22, which are now `    def two` etc.");
         EXPECT(FindFold(folds, 20, 25) != nullptr, "the fold followed its text to 20..25",
@@ -331,7 +332,7 @@ int main() {
                 << "        return y\n    return -y\n\n\nprint(alpha(3))\nprint(beta(4))\n";
         }
         ed.RunCommand("e!");
-        const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+        std::span<const Fold> folds = ed.CurrentBufferFolds();
         EXPECT(folds.empty(), "the fold was dropped rather than left on unrelated rows",
                FoldsToString(folds));
     }
@@ -361,7 +362,7 @@ int main() {
         ed.RunCommand("normal 6gg");                       // row 5, inside the fold
         ed.RunCommand("normal ototal = 1");                // a line at row 6
         {
-            const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+            std::span<const Fold> folds = ed.CurrentBufferFolds();
             EXPECT(FindFold(folds, 4, 9) != nullptr, "a line typed inside grows the fold to 4..9",
                    FoldsToString(folds));
         }
@@ -369,7 +370,7 @@ int main() {
         ed.RunCommand("normal 10gg");  // row 9, the fold's new last row
         ed.RunCommand("normal o# after");
         {
-            const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+            std::span<const Fold> folds = ed.CurrentBufferFolds();
             EXPECT(FindFold(folds, 4, 9) != nullptr, "a line typed after the fold leaves it at 4..9",
                    FoldsToString(folds) + " -- the fold swallowed a row below it");
         }
@@ -385,7 +386,7 @@ int main() {
         ed.RunCommand("normal gg");
         ed.RunCommand("normal yy");
         ed.RunCommand("normal 3p");  // three copies of row 0 below it
-        const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+        std::span<const Fold> folds = ed.CurrentBufferFolds();
         EXPECT(FindFold(folds, 14, 17) != nullptr, "fold shifted 11..14 -> 14..17", FoldsToString(folds));
     }
 
@@ -413,7 +414,7 @@ int main() {
             // What a provider would have rebuilt before the restore runs.
             ed.CreateFold(4, 8, /*closed=*/false, "treesitter");
             ed.RestoreFoldsOnly(ed.ActiveProject().id);
-            const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+            std::span<const Fold> folds = ed.CurrentBufferFolds();
             EXPECT(CountFolds(folds, 4, 8) == 1, "the restored provider fold is not duplicated",
                    FoldsToString(folds));
             const Fold *f = FindFold(folds, 4, 8);
@@ -429,12 +430,16 @@ int main() {
     // occupy, or every fold built from them starts out offset.
     std::printf("\n== 13. the Python Treesitter fold query returns the real row ranges\n");
     {
-        EXPECT(TreesitterHasFoldQuery("py"), "py has a fold query", "no fold query registered for py");
-        const std::vector<TSFoldRange> ranges = TreesitterFoldRanges("py", kPythonSource);
+        EXPECT(ts_fold_query(SV_LIT("py")) != nullptr, "py has a fold query", "no fold query registered for py");
+        struct FoldRanges {
+            MepTsFoldRanges value;
+            ~FoldRanges() { mep_ts_fold_ranges_free(&value); }
+        } native{mep_ts_fold_ranges_collect(SV_LIT("py"), sv_from_cstr(kPythonSource))};
+        const std::span<const MepTsFoldRange> ranges(native.value.items, native.value.len);
         std::string all;
-        for (const TSFoldRange &r : ranges) all += "[" + std::to_string(r.start_row) + ".." + std::to_string(r.end_row) + "] ";
+        for (const MepTsFoldRange &r : ranges) all += "[" + std::to_string(r.start_row) + ".." + std::to_string(r.end_row) + "] ";
         bool has_alpha = false, has_beta = false, has_gamma = false;
-        for (const TSFoldRange &r : ranges) {
+        for (const MepTsFoldRange &r : ranges) {
             has_alpha = has_alpha || (r.start_row == 4 && r.end_row == 8);    // def alpha
             has_beta = has_beta || (r.start_row == 11 && r.end_row == 14);    // def beta
             has_gamma = has_gamma || (r.start_row == 17 && r.end_row == 22);  // class Gamma
@@ -455,12 +460,16 @@ int main() {
             "matrix = [[\n"
             "    1, 2,\n"
             "]]\n";
-        const std::vector<TSFoldRange> ranges = TreesitterFoldRanges("py", src);
+        struct FoldRanges {
+            MepTsFoldRanges value;
+            ~FoldRanges() { mep_ts_fold_ranges_free(&value); }
+        } native{mep_ts_fold_ranges_collect(SV_LIT("py"), sv_from_cstr(src))};
+        const std::span<const MepTsFoldRange> ranges(native.value.items, native.value.len);
         std::string all;
         int coincident = 0;
-        for (const TSFoldRange &a : ranges) {
+        for (const MepTsFoldRange &a : ranges) {
             all += "[" + std::to_string(a.start_row) + ".." + std::to_string(a.end_row) + "] ";
-            for (const TSFoldRange &b : ranges) {
+            for (const MepTsFoldRange &b : ranges) {
                 if (&a != &b && a.start_row == b.start_row && a.end_row == b.end_row) coincident++;
             }
         }
@@ -472,7 +481,7 @@ int main() {
         std::filesystem::create_directories(dir);
         { std::ofstream out(path, std::ios::binary | std::ios::trunc); out << src; }
         ed.LoadFile(path);
-        for (const TSFoldRange &r : ranges) ed.CreateFold(r.start_row, r.end_row, /*closed=*/true, "treesitter");
+        for (const MepTsFoldRange &r : ranges) ed.CreateFold(r.start_row, r.end_row, /*closed=*/true, "treesitter");
         ed.ToggleFoldAtRow(0);  // za on the outermost
         int hidden_start = -1;
         EXPECT(!ed.IsRowHiddenByFold(1, &hidden_start),
@@ -519,7 +528,7 @@ int main() {
             ed.RunCommand("normal gg");
             ed.RunCommand("normal dd");
         }
-        const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+        std::span<const Fold> folds = ed.CurrentBufferFolds();
         const Fold *f = folds.empty() ? nullptr : &folds.front();
         const bool on_text = f != nullptr && ed.GetLineForLua(f->start_row) == "class Gamma:" &&
                              ed.GetLineForLua(f->end_row) == "        return 2";
@@ -552,7 +561,7 @@ int main() {
             Editor ed;
             ed.LoadFile(path);
             ed.RestoreFoldsOnly(ed.ActiveProject().id);
-            const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+            std::span<const Fold> folds = ed.CurrentBufferFolds();
             const Fold *f = folds.empty() ? nullptr : &folds.front();
             const bool on_text = f != nullptr && ed.GetLineForLua(f->start_row) == "class Gamma:" &&
                                  ed.GetLineForLua(f->end_row) == "        return 2";
@@ -607,7 +616,7 @@ int main() {
         ed.CreateFold(17, 22, true, "manual");  // class Gamma
         ed.RunCommand("normal gg");
         ed.RunCommand("normal J");  // join rows 0 and 1
-        const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+        std::span<const Fold> folds = ed.CurrentBufferFolds();
         EXPECT(FindFold(folds, 16, 21) != nullptr, "fold shifted 17..22 -> 16..21", FoldsToString(folds));
     }
 
@@ -622,7 +631,7 @@ int main() {
         ed.CreateFold(11, 14, /*closed=*/false, "manual");  // def beta, rows 11..14
         ed.RunCommand("normal 14gg");                       // row 13
         ed.RunCommand("normal 4dd");                        // delete rows 13..16
-        const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+        std::span<const Fold> folds = ed.CurrentBufferFolds();
         const Fold *f = folds.empty() ? nullptr : &folds.front();
         // Rows 11..12 (`def beta` / `if y > 0:`) are all that is left of it.
         EXPECT(f != nullptr && f->start_row == 11 && f->end_row == 12,
@@ -643,7 +652,7 @@ int main() {
         ed.CreateFold(11, 14, /*closed=*/false, "manual");  // def beta, rows 11..14
         ed.RunCommand("normal 10gg");                       // row 9
         ed.RunCommand("normal 4dd");                        // delete rows 9..12
-        const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+        std::span<const Fold> folds = ed.CurrentBufferFolds();
         const Fold *f = folds.empty() ? nullptr : &folds.front();
         const bool ok = f != nullptr && ed.GetLineForLua(f->start_row) == "        return y" &&
                         ed.GetLineForLua(f->end_row) == "    return -y";
@@ -680,9 +689,9 @@ int main() {
         auto concealed_on = [&](int r) {
             const Buffer &buf = ed.CurrentBuffer();
             auto it = buf.decorations.find(ns);
-            if (it == buf.decorations.end()) return 0;
+            if (!it) return 0;
             int n = 0;
-            for (const Decoration &d : it->second)
+            for (const Decoration &d : *it)
                 if (d.row == r && d.conceal) n++;
             return n;
         };
@@ -755,17 +764,17 @@ int main() {
         auto overlays_on = [](const Editor &ed, int ns, int r) {
             const Buffer &buf = ed.CurrentBuffer();
             auto it = buf.decorations.find(ns);
-            if (it == buf.decorations.end()) return 0;
+            if (!it) return 0;
             int n = 0;
-            for (const Decoration &d : it->second)
+            for (const Decoration &d : *it)
                 if (d.row == r && d.virt_overlay && !d.virt_text.empty()) n++;
             return n;
         };
         auto bold_on = [](const Editor &ed, int ns, int r) {
             const Buffer &buf = ed.CurrentBuffer();
             auto it = buf.decorations.find(ns);
-            if (it == buf.decorations.end()) return false;
-            for (const Decoration &d : it->second)
+            if (!it) return false;
+            for (const Decoration &d : *it)
                 if (d.row == r && d.bold) return true;
             return false;
         };
@@ -997,7 +1006,7 @@ int main() {
             Editor ed;
             ed.LoadFile(path);
             ed.RestoreFoldsOnly(ed.ActiveProject().id);
-            const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+            std::span<const Fold> folds = ed.CurrentBufferFolds();
             EXPECT(FindFold(folds, 8, 12) != nullptr, "the alpha fold followed its text to 8..12",
                    FoldsToString(folds));
             EXPECT(FindFold(folds, 21, 26) != nullptr, "the class fold followed its text to 21..26",
@@ -1040,7 +1049,7 @@ int main() {
             Editor ed;
             ed.LoadFile(path);
             ed.RestoreFoldsOnly(ed.ActiveProject().id);
-            const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+            std::span<const Fold> folds = ed.CurrentBufferFolds();
             EXPECT(folds.size() == 1, "only the fold whose text survived came back", FoldsToString(folds));
             EXPECT(FindFold(folds, 4, 8) != nullptr, "and it is still def alpha's 4..8", FoldsToString(folds));
         }
@@ -1074,7 +1083,7 @@ int main() {
             Editor ed;
             ed.LoadFile(path);
             ed.RestoreFoldsOnly(ed.ActiveProject().id);
-            const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+            std::span<const Fold> folds = ed.CurrentBufferFolds();
             EXPECT(FindFold(folds, 21, 23) != nullptr, "Thing3's fold moved by five, to 21..23",
                    FoldsToString(folds));
             EXPECT(FindFold(folds, 56, 58) != nullptr, "Thing10's moved by five, to 56..58",
@@ -1106,7 +1115,7 @@ int main() {
             if (ed.GetLineForLua(r) == "class Gamma:") rewritten.emplace_back("    \"\"\"Docs.\"\"\"");
         }
         ed.SetBufferLinesForLua(ed.CurrentBufferId(), rewritten);
-        const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+        std::span<const Fold> folds = ed.CurrentBufferFolds();
         EXPECT(FindFold(folds, 6, 10) != nullptr, "def alpha's fold followed the insert to 6..10",
                FoldsToString(folds));
         const Fold *gamma = nullptr;
@@ -1139,7 +1148,7 @@ int main() {
             formatted.push_back(ed.GetLineForLua(r));
         }
         ed.ReplaceLinesForLua(0, ed.LineCountForLua(), formatted);
-        const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+        std::span<const Fold> folds = ed.CurrentBufferFolds();
         EXPECT(folds.size() == 2, "both folds survived the whole-file replace", FoldsToString(folds));
         EXPECT(FindFold(folds, 10, 13) != nullptr, "def beta's fold came up a row with its text",
                FoldsToString(folds));
@@ -1182,7 +1191,7 @@ int main() {
             Editor ed;
             ed.LoadFile(path);
             ed.RestoreFoldsOnly(ed.ActiveProject().id);
-            const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+            std::span<const Fold> folds = ed.CurrentBufferFolds();
             EXPECT(FindFold(folds, 4, 6) != nullptr, "the fold followed its text to 4..6", FoldsToString(folds));
             EXPECT(ed.GetLineForLua(4).rfind("def quote(s):", 0) == 0, "row 4 is `def quote`",
                    "row 4 is \"" + ed.GetLineForLua(4) + "\"");
@@ -1228,7 +1237,7 @@ int main() {
             Editor ed;
             ed.LoadFile(path);
             ed.RestoreFoldsOnly(ed.ActiveProject().id);
-            const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+            std::span<const Fold> folds = ed.CurrentBufferFolds();
             EXPECT(folds.size() == 3, "all three came back", FoldsToString(folds));
             // class Gamma moved 17 -> 20 and grew by its new docstring row.
             EXPECT(FindFold(folds, 20, 26) != nullptr, "the class fold is 20..26", FoldsToString(folds));
@@ -1292,7 +1301,7 @@ int main() {
             Editor ed;
             ed.LoadFile(path);
             ed.RestoreFoldsOnly(ed.ActiveProject().id);
-            const std::vector<Fold> &folds = ed.CurrentBufferFolds();
+            std::span<const Fold> folds = ed.CurrentBufferFolds();
             const Fold *klass = FindFold(folds, 1, 4);
             EXPECT(klass != nullptr, "the class fold is 1..4, where its own text is", FoldsToString(folds));
             for (const Fold &f : folds) {

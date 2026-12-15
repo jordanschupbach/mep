@@ -33,26 +33,20 @@ static CadVec3 stable_tangent(CadVec3 normal) {
 
 // --- Plane ---------------------------------------------------------------
 
-CadSketchPlane cad_sketch_plane_default(void) {
-    CadSketchPlane plane;
-    plane.origin = cad_v3(0.0, 0.0, 0.0);
-    plane.x_axis = cad_v3(1.0, 0.0, 0.0);
-    plane.y_axis = cad_v3(0.0, 1.0, 0.0);
-    plane.attached = false;
-    plane.face = cad_entity_name_init();
-    plane.offset = 0.0;
-    return plane;
+void cad_sketch_plane_init(CadSketchPlane *plane) {
+    plane->origin = cad_v3(0.0, 0.0, 0.0);
+    plane->x_axis = cad_v3(1.0, 0.0, 0.0);
+    plane->y_axis = cad_v3(0.0, 1.0, 0.0);
+    plane->attached = false;
+    cad_entity_name_init(&plane->face);
+    plane->offset = 0.0;
 }
 
 void cad_sketch_plane_free(CadSketchPlane *plane) { cad_entity_name_free(&plane->face); }
 
 void cad_sketch_plane_copy(CadSketchPlane *dst, const CadSketchPlane *src) {
     *dst = *src;
-    dst->face.role = (Str)STR_INIT;
-    str_set(&dst->face.role, str_view(&src->face.role));
-    dst->face.neighbour_features = (CadInts){NULL, 0, 0};
-    for (size_t i = 0; i < src->face.neighbour_features.len; i++)
-        array_push(&dst->face.neighbour_features, src->face.neighbour_features.items[i]);
+    cad_entity_name_copy(&dst->face, &src->face);
 }
 
 CadVec3 cad_sketch_plane_normal(const CadSketchPlane *plane) {
@@ -68,13 +62,12 @@ CadVec2 cad_sketch_plane_to_plane(const CadSketchPlane *plane, CadVec3 p) {
     return cad_v2(cad_v3_dot(d, plane->x_axis), cad_v3_dot(d, plane->y_axis));
 }
 
-CadSketchPlane cad_plane_from_normal(CadVec3 origin, CadVec3 normal) {
-    CadSketchPlane plane = cad_sketch_plane_default();
-    plane.origin = origin;
+void cad_plane_from_normal(CadVec3 origin, CadVec3 normal, CadSketchPlane *out) {
+    cad_sketch_plane_init(out);
+    out->origin = origin;
     const CadVec3 unit = cad_v3_normalized(normal);
-    plane.x_axis = stable_tangent(unit);
-    plane.y_axis = cad_v3_normalized(cad_v3_cross(unit, plane.x_axis));
-    return plane;
+    out->x_axis = stable_tangent(unit);
+    out->y_axis = cad_v3_normalized(cad_v3_cross(unit, out->x_axis));
 }
 
 bool cad_attach_plane_to_face(const CadModel *model, CadEntityId face_id, int generating_feature, StrView role,
@@ -96,12 +89,12 @@ bool cad_attach_plane_to_face(const CadModel *model, CadEntityId face_id, int ge
     // face out of the solid like every other consumer of that face.
     if (face->orientation == CAD_REVERSED) normal = cad_v3_neg(normal);
 
-    CadSketchPlane plane =
-        cad_plane_from_normal(cad_v3_add(cad_surface_point(surface, u, v), cad_v3_scale(normal, offset)), normal);
+    CadSketchPlane plane;
+    cad_plane_from_normal(cad_v3_add(cad_surface_point(surface, u, v), cad_v3_scale(normal, offset)), normal, &plane);
     plane.attached = true;
     plane.offset = offset;
     cad_entity_name_free(&plane.face);
-    plane.face = cad_capture_face_name(model, face_id, generating_feature, role);
+    cad_capture_face_name(model, face_id, generating_feature, role, &plane.face);
     cad_sketch_plane_free(out);
     *out = plane;
     return true;
@@ -115,7 +108,8 @@ CadResolveStatus cad_reattach_plane(const CadModel *model, CadSketchPlane *plane
     const CadEntityId entity = found.entity;
     cad_resolve_result_free(&found);
     if (status != CAD_RESOLVED) return status;
-    CadSketchPlane rebuilt = cad_sketch_plane_default();
+    CadSketchPlane rebuilt;
+    cad_sketch_plane_init(&rebuilt);
     if (!cad_attach_plane_to_face(model, entity, plane->face.generating_feature, str_view(&plane->face.role),
                                   plane->offset, &rebuilt)) {
         cad_sketch_plane_free(&rebuilt);
@@ -279,7 +273,7 @@ void cad_sketch_constraint_copy(CadSketchConstraint *dst, const CadSketchConstra
 static CadSketchId next_id(CadSketch *s) { return s->next_id++; }
 
 void cad_sketch_init(CadSketch *s) {
-    s->plane = cad_sketch_plane_default();
+    cad_sketch_plane_init(&s->plane);
     s->points = (CadSketchPoints){NULL, 0, 0};
     s->entities = (CadSketchEntities){NULL, 0, 0};
     s->constraints = (CadSketchConstraints){NULL, 0, 0};
@@ -770,13 +764,25 @@ static double loop_area(const CadSketch *s, const CadSketchPieces *pieces) {
     return 0.5 * twice;
 }
 
+void cad_sketch_profile_init(CadSketchProfile *p) { memset(p, 0, sizeof *p); }
+
+void cad_sketch_profile_free(CadSketchProfile *p) {
+    array_free(&p->outer);
+    for (size_t h = 0; h < p->holes.len; h++) array_free(&p->holes.items[h]);
+    array_free(&p->holes);
+}
+
+void cad_sketch_profile_copy(CadSketchProfile *dst, const CadSketchProfile *src) {
+    *dst = *src;
+    COPY_ARRAY(&dst->outer, &src->outer);
+    dst->holes = (CadSketchPieceLists){NULL, 0, 0};
+    if (src->holes.len > 0) array_reserve(&dst->holes, src->holes.len);
+    for (size_t h = 0; h < src->holes.len; h++) COPY_ARRAY(&dst->holes.items[h], &src->holes.items[h]);
+    dst->holes.len = src->holes.len;
+}
+
 void cad_sketch_profiles_free(CadSketchProfiles *profiles) {
-    for (size_t i = 0; i < profiles->len; i++) {
-        CadSketchProfile *p = &profiles->items[i];
-        array_free(&p->outer);
-        for (size_t h = 0; h < p->holes.len; h++) array_free(&p->holes.items[h]);
-        array_free(&p->holes);
-    }
+    for (size_t i = 0; i < profiles->len; i++) cad_sketch_profile_free(&profiles->items[i]);
     array_free(profiles);
 }
 

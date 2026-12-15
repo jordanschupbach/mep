@@ -179,7 +179,8 @@ inline std::string ComputeNewlineIndent(const std::string &line_before_cursor, c
     Str s = indent_newline(mepc::sv(line_before_cursor), mepc::sv(filetype));
     return mepc::take_std(s);
 }
-inline std::optional<std::string> ReindentDedentKeyword(const std::vector<std::string> &lines, int row,
+template <class Lines>
+inline std::optional<std::string> ReindentDedentKeyword(const Lines &lines, int row,
                                                         const std::string &filetype) {
     const std::vector<StrView> v = mepc::views(lines);
     Str out = STR_INIT;

@@ -84,6 +84,38 @@ StrView path_dirname(StrView p) {
     return sv_make(p.ptr, s);
 }
 
+void path_split_parent(StrView path, StrView *parent, StrView *filename) {
+    *parent = SV_LIT("");
+    *filename = SV_LIT("");
+    if (!path.len) return;
+
+    size_t root = 0;
+#ifdef _WIN32
+    if (path.len >= 2 && path.ptr[1] == ':') {
+        root = 2;
+    } else if (path.len > 2 && is_sep(path.ptr[0]) && is_sep(path.ptr[1]) && !is_sep(path.ptr[2])) {
+        // Keep the UNC server name together as the root.
+        root = 2;
+        while (root < path.len && !is_sep(path.ptr[root])) ++root;
+    }
+#endif
+    size_t first = root;
+    while (first < path.len && is_sep(path.ptr[first])) ++first;
+    if (first == path.len) {
+        *parent = path;
+        return;
+    }
+
+    size_t name = path.len;
+    while (name > first && !is_sep(path.ptr[name - 1])) --name;
+    *filename = sv_tail(path, name);
+
+    size_t end = name;
+    while (end > root && is_sep(path.ptr[end - 1])) --end;
+    if (end == root && first > root) ++end;
+    *parent = sv_sub(path, 0, end);
+}
+
 StrView path_extension(StrView p) {
     StrView base = path_basename(p);
     size_t dot = sv_rfind_char(base, '.');
@@ -125,6 +157,26 @@ static void narrow_into(const wchar_t *w, Str *out) {
     out->len = (size_t)n - 1;
 }
 
+bool fs_windows_full_path(const char *path, Str *out) {
+    wchar_t *input = widen(path);
+    if (!input) return false;
+    DWORD cap = GetFullPathNameW(input, 0, NULL, NULL);
+    bool ok = false;
+    while (cap) {
+        wchar_t *buffer = xmalloc(xmul((size_t)cap, sizeof(*buffer)));
+        const DWORD len = GetFullPathNameW(input, cap, buffer, NULL);
+        if (len && len < cap) {
+            narrow_into(buffer, out);
+            ok = true;
+        }
+        free(buffer);
+        if (len < cap) break;
+        cap = len;
+    }
+    free(input);
+    return ok;
+}
+
 static void set_errno_from_win32(void) {
     switch (GetLastError()) {
     case ERROR_FILE_NOT_FOUND:
@@ -153,7 +205,7 @@ static FILE *open_file(const char *path, const char *mode) { return fopen(path, 
 
 // --- Whole files ----------------------------------------------------------------
 
-bool fs_read_file(const char *path, Str *out) {
+bool fs_read_file_limit(const char *path, Str *out, size_t limit) {
 #ifdef _WIN32
     FILE *f = open_file(path, L"rb");
 #else
@@ -161,12 +213,24 @@ bool fs_read_file(const char *path, Str *out) {
 #endif
     if (!f) return false;
     str_clear(out);
-    char buf[65536];
+    // Leave room for callers on the default 64 KiB WebAssembly stack.
+    char buf[16384];
     size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f)) > 0) str_append_n(out, buf, n);
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) {
+        if (n > limit - out->len) {
+            fclose(f);
+            errno = EFBIG;
+            return false;
+        }
+        str_append_n(out, buf, n);
+    }
     bool ok = !ferror(f);
     fclose(f);
     return ok;
+}
+
+bool fs_read_file(const char *path, Str *out) {
+    return fs_read_file_limit(path, out, SIZE_MAX);
 }
 
 static bool write_mode(const char *path, StrView data, bool append) {
@@ -266,7 +330,7 @@ bool fs_mtime_ns(const char *path, int64_t *ns) {
 
 // --- Creating, removing, renaming ---------------------------------------------------
 
-static bool make_dir(const char *path) {
+bool fs_mkdir(const char *path) {
 #ifdef _WIN32
     wchar_t *w = widen(path);
     if (!w) return false;
@@ -292,7 +356,7 @@ bool fs_mkdir_p(const char *path) {
         if (!(parent_s.len == 2 && parent_s.ptr[1] == ':')) ok = fs_mkdir_p(str_cstr(&parent_s));
         str_free(&parent_s);
     }
-    if (ok && !make_dir(str_cstr(&p))) ok = fs_is_dir(str_cstr(&p));  // lost a race: fine if it exists now
+    if (ok && !fs_mkdir(str_cstr(&p))) ok = fs_is_dir(str_cstr(&p));  // lost a race: fine if it exists now
     str_free(&p);
     return ok;
 }
@@ -365,6 +429,11 @@ bool fs_copy_file(const char *from, const char *to) {
 // --- Directories ------------------------------------------------------------------------
 
 bool fs_list_dir(const char *path, StrList *names) {
+    return fs_list_dir_limit(path, names, SIZE_MAX);
+}
+
+bool fs_list_dir_native_order(const char *path, StrList *names, size_t limit) {
+    if (limit == 0) return true;
     size_t first = names->len;
 #ifdef _WIN32
     Str pattern = path_join(sv_from_cstr(path), SV_LIT("*"));
@@ -383,20 +452,27 @@ bool fs_list_dir(const char *path, StrList *names) {
         if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
         narrow_into(fd.cFileName, &name);
         strlist_push(names, str_view(&name));
-    } while (FindNextFileW(h, &fd));
+    } while (names->len - first < limit && FindNextFileW(h, &fd));
     str_free(&name);
     FindClose(h);
 #else
     DIR *d = opendir(path);
     if (!d) return false;
     struct dirent *e;
-    while ((e = readdir(d)) != NULL) {
+    while (names->len - first < limit && (e = readdir(d)) != NULL) {
         if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
         strlist_push_cstr(names, e->d_name);
     }
     closedir(d);
 #endif
+    return true;
+}
+
+bool fs_list_dir_limit(const char *path, StrList *names, size_t limit) {
+    const size_t first = names->len;
+    if (!fs_list_dir_native_order(path, names, limit)) return false;
     // Sort just what this call added.
+    if (names->len == first) return true;
     StrList added = {names->items + first, names->len - first, names->len - first};
     strlist_sort(&added);
     return true;

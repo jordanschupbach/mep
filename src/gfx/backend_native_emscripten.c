@@ -3,7 +3,7 @@
 // emscripten/html5.h (DOM keyboard/mouse/wheel/touch/focus/resize events) and
 // emscripten_webgl_create_context (a WebGL 2 context on the page's
 // #canvas). Native desktop builds use backend_native.c (X11/GLX),
-// backend_native_macos.mm (Cocoa) or backend_native_win32.cpp instead;
+// backend_native_macos.m (Cocoa) or backend_native_win32.c instead;
 // CMakeLists.txt selects this file only `if(EMSCRIPTEN)`.
 //
 // This replaced backend_native_emscripten_glfw.cpp, which reached the

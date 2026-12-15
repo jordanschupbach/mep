@@ -138,9 +138,15 @@ typedef struct Parser {
     StrView p;
     size_t pos;
     bool ignore_case;
+    bool byte_mode;
     int next_group;
     Str error;  // the first error reported, if any
 } Parser;
+
+static int32_t decode_unit(StrView text, size_t *pos, bool byte_mode) {
+    if (byte_mode) return (unsigned char)text.ptr[(*pos)++];
+    return decode_utf8(text, pos);
+}
 
 static bool p_eof(const Parser *ps) { return ps->pos >= ps->p.len; }
 static char p_peek(const Parser *ps) { return p_eof(ps) ? '\0' : ps->p.ptr[ps->pos]; }
@@ -192,7 +198,7 @@ static RegexNode *parse_char_class(Parser *ps) {
             else if (e == 'r') lo = '\r';
             else lo = (unsigned char)e;
         } else {
-            lo = decode_utf8(ps->p, &ps->pos);
+            lo = decode_unit(ps->p, &ps->pos, ps->byte_mode);
         }
         int32_t hi = lo;
         if (p_peek(ps) == '-' && ps->pos + 1 < ps->p.len && ps->p.ptr[ps->pos + 1] != ']') {
@@ -202,7 +208,7 @@ static RegexNode *parse_char_class(Parser *ps) {
                 const char e = p_eof(ps) ? '\0' : p_get(ps);
                 hi = (e == 'n') ? '\n' : (e == 't') ? '\t' : (e == 'r') ? '\r' : (unsigned char)e;
             } else {
-                hi = decode_utf8(ps->p, &ps->pos);
+                hi = decode_unit(ps->p, &ps->pos, ps->byte_mode);
             }
         }
         if (ps->ignore_case) {
@@ -271,7 +277,7 @@ static RegexNode *parse_atom(Parser *ps) {
         return literal_node(ps, (unsigned char)e);
     }
     // Plain literal -- may be a multi-byte UTF-8 codepoint.
-    return literal_node(ps, decode_utf8(ps->p, &ps->pos));
+    return literal_node(ps, decode_unit(ps->p, &ps->pos, ps->byte_mode));
 }
 
 static RegexNode *parse_repeat(Parser *ps) {
@@ -365,6 +371,7 @@ struct Cont {
 struct Matcher {
     StrView text;
     bool ignore_case;
+    bool byte_mode;
     // regex_search_bounded's budget: one step per match() call, shared
     // across every start position. Once it hits zero every match() fails,
     // which unwinds the whole backtrack as "no match". NULL: unbounded.
@@ -388,14 +395,14 @@ static void restore_groups(Matcher *m, int *saved) {
 
 static int32_t codepoint_at(const Matcher *m, int pos, int *next) {
     size_t p = (size_t)pos;
-    const int32_t cp = decode_utf8(m->text, &p);
+    const int32_t cp = decode_unit(m->text, &p, m->byte_mode);
     *next = (int)p;
     return m->ignore_case ? fold_case(cp) : cp;
 }
 
 static int32_t peek_cp(const Matcher *m, int pos) {
     size_t p = (size_t)pos;
-    return decode_utf8(m->text, &p);
+    return decode_unit(m->text, &p, m->byte_mode);
 }
 
 // Step back one byte at a time until not mid-sequence, then decode forward
@@ -403,7 +410,9 @@ static int32_t peek_cp(const Matcher *m, int pos) {
 // in this engine).
 static int32_t prev_cp(const Matcher *m, int pos) {
     int p = pos - 1;
-    while (p > 0 && ((unsigned char)m->text.ptr[p] & 0xC0) == 0x80) p--;
+    if (!m->byte_mode) {
+        while (p > 0 && ((unsigned char)m->text.ptr[p] & 0xC0) == 0x80) p--;
+    }
     return peek_cp(m, p);
 }
 
@@ -538,7 +547,8 @@ static bool match(Matcher *m, const RegexNode *n, int pos, const Cont *k) {
     case NODE_ANY_CHAR: {
         if ((size_t)pos >= m->text.len) return false;
         int next;
-        if (codepoint_at(m, pos, &next) == '\n') return false;
+        int32_t cp = codepoint_at(m, pos, &next);
+        if (cp == '\n' || (m->byte_mode && cp == '\r')) return false;
         return k->fn(k, m, next);
     }
     case NODE_CHAR_CLASS: {
@@ -633,10 +643,11 @@ static bool is_zero_width(const RegexNode *n) {
     return n->kind == NODE_START_ANCHOR || n->kind == NODE_WORD_BOUNDARY || n->kind == NODE_NOT_WORD_BOUNDARY;
 }
 
-void regex_init(MepRegex *re, StrView pattern, bool ignore_case) {
+static void regex_init_mode(MepRegex *re, StrView pattern, bool ignore_case, bool byte_mode) {
     memset(re, 0, sizeof *re);
     re->ignore_case = ignore_case;
-    Parser ps = {pattern, 0, ignore_case, 1, STR_INIT};
+    re->byte_mode = byte_mode;
+    Parser ps = {pattern, 0, ignore_case, byte_mode, 1, STR_INIT};
     RegexNode *root = parse_alternation(&ps);
     if (ps.error.len != 0) {
         re->error = ps.error;
@@ -673,6 +684,14 @@ void regex_init(MepRegex *re, StrView pattern, bool ignore_case) {
     }
     str_free(&run);
     free(seq);
+}
+
+void regex_init(MepRegex *re, StrView pattern, bool ignore_case) {
+    regex_init_mode(re, pattern, ignore_case, false);
+}
+
+void regex_init_bytes(MepRegex *re, StrView pattern) {
+    regex_init_mode(re, pattern, false, true);
 }
 
 void regex_free(MepRegex *re) {
@@ -757,7 +776,7 @@ static bool search_impl(const MepRegex *re, StrView text, int from, size_t *step
             start = (int)at;
         }
         for (size_t g = 0; g < ngroups * 2; g++) groups[g] = -1;
-        Matcher m = {text, re->ignore_case, steps_left, groups, ngroups};
+        Matcher m = {text, re->ignore_case, re->byte_mode, steps_left, groups, ngroups};
         const int end = match_at(&m, re->root, start);
         if (end >= 0) {
             set_match(out, start, end, groups, ngroups);
@@ -767,7 +786,7 @@ static bool search_impl(const MepRegex *re, StrView text, int from, size_t *step
         // Advance by one *codepoint*, not one byte, so we don't retry
         // mid-sequence on multi-byte UTF-8 text.
         size_t p = (size_t)start;
-        if (p < text.len) {
+        if (!re->byte_mode && p < text.len) {
             decode_utf8(text, &p);
             start = (int)p - 1;  // the loop's ++ brings it to p
         }

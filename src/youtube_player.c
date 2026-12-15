@@ -276,6 +276,43 @@ void yt_results_free(YtResults *r) {
     array_free(r);
 }
 
+void yt_results_limit(YtResults *r, size_t count) {
+    while (r->len > count) result_free(&r->items[--r->len]);
+}
+
+static bool was_played(const StrList *played, StrView id) {
+    for (size_t i = 0; i < played->len; ++i)
+        if (sv_eq(str_view(&played->items[i]), id)) return true;
+    return false;
+}
+
+void yt_results_prefer_unplayed(YtResults *r, const StrList *played) {
+    // Keep the original list when every candidate has already played.
+    size_t first = 0;
+    while (first < r->len && was_played(played, str_view(&r->items[first].id))) ++first;
+    if (first == r->len) return;
+    size_t write = 0;
+    for (size_t i = 0; i < r->len; ++i) {
+        if (was_played(played, str_view(&r->items[i].id))) result_free(&r->items[i]);
+        else r->items[write++] = r->items[i];
+    }
+    r->len = write;
+}
+
+void yt_remember_played(StrList *played, StrView id, size_t limit) {
+    for (size_t i = 0; i < played->len; ++i) {
+        if (!sv_eq(str_view(&played->items[i]), id)) continue;
+        str_free(&played->items[i]);
+        array_remove(played, i);
+        break;
+    }
+    strlist_push(played, id);
+    if (played->len > limit) {
+        str_free(&played->items[0]);
+        array_remove(played, 0);
+    }
+}
+
 void yt_up_next_free(YtUpNext *u) {
     str_free(&u->autoplay_id);
     yt_results_free(&u->videos);

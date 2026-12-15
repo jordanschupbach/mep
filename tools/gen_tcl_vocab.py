@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/tcl_lsp_vocab.cpp: the names mep-tcl-lsp knows.
+"""Generate src/tcl_lsp_vocab.c: the names mep-tcl-lsp knows.
 
     just tcl-lsp-vocab        (= python3 tools/gen_tcl_vocab.py TCL_SOURCE_DIR)
 
@@ -30,7 +30,7 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-OUT = REPO / 'src' / 'tcl_lsp_vocab.cpp'
+OUT = REPO / 'src' / 'tcl_lsp_vocab.c'
 PROBE = REPO / 'tools' / 'tcl_vocab_probe.tcl'
 
 # Variables tclsh sets for a script (tclvars.n) that `info globals` in a
@@ -357,15 +357,11 @@ def main():
         out.append(('// ' + l).rstrip())
     out.append('#include "tcl_lsp_vocab.h"')
     out.append('')
-    out.append('namespace {')
-    out.append('')
-    out.append('const TclLspApi kApi[] = {')
+    out.append('static const TclLspApi kApi[] = {')
     for name, kind, usage, mask, more, doc in rows:
         out.append(f'    {{{cstr(name)}, {cstr(kind)}, {cstr(usage)}, {mask}u, {"true" if more else "false"}, '
                    f'{cstr(doc)}}},')
     out.append('};')
-    out.append('')
-    out.append('}  // namespace')
     out.append('')
     out.append('const TclLspApi *TclLspApiTable(size_t *count) {')
     out.append('    *count = sizeof(kApi) / sizeof(kApi[0]);')

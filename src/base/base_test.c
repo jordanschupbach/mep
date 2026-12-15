@@ -21,6 +21,7 @@
 #include "base/sort.h"
 #include "base/str.h"
 #include "base/thread.h"
+#include "base/tls.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -487,15 +488,22 @@ typedef struct Shared {
     int ready;
 } Shared;
 
+MEP_TLS_DEFINE(static, int, worker_count)
+#ifdef __TINYC__
+#define worker_count (*worker_count_slot())
+#endif
+
 static void worker(void *ctx) {
     Shared *s = (Shared *)ctx;
     for (int i = 0; i < 10000; i++) {
+        ++worker_count;
         atomic_int_add(&s->counter, 1);
         mutex_lock(&s->m);
         s->plain++;
         mutex_unlock(&s->m);
     }
     mutex_lock(&s->m);
+    if (worker_count != 10000) abort();
     s->ready++;
     cond_broadcast(&s->c);
     mutex_unlock(&s->m);
@@ -512,6 +520,7 @@ static void test_threads(void) {
     while (s.ready < 4) cond_wait(&s.c, &s.m);
     mutex_unlock(&s.m);
     for (int i = 0; i < 4; i++) thread_join(&t[i]);
+    CHECK(worker_count == 0);
     CHECK(atomic_int_load(&s.counter) == 40000 && s.plain == 40000);
     int64_t expected = 40000;
     CHECK(atomic_int_cas(&s.counter, &expected, 1));

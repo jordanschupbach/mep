@@ -2,7 +2,7 @@
 #define MEP_TCL_LSP_H
 
 // The analysis half of mep's own Tcl language server (the wire half is
-// tcl_lsp_server.cpp, the `mep-tcl-lsp` binary; the `tcl_ls` entry
+// tcl_lsp_server.c, the `mep-tcl-lsp` binary; the `tcl_ls` entry
 // in main.cpp's kBuiltinLsp spawns it). Everything here is a pure function
 // of the document text, so the whole server is testable without a client
 // (tcl_lsp_test.cpp). Positions are 0-based lines and 0-based byte
@@ -15,9 +15,9 @@
 #include <string>
 #include <vector>
 
-struct TclLspRange {
-    int line = 0, col = 0, end_line = 0, end_col = 0;
-};
+#include "tcl_lsp_text.h"
+
+using TclLspRange = TclLspTextRange;
 
 class TclLspDocument;
 

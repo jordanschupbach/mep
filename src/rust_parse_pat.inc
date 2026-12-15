@@ -36,6 +36,7 @@ GenericBounds parse_generic_bounds();
 // generics.rs
 Generics parse_generics();
 std::vector<GenericParam*> parse_generic_params();
+RustParseGenericStep parse_one_generic_param(std::vector<GenericParam*>& params, bool prev);
 WhereClause parse_where_clause();
 /// parse_struct_where_clause: (where clause, tuple-struct fields recovered from `struct S where T: X (..)`)
 std::pair<WhereClause, std::optional<std::vector<FieldDef*>>> parse_struct_where_clause(Ident struct_name, Span body_insertion_point);

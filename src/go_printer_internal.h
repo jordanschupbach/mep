@@ -1,19 +1,32 @@
-#pragma once
+#ifndef MEP_GO_PRINTER_INTERNAL_H
+#define MEP_GO_PRINTER_INTERNAL_H
 
-// Internal to the go_printer*.cpp files: go/build/constraint and the
-// //go:build line fixer (go_printer_build.cpp).
+#include "base/str.h"
 
-#include <string>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+bool go_is_build_line(StrView line);
+bool go_is_plus_build_line(StrView line);
+/** @brief Moves and synchronizes the build-tag lines in tabwriter input. */
+void go_fix_build_lines(Str *output, const int *go_build, size_t go_count,
+                        const int *plus_build, size_t plus_count);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim
 #include <string_view>
-#include <vector>
+
+#include "base/cxx_shim.h"
 
 namespace goprint {
 
-/** @brief constraint.IsGoBuild. */
-bool IsGoBuild(std::string_view line);
-/** @brief constraint.IsPlusBuild. */
-bool IsPlusBuild(std::string_view line);
-/** @brief printer.fixGoBuildLines over the tabwriter input in `output`. */
-void FixGoBuildLines(std::string &output, const std::vector<int> &go_build, const std::vector<int> &plus_build);
+inline bool IsGoBuild(std::string_view line) { return go_is_build_line(mepc::sv(line)); }
+inline bool IsPlusBuild(std::string_view line) { return go_is_plus_build_line(mepc::sv(line)); }
 
 }  // namespace goprint
+#endif
+
+#endif

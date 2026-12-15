@@ -40,6 +40,17 @@
 #include "pdf_xref.h"
 
 #ifdef __cplusplus
+// PdfTextHit is shared with C++ as one struct (C_MIGRATION_PLAN.md,
+// pattern 2): C++ sees its fields as mep_cxx:: field wrappers and the
+// struct as pdftext::PdfTextMatch (and the global PdfTextMatch), with
+// value semantics over pdf_text_hit_init/copy/free.
+#include "base/cxx_fields.h"
+#define MEP_PDF_TEXT_FIELD(cxx, c) cxx
+#else
+#define MEP_PDF_TEXT_FIELD(cxx, c) c
+#endif
+
+#ifdef __cplusplus
 extern "C" {
 #endif
 
@@ -58,11 +69,19 @@ typedef struct PdfTextRectList {
 
 typedef struct PdfTextHit {
     int page;
-    PdfTextRectList rects;
+    MEP_PDF_TEXT_FIELD(mep_cxx::ListField<PdfTextRect>, PdfTextRectList) rects_pt;
     // A snippet of the page's text around the match, for a result list,
     // and the match's byte range in it ([context_hl_start, context_hl_end)).
-    Str context;
+    MEP_PDF_TEXT_FIELD(mep_cxx::StrField, Str) context;
     int context_hl_start, context_hl_end;
+#ifdef __cplusplus
+    PdfTextHit();
+    PdfTextHit(const PdfTextHit &o);
+    PdfTextHit(PdfTextHit &&o) noexcept;
+    PdfTextHit &operator=(const PdfTextHit &o);
+    PdfTextHit &operator=(PdfTextHit &&o) noexcept;
+    ~PdfTextHit();
+#endif
 } PdfTextHit;
 
 typedef struct PdfTextHitList {
@@ -70,7 +89,13 @@ typedef struct PdfTextHitList {
     size_t len, cap;
 } PdfTextHitList;
 
+void pdf_text_hit_init(PdfTextHit *hit);
+void pdf_text_hit_free(PdfTextHit *hit);
+/** @brief A deep copy of `src` into `dst` (initialised here). */
+void pdf_text_hit_copy(PdfTextHit *dst, const PdfTextHit *src);
 void pdf_text_hit_list_free(PdfTextHitList *list);
+/** @brief Replaces `*dst` (initialised) with a deep copy of `src`. */
+void pdf_text_hit_list_assign(PdfTextHitList *dst, const PdfTextHitList *src);
 
 // (Also pdftext::PdfHighlightRect.)
 typedef struct PdfTextHighlight {
@@ -329,12 +354,7 @@ namespace pdftext {
 using PdfTextRectPt = PdfTextRect;
 using PdfHighlightRect = PdfTextHighlight;
 
-struct PdfTextMatch {
-    int page = 0;
-    std::vector<PdfTextRectPt> rects_pt;
-    std::string context;
-    int context_hl_start = 0, context_hl_end = 0;
-};
+using PdfTextMatch = PdfTextHit;
 
 struct GlyphBox {
     double left = 0, top = 0, right = 0, bottom = 0;
@@ -354,16 +374,7 @@ namespace shim_detail {
 inline std::vector<PdfTextMatch> TakeHits(PdfTextHitList &l) {
     std::vector<PdfTextMatch> out;
     out.reserve(l.len);
-    for (size_t i = 0; i < l.len; ++i) {
-        const PdfTextHit &h = l.items[i];
-        PdfTextMatch m;
-        m.page = h.page;
-        m.rects_pt.assign(h.rects.items, h.rects.items + h.rects.len);
-        m.context = mepc::to_std(h.context);
-        m.context_hl_start = h.context_hl_start;
-        m.context_hl_end = h.context_hl_end;
-        out.push_back(std::move(m));
-    }
+    for (size_t i = 0; i < l.len; ++i) out.push_back(std::move(l.items[i]));
     pdf_text_hit_list_free(&l);
     return out;
 }
@@ -460,14 +471,8 @@ inline std::vector<PdfTextMatch> Search(const SearchIndex &index, const std::str
 
 inline std::vector<PdfHighlightRect> MatchRectsForPage(const pdfdoc::PdfDocument &doc, int page_index, float px_per_pt,
                                                        const std::vector<PdfTextMatch> &matches) {
-    std::vector<PdfTextHit> hits(matches.size());
-    for (size_t i = 0; i < matches.size(); ++i) {
-        hits[i].page = matches[i].page;
-        hits[i].rects.items = const_cast<PdfTextRect *>(matches[i].rects_pt.data());
-        hits[i].rects.len = matches[i].rects_pt.size();
-    }
     PdfTextHighlightList l = {nullptr, 0, 0};
-    pdf_text_match_rects_for_page(doc.c(), page_index, px_per_pt, hits.data(), hits.size(), &l);
+    pdf_text_match_rects_for_page(doc.c(), page_index, px_per_pt, matches.data(), matches.size(), &l);
     std::vector<PdfHighlightRect> out(l.items, l.items + l.len);
     std::free(l.items);
     return out;
@@ -565,6 +570,31 @@ inline std::vector<PdfTextRectPt> SelectionRects(const std::vector<GlyphBox> &gl
 }
 
 }  // namespace pdftext
+
+// PdfTextHit's C++ value semantics (pattern 2), over its C init/copy/free.
+inline PdfTextHit::PdfTextHit() { pdf_text_hit_init(this); }
+inline PdfTextHit::PdfTextHit(const PdfTextHit &o) { pdf_text_hit_copy(this, &o); }
+inline PdfTextHit::PdfTextHit(PdfTextHit &&o) noexcept {
+    std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o);
+    pdf_text_hit_init(&o);
+}
+inline PdfTextHit &PdfTextHit::operator=(const PdfTextHit &o) {
+    if (this != &o) {
+        pdf_text_hit_free(this);
+        pdf_text_hit_copy(this, &o);
+    }
+    return *this;
+}
+inline PdfTextHit &PdfTextHit::operator=(PdfTextHit &&o) noexcept {
+    if (this != &o) {
+        pdf_text_hit_free(this);
+        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o);
+        pdf_text_hit_init(&o);
+    }
+    return *this;
+}
+inline PdfTextHit::~PdfTextHit() { pdf_text_hit_free(this); }
+static_assert(sizeof(mep_cxx::ListField<PdfTextRect>) == sizeof(PdfTextRectList), "ListField must match PdfTextRectList");
 #endif
 
 #endif  // MEP_PDF_TEXT_H

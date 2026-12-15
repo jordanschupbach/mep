@@ -33,7 +33,6 @@ enum class TerminatorState : uint32_t {
     IsExpressionOrPatternInCaseLabelOfSwitchStatement = 1u << 27,
     IsPatternInSwitchExpressionArm = 1u << 28,
 };
-static constexpr uint32_t LastTerminatorState = 1u << 28;
 friend constexpr TerminatorState operator|(TerminatorState a, TerminatorState b) {
     return static_cast<TerminatorState>(static_cast<uint32_t>(a) | static_cast<uint32_t>(b));
 }
@@ -63,15 +62,6 @@ struct NamespaceBodyBuilder {
     }
 };
 
-enum class NamespaceParts {
-    None = 0,
-    ExternAliases = 1,
-    Usings = 2,
-    GlobalAttributes = 3,
-    MembersAndStatements = 4,
-    TypesAndNamespaces = 5,
-    TopLevelStatementsAfterTypesAndNamespaces = 6,
-};
 
 enum class AccessorDeclaringKind { Property, Indexer, Event };
 
@@ -143,28 +133,28 @@ enum class ParseTypeMode {
 };
 
 enum class Precedence : uint32_t {
-    Expression = 0,
-    Assignment = Expression,
-    Lambda = Assignment,
-    Conditional,
-    Coalescing,
-    ConditionalOr,
-    ConditionalAnd,
-    LogicalOr,
-    LogicalXor,
-    LogicalAnd,
-    Equality,
-    Relational,
-    Shift,
-    Additive,
-    Multiplicative,
-    Switch,
-    Range,
-    Unary,
-    Cast,
-    PointerIndirection,
-    AddressOf,
-    Primary,
+    Expression = CS_EXPR_Expression,
+    Assignment = CS_EXPR_Assignment,
+    Lambda = CS_EXPR_Lambda,
+    Conditional = CS_EXPR_Conditional,
+    Coalescing = CS_EXPR_Coalescing,
+    ConditionalOr = CS_EXPR_ConditionalOr,
+    ConditionalAnd = CS_EXPR_ConditionalAnd,
+    LogicalOr = CS_EXPR_LogicalOr,
+    LogicalXor = CS_EXPR_LogicalXor,
+    LogicalAnd = CS_EXPR_LogicalAnd,
+    Equality = CS_EXPR_Equality,
+    Relational = CS_EXPR_Relational,
+    Shift = CS_EXPR_Shift,
+    Additive = CS_EXPR_Additive,
+    Multiplicative = CS_EXPR_Multiplicative,
+    Switch = CS_EXPR_Switch,
+    Range = CS_EXPR_Range,
+    Unary = CS_EXPR_Unary,
+    Cast = CS_EXPR_Cast,
+    PointerIndirection = CS_EXPR_PointerIndirection,
+    AddressOf = CS_EXPR_AddressOf,
+    Primary = CS_EXPR_Primary,
 };
 
 /** @brief SkipBadTokens<TNode>: the error-recovery callback of ParseCommaSeparatedSyntaxList. */

@@ -91,6 +91,56 @@ void nb_spans_free(NbSpanArray *spans) {
     array_free(spans);
 }
 
+void nb_output_copy(NbOutput *dst, const NbOutput *src) {
+    nb_output_init(dst);
+    dst->kind = src->kind;
+    dst->name = str_from(str_view(&src->name));
+    dst->text = str_from(str_view(&src->text));
+    dst->image_png = str_from(str_view(&src->image_png));
+    dst->image_key = str_from(str_view(&src->image_key));
+    dst->image_width = src->image_width;
+    dst->image_height = src->image_height;
+    dst->ename = str_from(str_view(&src->ename));
+    dst->evalue = str_from(str_view(&src->evalue));
+    dst->execution_count = src->execution_count;
+    json_copy(&dst->raw, &src->raw);
+}
+
+void nb_cell_copy(NbCell *dst, const NbCell *src) {
+    nb_cell_init(dst);
+    dst->type = src->type;
+    dst->id = str_from(str_view(&src->id));
+    dst->source = str_from(str_view(&src->source));
+    json_copy(&dst->metadata, &src->metadata);
+    for (size_t i = 0; i < src->outputs.len; i++) {
+        NbOutput o;
+        nb_output_copy(&o, &src->outputs.items[i]);
+        array_push(&dst->outputs, o);
+    }
+    dst->execution_count = src->execution_count;
+    dst->uid = src->uid;
+    dst->run_state = src->run_state;
+}
+
+void nb_doc_copy(NbDoc *dst, const NbDoc *src) {
+    nb_doc_init(dst);
+    for (size_t i = 0; i < src->cells.len; i++) {
+        NbCell c;
+        nb_cell_copy(&c, &src->cells.items[i]);
+        array_push(&dst->cells, c);
+    }
+    json_copy(&dst->metadata, &src->metadata);
+    dst->nbformat = src->nbformat;
+    dst->nbformat_minor = src->nbformat_minor;
+}
+
+void nb_span_copy(NbCellSpan *dst, const NbCellSpan *src) {
+    *dst = *src;
+    dst->engine = str_from(str_view(&src->engine));
+    dst->label = str_from(str_view(&src->label));
+    dst->indent = str_from(str_view(&src->indent));
+}
+
 void nb_rmd_header_init(NbRmdChunkHeader *h) {
     memset(h, 0, sizeof *h);
     h->eval = true;

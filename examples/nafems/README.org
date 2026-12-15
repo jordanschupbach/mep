@@ -8,7 +8,7 @@ pane plus a script that runs the whole analysis on it and compares the
 answer against a reference; the ninth, FV42, is a script that explains
 why it cannot be a part at all.
 
-They are the counterpart of =src/fem_nafems_test.cpp=, not a copy of it.
+They are the counterpart of =src/fem_nafems_test.c=, not a copy of it.
 That file builds its meshes by hand in C++ and can reach anything the
 library can, so it proves the *solver*. These prove the **surface**:
 every one of them uses only =mep.part_*= and =mep.fem_*=, the thirty-four

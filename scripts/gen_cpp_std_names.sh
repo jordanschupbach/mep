@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerates src/cpp_lsp_std_names.cpp from the real standard library
+# Regenerates src/cpp_lsp_std_names.c from the real standard library
 # headers on this machine. Run from the repository root, in an
 # environment with a C++20 compiler on PATH:
 #
@@ -15,6 +15,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+cc="${CC:-cc}"
 cxx="${CXX:-g++}"
 
 # Every header [headers] lists, plus the C compatibility set. A header a
@@ -53,8 +54,20 @@ echo "preprocessed to $(wc -l < "$work/all.ii") lines" >&2
 "$cxx" -std=c++20 -E -dM "$tu" | awk '{ print $2 }' | sed 's/(.*//' | sort -u > "$work/macros.txt"
 echo "$(wc -l < "$work/macros.txt") macro names" >&2
 
+objects=()
+c_sources=(
+  base/array base/fs base/map base/mem base/sort base/str
+  cpp_ast_lex cpp_ast_text cpp_frontend cpp_parse_decl cpp_parse_expr
+  cpp_parse_scan cpp_parse_stmt cpp_parse_tree cpp_pp_condition
+  cpp_pp_directive cpp_pp_driver cpp_pp_expand cpp_pp_include cpp_pp_macros
+)
+for source in "${c_sources[@]}"; do
+  obj="$work/${source##*/}.o"
+  "$cc" -std=gnu17 -O2 -I "$root/src" -c "$root/src/$source.c" -o "$obj"
+  objects+=("$obj")
+done
 "$cxx" -std=gnu++20 -O2 -I "$root/src" \
-  "$root/scripts/gen_cpp_std_names.cpp" "$root/src/cpp_ast.cpp" "$root/src/cpp_parse.cpp" \
+  "$root/scripts/gen_cpp_std_names.cpp" "$root/src/cpp_ast.cpp" "${objects[@]}" \
   -o "$work/gen"
 
-LC_ALL=C "$work/gen" "$work/all.ii" "$root/src/cpp_lsp_std_names.cpp" "$work/macros.txt"
+LC_ALL=C "$work/gen" "$work/all.ii" "$root/src/cpp_lsp_std_names.c" "$work/macros.txt"

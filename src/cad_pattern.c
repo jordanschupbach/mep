@@ -96,7 +96,7 @@ static int map_curve(TransformCopy *c, int index) {
     const CadCurve3 *curve = known ? c->model->curves.items[index] : NULL;
     int made;
     if (curve != NULL) {
-        CadCurve3 copy;
+        CadCurve3 copy = {0};  // the copy frees what it replaces, so start empty
         memset(&copy, 0, sizeof copy);  // (the copy assigns: it frees what copy held)
         cad_curve3_copy(&copy, curve);
         cad_curve3_transform(&copy, c->transform);
@@ -122,7 +122,7 @@ static int map_surface(TransformCopy *c, int index, Reparameterisation *how_out,
     Reparameterisation how = REPARAM_SAME;
     int made;
     if (before != NULL) {
-        CadSurface copy;
+        CadSurface copy = {0};  // the copy frees what it replaces, so start empty
         memset(&copy, 0, sizeof copy);
         cad_surface_copy(&copy, before);
         cad_surface_transform(&copy, c->transform);
@@ -260,7 +260,7 @@ bool cad_transform_body(const CadModel *model, CadEntityId body, const CadMat4 *
             const bool flip_face = c.mirrored && !parameters_reversed;
             array_push(&new_faces, cad_model_add_face(out, surface, flip_face ? flip(face->orientation) : face->orientation,
                                                       new_loops.items, new_loops.len,
-                                                      face->name != NULL ? face->name : "", face->tolerance));
+                                                      str_cstr(&face->name), face->tolerance));
             array_free(&new_loops);
         }
         if (ok) array_push(&new_shells, cad_model_add_shell(out, new_faces.items, new_faces.len, shell->is_outer));
@@ -275,7 +275,7 @@ bool cad_transform_body(const CadModel *model, CadEntityId body, const CadMat4 *
         array_free(&new_shells);
         return false;
     }
-    *out_body = cad_model_add_body(out, new_shells.items, new_shells.len, source->name != NULL ? source->name : "");
+    *out_body = cad_model_add_body(out, new_shells.items, new_shells.len, str_cstr(&source->name));
     array_free(&new_shells);
 
     const CadPCurveOptions pcurve_options = CAD_PCURVE_OPTIONS_INIT;

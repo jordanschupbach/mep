@@ -338,6 +338,7 @@ struct Ref {
 
 struct Tables {
     unsigned gen = 0;
+    std::vector<std::shared_ptr<FileIndex>> files;
     std::unordered_map<std::string, std::vector<Ref>> by_name;         // free items (owner "") by name
     std::unordered_map<std::string, std::vector<Ref>> members;         // owner -> members
     std::unordered_map<std::string, std::vector<Ref>> impls;           // self type -> impl blocks
@@ -352,8 +353,9 @@ const Tables &IndexTables() {
     if (t.gen == rustlsp::IndexGeneration()) return t;
     t = Tables();
     t.gen = rustlsp::IndexGeneration();
-    for (const auto &kv : rustlsp::IndexedFiles()) {
-        const FileIndex *f = kv.second.get();
+    t.files = rustlsp::IndexedFiles();
+    for (const auto &file : t.files) {
+        const FileIndex *f = file.get();
         if (!f->crate.empty()) t.crates.insert(f->crate);
         for (const Item &it : f->items) {
             t.count++;

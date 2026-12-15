@@ -40,3 +40,4 @@ examples/sql/*.db-*
 
 # Local MEPML execution results
 *.mep-cache/
+*.obj

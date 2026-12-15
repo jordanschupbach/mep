@@ -5,6 +5,7 @@
 // Apache-2.0).
 
 #include "rust_parse_internal.h"
+#include "rust_parse_ty.h"
 
 namespace rust {
 namespace detail {
@@ -41,14 +42,8 @@ const char* polarity_str(BoundPolarityKind k) {
 }  // namespace
 
 bool Parser::can_begin_dyn_bound_in_edition_2015(const Token& t) const {
-    if (tok_is_path_start(t)) {
-        // In `dyn::x`, `dyn<X>` and `dyn<<X>::Y>`, `dyn` should (continue to) denote a regular path
-        // segment for backward compatibility. We make an exception for `dyn(X)` which used to be
-        // interpreted as a path with parenthesized generic arguments which was semantically
-        // ill-formed and is now interpreted as a trait object type.
-        return t.kind != Tok::PathSep && t.kind != Tok::Lt && t.kind != Tok::Shl;
-    }
-    return t.kind == Tok::OpenParen || t.kind == Tok::Question || tok_is_lifetime(t) || tok_is_keyword(t, Kw::For);
+    return rust_parse_dyn_bound_2015(static_cast<RustLexTokenKind>(t.kind), tok_is_path_start(t),
+                                      tok_is_keyword(t, Kw::For));
 }
 
 /// Parses a type.
@@ -156,30 +151,66 @@ Ty* Parser::parse_ty_common(AllowPlus allow_plus, AllowCVariadic allow_c_variadi
     Span lo = token.span;
     bool impl_dyn_multi = false;
     Ty* kind = nullptr;
-    if (check(EXP(OpenParen))) {
+    RustParseTypeForm form = rust_parse_type_form([](void* opaque, RustParseTypeForm candidate) {
+        auto* p = static_cast<Parser*>(opaque);
+        switch (candidate) {
+        case RUST_TYPE_TUPLE: return p->check(EXP(OpenParen));
+        case RUST_TYPE_NEVER: return p->eat(EXP(Bang));
+        case RUST_TYPE_POINTER: return p->eat(EXP(Star));
+        case RUST_TYPE_ARRAY: return p->eat(EXP(OpenBracket));
+        case RUST_TYPE_REFERENCE: return p->check(EXP(And)) || p->check(EXP(AndAnd));
+        case RUST_TYPE_TYPEOF: return p->eat_keyword_noexpect(Kw::Typeof);
+        case RUST_TYPE_BUILTIN: return p->is_builtin();
+        case RUST_TYPE_INFER: return p->eat_keyword(KW(Underscore));
+        case RUST_TYPE_FN_POINTER: return p->check_fn_front_matter(false, Case::Sensitive);
+        case RUST_TYPE_BINDER: return p->check_keyword(KW(For));
+        case RUST_TYPE_IMPL_TRAIT: return p->eat_keyword(KW(Impl));
+        case RUST_TYPE_DYN_TRAIT: return p->is_explicit_dyn_type();
+        case RUST_TYPE_QUALIFIED_PATH: return p->eat_lt();
+        case RUST_TYPE_C_POINTER: return (p->tok_is_keyword(p->token, Kw::Const) || p->tok_is_keyword(p->token, Kw::Mut)) &&
+                   p->look_ahead(1, [](const Token& t) { return t.kind == Tok::Star; });
+        case RUST_TYPE_PATH: return p->check_path();
+        case RUST_TYPE_BARE_TRAIT: return p->can_begin_bound();
+        case RUST_TYPE_VARIADIC: return p->eat(EXP(DotDotDot));
+        case RUST_TYPE_UNSAFE_BINDER: return p->check_keyword(KW(Unsafe)) && p->look_ahead(1, [](const Token& t) { return t.kind == Tok::Lt; });
+        case RUST_TYPE_INVALID: return false;
+        }
+        return false;
+    }, this);
+    switch (form) {
+    case RUST_TYPE_TUPLE:
         kind = parse_ty_tuple_or_parens(lo, allow_plus);
-    } else if (eat(EXP(Bang))) {
+        break;
+    case RUST_TYPE_NEVER:
         // Never type `!`
         kind = mk_ty(lo, TyKind::Never);
-    } else if (eat(EXP(Star))) {
+        break;
+    case RUST_TYPE_POINTER:
         kind = parse_ty_ptr();
-    } else if (eat(EXP(OpenBracket))) {
+        break;
+    case RUST_TYPE_ARRAY:
         kind = parse_array_or_slice_ty();
-    } else if (check(EXP(And)) || check(EXP(AndAnd))) {
+        break;
+    case RUST_TYPE_REFERENCE:
         // Reference
         expect_and();
         kind = parse_borrowed_pointee();
-    } else if (eat_keyword_noexpect(Kw::Typeof)) {
+        break;
+    case RUST_TYPE_TYPEOF:
         kind = parse_typeof_ty(lo);
-    } else if (is_builtin()) {
+        break;
+    case RUST_TYPE_BUILTIN:
         kind = parse_builtin_ty();
-    } else if (eat_keyword(KW(Underscore))) {
+        break;
+    case RUST_TYPE_INFER:
         // A type to be inferred `_`
         kind = mk_ty(lo, TyKind::Infer);
-    } else if (check_fn_front_matter(false, Case::Sensitive)) {
+        break;
+    case RUST_TYPE_FN_POINTER:
         // Function pointer type
         kind = parse_ty_fn_ptr(lo, {}, OptSpan(), recover_return_sign);
-    } else if (check_keyword(KW(For))) {
+        break;
+    case RUST_TYPE_BINDER: {
         // Function pointer type or bound list (trait object type) starting with a poly-trait.
         //   `for<'lt> [unsafe] [extern "ABI"] fn (&'lt S) -> T`
         //   `for<'lt> Trait1<'lt> + Trait2 + 'a`
@@ -207,24 +238,32 @@ Ty* Parser::parse_ty_common(AllowPlus allow_plus, AllowCVariadic allow_c_variadi
                 kind = parse_remaining_bounds_path(std::move(bound_vars), path, lo, parse_plus, false);
             }
         }
-    } else if (eat_keyword(KW(Impl))) {
+        break;
+    }
+    case RUST_TYPE_IMPL_TRAIT:
         kind = parse_impl_ty(impl_dyn_multi);
-    } else if (is_explicit_dyn_type()) {
+        break;
+    case RUST_TYPE_DYN_TRAIT:
         kind = parse_dyn_ty(impl_dyn_multi);
-    } else if (eat_lt()) {
+        break;
+    case RUST_TYPE_QUALIFIED_PATH: {
         // Qualified path
         std::pair<QSelf*, Path*> qp = parse_qpath(PathStyle::Type);
         kind = mk_ty(lo, TyKind::Path);
         kind->qself = qp.first;
         kind->path = qp.second;
-    } else if ((tok_is_keyword(token, Kw::Const) || tok_is_keyword(token, Kw::Mut)) &&
-               look_ahead(1, [](const Token& t) { return t.kind == Tok::Star; })) {
+        break;
+    }
+    case RUST_TYPE_C_POINTER:
         kind = parse_ty_c_style_pointer();
-    } else if (check_path()) {
+        break;
+    case RUST_TYPE_PATH:
         kind = parse_path_start_ty(lo, allow_plus, ty_generics);
-    } else if (can_begin_bound()) {
+        break;
+    case RUST_TYPE_BARE_TRAIT:
         kind = parse_bare_trait_object(lo, allow_plus);
-    } else if (eat(EXP(DotDotDot))) {
+        break;
+    case RUST_TYPE_VARIADIC:
         if (allow_c_variadic == AllowCVariadic::Yes) {
             kind = mk_ty(lo, TyKind::CVarArgs);
         } else {
@@ -234,9 +273,11 @@ Ty* Parser::parse_ty_common(AllowPlus allow_plus, AllowCVariadic allow_c_variadi
             emit("C-variadic type `...` may not be nested inside another type", lo);
             kind = mk_ty(lo, TyKind::Err);
         }
-    } else if (check_keyword(KW(Unsafe)) && look_ahead(1, [](const Token& t) { return t.kind == Tok::Lt; })) {
+        break;
+    case RUST_TYPE_UNSAFE_BINDER:
         kind = parse_unsafe_binder_ty();
-    } else {
+        break;
+    case RUST_TYPE_INVALID:
         fail("expected type, found " + token_descr(token), lo);
     }
 

@@ -272,7 +272,7 @@ static void sketch_to_json(JsonValue *out, const CadSketch *sketch) {
 static bool sketch_from_json(const JsonValue *j, CadSketch *out, Str *error) {
     CadSketch read;
     memset(&read, 0, sizeof read);
-    read.plane = cad_sketch_plane_default();
+    cad_sketch_plane_init(&read.plane);
     bool ok = false;
     if (!plane_from_json(get(j, "plane"), &read.plane, error)) goto done;
 
@@ -419,6 +419,12 @@ void cad_doc_free(CadDoc *doc) {
     str_free(&doc->title);
     str_free(&doc->notes);
     cad_feature_tree_free(&doc->tree);
+}
+
+void cad_doc_copy(CadDoc *dst, const CadDoc *src) {
+    dst->title = str_from(str_view(&src->title));
+    dst->notes = str_from(str_view(&src->notes));
+    cad_feature_tree_copy(&dst->tree, &src->tree);
 }
 
 void cad_doc_write(const CadDoc *doc, Str *out) {

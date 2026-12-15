@@ -1,0 +1,20 @@
+{
+  "fixtures": {
+    "fixture.txt": "alpha beta\nneedle here\nthird\nfourth\n"
+  },
+  "args": ["fixture.txt"],
+  "steps": [
+    {"method": "command.run", "params": {"cmd": "lua mep.fold_create(1, 2, true, \"replay\")"}, "settle_ms": 500},
+    {"method": "ui.type_text", "params": {"text": "Gma\"ayy"}, "settle_ms": 800},
+    {"checkpoint": "registers-and-marks", "areas": ["mode", "cursor", "registers", "marks", "folds"]},
+    {"method": "ui.type_text", "params": {"text": "d/needle"}, "settle_ms": 800},
+    {"checkpoint": "search-preview", "areas": ["mode", "cursor", "search"]},
+    {"method": "ui.key_press", "params": {"key": "Escape"}, "settle_ms": 400},
+    {"method": "command.run", "params": {"cmd": "lua mep.picker_open(\"Replay\", {{display=\"Alpha\",data=\"a\"}}, function() end)"}},
+    {"checkpoint": "picker", "areas": ["mode", "picker"]},
+    {"method": "ui.key_press", "params": {"key": "Escape"}, "settle_ms": 400},
+    {"method": "command.run", "params": {"cmd": "lua mep.set_completion_source(function() return {\"foobar\", \"foobaz\"} end)"}},
+    {"method": "ui.type_text", "params": {"text": "ifo"}, "settle_ms": 900},
+    {"checkpoint": "completion", "areas": ["mode", "cursor", "completion"]}
+  ]
+}

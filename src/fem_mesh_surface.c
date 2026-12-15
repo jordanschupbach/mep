@@ -28,6 +28,7 @@
 #include "cad_predicates.h"
 #include "fem_mesh.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -41,6 +42,16 @@ static double dmin(double a, double b) { return (b < a) ? b : a; }
 static double dmax(double a, double b) { return (a < b) ? b : a; }
 static int imin(int a, int b) { return (b < a) ? b : a; }
 static int imax(int a, int b) { return (a < b) ? b : a; }
+
+// (int)q as HEAD's static_cast gave it on x86-64: a NaN or out-of-range
+// quotient (a zero or non-finite size or bucket) is undefined in C and
+// converted to INT_MIN there, which the clamps around it then pin.
+static int int_like_x86(double q) { return (q > -2147483649.0 && q < 2147483648.0) ? (int)q : INT_MIN; }
+
+// a + d wrapping as HEAD's signed add did on x86-64: llround gives
+// LLONG_MIN for a NaN or huge coordinate, and stepping a cell below that
+// overflowed (undefined in C).
+static long long add_wrapping(long long a, int d) { return (long long)((unsigned long long)a + (unsigned long long)(long long)d); }
 
 typedef struct Vec2 {
     double x, y;
@@ -450,8 +461,8 @@ typedef struct BucketGrid {
 } BucketGrid;
 
 static Bucket bucket_of(const BucketGrid *g, Vec2 p) {
-    const Bucket b = {imax(0, imin(BUCKETS - 1, (int)((p.x - g->extent_u.lo) / g->bucket_u))),
-                      imax(0, imin(BUCKETS - 1, (int)((p.y - g->extent_v.lo) / g->bucket_v)))};
+    const Bucket b = {imax(0, imin(BUCKETS - 1, int_like_x86((p.x - g->extent_u.lo) / g->bucket_u))),
+                      imax(0, imin(BUCKETS - 1, int_like_x86((p.y - g->extent_v.lo) / g->bucket_v)))};
     return b;
 }
 
@@ -724,8 +735,8 @@ bool fem_mesh_surface(const CadModel *model, const CadEntityId *bodies, size_t b
             const double size = fem_sizing_field_at(sizing, cad_surface_point(surface, middle.x, middle.y));
             const double step_u = size / sqrt(dmax(1e-30, metric.e));
             const double step_v = size / sqrt(dmax(1e-30, metric.g));
-            const int steps_u = imax(1, imin(400, (int)ceil(cad_interval_width(extent_u) / step_u)));
-            const int steps_v = imax(1, imin(400, (int)ceil(cad_interval_width(extent_v) / step_v)));
+            const int steps_u = imax(1, imin(400, int_like_x86(ceil(cad_interval_width(extent_u) / step_u))));
+            const int steps_v = imax(1, imin(400, int_like_x86(ceil(cad_interval_width(extent_v) / step_v))));
             for (int i = 1; i < steps_u; ++i) {
                 for (int j = 1; j < steps_v; ++j) {
                     if ((int)points.len >= options->max_points_per_face) break;
@@ -950,8 +961,9 @@ bool fem_mesh_surface(const CadModel *model, const CadEntityId *bodies, size_t b
             for (int dx = -1; dx <= 1 && found < 0; ++dx) {
                 for (int dy = -1; dy <= 1 && found < 0; ++dy) {
                     for (int dz = -1; dz <= 1 && found < 0; ++dz) {
-                        const long long key[3] = {llround(p.x / cell) + dx, llround(p.y / cell) + dy,
-                                                  llround(p.z / cell) + dz};
+                        const long long key[3] = {add_wrapping(llround(p.x / cell), dx),
+                                                  add_wrapping(llround(p.y / cell), dy),
+                                                  add_wrapping(llround(p.z / cell), dz)};
                         const int at = weld_find(&heads, &entries, key);
                         if (at < 0) continue;
                         const int candidate = entries.items[at].node;

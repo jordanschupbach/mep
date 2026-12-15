@@ -1302,7 +1302,7 @@ private:
         const auto it = TheVocab().by_name.find(name);
         if (it == TheVocab().by_name.end()) return false;
         for (const SchemeVocabEntry *e : it->second)
-            if (e->kind == SchemeVocabKind::Syntax) return false;
+            if (e->kind == SCHEME_VOCAB_SYNTAX) return false;
         return true;
     }
 
@@ -1323,7 +1323,7 @@ private:
                 const bool visible = (d_.guile_visible && std::string_view(e->module) == "guile") ||
                                      std::find(d_.modules.begin(), d_.modules.end(), e->module) != d_.modules.end();
                 if (!visible) continue;
-                if (e->kind != SchemeVocabKind::Procedure || e->min_args < 0 || e->max_args == -2) return;
+                if (e->kind != SCHEME_VOCAB_PROCEDURE || e->min_args < 0 || e->max_args == -2) return;
                 a.clauses.push_back({e->min_args, e->max_args});
                 any = true;
             }
@@ -1647,9 +1647,9 @@ std::vector<const SchemeVocabEntry *> AnyVocab(const std::string &name) {
 
 const char *KindWord(SchemeVocabKind k) {
     switch (k) {
-        case SchemeVocabKind::Syntax: return "syntax";
-        case SchemeVocabKind::Procedure: return "procedure";
-        case SchemeVocabKind::Variable: return "variable";
+        case SCHEME_VOCAB_SYNTAX: return "syntax";
+        case SCHEME_VOCAB_PROCEDURE: return "procedure";
+        case SCHEME_VOCAB_VARIABLE: return "variable";
     }
     return "";
 }
@@ -1820,8 +1820,8 @@ std::vector<SchemeLspCompletionItem> SchemeLspCompletions(const SchemeLspDocumen
     if (doc.guile_visible || mods.empty()) mods.push_back("guile");
     for (const SchemeVocabEntry *e = SchemeVocabBegin(); e != SchemeVocabEnd(); ++e) {
         if (std::find(mods.begin(), mods.end(), e->module) == mods.end()) continue;
-        const SchemeLspKind k = e->kind == SchemeVocabKind::Syntax      ? SchemeLspKind::Keyword
-                                : e->kind == SchemeVocabKind::Procedure ? SchemeLspKind::Function
+        const SchemeLspKind k = e->kind == SCHEME_VOCAB_SYNTAX      ? SchemeLspKind::Keyword
+                                : e->kind == SCHEME_VOCAB_PROCEDURE ? SchemeLspKind::Function
                                                                         : SchemeLspKind::Variable;
         add(e->name, k, e->signature[0] ? std::string(e->signature) : "(" + std::string(e->module) + ")");
     }

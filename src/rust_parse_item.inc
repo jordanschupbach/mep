@@ -42,6 +42,8 @@ bool recover_colon_as_semi();
 // attr.rs
 Attribute mk_doc_comment_attr(const Token& doc_tok, AttrStyle style);
 Attribute parse_attribute(InnerAttrPolicy inner_parse_policy);
+static const RustParseAttrOps attr_ops_;
+static const RustParseAttrListOps attr_list_ops_;
 void parse_attr_item(Attribute& out);
 // stmt.rs
 Stmt* parse_stmt(ForceCollect force_collect);

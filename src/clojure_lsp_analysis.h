@@ -1,11 +1,13 @@
 #ifndef MEP_CLOJURE_LSP_ANALYSIS_H
 #define MEP_CLOJURE_LSP_ANALYSIS_H
 
-#include <map>
-#include <set>
-#include <string>
-#include <vector>
+#include <stdbool.h>
+#include <stddef.h>
 
+#include "base/array.h"
+#include "base/map.h"
+#include "base/mem.h"
+#include "base/str.h"
 #include "clojure_lsp.h"
 #include "clojure_reader.h"
 
@@ -13,153 +15,180 @@
 // over the reader's tree that knows what clojure.core's special forms and
 // macros bind and evaluate, producing the file's namespace model, its vars,
 // every binding with its scope, and every symbol occurrence resolved to
-// what it names. clojure_lsp.cpp (features) and clojure_lsp_diagnostics.cpp
+// what it names. clojure_lsp.c (features) and clojure_lsp_diagnostics.c
 // (lints) read the result; nothing here reports anything itself except the
 // shape errors the walk meets (an odd binding vector, `(if)` with one form).
+//
+// Every string of an analysis is a view into its reader result, its lines,
+// or its arena; clj_analysis_free releases them all.
 
-namespace clj {
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // What an occurrence of a symbol names.
-enum class Target {
-    Local,       // a binding in scope (`binding` holds which)
-    FileVar,     // a var this file defines (`var` holds which)
-    CoreVar,     // clojure.core or another shipped namespace, or a special form
-    ProjectVar,  // a var another file of the project defines
-    OtherVar,    // `alias/x` or a referred name in a namespace this server does not know
-    Class,       // a Java class, interop (`.method`, `Foo.`, `Foo/bar`), or a record/type name
-    Special,     // a name only meaningful in place: `&`, `catch`, `finally`, `%`
-    Unresolved,
-};
+typedef enum CljTarget {
+    CLJ_TARGET_LOCAL,        // a binding in scope (`binding` holds which)
+    CLJ_TARGET_FILE_VAR,     // a var this file defines (`var` holds which)
+    CLJ_TARGET_CORE_VAR,     // clojure.core or another shipped namespace, or a special form
+    CLJ_TARGET_PROJECT_VAR,  // a var another file of the project defines
+    CLJ_TARGET_OTHER_VAR,    // `alias/x` or a referred name in a namespace this server does not know
+    CLJ_TARGET_CLASS,        // a Java class, interop (`.method`, `Foo.`, `Foo/bar`), or a record/type name
+    CLJ_TARGET_SPECIAL,      // a name only meaningful in place: `&`, `catch`, `finally`, `%`
+    CLJ_TARGET_UNRESOLVED,
+} CljTarget;
 
-enum class Platform { Clj, Cljs, Both };
-
-struct Binding {
-    std::string name;
-    int node = -1;  // the symbol that binds it
+typedef struct CljBinding {
+    StrView name;
+    int node;  // the symbol that binds it
     CljRange range;
-    CljRange scope;  // where it is visible
-    std::string kind;  // "let", "param", "fn-name", "for", "catch", "field", "macro"
-    int uses = 0;
-    bool soft = false;    // bound by an unknown macro's vector (no unused report)
-    bool exempt = false;  // `_x`, `&form`, a protocol impl's or defmethod's params...
-    bool destructured_key = false;  // from {:keys [...]}
-};
+    CljRange scope;    // where it is visible
+    const char *kind;  // "let", "param", "fn-name", "for", "catch", "field", "macro", "loop", "letfn", "impl"
+    int uses;
+    bool soft;              // bound by an unknown macro's vector (no unused report)
+    bool exempt;            // `_x`, `&form`, a protocol impl's or defmethod's params...
+    bool destructured_key;  // from {:keys [...]}
+} CljBinding;
 
-struct FileVar {
-    std::string name;
-    std::string kind;  // "defn", "defmacro", "def", "defonce", "defmulti", "defmethod", "defprotocol", "protocol-method",
-                       // "defrecord", "deftype", "definterface", "declare", "defstruct", "deftest", "def-macro" (a library's def...)
-    int name_node = -1;
-    int form = -1;  // the defining form
-    int top = -1;   // index of the top-level form it is in
-    CljRange range;  // the name
+typedef struct CljArity {
+    int fixed;
+    bool variadic;
+} CljArity;
+
+typedef ARRAY(StrView) CljViews;
+
+typedef struct CljFileVar {
+    StrView name;
+    const char *kind;  // "defn", "defmacro", "def", "defonce", "defmulti", "defprotocol", "protocol-method",
+                       // "defrecord", "deftype", "definterface", "declare", "defstruct", "deftest", "definline",
+                       // "defn-", "constructor", "def-macro" (a library's def...)
+    int name_node;
+    int form;  // the defining form
+    int top;   // index of the top-level form it is in
+    CljRange range;       // the name
     CljRange form_range;
-    std::vector<std::string> arglists;  // "[x y]", "[x & more]" (an :arglists in the metadata wins)
-    std::vector<std::pair<int, bool>> arities;  // from the real parameter vectors: fixed count, variadic
-    std::string doc;
-    bool is_private = false;
-    bool declared_only = false;  // a `declare`
-    bool in_comment = false;
-    bool other_platform = false;  // defined in a :cljs (or other non-JVM) reader-conditional branch
-    std::string parent;  // a protocol method's protocol, a record's constructor's record
-    int uses = 0;
-};
+    CljViews arglists;    // "[x y]", "[x & more]" (an :arglists in the metadata wins)
+    ARRAY(CljArity) arities;  // from the real parameter vectors
+    StrView doc;
+    bool is_private;
+    bool declared_only;   // a `declare`
+    bool in_comment;
+    bool other_platform;  // defined in a :cljs (or other non-JVM) reader-conditional branch
+    StrView parent;       // a protocol method's protocol, a record's constructor's record
+    int uses;
+    int next_same;        // the next var of the same name, -1 for none
+} CljFileVar;
 
-struct Occurrence {
-    std::string text;  // as written
-    int node = -1;
+typedef struct CljOccurrence {
+    StrView text;  // as written
+    int node;
     CljRange range;
-    Target target = Target::Unresolved;
-    int binding = -1;  // Local
-    int var = -1;      // FileVar
-    std::string ns;    // CoreVar / ProjectVar / OtherVar: the namespace; Class: the class
-    std::string name;  // the var's name
-    bool is_definition = false;
-    bool in_comment = false;     // inside (comment ...)
-    bool checked = true;         // the name checks apply here (Clojure code, not quoted, not inside an unknown macro's vector)
-    int top = -1;
-    bool alias_unknown = false;  // `x/y` with `x` neither an alias nor a namespace
-    bool not_public = false;     // `ns/x` naming a private var of a shipped namespace
-};
+    CljTarget target;
+    int binding;   // LOCAL
+    int var;       // FILE_VAR
+    StrView ns;    // CORE_VAR / PROJECT_VAR / OTHER_VAR: the namespace; CLASS: the class
+    StrView name;  // the var's name
+    bool is_definition;
+    bool in_comment;     // inside (comment ...)
+    bool checked;        // the name checks apply here
+    int top;
+    bool alias_unknown;  // `x/y` with `x` neither an alias nor a namespace
+    bool not_public;     // `ns/x` naming a private var of a shipped namespace
+} CljOccurrence;
 
 // A call `(f a b)`, for argument counts.
-struct Call {
-    int node = -1;  // the list
-    int head = -1;  // the occurrence of the head symbol
-    int argc = 0;   // after threading macros inserted theirs
-    bool checked = true;
-};
+typedef struct CljCall {
+    int node;  // the list
+    int head;  // the occurrence of the head symbol
+    int argc;  // after threading macros inserted theirs
+    bool checked;
+} CljCall;
 
-struct Require {
-    std::string ns;
-    std::string alias;
-    int node = -1;        // the namespace symbol
-    int alias_node = -1;  // the alias symbol
-    std::vector<int> refer_nodes;
-    bool refer_all = false;
-    bool is_use = false;
-    bool side_effect = false;  // no alias, no refer: loaded for what it does
-};
+typedef struct CljRequire {
+    StrView ns;
+    StrView alias;
+    int node;        // the namespace symbol
+    int alias_node;  // the alias symbol
+    CljNodeIndices refer_nodes;
+    bool refer_all;
+    bool is_use;
+    bool side_effect;  // no alias, no refer: loaded for what it does
+} CljRequire;
 
-struct Analysis {
+typedef struct CljShape {
+    CljRange range;
+    CljLspSeverity severity;
+    const char *code;
+    StrView message;
+} CljShape;
+
+typedef struct CljVarChain {
+    int first, last;
+} CljVarChain;
+
+typedef struct CljAnalysis {
+    Arena arena;
     CljReadResult read;
-    std::vector<std::string> lines;
-    std::string path;
-    std::string ext;  // "clj", "cljc", "cljs", "edn", "bb", ...
-    const CljProject *project = nullptr;
+    const StrView *lines;  // borrowed from the caller
+    size_t line_count;
+    StrView path;
+    StrView ext;  // "clj", "cljc", "cljs", "edn", "bb", ...
+    const CljProject *project;
 
-    std::string ns_name = "user";
-    int ns_form = -1;
-    int ns_name_node = -1;
-    bool has_in_ns = false;  // (in-ns 'x) without this file defining x
+    StrView ns_name;
+    int ns_form;
+    int ns_name_node;
+    bool has_in_ns;  // (in-ns 'x) without this file defining x
 
-    std::map<std::string, std::string> aliases;  // alias -> namespace
-    std::map<std::string, std::string> refers;   // name -> namespace
-    std::map<std::string, std::string> renames;  // local name -> core name (:refer-clojure :rename)
-    std::vector<Require> reqs;
-    std::set<std::string> refer_all;    // namespaces referred whole (:refer :all, :use)
-    std::set<std::string> core_excluded;
-    bool core_only = false;
-    std::set<std::string> core_only_names;
-    std::set<std::string> imports;      // simple class names imported
+    StrMap aliases;  // alias -> StrView namespace
+    StrMap refers;   // name -> StrView namespace
+    StrMap renames;  // local name -> StrView core name (:refer-clojure :rename)
+    ARRAY(CljRequire) reqs;
+    StrMap refer_all;  // set: namespaces referred whole (:refer :all, :use)
+    StrMap core_excluded;
+    bool core_only;
+    StrMap core_only_names;
+    StrMap imports;  // set: simple class names imported
 
-    std::vector<FileVar> vars;
-    std::multimap<std::string, int> var_index;  // name -> vars index
-    std::vector<Binding> bindings;
-    std::vector<Occurrence> occs;
-    std::vector<Call> calls;
-    std::vector<CljLspDiagnostic> shape;  // errors the walk met
-    std::vector<int> keywords;            // keyword nodes, for completion
-    std::vector<int> comment_forms;       // (comment ...) forms
-    std::set<int> fn_bodies;              // nodes inside a fn body (for def-in-fn)
-    bool clj_checks = true;               // the name checks are worth running in this file
-    bool own_vocab_ns = false;            // the file is one of Clojure's own namespaces (clojure.core...)
-};
+    ARRAY(CljFileVar) vars;
+    StrMap var_index;  // name -> CljVarChain
+    ARRAY(CljBinding) bindings;
+    ARRAY(CljOccurrence) occs;
+    ARRAY(CljCall) calls;
+    ARRAY(CljShape) shape;  // errors the walk met
+    CljNodeIndices keywords;       // keyword nodes, for completion
+    CljNodeIndices comment_forms;  // (comment ...) forms
+    bool clj_checks;    // the name checks are worth running in this file
+    bool own_vocab_ns;  // the file is one of Clojure's own namespaces (clojure.core...)
+} CljAnalysis;
 
-/** @brief Reads and analyzes a file. */
-Analysis Analyze(const std::vector<std::string> &lines, const std::string &path, const CljProject *project);
+/** @brief Reads and analyzes a file. `lines` must outlive the analysis. */
+void clj_analyze(CljAnalysis *a, const StrView *lines, size_t count, StrView path, const CljProject *project);
+void clj_analysis_free(CljAnalysis *a);
 
 /** @brief The occurrence whose symbol covers (line, col), or -1. */
-int OccurrenceAt(const Analysis &a, int line, int col);
-
+int clj_occurrence_at(const CljAnalysis *a, int line, int col);
 /** @brief The innermost list containing (line, col), or -1. */
-int ListAt(const Analysis &a, int line, int col);
-
-/** @brief The names in scope at a position: locals innermost first. */
-std::vector<int> LocalsAt(const Analysis &a, int line, int col);
-
-/** @brief The file vars named `name` (a protocol method, a def, ...), first definition first. */
-std::vector<int> FileVarsNamed(const Analysis &a, const std::string &name);
-
-/** @brief The extension of a path, lowercased ("clj", "cljc", ...); "clj" when there is none. */
-std::string Extension(const std::string &path);
-
-/** @brief The text of a node as written. */
-std::string NodeText(const Analysis &a, int node);
-
+int clj_list_at(const CljAnalysis *a, int line, int col);
+/** @brief The names in scope at a position: locals innermost first (caller frees). */
+CljNodeIndices clj_locals_at(const CljAnalysis *a, int line, int col);
+/** @brief The first file var named `name` (then follow next_same), or -1. */
+int clj_first_var_named(const CljAnalysis *a, StrView name);
+/** @brief How many file vars are named `name`. */
+size_t clj_count_vars_named(const CljAnalysis *a, StrView name);
+/** @brief The extension of a path, lowercased ("clj", "cljc", ...); "clj" when there is none (arena-owned). */
+StrView clj_extension(Arena *arena, StrView path);
+/** @brief The text of a node as written, appended to `out`. */
+void clj_node_text(const CljAnalysis *a, int node, Str *out);
 /** @brief Whether a position comes before another. */
-bool Before(const CljRange &a, const CljRange &b);
+bool clj_before(CljRange a, CljRange b);
+/** @brief A sorted (bytewise) view of a string-keyed map's entry indices (caller frees). */
+size_t *clj_sorted(const StrMap *m);
+/** @brief The StrView value of a map entry, or NULL. */
+const StrView *clj_map_view(const StrMap *m, StrView key);
 
-}  // namespace clj
+#ifdef __cplusplus
+}
+#endif
 
 #endif  // MEP_CLOJURE_LSP_ANALYSIS_H

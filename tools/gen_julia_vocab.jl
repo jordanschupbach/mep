@@ -1,4 +1,4 @@
-# Generates src/julia_lsp_vocab.cpp: the names mep-julia-lsp knows without
+# Generates src/julia_lsp_vocab.c: the names mep-julia-lsp knows without
 # reading any package -- Core's and Base's exported (and `public`) names and
 # those of the standard library modules a file can `using` -- with their
 # kind, signatures and docstrings, taken from the running Julia.
@@ -6,7 +6,7 @@
 # Julia and its standard library are MIT-licensed, so the docstrings are
 # embedded with the notice (the header of the generated file).
 #
-# Usage: julia --startup-file=no tools/gen_julia_vocab.jl > src/julia_lsp_vocab.cpp
+# Usage: julia --startup-file=no tools/gen_julia_vocab.jl > src/julia_lsp_vocab.c
 #        (`just julia-vocab`)
 
 const STDLIBS = [:LinearAlgebra, :Statistics, :Random, :Printf, :Dates, :Test, :SparseArrays,
@@ -121,15 +121,11 @@ println("// Stefan Karpinski, Viral B. Shah, and other contributors: https://git
 println("// Licensed under the MIT license (\"Expat\").")
 println("#include \"julia_lsp_vocab.h\"")
 println()
-println("namespace {")
-println()
-println("const JuliaLspApi kApi[] = {")
+println("static const JuliaLspApi kApi[] = {")
 for (m, n, k, s, d) in rows
     println("    {", cstr(m), ", ", cstr(n), ", ", cstr(k), ", ", cstr(s), ", ", cstr(d), "},")
 end
 println("};")
-println()
-println("}  // namespace")
 println()
 println("const JuliaLspApi *JuliaLspApiTable(size_t *count) {")
 println("    *count = sizeof(kApi) / sizeof(kApi[0]);")

@@ -39,8 +39,14 @@ extern "C" {
 /** @brief Implementation of array_reserve: `items` with room for `need` elements of `elem` bytes. */
 void *array_grow_(void *items, size_t *cap, size_t need, size_t elem);
 
-/** @brief Ensures room for `n` elements without further allocation. */
-#define array_reserve(a, n) ((a)->items = array_grow_((a)->items, &(a)->cap, (n), sizeof *(a)->items))
+/** @brief Ensures room for `n` elements without further allocation. `n` may be
+ *  evaluated more than once. The common case (room already there) is inline:
+ *  an out-of-line call per push cost the hot meshing loops about 40% (the FEM
+ *  mesher made 41 billion of them on one call). */
+#define array_reserve(a, n)                                                                  \
+    ((void)((n) <= (a)->cap && (a)->items                                                    \
+                ? 0                                                                          \
+                : ((a)->items = array_grow_((a)->items, &(a)->cap, (n), sizeof *(a)->items), 0)))
 /** @brief Appends `v`. */
 #define array_push(a, v) (array_reserve((a), (a)->len + 1), (a)->items[(a)->len++] = (v))
 /** @brief Appends `n` zeroed elements and evaluates to a pointer to the first. */

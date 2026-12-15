@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/gap_lsp_vocab.cpp: mep-gap-lsp's table of GAP names.
+"""Generate src/gap_lsp_vocab.c: mep-gap-lsp's table of GAP names.
 
     just gap-vocab          (python3 tools/gen_gap_vocab.py [GAP-TARBALL])
 
@@ -29,7 +29,7 @@ import tarfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-OUT = REPO / 'src' / 'gap_lsp_vocab.cpp'
+OUT = REPO / 'src' / 'gap_lsp_vocab.c'
 
 HEAD = re.compile(rb'\x1b\[29X\x1b\[2X(.+?)\x1b\[102X(.*?)\x1b\[32X ?([A-Za-z][A-Za-z ]*?)\x1b\[133X')
 ESC = re.compile(rb'\x1b\[[0-9;]*[A-Za-z]')

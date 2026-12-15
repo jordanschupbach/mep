@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-source = (Path(__file__).resolve().parents[1] / "src/main.cpp").read_text(encoding="utf-8")
+source = (Path(__file__).resolve().parents[1] / "src/builtin_lua.c").read_text(encoding="utf-8")
 start = source.index('    "function mep.projects_add_path(initial)\\n"')
 end = source.index('    "function mep.projects()\\n"', start)
 picker = "".join(json.loads(line.strip()) for line in source[start:end].splitlines())

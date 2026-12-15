@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MEP_VB_FORMAT_H
+#define MEP_VB_FORMAT_H
 
 // mep's own Visual Basic (VB.NET) formatter: the builtin behind `gf` in a
 // .vb buffer (mep.format_vb) and textDocument/formatting in mep-vb-lsp.
@@ -19,16 +20,40 @@
 // same tokens as the input (keywords compared ignoring case); otherwise
 // Format refuses with an error. Formatting its own output changes nothing.
 
+#include "vb_format_lex.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct VbFormatOptions {
+#ifdef __cplusplus
+    int width = 100, indent = 4;
+#else
+    int width, indent;
+#endif
+} VbFormatOptions;
+
+typedef struct VbFormatResult {
+    Str text, error;
+    int error_line;
+    bool ok;
+} VbFormatResult;
+
+/* A null options pointer uses defaults. Release results with vb_format_result_free. */
+VbFormatResult vb_format_source(StrView source, const VbFormatOptions *options);
+void vb_format_result_free(VbFormatResult *result);
+
+#ifdef __cplusplus
+}
+
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace vbfmt {
 
-struct Options {
-    int width = 100;  // unused: lines are never broken
-    int indent = 4;
-};
+using Options = VbFormatOptions;
 
 struct Result {
     bool ok = false;
@@ -43,15 +68,15 @@ Result Format(std::string_view src, const Options &opts = {});
 // --- The lexer (shared with mep-vb-lsp) ---------------------------------------------
 
 enum class TokKind {
-    Identifier,  // also escaped [names], names with a type character (Mid$) and keywords after `.`
-    Keyword,     // a reserved keyword (canonical spelling in `canon`)
-    Number,
-    String,      // "...", "x"c, $"..." (interpolated), #date#
-    Operator,    // operators and punctuation
-    Comment,     // ' ... or REM ...
-    Continuation,  // ` _` at the end of a line (with any comment after it)
-    Directive,   // a #If / #Region / ... line
-    Newline,
+    Identifier = VB_LEX_IDENTIFIER,  // also escaped [names], names with a type character (Mid$) and keywords after `.`
+    Keyword = VB_LEX_KEYWORD,     // a reserved keyword (canonical spelling in `canon`)
+    Number = VB_LEX_NUMBER,
+    String = VB_LEX_STRING,      // "...", "x"c, $"..." (interpolated), #date#
+    Operator = VB_LEX_OPERATOR,    // operators and punctuation
+    Comment = VB_LEX_COMMENT,     // ' ... or REM ...
+    Continuation = VB_LEX_CONTINUATION,  // ` _` at the end of a line (with any comment after it)
+    Directive = VB_LEX_DIRECTIVE,   // a #If / #Region / ... line
+    Newline = VB_LEX_NEWLINE,
 };
 
 struct Token {
@@ -73,3 +98,6 @@ const char *AnyKeyword(std::string_view word);
 bool IEquals(std::string_view a, std::string_view b);
 
 }  // namespace vbfmt
+
+#endif  // __cplusplus
+#endif  // MEP_VB_FORMAT_H

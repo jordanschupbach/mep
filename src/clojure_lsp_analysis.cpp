@@ -1,4 +1,4 @@
-#include "clojure_lsp_analysis.h"
+#include "clojure_lsp_analysis_cxx.h"
 
 #include <algorithm>
 #include <cctype>

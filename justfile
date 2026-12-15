@@ -40,7 +40,7 @@ build-web:
 # Configure and build a native desktop binary.
 [unix]
 build-native:
-    cmake -S . -B {{native_build_dir}} -DCMAKE_BUILD_TYPE=Release {{native_cmake_flags}}
+    cmake -S . -B {{native_build_dir}} -DMEP_CXX=ON -DCMAKE_BUILD_TYPE=Release {{native_cmake_flags}}
     cmake --build {{native_build_dir}} -j
 
 # Same, on Windows. All of the toolchain setup lives in the batch script
@@ -69,8 +69,47 @@ build-native:
 # itself (build-native, unaffected by this recipe) stays the one built
 # and tested at full -O3 throughout this repo (`just test`/`just run`).
 build-native-dev:
-    cmake -S . -B {{native_build_dev_dir}} -DCMAKE_BUILD_TYPE=Debug {{native_cmake_flags}}
+    cmake -S . -B {{native_build_dev_dir}} -DMEP_CXX=ON -DCMAKE_BUILD_TYPE=Debug {{native_cmake_flags}}
     cmake --build {{native_build_dev_dir}} -j
+
+# Build the editor with optional formatters, language servers and C++ tests.
+build-cxx:
+    cmake -S . -B build/cxx -DMEP_CXX=ON -DCMAKE_BUILD_TYPE=Debug {{native_cmake_flags}}
+    cmake --build build/cxx --parallel {{env_var_or_default("JOBS", "12")}} --target all mep-unit-tests
+
+# TinyCC development builds share one Ninja tree.
+build: build-c
+
+# Keep the compiler path available when clean removes the configuration
+# stamp in a shell without tcc on PATH. Just evaluates this before recipes run.
+c_dev_stamp := "build/c-dev/.dev-configure"
+export MEP_CACHED_TCC := if path_exists(c_dev_stamp) == "true" { replace_regex(read(c_dev_stamp), '(?s)\n.*', "") } else { "" }
+
+# Delete all build output, then configure and build the C development targets.
+clean-build: clean && build
+
+# Rebuild from scratch with TinyCC and launch the new editor.
+clean-run: clean-build && (_launch "build/c-dev")
+
+[positional-arguments]
+build-c *targets:
+    python3 scripts/dev_c.py "$@"
+
+# Time clean and no-op builds in a disposable Ninja tree.
+[positional-arguments]
+bench-build-c trials="3" *targets:
+    python3 scripts/dev_c.py --benchmark "$@"
+
+build-c-tests:
+    python3 scripts/dev_c.py mep-unit-tests
+
+[positional-arguments]
+test-c *targets:
+    python3 scripts/dev_c.py --test "$@"
+
+# Build just the C editor and report any remaining C++ sources.
+pure-c:
+    python3 scripts/dev_c.py mep
 
 # Opt-in unity/jumbo build of mep_core (BUILD_PERFORMANCE_PLAN.md Round 2
 # Phase C): CMake's native UNITY_BUILD, batching mep_core's ~49
@@ -113,7 +152,10 @@ fetch-grammars *ARGS:
 # fetch-grammars` and the flake.nix/devShell path both just add more
 # languages rather than competing over the same variable.
 [unix]
-run: build-native
+run: build-native && (_launch native_build_dir)
+
+[unix]
+_launch directory:
     #!/usr/bin/env bash
     set -euo pipefail
     if [ -d "{{ts_grammar_dir}}" ]; then
@@ -124,7 +166,7 @@ run: build-native
     # process's own cwd away from the repo root at any point in the session,
     # same reasoning as MEP_TS_PARSER_PATH above needing a resolved path.
     export MEP_BROWSER_LAUNCHER="$(realpath launcher/browser.ts)"
-    exec ./{{native_build_dir}}/mep
+    exec ./{{directory}}/mep
 
 # Build and launch the native (Win32/WGL) binary. Neither environment
 # variable the unix recipe above exports has anything to set it from
@@ -135,8 +177,11 @@ run: build-native
 # not yet ported either. The grammars compiled into the binary are
 # unaffected, so highlighting for mep's own languages works regardless.
 [windows]
-run: build-native
-    {{windows_build_dir}}\mep.exe
+run: build-native && (_launch windows_build_dir)
+
+[windows]
+_launch directory:
+    {{directory}}\mep.exe
 
 # Build the wasm target and open it in a native window via deno + webview.
 run-wasm: build-web
@@ -193,9 +238,9 @@ nafems:
 # pick it up. `just <name>-grammar` below is the same.
 # Regenerate grammars/tree-sitter-<name> from grammar.js and run its corpus.
 grammar-generate name:
-    cmake -S . -B {{native_build_dir}} -DCMAKE_BUILD_TYPE=Release {{native_cmake_flags}}
+    cmake -S . -B {{native_build_dir}} -DMEP_CXX=ON -DCMAKE_BUILD_TYPE=Release {{native_cmake_flags}}
     cmake --build {{native_build_dir}} -j --target mep-ts-generate
-    env -u LD_LIBRARY_PATH ./{{native_build_dir}}/mep-ts-generate grammars/tree-sitter-{{name}}
+    env -u LD_LIBRARY_PATH ./{{native_build_dir}}/mep-ts-generate {{ if name == "nim" { "--abi 14" } else { "" } }} grammars/tree-sitter-{{name}}
     cmake --build {{native_build_dir}} -j --target mep-ts-corpus-test
     env -u LD_LIBRARY_PATH ./{{native_build_dir}}/mep-ts-corpus-test {{name}}
 
@@ -207,14 +252,17 @@ grammar-generate name:
 grammar-generate-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    cmake -S . -B {{native_build_dir}} -DCMAKE_BUILD_TYPE=Release {{native_cmake_flags}} > /dev/null
+    cmake -S . -B {{native_build_dir}} -DMEP_CXX=ON -DCMAKE_BUILD_TYPE=Release {{native_cmake_flags}} > /dev/null
     cmake --build {{native_build_dir}} -j --target mep-ts-generate
     out=$(mktemp -d)
     trap 'rm -rf "$out"' EXIT
     failed=0
     for dir in grammars/tree-sitter-*/; do
         name=$(basename "$dir"); name=${name#tree-sitter-}
-        env -u LD_LIBRARY_PATH ./{{native_build_dir}}/mep-ts-generate --out "$out/$name" "$dir" > /dev/null
+        abi_args=()
+        # Nim's committed parser is ABI 14 despite having version metadata.
+        if [ "$name" = nim ]; then abi_args=(--abi 14); fi
+        env -u LD_LIBRARY_PATH ./{{native_build_dir}}/mep-ts-generate "${abi_args[@]}" --out "$out/$name" "$dir" > /dev/null
         differ=""
         for f in grammar.json parser.c node-types.json tree_sitter/alloc.h tree_sitter/array.h tree_sitter/parser.h; do
             cmp -s "$out/$name/$f" "$dir/src/$f" || differ="$differ $f"
@@ -382,7 +430,7 @@ lsp-lint-corpus lang *args:
 grammar-recovery name *args:
     env -u LD_LIBRARY_PATH python3 -I tools/ts_grammar_diff/grammar_diff.py recovery {{name}} {{args}}
 
-# Regenerate src/crystal_lsp_stdlib.cpp (the Crystal language server's stdlib
+# Regenerate src/crystal_lsp_stdlib.c (the Crystal language server's stdlib
 # table) from `crystal docs` over the stdlib's docs_main.cr, as the official
 # API docs are built. The LLVM_* variables stand in for llvm-config, which
 # docs_main.cr's `require "./llvm"` asks for; nothing is linked.
@@ -396,7 +444,7 @@ crystal-vocab:
     trap 'rm -rf "$out"' EXIT
     env -u LD_LIBRARY_PATH LLVM_CONFIG=true LLVM_VERSION="$llvm" LLVM_TARGETS=X86 LLVM_LDFLAGS=" " \
         crystal docs "$std/docs_main.cr" --project-name=Crystal --project-version="$ver" -o "$out"
-    python3 -I tools/gen_crystal_vocab.py "$out/index.json" --version "$ver" -o src/crystal_lsp_stdlib.cpp
+    python3 -I tools/gen_crystal_vocab.py "$out/index.json" --version "$ver" -o src/crystal_lsp_stdlib.c
 
 # Build the Crystal parser oracle (tools/crystal_ast_dump.cr, format in
 # tools/crystal_ast_dump.md): dumps the AST the real Crystal parser builds
@@ -422,7 +470,7 @@ csharp-oracle:
     env -u LD_LIBRARY_PATH dotnet build tools/csharp_oracle -c Release -o build/csharp-oracle
     @echo "  build/csharp-oracle/csharp-oracle.dll"
 
-# Regenerate src/csharp_lsp_bcl.cpp (mep-csharp-lsp's table of the .NET base
+# Regenerate src/csharp_lsp_bcl.c (mep-csharp-lsp's table of the .NET base
 # class library) from the SDK's reference assemblies and XML docs, read with
 # the SDK's own Roslyn (tools/csharp_vocab). Needs `dotnet`; works offline.
 csharp-vocab:
@@ -431,50 +479,50 @@ csharp-vocab:
     sdk=$(dirname "$(readlink -f "$(command -v dotnet)")")
     ref=$(ls -d "$sdk"/packs/Microsoft.NETCore.App.Ref/*/ref/net* | sort -V | tail -1)
     env -u LD_LIBRARY_PATH dotnet build tools/csharp_vocab -c Release -o build/csharp-vocab
-    env -u LD_LIBRARY_PATH dotnet build/csharp-vocab/csharp-vocab.dll "$ref" src/csharp_lsp_bcl.cpp
+    env -u LD_LIBRARY_PATH dotnet build/csharp-vocab/csharp-vocab.dll "$ref" src/csharp_lsp_bcl.c
 
-# Regenerate src/sql_lsp_names.cpp (mep-sql-lsp's SQLite functions and
+# Regenerate src/sql_lsp_names.c (mep-sql-lsp's SQLite functions and
 # PRAGMAs): names and argument counts from the `sqlite3` on PATH, signatures
 # and prose from DOCDIR, an unpacked sqlite-doc-<version>.zip from sqlite.org.
 sql-lsp-vocab docdir:
-    python3 -I scripts/gen_sql_lsp_vocab.py {{docdir}} "$(command -v sqlite3)" > src/sql_lsp_names.cpp
+    python3 -I scripts/gen_sql_lsp_vocab.py {{docdir}} "$(command -v sqlite3)" > src/sql_lsp_names.c
 
-# Regenerate src/julia_lsp_vocab.cpp (mep-julia-lsp's Base/Core/stdlib names,
+# Regenerate src/julia_lsp_vocab.c (mep-julia-lsp's Base/Core/stdlib names,
 # signatures and docstrings) from the installed Julia.
 julia-vocab:
-    env -u LD_LIBRARY_PATH julia --startup-file=no tools/gen_julia_vocab.jl > src/julia_lsp_vocab.cpp.tmp
-    mv src/julia_lsp_vocab.cpp.tmp src/julia_lsp_vocab.cpp
+    env -u LD_LIBRARY_PATH julia --startup-file=no tools/gen_julia_vocab.jl > src/julia_lsp_vocab.c.tmp
+    mv src/julia_lsp_vocab.c.tmp src/julia_lsp_vocab.c
 
-# Regenerate src/haskell_lsp_stdlib.cpp (mep-haskell-lsp's Prelude/base/containers
+# Regenerate src/haskell_lsp_stdlib.c (mep-haskell-lsp's Prelude/base/containers
 # names, types and Haddock docs) from the ghci on PATH.
 haskell-lsp-vocab:
     python3 -I tools/gen_haskell_vocab.py
 
-# Regenerate src/prolog_lsp_builtins.cpp (mep-prolog-lsp's SWI-Prolog built-in and
+# Regenerate src/prolog_lsp_builtins.c (mep-prolog-lsp's SWI-Prolog built-in and
 # library predicates, modes and summaries) from the swipl on PATH and its manual.
 prolog-lsp-vocab:
     python3 -I tools/gen_prolog_vocab.py
 
-# mep-go-lsp's standard-library table (src/go_lsp_vocab_data.cpp): names,
+# mep-go-lsp's standard-library table (src/go_lsp_vocab_data.c): names,
 # signatures and docs read with go/doc from Go's own source tree.
 go-lsp-vocab:
-    nix shell nixpkgs#go --command go run tools/gen_go_vocab.go > src/go_lsp_vocab_data.cpp.tmp
-    mv src/go_lsp_vocab_data.cpp.tmp src/go_lsp_vocab_data.cpp
+    nix shell nixpkgs#go --command go run tools/gen_go_vocab.go > src/go_lsp_vocab_data.c.tmp
+    mv src/go_lsp_vocab_data.c.tmp src/go_lsp_vocab_data.c
 
-# Regenerate src/rust_lsp_vocab_data.cpp (mep-rust-lsp's std vocabulary)
+# Regenerate src/rust_lsp_vocab_data.c (mep-rust-lsp's std vocabulary)
 # with rustdoc's JSON output over the pinned rustc's library/ sources.
 rust-lsp-vocab:
     nix develop --command python3 -I tools/gen_rust_vocab.py
 
-# Regenerate src/nix_lsp_builtins.cpp (mep-nix-lsp's builtins: names,
+# Regenerate src/nix_lsp_builtins.c (mep-nix-lsp's builtins: names,
 # arguments, and which are in scope bare or as __name) from the installed
-# Nix, and src/nix_parse_tables.h (Nix's grammar as LALR tables).
+# Nix, and src/nix_parse_tables.{c,h} (Nix's grammar as LALR tables).
 nix-lsp-vocab:
     env -u LD_LIBRARY_PATH python3 -I tools/gen_nix_vocab.py
     python3 -I tools/nix_lalr.py
 
 # Every tree mep's Maxima grammar builds over the maxima corpus, against
-# the one mep's Maxima reader (src/maxima_ast.cpp) builds.
+# the one mep's Maxima reader (src/maxima_parser.c) builds.
 maxima-grammar-check *args:
     python3 -I tools/ts_grammar_diff/maxima_check.py {{args}}
 
@@ -505,7 +553,7 @@ fish-parse-check *args:
 fortran-parse-check *args:
     env -u LD_LIBRARY_PATH python3 -I tools/fortran_parse_check.py {{args}}
 
-# Regenerate src/fortran_lsp_vocab.cpp (intrinsic procedures, modules and
+# Regenerate src/fortran_lsp_vocab.c (intrinsic procedures, modules and
 # their names/signatures) from gfortran's info manual: `just fortran-vocab
 # $(nix build --no-link --print-out-paths nixpkgs#gfortran.cc.info)/share/info`.
 fortran-vocab info:
@@ -516,7 +564,7 @@ fortran-vocab info:
 julia-parse-check *args:
     env -u LD_LIBRARY_PATH python3 -I tools/julia_parse_check.py {{args}}
 
-# Regenerate src/fish_lsp_vocab.cpp (mep-fish-lsp's commands: synopsis lines
+# Regenerate src/fish_lsp_vocab.c (mep-fish-lsp's commands: synopsis lines
 # and option spellings) from the `fish` on PATH and a fish source tree.
 fish-vocab *src:
     env -u LD_LIBRARY_PATH python3 -I tools/fish_vocab.py {{src}}
@@ -526,7 +574,7 @@ fish-vocab *src:
 tcl-parse-check *args:
     env -u LD_LIBRARY_PATH python3 -I tools/tcl_parse_check.py {{args}}
 
-# Regenerate src/tcl_lsp_vocab.cpp from the tclsh on PATH (commands, argument
+# Regenerate src/tcl_lsp_vocab.c from the tclsh on PATH (commands, argument
 # counts, usage lines) and an unpacked Tcl source tree (doc/*.n).
 tcl-lsp-vocab src:
     env -u LD_LIBRARY_PATH python3 -I tools/gen_tcl_vocab.py {{src}}
@@ -552,10 +600,10 @@ scheme-read-check *args:
 rust-parse-check *args:
     env -u LD_LIBRARY_PATH python3 -I tools/rust_parse_check.py {{args}}
 
-# Regenerate src/scheme_lsp_names.cpp (names, kinds, arities, argument
+# Regenerate src/scheme_lsp_names.c (names, kinds, arities, argument
 # lists; no prose) from the guile on PATH.
 scheme-lsp-vocab:
-    env -u LD_LIBRARY_PATH guile --no-auto-compile -s tools/gen_scheme_vocab.scm > src/scheme_lsp_names.cpp
+    env -u LD_LIBRARY_PATH guile --no-auto-compile -s tools/gen_scheme_vocab.scm > src/scheme_lsp_names.c
 
 # mep-go-lsp's parser (a go/parser port) against go/parser itself over the
 # go corpus (and --mutants N damaged copies of each file): every error, its
@@ -624,9 +672,9 @@ help: build-native
     #!/usr/bin/env bash
     set -euo pipefail
     shopt -s nullglob
-    # The Lua API reference is generated from src/lua_env.cpp's own binding
+    # The Lua API reference is generated from src/lua_bind.cpp's own binding
     # table -- ~445 entries is not something to hand-maintain -- so refresh
-    # those sources before exporting anything (tools/gen_reference_pages.cpp).
+    # those sources before exporting anything (tools/gen_reference_pages.c).
     cmake --build {{native_build_dir}} --target mep-gen-reference-pages
     ./{{native_build_dir}}/mep-gen-reference-pages
     for src in help/*.org; do
@@ -660,7 +708,7 @@ readme: build-native
 # much of mep's command/<leader> surface the manual actually mentions.
 # Coverage is reported but only enforced with --strict, since the manual is
 # being written incrementally (plans/HELP_DOCS_PLAN.md).
-# The checker is tools/check_help.cpp, built on demand as mep-check-help.
+# The checker is tools/check_help.c, built on demand as mep-check-help.
 help-check *ARGS: build-native
     cmake --build {{native_build_dir}} --target mep-check-help
     ./{{native_build_dir}}/mep-check-help {{native_build_dir}}/mep {{ARGS}}
@@ -860,10 +908,6 @@ deps-audit: build-native
 test: build-native
     #!/usr/bin/env bash
     set -euo pipefail
-    # Runs before the C++ binaries below: `mep-collab-session-test` in that
-    # list requires a ws:// URL and exits 2 without one, which aborts the
-    # recipe under `set -e` -- a pre-existing failure, but one that would
-    # otherwise mean this check never ran at all.
     # Every header carrying the extern "C" guard compiles alone as strict
     # C17 (C_MIGRATION_PLAN.md): catches C++ creeping into a C header that
     # only .cpp files include so far.
@@ -874,12 +918,16 @@ test: build-native
     ./{{native_build_dir}}/mep-check-help {{native_build_dir}}/mep --strict
     echo "== deps-audit"
     scripts/deps-audit.sh {{native_build_dir}}/mep
-    targets=(mep-base-test mep-base-cxx-test mep-test-runner-test mep-job-test mep-project-search-test mep-cad-math-test mep-cad-predicates-test mep-cad-nurbs-test mep-cad-curve-test mep-cad-surface-test mep-cad-mass-test mep-cad-topology-test mep-cad-intersect-test mep-cad-boolean-test mep-cad-sketch-test mep-cad-feature-test mep-cad-modify-test mep-cad-pattern-test mep-cad-assembly-test mep-cad-doc-test mep-cad-step-test mep-cad-exchange-test mep-fem-mesh-test mep-fem-movie-test mep-num-sparse-test mep-fem-test mep-html-doc-test mep-svg-raster-test mep-web-ladder-test mep-math-tex-test mep-org-doc-test mep-mepml-doc-test mep-mepml-style-test mep-mepml-ts-test mep-org-ts-test mep-ts-corpus-test mep-mepml-convert-test mep-org-lsp-test mep-mepml-lsp-test mep-python-lsp-test mep-cpp-lsp-test mep-r-lsp-test mep-c-lsp-test mep-maxima-lsp-test mep-lisp-lsp-test mep-bash-lsp-test mep-clojure-lsp-test mep-crystal-lsp-test mep-csharp-lsp-test mep-sql-lsp-test mep-nix-lsp-test mep-vb-lsp-test mep-vb-format-test mep-php-lsp-test mep-php-format-test mep-perl-lsp-test mep-perl-format-test mep-swift-lsp-test mep-swift-format-test mep-pascal-lsp-test mep-pascal-format-test mep-haskell-lsp-test mep-dart-lsp-test mep-ada-lsp-test mep-objc-lsp-test mep-prolog-lsp-test mep-ocaml-lsp-test mep-ocaml-format-test mep-apl-lsp-test mep-apl-format-test mep-ruby-lsp-test mep-ruby-format-test mep-cobol-lsp-test mep-cobol-format-test mep-nim-lsp-test mep-nim-format-test mep-java-lsp-test mep-java-format-test mep-kotlin-lsp-test mep-kotlin-format-test mep-zig-lsp-test mep-zig-format-test mep-rust-lsp-test mep-rust-vocab-test mep-rust-format-test mep-rust-parse-test mep-go-lsp-test mep-go-format-test mep-gap-lsp-test mep-gap-format-test mep-julia-parse-test mep-julia-lsp-test mep-julia-format-test mep-tcl-lsp-test mep-tcl-format-test mep-octave-lsp-test mep-octave-format-test mep-fish-lsp-test mep-fish-format-test mep-fortran-lsp-test mep-fortran-format-test mep-scheme-lsp-test mep-scheme-format-test mep-lua-lsp-test mep-lua-format-test mep-js-lsp-test mep-vterm-test mep-term-run-timer-test mep-spell-test mep-indent-test mep-treesitter-test mep-python-format-test mep-r-format-test mep-cpp-format-test mep-maxima-format-test mep-bash-format-test mep-clojure-format-test mep-crystal-format-test mep-csharp-format-test mep-sql-format-test mep-nix-format-test mep-c-format-test mep-lisp-format-test mep-notebook-doc-test mep-sheet-view-test mep-office-rtf-test mep-workspace-test mep-git-test mep-fold-test mep-editor-fold-test mep-editor-reload-test mep-model3d-doc-test mep-blend-import-test mep-image-procgen-test mep-jpeg-codec-test mep-ccitt-codec-test mep-text-diff-test mep-pdf-object-test mep-pdf-xref-test mep-pdf-crypt-test mep-pdf-filters-test mep-pdf-document-test mep-pdf-outline-test mep-pdf-links-test mep-pdf-annots-test mep-pdf-writer-test mep-rasterizer-test mep-pdf-content-test mep-cff-test mep-type1-test mep-pdf-encodings-test mep-pdf-font-test mep-pdf-text-test mep-theme-recolor-test mep-text-quality-test mep-mov-container-test mep-youtube-player-test mep-collab-crdt-test mep-collab-session-test)
+    targets=(mep-base-test mep-base-cxx-test mep-test-runner-test mep-job-test mep-project-search-test mep-cad-math-test mep-cad-predicates-test mep-cad-nurbs-test mep-cad-curve-test mep-cad-surface-test mep-cad-mass-test mep-cad-topology-test mep-cad-intersect-test mep-cad-boolean-test mep-cad-sketch-test mep-cad-feature-test mep-cad-modify-test mep-cad-pattern-test mep-cad-assembly-test mep-cad-doc-test mep-cad-step-test mep-cad-exchange-test mep-fem-mesh-test mep-fem-movie-test mep-num-sparse-test mep-fem-test mep-html-doc-test mep-svg-raster-test mep-web-ladder-test mep-math-tex-test mep-org-doc-test mep-mepml-doc-test mep-mepml-style-test mep-mepml-ts-test mep-org-ts-test mep-ts-corpus-test mep-mepml-convert-test mep-org-lsp-test mep-mepml-lsp-test mep-python-lsp-test mep-cpp-lsp-test mep-r-lsp-test mep-c-lsp-test mep-maxima-lsp-test mep-lisp-lsp-test mep-bash-lsp-test mep-clojure-lsp-test mep-crystal-lsp-test mep-csharp-lsp-test mep-sql-lsp-test mep-nix-lsp-test mep-vb-lsp-test mep-vb-format-test mep-php-lsp-test mep-php-format-test mep-perl-lsp-test mep-perl-format-test mep-swift-lsp-test mep-swift-format-test mep-pascal-lsp-test mep-pascal-format-test mep-haskell-lsp-test mep-dart-lsp-test mep-ada-lsp-test mep-objc-lsp-test mep-prolog-lsp-test mep-ocaml-lsp-test mep-ocaml-format-test mep-apl-lsp-test mep-apl-format-test mep-ruby-lsp-test mep-ruby-format-test mep-cobol-lsp-test mep-cobol-format-test mep-nim-lsp-test mep-nim-format-test mep-java-lsp-test mep-java-format-test mep-kotlin-lsp-test mep-kotlin-format-test mep-zig-lsp-test mep-zig-format-test mep-rust-lsp-test mep-rust-vocab-test mep-rust-format-test mep-rust-parse-test mep-go-lsp-test mep-go-format-test mep-gap-lsp-test mep-gap-format-test mep-julia-parse-test mep-julia-lsp-test mep-julia-format-test mep-tcl-lsp-test mep-tcl-format-test mep-octave-lsp-test mep-octave-format-test mep-fish-lsp-test mep-fish-format-test mep-fortran-lsp-test mep-fortran-format-test mep-scheme-lsp-test mep-scheme-format-test mep-lua-lsp-test mep-lua-format-test mep-js-lsp-test mep-vterm-test mep-term-run-timer-test mep-spell-test mep-indent-test mep-treesitter-test mep-python-format-test mep-r-format-test mep-cpp-format-test mep-maxima-format-test mep-bash-format-test mep-clojure-format-test mep-crystal-format-test mep-csharp-format-test mep-sql-format-test mep-nix-format-test mep-c-format-test mep-lisp-format-test mep-notebook-doc-test mep-sheet-view-test mep-office-rtf-test mep-workspace-test mep-git-test mep-fold-test mep-pure-c-editor-test mep-model3d-doc-test mep-blend-import-test mep-image-procgen-test mep-jpeg-codec-test mep-ccitt-codec-test mep-text-diff-test mep-pdf-object-test mep-pdf-xref-test mep-pdf-crypt-test mep-pdf-filters-test mep-pdf-document-test mep-pdf-outline-test mep-pdf-links-test mep-pdf-annots-test mep-pdf-writer-test mep-rasterizer-test mep-pdf-content-test mep-cff-test mep-type1-test mep-pdf-encodings-test mep-pdf-font-test mep-pdf-text-test mep-theme-recolor-test mep-text-quality-test mep-mov-container-test mep-youtube-player-test mep-collab-crdt-test mep-collab-session-test)
     cmake --build {{native_build_dir}} -j --target "${targets[@]}"
     for t in "${targets[@]}"; do
         if [ -x "{{native_build_dir}}/$t" ]; then
             echo "== $t"
-            "./{{native_build_dir}}/$t"
+            if [ "$t" = mep-collab-session-test ]; then
+                python3 tools/test_collab_session.py "{{native_build_dir}}"
+            else
+                "./{{native_build_dir}}/$t"
+            fi
         fi
     done
 
@@ -1148,7 +1196,7 @@ lint-tidy:
 # tables rather than being called directly, and would be pure noise).
 #
 # Filters compile_commands.json down to mep's own src/ first
-# (tools/filter_compile_commands.cpp, the mep-filter-compile-commands
+# (tools/filter_compile_commands.c, the mep-filter-compile-commands
 # host tool) so only our own .cpp files are
 # used as translation units -- but cppcheck (unlike clang-tidy's
 # HeaderFilterRegex) has no concept of "only report diagnostics located

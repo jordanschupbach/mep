@@ -909,7 +909,7 @@ JsValue js_make_array(const JsValue *values, size_t n) {
 }
 
 // The `this` a native was called with (natives take only their arguments).
-_Thread_local const JsValue *g_js_native_this = NULL;
+MEP_TLS_DEFINE(, const JsValue *, g_js_native_this)
 JsValue js_native_this(void) { return g_js_native_this ? *g_js_native_this : js_undef(); }
 
 typedef struct ListIterCap {

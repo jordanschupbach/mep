@@ -5,20 +5,11 @@
     // --- Lexer.cs: XML doc comments (csharp_lexer_xml.cpp) ---
     GreenNode *LexXmlDocComment(XmlDocCommentStyle style);
     GreenNode *LexXmlToken();
-    bool ScanXmlToken(TokenInfo &info);
+    void ScanXmlToken(TokenInfo &info, CsLexerXmlTextMode mode = CS_LEXER_XML_TEXT, char16_t quote = 0);
     void ScanXmlTextLiteralNewLineToken(TokenInfo &info);
-    void ScanXmlTagStart(TokenInfo &info);
     void ScanXmlEntity(TokenInfo &info);
-    static bool MatchesProductionForXmlChar(uint32_t charValue);
-    void ScanXmlText(TokenInfo &info);
     GreenNode *LexXmlElementTagToken();
-    bool ScanXmlElementTagToken(TokenInfo &info);
-    void ScanXmlName(TokenInfo &info);
-    static bool IsXmlNameStartChar(char16_t ch);
-    static bool IsXmlNameChar(char16_t ch);
     GreenNode *LexXmlAttributeTextToken();
-    bool ScanXmlAttributeTextToken(TokenInfo &info);
-    void ScanXmlAttributeText(TokenInfo &info);
     GreenNode *LexXmlCharacter();
     bool ScanXmlCharacter(TokenInfo &info);
     GreenNode *LexXmlCrefOrNameToken();
@@ -29,18 +20,9 @@
     void AddCrefError(ErrorCode code, std::initializer_list<Text> args = {});
     void AddCrefError(const std::optional<SyntaxDiagnosticInfo> &info);
     void AddCrefError(const SyntaxDiagnosticInfo &info) { AddCrefError(std::optional<SyntaxDiagnosticInfo>(info)); }
-    GreenNode *LexXmlCDataSectionTextToken();
-    bool ScanXmlCDataSectionTextToken(TokenInfo &info);
-    void ScanXmlCDataSectionText(TokenInfo &info);
-    GreenNode *LexXmlCommentTextToken();
-    bool ScanXmlCommentTextToken(TokenInfo &info);
-    void ScanXmlCommentText(TokenInfo &info);
-    GreenNode *LexXmlProcessingInstructionTextToken();
-    bool ScanXmlProcessingInstructionTextToken(TokenInfo &info);
-    void ScanXmlProcessingInstructionText(TokenInfo &info);
+    GreenNode *LexXmlSectionTextToken(CsLexerXmlTextMode mode);
     void LexXmlDocCommentLeadingTrivia(SyntaxListBuilder &trivia);
     void LexXmlDocCommentLeadingTriviaWithWhitespace(SyntaxListBuilder &trivia);
-    void LexXmlWhitespaceAndNewLineTrivia(SyntaxListBuilder &trivia);
     bool IsUnicodeEscape();
     char16_t PeekCharOrUnicodeEscape(char16_t &surrogateCharacter);
     char16_t PeekUnicodeEscape(char16_t &surrogateCharacter);
@@ -55,7 +37,6 @@
 
     // --- Lexer_StringLiteral.cs (csharp_lexer_string.cpp) ---
     void ScanStringLiteral(TokenInfo &info, bool inDirective);
-    bool ScanUtf8Suffix();
     char16_t ScanEscapeSequence(char16_t &surrogateCharacter);
     void ScanVerbatimStringLiteral(TokenInfo &info);
     void ScanInterpolatedStringLiteral(TokenInfo &info);
@@ -81,46 +62,17 @@
         Lexer *const _lexer;
         const bool _isInterpolatedString;
 
-        bool IsAtEnd(InterpolatedStringKind kind);
-        bool IsAtEnd(bool allowNewline);
         void TrySetError(const SyntaxDiagnosticInfo &error);
-        bool ScanOpenQuote(InterpolatedStringKind &kind, int &startingDollarSignCount, int &startingQuoteCount);
-        void ScanInterpolatedStringLiteralEnd(InterpolatedStringKind kind, int startingQuoteCount,
-                                              TextRange &closeQuoteRange);
-        void ScanNormalOrVerbatimInterpolatedStringLiteralEnd(InterpolatedStringKind kind);
-        void ScanRawInterpolatedStringLiteralEnd(InterpolatedStringKind kind, int startingQuoteCount);
         void ScanInterpolatedStringLiteralContents(InterpolatedStringKind kind, int startingDollarSignCount,
                                                    int startingQuoteCount, std::vector<Interpolation> *interpolations);
-        bool CheckForIllegalEmptyMultiLineRawStringLiteral(InterpolatedStringKind kind, int startingQuoteCount);
-        bool IsAtEndOfMultiLineRawLiteral(InterpolatedStringKind kind, int startingQuoteCount);
-        bool IsEndDelimiterOtherwiseConsume(InterpolatedStringKind kind, int startingQuoteCount);
-        void HandleCloseBraceInContent(InterpolatedStringKind kind, int startingDollarSignCount);
-        void HandleOpenBraceInContent(InterpolatedStringKind kind, int startingDollarSignCount,
-                                      std::vector<Interpolation> *interpolations);
-        void HandleOpenBraceInNormalOrVerbatimContent(InterpolatedStringKind kind,
-                                                      std::vector<Interpolation> *interpolations);
-        void HandleOpenBraceInRawContent(InterpolatedStringKind kind, int startingDollarSignCount,
-                                         std::vector<Interpolation> *interpolations);
-        void ScanFormatSpecifier(InterpolatedStringKind kind);
+        void ScanBraceInContent(InterpolatedStringKind kind, int dollars, bool opening,
+                                std::vector<Interpolation> *interpolations);
         void ScanInterpolatedStringLiteralHoleBalancedText(InterpolatedStringKind kind, char16_t endingChar, bool isHole,
                                                            TextRange &colonRange);
         bool RecoveringFromRunawayLexing() const { return Error.has_value(); }
-        void ScanInterpolatedStringLiteralNestedString();
-        void ScanInterpolatedStringLiteralHoleBracketed(InterpolatedStringKind kind, char16_t start, char16_t end);
     };
     friend class InterpolatedOrRawStringScanner;
 
     // --- Lexer_RawStringLiteral.cs (csharp_lexer_string.cpp) ---
-    int ConsumeCharSequence(char16_t ch);
-    int ConsumeQuoteSequence() { return ConsumeCharSequence(u'"'); }
-    int ConsumeDollarSignSequence() { return ConsumeCharSequence(u'$'); }
-    int ConsumeAtSignSequence() { return ConsumeCharSequence(u'@'); }
-    int ConsumeOpenBraceSequence() { return ConsumeCharSequence(u'{'); }
-    int ConsumeCloseBraceSequence() { return ConsumeCharSequence(u'}'); }
-    void ConsumeWhitespace();
-    bool IsAtEndOfText(char16_t currentChar) const {
-        return currentChar == SlidingTextWindow::InvalidCharacter && TextWindow.IsReallyAtEnd();
-    }
+    int ConsumeAtSignSequence() { return TextWindow.ScanRun(u'@'); }
     void ScanRawStringLiteral(TokenInfo &info, bool inDirective);
-    void ScanSingleLineRawStringLiteral(TokenInfo &info, int startingQuoteCount);
-    void ScanMultiLineRawStringLiteral(TokenInfo &info, int startingQuoteCount);

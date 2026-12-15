@@ -9,7 +9,7 @@ One front end over every benchmark mep has:
   mep-lua-frame-hook-bench   Lua frame-hook dispatch                 (src/lua_frame_hook_bench.cpp)
   mep-vterm-bench            the terminal emulator                   (src/vterm_bench.cpp)
   mep-pdf-bench              PDF render/text (needs `just pdf-fixtures`)
-  mep-mepml-bench            the mepml toolchain                     (src/mepml_bench.cpp)
+  mep-mepml-bench            the mepml toolchain                     (src/mepml_bench.c)  
   live                       a real running mep: startup, open, hooks, frame cost, memory (tools/bench_live.py)
 
 Every benchmark has an id like `editor/cpp_60k` (an entry) and

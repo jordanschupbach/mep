@@ -2,12 +2,12 @@
 #define MEP_CSHARP_LSP_H
 
 // The analysis half of mep's own C# language server (the wire half is
-// csharp_lsp_server.cpp, the `mep-csharp-lsp` binary, also a command-line
+// csharp_lsp_server.c, the `mep-csharp-lsp` binary, also a command-line
 // linter with `--lint FILE...`). No compiler is run: the file is read by
 // mep's translation of Roslyn's own lexer and parser (csharp_parser.h --
 // Roslyn's tree and its syntax errors, word for word), and the .NET base
 // class library is known from a table generated from its reference
-// assemblies and XML docs (csharp_lsp_bcl.cpp).
+// assemblies and XML docs (csharp_lsp_bcl.c).
 //
 // Scope, named rather than silently omitted:
 //   - Locals, parameters, range variables, pattern and out variables are
@@ -25,6 +25,8 @@
 //
 // Positions are 0-based lines and 0-based byte columns (LSP utf-8).
 
+#include "csharp_lsp_project.h"
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -41,31 +43,11 @@ struct CsRange {
 
 // --- The project -----------------------------------------------------------------
 
-struct CsProjectDef {
-    std::string kind;       // "class", "struct", "interface", "enum", "record", "delegate", "method", "constructor",
-                            // "property", "field", "event", "const", "enum member", "indexer"
-    std::string ns;         // the namespace ("App.Models"), "" for the global one
-    std::string owner;      // the enclosing type's name path ("Outer.Inner"), "" for a type at namespace level
-    std::string name;       // member or type name (a type's without type parameters)
-    std::string signature;  // the declaration's header as written (attributes and body left out)
-    std::string doc;        // the /// <summary>, plain text
-    std::string type;       // a member's type as written ("List<int>"), a method's return type
-    std::string bases;      // a type's base list as written, comma-separated ("Base, IFoo")
-    std::string params;     // "(int a, string b)" for methods / constructors / delegates
-    bool is_static = false;
-    bool is_extension = false;  // a static method whose first parameter is `this T`
-    std::string path;           // file
-    CsRange range;              // its name there
-};
-
 struct CsProject {
-    std::vector<CsProjectDef> defs;
-    // Bookkeeping: which files are in `defs`, a version bumped on every change, and the analysis's lookup
-    // tables over `defs`, rebuilt only when the version moves.
-    std::vector<std::string> paths;
-    int version = 0;
+    std::unique_ptr<CsLspProject, decltype(&cs_lsp_project_store_free)> storage{
+        cs_lsp_project_store_create(), cs_lsp_project_store_free};
     mutable std::shared_ptr<const void> cache;
-    mutable int cache_version = -1;
+    mutable size_t cache_version = 0;
 };
 
 /** @brief Adds (or replaces) what one file declares. */

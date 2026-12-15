@@ -16,6 +16,17 @@
 #include "pdf_xref.h"
 
 #ifdef __cplusplus
+// PdfPageLink is shared with C++ as one struct (C_MIGRATION_PLAN.md,
+// pattern 2): `uri` reads as a std::string there, and pdf_doc.h names the
+// struct PdfLinkAnnot, with value semantics over pdf_page_link_init/
+// copy/free.
+#include "base/cxx_fields.h"
+#define MEP_PDF_LINKS_FIELD(cxx, c) cxx
+#else
+#define MEP_PDF_LINKS_FIELD(cxx, c) c
+#endif
+
+#ifdef __cplusplus
 extern "C" {
 #endif
 
@@ -33,7 +44,15 @@ typedef struct PdfPageLink {
     // Non-empty for a URI action (spec 12.6.4.7); empty for a GoTo (or
     // any other/malformed) action. At most one of target_page>=0 / uri
     // non-empty is meaningful for a given link, never both.
-    Str uri;
+    MEP_PDF_LINKS_FIELD(mep_cxx::StrField, Str) uri;
+#ifdef __cplusplus
+    PdfPageLink();
+    PdfPageLink(const PdfPageLink &o);
+    PdfPageLink(PdfPageLink &&o) noexcept;
+    PdfPageLink &operator=(const PdfPageLink &o);
+    PdfPageLink &operator=(PdfPageLink &&o) noexcept;
+    ~PdfPageLink();
+#endif
 } PdfPageLink;
 
 typedef struct PdfPageLinkList {
@@ -41,6 +60,11 @@ typedef struct PdfPageLinkList {
     size_t len, cap;
 } PdfPageLinkList;
 
+/** @brief Zeroes `link` with target_page -1 (no internal destination). */
+void pdf_page_link_init(PdfPageLink *link);
+void pdf_page_link_free(PdfPageLink *link);
+/** @brief A deep copy of `src` into `dst` (initialised here). */
+void pdf_page_link_copy(PdfPageLink *dst, const PdfPageLink *src);
 void pdf_page_link_list_free(PdfPageLinkList *list);
 
 // Reads every /Subtype /Link annotation on `page_index` (appended to `out`; nothing if
@@ -78,13 +102,37 @@ inline std::vector<PdfLinkAnnot> GetPageLinks(const unsigned char *data, size_t 
     std::vector<PdfLinkAnnot> out;
     for (size_t i = 0; i < list.len; ++i) {
         const PdfPageLink &l = list.items[i];
-        out.push_back({l.x0, l.y0, l.x1, l.y1, l.target_page, mepc::to_std(l.uri)});
+        out.push_back({l.x0, l.y0, l.x1, l.y1, l.target_page, l.uri.str()});
     }
     pdf_page_link_list_free(&list);
     return out;
 }
 
 }  // namespace pdflinks
+
+// PdfPageLink's C++ value semantics (pattern 2), over its C init/copy/free.
+inline PdfPageLink::PdfPageLink() { pdf_page_link_init(this); }
+inline PdfPageLink::PdfPageLink(const PdfPageLink &o) { pdf_page_link_copy(this, &o); }
+inline PdfPageLink::PdfPageLink(PdfPageLink &&o) noexcept {
+    std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o);
+    pdf_page_link_init(&o);
+}
+inline PdfPageLink &PdfPageLink::operator=(const PdfPageLink &o) {
+    if (this != &o) {
+        pdf_page_link_free(this);
+        pdf_page_link_copy(this, &o);
+    }
+    return *this;
+}
+inline PdfPageLink &PdfPageLink::operator=(PdfPageLink &&o) noexcept {
+    if (this != &o) {
+        pdf_page_link_free(this);
+        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o);
+        pdf_page_link_init(&o);
+    }
+    return *this;
+}
+inline PdfPageLink::~PdfPageLink() { pdf_page_link_free(this); }
 #endif
 
 #endif  // MEP_PDF_LINKS_H

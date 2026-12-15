@@ -1,8 +1,8 @@
 #ifndef MEP_COBOL_SYNTAX_H
 #define MEP_COBOL_SYNTAX_H
 
-// COBOL line structure shared by mep-cobol-lsp (cobol_lsp.cpp) and mep's
-// COBOL formatter (cobol_format.cpp): which reference format a line is in,
+// COBOL line structure shared by mep-cobol-lsp (cobol_lsp.h) and mep's
+// COBOL formatter (cobol_format.c): which reference format a line is in,
 // where its code area is, where a comment starts, and what a doc comment
 // says. (Highlighting is the tree-sitter grammar's,
 // grammars/tree-sitter-cobol, whose scanner tells the formats apart the
@@ -25,40 +25,81 @@
 // formats -- first non-blank `*>>`, or `*>>` at columns 7-9 behind a
 // sequence number -- so a copybook in either format documents itself.
 
-#include <string>
-#include <vector>
+#include "base/str.h"
 
-enum class CobolFormat { Fixed, Free };
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-/** @brief The format of every line (directives switch it from the line after them on). */
-std::vector<CobolFormat> CobolLineFormats(const std::vector<std::string> &lines);
+typedef enum CobolSourceFormat { COBOL_FORMAT_FIXED, COBOL_FORMAT_FREE } CobolSourceFormat;
 
-/** @brief Where the parts of one line are, in byte columns. */
-struct CobolLineInfo {
-    bool comment_line = false;  // the whole line is a comment (fixed `*` / `/`, or nothing but `*>...`)
-    bool continuation = false;  // fixed format `-` indicator
-    bool directive = false;     // `>>...` / `$SET` compiler directive line
-    int code_start = 0;         // first column of the code area
-    int code_end = 0;           // one past the code (start of a `*>` comment, or the line's end)
-    int comment_start = -1;     // where the comment starts, -1 for none
-};
+/** @brief Writes one format per line. A directive affects subsequent lines. */
+void cobol_line_formats(const StrView *lines, size_t count, CobolSourceFormat *formats);
 
-CobolLineInfo CobolClassifyLine(const std::string &line, CobolFormat format);
+typedef struct CobolLineInfo {
+    bool comment_line;
+    bool continuation;
+    bool directive;
+    int code_start;
+    int code_end;
+    int comment_start;  // -1 if there is no comment
+} CobolLineInfo;
 
-/** @brief Whether `line` is a `*>>` doc comment; `text` gets what follows the marker (one space dropped). */
-bool CobolDocCommentText(const std::string &line, std::string *text);
+CobolLineInfo cobol_classify_line(StrView line, CobolSourceFormat format);
+/** @brief Borrows the text following a *>> marker, if present. */
+bool cobol_doc_comment_text(StrView line, StrView *text);
+bool cobol_is_keyword(StrView word);
+/** @brief Returns the static, sorted, unique reserved-word list. */
+const char *const *cobol_keywords(size_t *count);
+bool cobol_word_char(char c);
+/** @brief Returns an owned uppercase copy. */
+Str cobol_upper(StrView text);
 
-/** @brief A COBOL reserved word (case-insensitive)? */
-bool CobolIsKeyword(const std::string &word);
-/** @brief The reserved words, upper case (for completion). */
-const std::vector<std::string> &CobolKeywords();
-
-/** @brief Whether `c` can be part of a COBOL user-defined word. */
-inline bool CobolWordChar(char c) {
-    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+#ifdef __cplusplus
 }
 
-/** @brief Upper-cases ASCII letters (COBOL names compare case-insensitively). */
-std::string CobolUpper(const std::string &s);
+// --- C++ shim for the formatter and server while they migrate. ---
+#include "base/cxx_shim.h"
+
+enum class CobolFormat { Fixed = COBOL_FORMAT_FIXED, Free = COBOL_FORMAT_FREE };
+
+inline std::vector<CobolFormat> CobolLineFormats(const std::vector<std::string> &lines) {
+    const auto views = mepc::views(lines);
+    std::vector<CobolSourceFormat> formats(views.size());
+    cobol_line_formats(views.data(), views.size(), formats.data());
+    std::vector<CobolFormat> result;
+    result.reserve(formats.size());
+    for (CobolSourceFormat format : formats) result.push_back(static_cast<CobolFormat>(format));
+    return result;
+}
+
+inline CobolLineInfo CobolClassifyLine(const std::string &line, CobolFormat format) {
+    return cobol_classify_line(mepc::sv(line), static_cast<CobolSourceFormat>(format));
+}
+
+inline bool CobolDocCommentText(const std::string &line, std::string *text) {
+    StrView view;
+    if (!cobol_doc_comment_text(mepc::sv(line), &view)) return false;
+    if (text) *text = mepc::to_std(view);
+    return true;
+}
+
+inline bool CobolIsKeyword(const std::string &word) { return cobol_is_keyword(mepc::sv(word)); }
+inline const std::vector<std::string> &CobolKeywords() {
+    static const std::vector<std::string> list = [] {
+        size_t count;
+        const char *const *words = cobol_keywords(&count);
+        return std::vector<std::string>(words, words + count);
+    }();
+    return list;
+}
+
+inline bool CobolWordChar(char c) { return cobol_word_char(c); }
+inline std::string CobolUpper(const std::string &s) {
+    mepc::OwnedStr result;
+    *result.get() = cobol_upper(mepc::sv(s));
+    return result.str();
+}
+#endif
 
 #endif  // MEP_COBOL_SYNTAX_H

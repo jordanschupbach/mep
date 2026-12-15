@@ -149,6 +149,8 @@ typedef struct MailMessage {
 /** @brief An empty message (date -1). */
 void mail_message_init(MailMessage *m);
 void mail_message_free(MailMessage *m);
+/** @brief Replaces the initialized destination with an owned copy. */
+void mail_message_copy(MailMessage *dst, const MailMessage *src);
 /** @brief Parses a whole raw RFC 5322 message into `*out` (initialised, empty). */
 void mail_parse_message(StrView raw, MailMessage *out);
 /** @brief Renders HTML as readable plain text (blocks, lists, links as [n] footnotes, entities). */
@@ -1234,7 +1236,8 @@ inline Message ParseMessage(std::string_view raw) {
 inline std::string HtmlToText(std::string_view html) { return detail::Take(mail_html_to_text(mepc::sv(html))); }
 inline std::string GuessContentType(std::string_view filename) { return detail::Take(mail_guess_content_type(mepc::sv(filename))); }
 
-inline Draft ParseDraft(const std::vector<std::string> &lines) {
+template <class Lines = std::vector<std::string>>
+inline Draft ParseDraft(const Lines &lines) {
     const std::vector<StrView> views = mepc::views(lines);
     MailDraft c{};
     mail_parse_draft(views.data(), views.size(), &c);

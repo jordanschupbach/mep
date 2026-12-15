@@ -3,6 +3,7 @@
 // See rust_format_internal.h for the conventions.
 //! Format match expression.
 #include "rust_format_internal.h"
+#include "rust_format_match_core.h"
 
 #include <algorithm>
 
@@ -19,73 +20,33 @@ namespace rustfmt {
 
 namespace {
 
-// char::is_whitespace (Unicode White_Space).
-bool is_ws_char(uint32_t c) {
-    return (c >= 0x9 && c <= 0xD) || c == 0x20 || c == 0x85 || c == 0xA0 || c == 0x1680 ||
-           (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F ||
-           c == 0x3000;
-}
+StrView match_text(std::string_view text) { return sv_make(text.data(), text.size()); }
 
-/// A simple wrapper type against `ast::Arm`. Used inside `write_list()`.
-struct ArmWrapper {
-    const rust::Arm* arm = nullptr;
-    /// `true` if the arm is the last one in match expression. Used to decide on whether we should
-    /// add trailing comma to the match arm when `config.trailing_comma() == Never`.
-    bool is_last = false;
-    /// Holds a byte position of `|` at the beginning of the arm pattern, if available.
-    std::optional<uint32_t> beginning_vert;
-};
-
-// impl Spanned for ArmWrapper
-Span spanned_arm(const ArmWrapper& a) {
-    Span arm_span = spanned(a.arm);
-    if (a.beginning_vert) {
-        uint32_t lo = std::min(*a.beginning_vert, arm_span.lo);
-        return mk_sp(lo, arm_span.hi);
-    }
-    return arm_span;
+std::string take_match_text(Str& out) {
+    std::string text(out.ptr ? out.ptr : "", out.len);
+    str_free(&out);
+    return text;
 }
 
 RewriteResult rewrite_match_arms(const RewriteContext& ctx, const std::vector<rust::Arm>& arms, Shape shape,
                                  Span span, uint32_t open_brace_pos);
-RewriteResult rewrite_match_arm(const RewriteContext& ctx, const rust::Arm* arm, Shape shape, bool is_last,
-                                bool has_leading_pipe);
+RewriteResult rewrite_match_arm(const RewriteContext& ctx, const rust::Arm* arm, Shape shape, bool is_last);
 RewriteResult rewrite_match_body(const RewriteContext& ctx, const rust::Expr* body, std::string_view pats_str,
                                  Shape shape, bool has_guard, Span arrow_span, bool is_last);
 RewriteResult rewrite_guard(const RewriteContext& ctx, const rust::Guard* guard, Shape shape, size_t pattern_width,
                             bool multiline_pattern);
 RewriteResult nop_block_collapse(RewriteResult block_str, size_t budget);
-bool can_flatten_block_around_this(const rust::Expr* body);
-
-// impl Rewrite for ArmWrapper
-RewriteResult rewrite_arm_wrapper(const RewriteContext& ctx, const ArmWrapper& a, Shape shape) {
-    return rewrite_match_arm(ctx, a.arm, shape, a.is_last, a.beginning_vert.has_value());
-}
-
 }  // namespace
 
 RewriteResult rewrite_match(const RewriteContext& ctx, const rust::Expr* cond, const std::vector<rust::Arm>& arms,
                             Shape shape, Span span, const rust::AttrVec& attrs, rust::MatchKind match_kind) {
     const Config& config = *ctx.config;
-    // Do not take the rhs overhead from the upper expressions into account
-    // when rewriting match condition.
-    Shape cond_shape0 = shape;
-    cond_shape0.width = ctx.budget(shape.used_width());
-    // 6 = `match `
-    // indent_style = Block
-    MATCH_SHAPE(cond_shape, cond_shape0.offset_left(6), cond_shape0.width, span);
-    MATCH_TRY(cond_str, rewrite_result(ctx, cond, cond_shape));
-    std::string alt_block_sep = shape.indent.to_string_with_newline(config);
-    std::string block_sep;
-    // control_brace_style = AlwaysSameLine
-    if (last_line_extendable(cond_str)) {
-        block_sep = " ";
-    } else if (contains(cond_str, '\n') || cond_str.size() + 2 > cond_shape.width) {
-        // 2 = ` {`
-        block_sep = alt_block_sep;
-    } else {
-        block_sep = " ";
+    RustFormatShape c_shape{shape.width, {shape.indent.block_indent, shape.indent.alignment}, shape.offset};
+    if (!rust_format_match_condition_shape(&c_shape, config.max_width())) {
+        return Err(RewriteError::exceeds(c_shape.width, span));
     }
+    Shape cond_shape{c_shape.width, Indent(c_shape.indent.block, c_shape.indent.alignment), c_shape.offset};
+    MATCH_TRY(cond_str, rewrite_result(ctx, cond, cond_shape));
 
     // match_arm_indent = true
     Indent nested_indent = shape.indent.block_indent_(config);
@@ -97,7 +58,7 @@ RewriteResult rewrite_match(const RewriteContext& ctx, const rust::Expr* cond, c
     if (!inner_attrs.empty()) {
         Shape s = config.style_edition() <= StyleEdition::E2021 ? shape : shape.block_indent(config.tab_spaces());
         MATCH_TRY(r, rewrite_attrs(ctx, inner_attrs, s));
-        inner_attrs_str = nested_indent_str + r + "\n";
+        inner_attrs_str = std::move(r);
     }
 
     uint32_t open_brace_pos;
@@ -108,69 +69,51 @@ RewriteResult rewrite_match(const RewriteContext& ctx, const rust::Expr* cond, c
         open_brace_pos = inner_attrs.back().span.hi;
     }
 
+    std::string arms_str;
+    std::string_view empty_body, original;
     if (arms.empty()) {
-        std::string_view snippet = ctx.snippet(mk_sp(open_brace_pos, span.hi - 1));
-        if (trim(snippet).empty()) return "match " + cond_str + " {}";
-        // Empty match with comments or inner attributes? We are not going to bother, sorry ;)
-        return std::string(ctx.snippet(span));
+        empty_body = ctx.snippet(mk_sp(open_brace_pos, span.hi - 1));
+        if (!trim_start(empty_body).empty()) original = ctx.snippet(span);
+    } else {
+        Span span_after_cond = mk_sp(cond->span.hi, span.hi);
+        MATCH_TRY(rewritten, rewrite_match_arms(ctx, arms, shape, span_after_cond, open_brace_pos));
+        arms_str = std::move(rewritten);
     }
-
-    Span span_after_cond = mk_sp(cond->span.hi, span.hi);
-
-    MATCH_TRY(arms_str, rewrite_match_arms(ctx, arms, shape, span_after_cond, open_brace_pos));
-    std::string tail = "{\n" + inner_attrs_str + nested_indent_str + arms_str + "\n" + shape.indent.to_string(config) + "}";
-    switch (match_kind) {
-    case rust::MatchKind::Prefix: return "match " + cond_str + block_sep + tail;
-    case rust::MatchKind::Postfix: return cond_str + ".match" + block_sep + tail;
-    }
-    return Err(RewriteError::unknown());
+    std::string outer_indent = shape.indent.to_string(config);
+    Str out = STR_INIT;
+    rust_format_spell_match(&out, {match_text(cond_str), match_text(arms_str),
+        inner_attrs.empty() ? StrView{} : match_text(inner_attrs_str), match_text(outer_indent),
+        match_text(nested_indent_str), match_text(empty_body), match_text(original), cond_shape.width,
+        arms.empty(), match_kind == rust::MatchKind::Postfix});
+    return take_match_text(out);
 }
 
 namespace {
 
 const char* arm_comma(const Config& config, const rust::Expr* body, bool is_last) {
     (void)is_last;
-    // trailing_comma = Vertical: the `is_last && trailing_comma == Never` case never applies.
-    if (config.match_block_trailing_comma()) return ",";
-    if (body->kind == rust::ExprKind::Block) {
-        if (body->block->rules == rust::BlockCheckMode::Default) return "";
-        return ",";
-    }
-    return ",";
+    bool plain_block = body->kind == rust::ExprKind::Block && body->block->rules == rust::BlockCheckMode::Default;
+    return rust_format_match_comma(config.match_block_trailing_comma(), plain_block);
 }
 
 /// Collect a byte position of the beginning `|` for each arm, if available.
-std::vector<std::optional<uint32_t>> collect_beginning_verts(const RewriteContext& ctx,
-                                                             const std::vector<rust::Arm>& arms) {
-    std::vector<std::optional<uint32_t>> v;
-    v.reserve(arms.size());
-    for (const rust::Arm& a : arms) {
-        if (starts_with(ctx.snippet(a.pat->span), "|"))
-            v.push_back(spanned(a.pat).lo);
-        else
-            v.push_back(std::nullopt);
-    }
-    return v;
-}
-
 RewriteResult rewrite_match_arms(const RewriteContext& ctx, const std::vector<rust::Arm>& arms, Shape shape,
                                  Span span, uint32_t open_brace_pos) {
     // match_arm_indent = true
     Shape arm_shape = shape.block_indent(ctx.config->tab_spaces()).with_max_width(*ctx.config);
 
-    size_t arm_len = arms.size();
-    std::vector<std::optional<uint32_t>> beginning_verts = collect_beginning_verts(ctx, arms);
-    std::vector<ArmWrapper> wrappers;
-    wrappers.reserve(arm_len);
-    for (size_t i = 0; i < arm_len; i++) {
-        bool is_last = i >= sat_sub(arm_len, 1);
-        wrappers.push_back(ArmWrapper{&arms[i], is_last, beginning_verts[i]});
+    std::vector<Span> arm_spans;
+    arm_spans.reserve(arms.size());
+    for (const rust::Arm& arm : arms) {
+        Span range = spanned(&arm);
+        uint32_t lo = rust_format_match_arm_lo(match_text(ctx.snippet(arm.pat->span)), range.lo, spanned(arm.pat).lo);
+        arm_spans.push_back(mk_sp(lo, range.hi));
     }
     std::vector<ListItem> arms_vec = itemize_list(
-        *ctx.snippet_provider, wrappers.size(), "}", "|", [&](size_t i) { return spanned_arm(wrappers[i]).lo; },
-        [&](size_t i) { return spanned_arm(wrappers[i]).hi; },
-        [&](size_t i) { return rewrite_arm_wrapper(ctx, wrappers[i], arm_shape); }, open_brace_pos, span.hi,
-        false);
+        *ctx.snippet_provider, arms.size(), "}", "|", [&](size_t i) { return arm_spans[i].lo; },
+        [&](size_t i) { return arm_spans[i].hi; },
+        [&](size_t i) { return rewrite_match_arm(ctx, &arms[i], arm_shape, i + 1 == arms.size()); },
+        open_brace_pos, span.hi, false);
     // We will add/remove commas inside `arm.rewrite()`, and hence no separator here.
     ListFormatting fmt = ListFormatting(arm_shape, *ctx.config).separator("").preserve_newline(true);
 
@@ -180,9 +123,7 @@ RewriteResult rewrite_match_arms(const RewriteContext& ctx, const std::vector<ru
 std::pair<bool, const rust::Expr*> flatten_arm_body(const RewriteContext& ctx, const rust::Expr* body,
                                                     std::optional<Shape> opt_shape);
 
-RewriteResult rewrite_match_arm(const RewriteContext& ctx, const rust::Arm* arm, Shape shape, bool is_last,
-                                bool has_leading_pipe) {
-    (void)has_leading_pipe;
+RewriteResult rewrite_match_arm(const RewriteContext& ctx, const rust::Arm* arm, Shape shape, bool is_last) {
     const Config& config = *ctx.config;
     Span missing_span;
     std::string attrs_str;
@@ -211,18 +152,11 @@ RewriteResult rewrite_match_arm(const RewriteContext& ctx, const rust::Arm* arm,
     // Patterns
     if (!arm->body) return Err(RewriteError::unknown());
     const rust::Expr* body = arm->body;
-    std::optional<Shape> pat_shape_o;
-    if (body->kind == rust::ExprKind::Block && body->has_label) {
-        // Some block with a label ` => 'label: {`
-        // 7 = ` => : {`
-        size_t label_len = body->label.ident.name.size();
-        pat_shape_o = shape.sub_width(7 + label_len);
-        if (pat_shape_o) pat_shape_o = pat_shape_o->offset_left(pipe_offset);
-    } else {
-        // 5 = ` => {`
-        pat_shape_o = shape.sub_width(5);
-        if (pat_shape_o) pat_shape_o = pat_shape_o->offset_left(pipe_offset);
-    }
+    bool labeled_block = body->kind == rust::ExprKind::Block && body->has_label;
+    size_t overhead = rust_format_match_pattern_overhead(labeled_block,
+                                                         labeled_block ? body->label.ident.name.size() : 0);
+    std::optional<Shape> pat_shape_o = shape.sub_width(overhead);
+    if (pat_shape_o) pat_shape_o = pat_shape_o->offset_left(pipe_offset);
     if (!pat_shape_o) return Err(RewriteError::exceeds(shape.width, arm->span));
     MATCH_TRY(pats_str, rewrite_result(ctx, arm->pat, *pat_shape_o));
 
@@ -261,28 +195,31 @@ const rust::Block* block_can_be_flattened(const RewriteContext& ctx, const rust:
 // @body: flattened body, if the body is block with a single expression
 std::pair<bool, const rust::Expr*> flatten_arm_body(const RewriteContext& ctx, const rust::Expr* body,
                                                     std::optional<Shape> opt_shape) {
-    auto can_extend = [&](const rust::Expr* expr) {
-        return !ctx.config->force_multiline_blocks() && can_flatten_block_around_this(expr);
-    };
-
-    if (const rust::Block* block = block_can_be_flattened(ctx, body)) {
-        if (block->stmts[0]->kind == rust::StmtKind::Expr) {
-            const rust::Expr* expr = block->stmts[0]->expr;
-            if (expr->kind == rust::ExprKind::Block) {
-                if (expr->attrs.empty()) return flatten_arm_body(ctx, expr, std::nullopt);
-                return {true, body};
-            }
-            bool cond_becomes_multi_line = false;
-            if (opt_shape) {
-                Opt cond = rewrite_cond(ctx, expr, *opt_shape);
-                cond_becomes_multi_line = cond && contains(*cond, '\n');
-            }
-            if (cond_becomes_multi_line) return {false, body};
-            return {can_extend(expr), expr};
-        }
-        return {false, body};
-    }
-    return {can_extend(body), body};
+    struct Context {
+        const RewriteContext& rewrite;
+        std::optional<Shape> shape;
+    } state{ctx, opt_shape};
+    bool extend;
+    const void* flattened = rust_format_match_flatten(
+        body, opt_shape.has_value(), ctx.config->force_multiline_blocks(),
+        [](const void* data, const void* expr) {
+            const auto& c = *static_cast<const Context*>(data);
+            const auto* node = static_cast<const rust::Expr*>(expr);
+            const rust::Block* block = block_can_be_flattened(c.rewrite, node);
+            const rust::Expr* inner = block ? stmt_expr(block->stmts[0]) : nullptr;
+            return RustFormatMatchBlock{inner, block != nullptr, inner && inner->kind == rust::ExprKind::Block,
+                                        inner && !inner->attrs.empty()};
+        },
+        [](const void* opaque) {
+            const auto& expr = *static_cast<const rust::Expr*>(opaque);
+            return RustFormatExprView{expr.lhs, nullptr, nullptr, static_cast<RustAstExprKind>(expr.kind), false};
+        },
+        [](const void* data, const void* expr) {
+            const auto& c = *static_cast<const Context*>(data);
+            Opt cond = rewrite_cond(c.rewrite, static_cast<const rust::Expr*>(expr), *c.shape);
+            return cond && contains(*cond, '\n');
+        }, &state, &extend);
+    return {extend, static_cast<const rust::Expr*>(flattened)};
 }
 
 RewriteResult rewrite_match_body(const RewriteContext& ctx, const rust::Expr* body_in, std::string_view pats_str,
@@ -297,134 +234,72 @@ RewriteResult rewrite_match_body(const RewriteContext& ctx, const rust::Expr* bo
     }
 
     std::string_view comma = arm_comma(config, body, is_last);
-    std::string alt_block_sep = shape.indent.to_string_with_newline(config);
-
-    auto combine_orig_body = [&](std::string_view body_str) -> RewriteResult {
-        // control_brace_style = AlwaysSameLine
-        std::string_view block_sep = " ";
-        return std::string(pats_str) + " =>" + std::string(block_sep) + std::string(body_str) + std::string(comma);
+    auto view = [](std::string_view text) { return sv_make(text.data(), text.size()); };
+    auto spell_arm = [](RustFormatMatchArm arm) -> RewriteResult {
+        Str out = STR_INIT;
+        rust_format_spell_match_arm(&out, arm);
+        std::string text(out.ptr, out.len);
+        str_free(&out);
+        return text;
+    };
+    auto combine_orig_body = [&](std::string_view body_str) {
+        return spell_arm({view(pats_str), view(body_str), {}, {}, {}, view(comma),
+                          true, is_block, false, false, false, false});
     };
 
     Indent next_line_indent = (!is_block || is_empty_blk) ? shape.indent.block_indent_(config) : shape.indent;
-
-    bool forbid_same_line = (has_guard && contains(pats_str, '\n') && !is_empty_blk) || !body->attrs.empty();
+    bool forbid_same_line = !rust_format_match_inline_allowed(view(pats_str), has_guard, is_empty_blk,
+                                                               !body->attrs.empty());
 
     // Look for comments between `=>` and the start of the body.
+    StrView comment;
+    if (!rust_format_match_arrow_comment(match_text(ctx.snippet(arrow_span)),
+        config.style_edition() <= StyleEdition::E2021, [](StrView snippet) {
+            return find_last_uncommented({snippet.ptr, snippet.len}, "=>").value_or(SV_NPOS);
+        }, &comment)) {
+        panic("called `Option::unwrap()` on a `None` value (match arm `=>`)", arrow_span.lo);
+    }
     std::string arrow_comment;
-    {
-        std::string_view arrow_snippet = trim(ctx.snippet(arrow_span));
-        // search for the arrow starting from the end of the snippet since there may be a match
-        // expression within the guard
-        std::optional<size_t> arrow_index;
-        if (config.style_edition() <= StyleEdition::E2021) {
-            size_t p = arrow_snippet.rfind("=>");
-            if (p != std::string_view::npos) arrow_index = p;
-        } else {
-            arrow_index = find_last_uncommented(arrow_snippet, "=>");
-        }
-        if (!arrow_index) panic("called `Option::unwrap()` on a `None` value (match arm `=>`)", arrow_span.lo);
-        // 2 = `=>`
-        std::string_view comment_str = trim(arrow_snippet.substr(*arrow_index + 2));
-        if (!comment_str.empty()) {
-            MATCH_TRY(c, rewrite_comment(comment_str, false, shape, config));
-            arrow_comment = std::move(c);
-        }
+    if (comment.len) {
+        MATCH_TRY(c, rewrite_comment({comment.ptr, comment.len}, false, shape, config));
+        arrow_comment = std::move(c);
     }
 
-    auto combine_next_line_body = [&](std::string_view body_str) -> RewriteResult {
-        std::string nested_indent_str = next_line_indent.to_string_with_newline(config);
-
-        if (is_block) {
-            std::string result(pats_str);
-            result += " =>";
-            if (!arrow_comment.empty()) {
-                result += nested_indent_str;
-                result += arrow_comment;
-            }
-            result += nested_indent_str;
-            result += body_str;
-            result += comma;
-            return result;
-        }
-
-        std::string indent_str = shape.indent.to_string_with_newline(config);
-        std::string_view body_prefix;
-        std::string body_suffix;
-        if (config.match_arm_blocks() && !ctx.inside_macro()) {
-            // match_block_trailing_comma = false
-            const char* comma2 = config.match_block_trailing_comma() ? "," : "";
-            const char* semicolon = "";
-            if (config.style_edition() <= StyleEdition::E2021) {
-                semicolon = "";
-            } else {
-                semicolon = semicolon_for_expr(ctx, body) ? ";" : "";
-            }
-            body_prefix = "{";
-            body_suffix = std::string(semicolon) + indent_str + "}" + comma2;
-        } else {
-            body_prefix = "";
-            body_suffix = ",";
-        }
-
-        std::string block_sep;
-        // control_brace_style = AlwaysSameLine
-        if (body_prefix.empty()) {
-            block_sep = "";
-        } else if (forbid_same_line || !arrow_comment.empty()) {
-            block_sep = alt_block_sep + std::string(body_prefix);
-        } else {
-            block_sep = " " + std::string(body_prefix);
-        }
-        block_sep += nested_indent_str;
-
-        std::string result(pats_str);
-        result += " =>";
-        if (!arrow_comment.empty()) {
-            result += indent_str;
-            result += arrow_comment;
-        }
-        result += block_sep;
-        result += body_str;
-        result += body_suffix;
-        return result;
+    auto combine_next_line_body = [&](std::string_view body_str) {
+        std::string inner = next_line_indent.to_string_with_newline(config);
+        std::string outer = shape.indent.to_string_with_newline(config);
+        bool wrap = !is_block && config.match_arm_blocks() && !ctx.inside_macro();
+        bool semicolon = wrap && config.style_edition() > StyleEdition::E2021 && semicolon_for_expr(ctx, body);
+        return spell_arm({view(pats_str), view(body_str), view(arrow_comment), view(outer), view(inner), view(comma),
+                          false, is_block, wrap, forbid_same_line, semicolon, config.match_block_trailing_comma()});
     };
 
-    // Let's try and get the arm body on the same line as the condition.
-    // 4 = ` => `.len()
-    std::optional<Shape> orig_body_shape = shape.offset_left_opt(extra_offset(pats_str, shape) + 4);
-    if (orig_body_shape) orig_body_shape = orig_body_shape->sub_width_opt(comma.size());
-    RewriteResult orig_body(RewriteError::unknown());
-    if (forbid_same_line || !arrow_comment.empty()) {
-        orig_body = Err(RewriteError::unknown());
-    } else if (orig_body_shape) {
-        Shape body_shape = *orig_body_shape;
-        RewriteResult rewrite =
-            nop_block_collapse(format_expr(body, ExprType::Statement, ctx, body_shape), body_shape.width);
-
-        if (rewrite &&
-            (is_block || (!contains(*rewrite, '\n') && unicode_str_width(*rewrite) <= body_shape.width))) {
-            return combine_orig_body(*rewrite);
-        }
-        orig_body = rewrite;
-    } else {
-        orig_body = Err(RewriteError::unknown());
-    }
-    size_t orig_budget = orig_body_shape ? orig_body_shape->width : 0;
-
-    // Try putting body on the next line and see if it looks better.
-    Shape next_line_body_shape = Shape::indented(next_line_indent, config);
-    RewriteResult next_line_body = nop_block_collapse(
-        format_expr(body, ExprType::Statement, ctx, next_line_body_shape), next_line_body_shape.width);
-    if (orig_body && next_line_body && prefer_next_line(*orig_body, *next_line_body, RhsTactics::Default))
-        return combine_next_line_body(*next_line_body);
-    if (orig_body && extend && first_line_width(*orig_body) <= orig_budget) return combine_orig_body(*orig_body);
-    if (orig_body && next_line_body && contains(*orig_body, '\n')) return combine_next_line_body(*next_line_body);
-    if (!orig_body && next_line_body) return combine_next_line_body(*next_line_body);
-    // When both orig_body and next_line_body result in errors, we currently propagate the
-    // error from the second attempt since it is more generous with width constraints.
-    // This decision is somewhat arbitrary and is open to change.
-    if (!orig_body && !next_line_body) return next_line_body;
-    return combine_orig_body(*orig_body);
+    struct Context {
+        const RewriteContext& rewrite;
+        const rust::Expr* body;
+        RewriteResult original, next;
+    } state{ctx, body, Err(RewriteError::unknown()), Err(RewriteError::unknown())};
+    RustFormatShape input{shape.width, {shape.indent.block_indent, shape.indent.alignment}, shape.offset};
+    RustFormatIndent next_indent{next_line_indent.block_indent, next_line_indent.alignment};
+    StrView text;
+    uint8_t status = rust_format_match_rewrite_body(
+        input, next_indent, config.max_width(), view(pats_str), comma.size(),
+        forbid_same_line || !arrow_comment.empty(), is_block, extend,
+        [](void* data, RustFormatShape c_shape, bool next, StrView* out) {
+            auto& c = *static_cast<Context*>(data);
+            Shape inner{c_shape.width, Indent(c_shape.indent.block, c_shape.indent.alignment), c_shape.offset};
+            RewriteResult& result = next ? c.next : c.original;
+            result = nop_block_collapse(format_expr(c.body, ExprType::Statement, c.rewrite, inner), inner.width);
+            if (!result) return false;
+            *out = sv_make(result->data(), result->size());
+            return true;
+        },
+        [](StrView original, StrView next) {
+            return prefer_next_line({original.ptr, original.len}, {next.ptr, next.len}, RhsTactics::Default);
+        }, &state, &text);
+    if (status == RUST_ARM_FAILED) return std::move(state.next);
+    std::string_view selected(text.ptr, text.len);
+    return status == RUST_ARM_NEXT ? combine_next_line_body(selected) : combine_orig_body(selected);
 }
 
 // The `if ...` guard on a match arm.
@@ -434,79 +309,38 @@ RewriteResult rewrite_guard(const RewriteContext& ctx, const rust::Guard* guard,
                             size_t pattern_width, bool multiline_pattern) {
     const Config& config = *ctx.config;
     if (!guard) return std::string();
-    // First try to fit the guard string on the same line as the pattern.
-    // 4 = ` if `, 5 = ` => {`
-    std::optional<Shape> cond_shape = shape.offset_left_opt(pattern_width + 4);
-    if (cond_shape) cond_shape = cond_shape->sub_width_opt(5);
-    if (!multiline_pattern) {
-        if (cond_shape) {
-            RewriteResult cond_str = rewrite_result(ctx, guard->cond, *cond_shape);
-            if (cond_str) {
-                if (!contains(*cond_str, '\n') || pattern_width <= config.tab_spaces()) return " if " + *cond_str;
-            }
-        }
+    struct Context {
+        const RewriteContext& rewrite;
+        const rust::Expr* condition;
+        RewriteResult result;
+    } state{ctx, guard->cond, Err(RewriteError::unknown())};
+    RustFormatShape source{shape.width, {shape.indent.block_indent, shape.indent.alignment}, shape.offset};
+    RustFormatIndent indent;
+    StrView text;
+    uint8_t status = rust_format_rewrite_guard(source, pattern_width, multiline_pattern, config.tab_spaces(),
+        config.max_width(), [](void* data, RustFormatShape next, StrView* out) {
+            auto& c = *static_cast<Context*>(data);
+            Shape inner{next.width, Indent(next.indent.block, next.indent.alignment), next.offset};
+            c.result = rewrite_result(c.rewrite, c.condition, inner);
+            if (!c.result) return false;
+            *out = sv_make(c.result->data(), c.result->size());
+            return true;
+        }, &state, &text, &indent);
+    switch (status) {
+    case RUST_GUARD_INLINE: return " if " + *state.result;
+    case RUST_GUARD_INDENTED:
+        return Indent(indent.block, indent.alignment).to_string_with_newline(config) + "if " + *state.result;
+    case RUST_GUARD_WIDTH: return Err(RewriteError::exceeds(shape.width, guard->cond->span));
+    default: return std::move(state.result);
     }
-
-    // Not enough space to put the guard after the pattern, try a newline.
-    // 3 = `if `, 5 = ` => {`
-    Span guard_span = guard->cond->span;  // Guard::span() is the condition's span
-    std::optional<Shape> cs = Shape::indented(shape.indent.block_indent_(config), config).offset_left(3);
-    if (cs) cs = cs->sub_width(5);
-    if (!cs) return Err(RewriteError::exceeds(shape.width, guard_span));
-    MATCH_TRY(cond_str, rewrite_result(ctx, guard->cond, *cs));
-    return cs->indent.to_string_with_newline(config) + "if " + cond_str;
 }
 
 RewriteResult nop_block_collapse(RewriteResult block_str, size_t budget) {
     if (!block_str) return block_str;
-    const std::string& s = *block_str;
-    if (starts_with(s, "{") && budget >= 2) {
-        // block_str[1..].find(|c: char| !c.is_whitespace()).unwrap()
-        std::string_view rest = std::string_view(s).substr(1);
-        std::optional<size_t> found;
-        size_t i = 0;
-        while (i < rest.size()) {
-            size_t len = 1;
-            uint32_t c = rust::decode_utf8(rest, i, len);
-            if (len == 0) len = 1;
-            if (!is_ws_char(c)) {
-                found = i;
-                break;
-            }
-            i += len;
-        }
-        if (!found) panic("called `Option::unwrap()` on a `None` value (nop_block_collapse)");
-        if (*found == s.size() - 2) return std::string("{}");
-    }
-    return block_str;
-}
-
-bool can_flatten_block_around_this(const rust::Expr* body) {
-    using K = rust::ExprKind;
-    switch (body->kind) {
-    // We do not allow `if` to stay on the same line, since we could easily mistake
-    // `pat => if cond { ... }` and `pat if cond => { ... }`.
-    case K::If: return false;
-    // We do not allow collapsing a block around expression with condition
-    // to avoid it being cluttered with match arm.
-    case K::ForLoop:
-    case K::While: return false;
-    case K::Loop:
-    case K::Match:
-    case K::Block:
-    case K::Closure:
-    case K::Array:
-    case K::Call:
-    case K::MethodCall:
-    case K::MacCall:
-    case K::Struct:
-    case K::Tup: return true;
-    case K::AddrOf:
-    case K::Try:
-    case K::Unary:
-    case K::Index:
-    case K::Cast: return can_flatten_block_around_this(body->lhs);
-    default: return false;
+    switch (rust_format_match_collapse(sv_make(block_str->data(), block_str->size()), budget)) {
+    case RUST_MATCH_BLOCK_COLLAPSE: return std::string("{}");
+    case RUST_MATCH_BLOCK_INVALID: panic("called `Option::unwrap()` on a `None` value (nop_block_collapse)");
+    default: return block_str;
     }
 }
 

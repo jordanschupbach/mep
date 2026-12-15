@@ -24,6 +24,58 @@
 #include <stddef.h>
 
 #ifdef __cplusplus
+#include <cstring>
+// C++ value semantics for a C struct that owns memory and that C++ callers
+// hold by value (C_MIGRATION_PLAN.md, the shared-struct pattern): declare
+// the special members inside the struct with CAD_VALUE_MEMBERS(T), define
+// them after the C prototypes with CAD_VALUE_DEFS(T, prefix), which runs
+// prefix_init / prefix_copy (dst initialised there) / prefix_free. A move
+// takes the bytes and re-initialises the source.
+#define CAD_VALUE_MEMBERS(T)  \
+    T();                      \
+    T(const T &o);            \
+    T(T &&o) noexcept;        \
+    T &operator=(const T &o); \
+    T &operator=(T &&o) noexcept; \
+    ~T();
+// A struct whose members construct themselves with an allocation (one
+// holding a CadSketch by value) names, as `pre`, a statement releasing
+// what they built: it runs at the start of every constructor body, before
+// the C init/copy overwrites the members.
+#define CAD_VALUE_DEFS(T, prefix) CAD_VALUE_DEFS_PRE(T, prefix, (void)0)
+#define CAD_VALUE_DEFS_PRE(T, prefix, pre)                                                   \
+    inline T::T() {                                                                          \
+        pre;                                                                                 \
+        prefix##_init(this);                                                                 \
+    }                                                                                        \
+    inline T::T(const T &o) {                                                                \
+        pre;                                                                                 \
+        prefix##_copy(this, &o);                                                             \
+    }                                                                                        \
+    inline T::T(T &&o) noexcept {                                                            \
+        pre;                                                                                 \
+        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o);     \
+        prefix##_init(&o);                                                                   \
+    }                                                                                        \
+    inline T &T::operator=(const T &o) {                                                     \
+        if (this != &o) {                                                                    \
+            T copy(o);                                                                       \
+            *this = static_cast<T &&>(copy);                                                 \
+        }                                                                                    \
+        return *this;                                                                        \
+    }                                                                                        \
+    inline T &T::operator=(T &&o) noexcept {                                                 \
+        if (this != &o) {                                                                    \
+            prefix##_free(this);                                                             \
+            std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o); \
+            prefix##_init(&o);                                                               \
+        }                                                                                    \
+        return *this;                                                                        \
+    }                                                                                        \
+    inline T::~T() { prefix##_free(this); }
+#endif
+
+#ifdef __cplusplus
 extern "C" {
 #endif
 

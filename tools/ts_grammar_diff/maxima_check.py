@@ -4,8 +4,8 @@
     python3 tools/ts_grammar_diff/maxima_check.py [--show N] [--files files.txt]
 
 The grammar (grammars/tree-sitter-maxima) and mep's Maxima reader
-(src/maxima_ast.cpp -- itself checked against Maxima's mread-raw over the
-whole share/ tree) parse each corpus file; maxima_check.cpp renders the
+(src/maxima_parser.c -- itself checked against Maxima's mread-raw over the
+whole share/ tree) parse each corpus file; maxima_check.c renders the
 reader's statements as the node types the grammar should produce, and the
 two are compared statement by statement, every leaf with its byte range.
 
@@ -30,28 +30,30 @@ OUT = REPO / 'build' / 'grammar-diff' / 'maxima' / 'check'
 
 
 def build():
-    sources = [GRAMMAR / 'parser.c', GRAMMAR / 'scanner.c', RUNTIME / 'src' / 'lib.c']
-    cxx_sources = [TOOL / 'maxima_check.cpp', REPO / 'src' / 'maxima_ast.cpp']
-    key = hashlib.sha256()
-    for p in sources + cxx_sources + [REPO / 'src' / 'maxima_ast.h']:
-        key.update(p.read_bytes())
+    src = REPO / 'src'
+    base = src / 'base'
+    sources = [
+        GRAMMAR / 'parser.c', GRAMMAR / 'scanner.c', RUNTIME / 'src' / 'lib.c',
+        TOOL / 'maxima_check.c', src / 'maxima_lex.c', src / 'maxima_operators.c', src / 'maxima_parser.c', *(base / name for name in ('array.c', 'fs.c', 'mem.c', 'sort.c', 'str.c')),
+    ]
+    headers = [src / 'maxima_lex.h', src / 'maxima_operators.h', src / 'maxima_parser.h', src / 'maxima_ast_reader.h', *sorted(base.glob('*.h'))]
+    cc = os.environ.get('CC', 'cc')
+    key = hashlib.sha256(Path(__file__).read_bytes())
+    key.update(cc.encode())
+    for path in [*sources, *headers]:
+        key.update(path.read_bytes())
     exe, stamp = OUT / 'maxima_check', OUT / 'key'
     if exe.exists() and stamp.exists() and stamp.read_text() == key.hexdigest():
         return exe
     OUT.mkdir(parents=True, exist_ok=True)
-    cc, cxx = os.environ.get('CC', 'cc'), os.environ.get('CXX', 'c++')
-    objs = []
-    for c in sources:
-        o = OUT / (c.name + '.o')
-        subprocess.run([cc, '-O2', '-w', '-I', str(GRAMMAR), '-I', str(RUNTIME / 'include'), '-I', str(RUNTIME / 'src'),
-                        '-c', str(c), '-o', str(o)], check=True)
-        objs.append(str(o))
-    for c in cxx_sources:
-        o = OUT / (c.name + '.o')
-        subprocess.run([cxx, '-O2', '-std=gnu++20', '-w', '-I', str(REPO / 'src'), '-I', str(RUNTIME / 'include'),
-                        '-c', str(c), '-o', str(o)], check=True)
-        objs.append(str(o))
-    subprocess.run([cxx, *objs, '-o', str(exe)], check=True)
+    includes = ['-I', str(src), '-I', str(GRAMMAR), '-I', str(RUNTIME / 'include'), '-I', str(RUNTIME / 'src')]
+    objects = []
+    for index, source in enumerate(sources):
+        obj = OUT / f'{index}-{source.name}.o'
+        subprocess.run([cc, '-O2', '-std=gnu17', '-pthread', *includes,
+                        '-c', str(source), '-o', str(obj)], check=True)
+        objects.append(str(obj))
+    subprocess.run([cc, *objects, '-pthread', '-o', str(exe)], check=True)
     stamp.write_text(key.hexdigest())
     return exe
 

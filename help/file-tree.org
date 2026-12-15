@@ -11,6 +11,10 @@ Nerd Font icon per file type.
 
 It is a pane rather than a sidebar, so the usual pane keys work on it.
 
+=<leader>fF= or =:MepFileExplorer= opens the full-screen file explorer. It
+shows the parent directory, the current directory, and a preview side by
+side. Press =?= for its keys or =q= to close it.
+
 * Keys
 
 | Key       | Does                                            |

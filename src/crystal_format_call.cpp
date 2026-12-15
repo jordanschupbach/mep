@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "crystal_format_internal.h"
+#include "crystal_format_layout.h"
 
 namespace crfmt {
 
@@ -14,11 +15,6 @@ namespace {
 
 uint64_t Id(const Node *n) { return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(n)); }
 
-bool In(const std::string &s, std::initializer_list<const char *> names) {
-    for (const char *n : names)
-        if (s == n) return true;
-    return false;
-}
 
 Node *Last(const std::vector<Node *> &v) {
     if (v.empty()) throw FormatBug("Index out of bounds");
@@ -36,15 +32,13 @@ bool Formatter::visit_call(Node *node) {
         return false;
     }
 
-    const bool special_call = In(node->name, {"as", "as?", "is_a?", "nil?", "responds_to?"});
+    const bool special_call = crystal_format_special_call(node->name.data(), node->name.size());
 
     Node *obj = node->obj;
 
-    // Consider the case of `&.as(...)` and similar
-    if (obj && obj->is(NodeKind::Nop)) obj = nullptr;
-
-    // Consider the case of `as T`, that is, casting `self` without an explicit `self`
-    if (special_call && obj && obj->is(NodeKind::Var) && obj->name == "self" && !tok_->keyword(Keyword::SELF))
+    if (obj && crystal_format_implicit_receiver(special_call, obj->is(NodeKind::Nop),
+                                                obj->is(NodeKind::Var) && obj->name == "self",
+                                                tok_->keyword(Keyword::SELF)))
         obj = nullptr;
 
     const int column = column_;
@@ -52,8 +46,9 @@ bool Formatter::visit_call(Node *node) {
     int base_indent = indent_;
 
     // Special case: $1, $2, ...
-    if (tok_->type == Tok::GLOBAL_MATCH_DATA_INDEX && In(node->name, {"[]", "[]?"}) && obj &&
-        obj->is(NodeKind::Global)) {
+    if (tok_->type == Tok::GLOBAL_MATCH_DATA_INDEX && obj && obj->is(NodeKind::Global) &&
+        crystal_format_index_call(node->name.data(), node->name.size(), CRYSTAL_TOK_GLOBAL_MATCH_DATA_INDEX) !=
+            CRYSTAL_INDEX_NONE) {
         write("$");
         write(tok_->value_s());
         next_token();
@@ -76,19 +71,34 @@ bool Formatter::visit_call(Node *node) {
 
         accept(obj);
 
-        bool passed_backslash_newline = tok_->passed_backslash_newline;
-        const bool needs_space = tok_->type == Tok::SPACE || !In(node->name, {"*", "/", "**", "//"});
-
-        slash_is_not_regex();
-        skip_space();
-
-        // It's something like `foo.bar\n
-        //                        .baz`
-        if (tok_->type == Tok::NEWLINE || wrote_newline_) {
-            base_indent = indent_ + 2;
-            indent_at(base_indent, [&] { consume_newlines(); });
-            write_indent(base_indent);
-        }
+        const bool passed_backslash_newline = tok_->passed_backslash_newline;
+        const bool needs_space = crystal_format_operator_space(static_cast<CrystalTokenKind>(tok_->type),
+                                                               node->name.data(), node->name.size());
+        const CrystalReceiverOps receiver_ops{
+            [](const void* data) {
+                const auto& formatter = *static_cast<const Formatter*>(data);
+                return formatter.tok_->type == Tok::NEWLINE || formatter.wrote_newline_;
+            },
+            [](void* data, int indent) {
+                auto& formatter = *static_cast<Formatter*>(data);
+                formatter.indent_at(indent, [&] { formatter.consume_newlines(); });
+            },
+            [](void* data, int indent) { static_cast<Formatter*>(data)->write_indent(indent); },
+            [](void* data) { static_cast<Formatter*>(data)->slash_is_not_regex(); },
+            [](void* data) {
+                auto& formatter = *static_cast<Formatter*>(data);
+                formatter.lexer_.wants_def_or_macro_name_ = true;
+                formatter.next_token();
+                formatter.lexer_.wants_def_or_macro_name_ = false;
+            },
+            [](void* data, bool newline) {
+                auto& formatter = *static_cast<Formatter*>(data);
+                if (newline) formatter.skip_space_or_newline();
+                else formatter.skip_space();
+            },
+            [](void* data) { static_cast<Formatter*>(data)->write("."); },
+        };
+        base_indent = crystal_format_receiver(false, base_indent, &indent_, &receiver_ops, this);
 
         if (tok_->type != Tok::OP_PERIOD) {
             // It's an operator
@@ -104,50 +114,47 @@ bool Formatter::visit_call(Node *node) {
                     args.pop_back();
                 }
 
-                auto [has_newlines, found_comment, unused] =
+                auto [has_newlines, comment, unused] =
                     format_args(args, true, node->has_named_args ? &node->named_args : nullptr, nullptr, indent_ + 2);
+                (void)comment;
                 (void)unused;
-                if (tok_->type == Tok::OP_COMMA || tok_->type == Tok::NEWLINE) {
-                    if (has_newlines) {
-                        write(",");
-                        found_comment = next_token_skip_space_b();
-                        if (!found_comment) write_line();
-                        write_indent();
-                        skip_space_or_newline();
-                    } else {
-                        next_token_skip_space_or_newline();
-                    }
-                } else {
-                    found_comment = skip_space_or_newline();
-                    if (found_comment) write_indent();
-                }
-
-                // foo[&.bar]
-                if (node->block && tok_->type == Tok::OP_AMP) {
-                    const bool has_args = !node->args.empty() || node->has_named_args;
-                    if (has_args) write(",");
-                    format_block(node->block, has_args);
-                }
-
-                write_token(Tok::OP_RSQUARE);
-
-                if (node->name == "[]?") {
-                    skip_space();
-
-                    // This might not be present in the case of `x[y] ||= z`
-                    if (tok_->type == Tok::OP_QUESTION) {
-                        write("?");
-                        next_token();
-                    }
-                }
-
-                if (last_arg) {
-                    skip_space_or_newline();
-
-                    write(" =");
-                    next_token_skip_space();
-                    accept_assign_value_after_equals(last_arg);
-                }
+                struct IndexContext {
+                    Formatter& formatter;
+                    Node* block;
+                    Node* value;
+                } index_context{*this, node->block, last_arg};
+                const CrystalIndexCloseOps index_ops{
+                    [](const void* data) {
+                        const auto& formatter = static_cast<const IndexContext*>(data)->formatter;
+                        return static_cast<CrystalTokenKind>(formatter.tok_->type);
+                    },
+                    [](void* data, const char* text) { static_cast<IndexContext*>(data)->formatter.write(text); },
+                    [](void* data) { static_cast<IndexContext*>(data)->formatter.write_token(Tok::OP_RSQUARE); },
+                    [](void* data, bool newline) {
+                        auto& formatter = static_cast<IndexContext*>(data)->formatter;
+                        return newline ? formatter.skip_space_or_newline() : formatter.skip_space();
+                    },
+                    [](void* data, bool spaces, bool newline) {
+                        auto& formatter = static_cast<IndexContext*>(data)->formatter;
+                        if (newline) formatter.next_token_skip_space_or_newline();
+                        else if (spaces) return formatter.next_token_skip_space_b();
+                        else formatter.next_token();
+                        return false;
+                    },
+                    [](void* data) { static_cast<IndexContext*>(data)->formatter.write_line(); },
+                    [](void* data) { static_cast<IndexContext*>(data)->formatter.write_indent(); },
+                    [](void* data, bool has_args) {
+                        auto& ctx = *static_cast<IndexContext*>(data);
+                        ctx.formatter.format_block(ctx.block, has_args);
+                    },
+                    [](void* data) {
+                        auto& ctx = *static_cast<IndexContext*>(data);
+                        ctx.formatter.next_token_skip_space();
+                        ctx.formatter.accept_assign_value_after_equals(ctx.value);
+                    },
+                };
+                crystal_format_index_close(has_newlines, node->block != nullptr, !args.empty() || node->has_named_args,
+                                           node->name == "[]?", last_arg != nullptr, &index_ops, &index_context);
 
                 return false;
             } else if (tok_->type == Tok::OP_LSQUARE_RSQUARE) {
@@ -164,90 +171,62 @@ bool Formatter::visit_call(Node *node) {
                 return false;
             }
 
-            if (needs_space && !passed_backslash_newline) write(" ");
-            write(node->name);
-
-            // This is the case of a-1 and a+1
-            if (tok_->type == Tok::NUMBER) lexer_.set_current_pos(tok_->start + 1);
-
-            slash_is_regex();
-
-            next_token();
-            passed_backslash_newline = tok_->passed_backslash_newline;
-            const bool found_comment = skip_space();
-
-            if (found_comment || tok_->type == Tok::NEWLINE) {
-                int next_indent;
-                if (inside_call_or_assign_ == 0) {
-                    next_indent = indent_ + 2;
-                } else {
-                    next_indent = column == 0 ? 2 : column;
-                }
-                indent_at(next_indent, [&] {
-                    skip_space_write_line();
-                    skip_space_or_newline();
-                });
-                write_indent(next_indent, Last(node->args));
-            } else {
-                if (needs_space && !passed_backslash_newline) write(" ");
-                inside_call_or_assign([&] { accept(Last(node->args)); });
-            }
+            struct InfixContext {
+                Formatter& formatter;
+                Node* call;
+            } infix_context{*this, node};
+            const CrystalInfixCallOps infix_ops{
+                [](void* data) { static_cast<InfixContext*>(data)->formatter.write(" "); },
+                [](void* data) {
+                    auto& ctx = *static_cast<InfixContext*>(data);
+                    auto& formatter = ctx.formatter;
+                    formatter.write(ctx.call->name);
+                    // Signed numeric tokens also represent operators in expressions such as a-1.
+                    if (formatter.tok_->type == Tok::NUMBER)
+                        formatter.lexer_.set_current_pos(formatter.tok_->start + 1);
+                    formatter.slash_is_regex();
+                    formatter.next_token();
+                    return formatter.tok_->passed_backslash_newline;
+                },
+                [](void* data) {
+                    auto& formatter = static_cast<InfixContext*>(data)->formatter;
+                    return formatter.skip_space() || formatter.tok_->type == Tok::NEWLINE;
+                },
+                [](void* data, bool wrapped, int column) {
+                    auto& ctx = *static_cast<InfixContext*>(data);
+                    auto& formatter = ctx.formatter;
+                    if (wrapped) {
+                        formatter.indent_at(column, [&] {
+                            formatter.skip_space_write_line();
+                            formatter.skip_space_or_newline();
+                        });
+                        formatter.write_indent(column, Last(ctx.call->args));
+                    } else {
+                        formatter.inside_call_or_assign([&] { formatter.accept(Last(ctx.call->args)); });
+                    }
+                },
+            };
+            crystal_format_infix_call(needs_space, passed_backslash_newline, column, &indent_,
+                                      &inside_call_or_assign_, &infix_ops, &infix_context);
 
             return false;
         }
 
-        lexer_.wants_def_or_macro_name_ = true;
-        next_token();
-        lexer_.wants_def_or_macro_name_ = false;
-        skip_space();
-
-        if (tok_->type == Tok::NEWLINE || wrote_newline_) {
-            base_indent = indent_ + 2;
-            indent_at(base_indent, [&] { consume_newlines(); });
-            write_indent(base_indent);
-        }
-
-        write(".");
-
-        skip_space_or_newline();
+        base_indent = crystal_format_receiver(true, base_indent, &indent_, &receiver_ops, this);
     }
 
-    // This is for foo &.[bar] and &.[bar]?, or foo.[bar] and foo.[bar]?
-    if (In(node->name, {"[]", "[]?"}) && tok_->type == Tok::OP_LSQUARE) {
+    const auto index = crystal_format_index_call(node->name.data(), node->name.size(),
+                                                 static_cast<CrystalTokenKind>(tok_->type));
+    if (tok_->type == Tok::OP_LSQUARE && (index == CRYSTAL_INDEX_READ || index == CRYSTAL_INDEX_OPTIONAL)) {
         write("[");
         next_token_skip_space_or_newline();
         format_call_args(node, false, base_indent);
         skip_space_or_newline();
         write_token(Tok::OP_RSQUARE);
-        if (node->name == "[]?") write_token(Tok::OP_QUESTION);
+        if (index == CRYSTAL_INDEX_OPTIONAL) write_token(Tok::OP_QUESTION);
         return false;
     }
-
-    // This is for foo.[bar] = baz
-    if (node->name == "[]=" && tok_->type == Tok::OP_LSQUARE) {
-        write("[");
-        next_token_skip_space_or_newline();
-        Node *last_arg = Last(node->args);
-        node->args.pop_back();
-        format_call_args(node, true, base_indent);
-        skip_space_or_newline();
-        write_token(Tok::OP_RSQUARE);
-        skip_space_or_newline();
-        write(" =");
-        next_token_skip_space();
-        accept_assign_value_after_equals(last_arg);
-        return false;
-    }
-
-    // This is for foo.[] = bar
-    if (node->name == "[]=" && tok_->type == Tok::OP_LSQUARE_RSQUARE) {
-        write_token(Tok::OP_LSQUARE_RSQUARE);
-        next_token_skip_space_or_newline();
-        write(" =");
-        next_token_skip_space();
-        accept_assign_value_after_equals(Last(node->args));
-        return false;
-    }
+    if (index == CRYSTAL_INDEX_ASSIGN) return format_setter(node, base_indent, tok_->type);
 
     const bool assignment = crystal::Lexer::is_setter(node->name);
 
@@ -260,126 +239,138 @@ bool Formatter::visit_call(Node *node) {
 
     const bool passed_backslash_newline = tok_->passed_backslash_newline;
 
-    if (assignment) {
-        skip_space();
+    if (assignment) return format_setter(node, base_indent, Tok::OP_EQ);
 
-        next_token();
-        if (tok_->type == Tok::OP_LPAREN) {
-            write("=(");
-            slash_is_regex();
-            next_token();
-            format_call_args(node, true, base_indent);
-            skip_space_or_newline();
-            write_token(Tok::OP_RPAREN);
-        } else {
-            write(" =");
-            skip_space();
-            accept_assign_value_after_equals(Last(node->args));
-        }
-
-        return false;
-    }
-
-    bool has_parentheses = false;
-    bool ends_with_newline = false;
     const bool has_args = node->has_any_args();
-
-    bool has_newlines = false;
-    bool found_comment = false;
 
     // For special calls we want to format `.as (Int32)` into `.as(Int32)`
     // so we remove the space between "as" and "(".
     if (special_call) skip_space();
 
-    // If the call has a single argument which is a parenthesized `Expressions`,
-    // we skip whitespace between the method name and the arg. The parenthesized
-    // arg is transformed into a call with parenthesis: `foo (a)` becomes `foo(a)`.
-    if (node->args.size() == 1 && tok_->type == Tok::SPACE && !node->has_named_args && !node->block_arg &&
-        !node->block && node->args[0]->is(NodeKind::Expressions) &&
-        node->args[0]->keyword == crystal::ExpressionsKeyword::Paren && node->args[0]->exps.size() == 1) {
-        // ...except do not transform `foo ()` into `foo()`, as the former is
-        // actually semantically equivalent to `foo(nil)`
-        Node *arg = node->args[0]->exps[0];
-        if (!arg->is(NodeKind::Nop)) {
-            skip_space();
-            node->args[0] = arg;
-        }
-    }
-
-    if (tok_->type == Tok::OP_LPAREN) {
-        slash_is_regex();
-        next_token();
-
-        // If it's something like `foo.bar()` we rewrite it as `foo.bar`
-        // (parentheses are not needed). Also applies for special calls
-        // like `nil?` when there might not be a receiver.
-        if ((obj || special_call) && !has_args && !node->block_arg && !node->block) {
-            skip_space_or_newline();
-            check(Tok::OP_RPAREN);
-            next_token();
-            return false;
-        }
-
-        write("(");
-        has_parentheses = true;
-        std::tie(has_newlines, found_comment, std::ignore) = format_call_args(node, true, base_indent);
-        if (!found_comment) found_comment = skip_space();
-        if (tok_->type == Tok::NEWLINE) ends_with_newline = true;
-        indent_at(base_indent + 2, [&] { skip_space_or_newline(true, ends_with_newline); });
-    } else if (has_args || node->block_arg) {
-        if (!passed_backslash_newline) write(" ");
+    Node* argument = node->args.size() == 1 ? node->args[0] : nullptr;
+    const bool parenthesized_expression = argument && argument->is(NodeKind::Expressions) &&
+        argument->keyword == crystal::ExpressionsKeyword::Paren && argument->exps.size() == 1;
+    const bool empty_expression = parenthesized_expression && argument->exps[0]->is(NodeKind::Nop);
+    if (crystal_format_unwrap_call_arg(node->args.size(), static_cast<CrystalTokenKind>(tok_->type),
+                                      node->has_named_args, node->block_arg || node->block,
+                                      parenthesized_expression, empty_expression)) {
         skip_space();
-        std::tie(has_newlines, found_comment, std::ignore) = format_call_args(node, false, base_indent);
+        node->args[0] = argument->exps[0];
     }
 
-    if (Node *block = node->block) {
-        bool needs_space = !has_parentheses || has_args;
-        int block_indent = base_indent;
-        skip_space();
-        if (has_parentheses) {
-            if (tok_->type == Tok::OP_COMMA) {
-                next_token();
-                const bool wrote_newline = skip_space_at(block_indent, true);
-                if (wrote_newline || tok_->type == Tok::NEWLINE) {
-                    if (!wrote_newline) {
-                        next_token_skip_space_or_newline();
-                        write(",");
-                        write_line();
-                    }
-                    needs_space = false;
-                    if (tok_->type != Tok::OP_RPAREN) block_indent += 2;  // foo(1, ↵  &.foo) case
-                    write_indent(block_indent);
-                } else {
-                    if (tok_->type != Tok::OP_RPAREN) write(",");  // foo(1, &.foo) case
-                }
-            }
-            if (tok_->type == Tok::OP_RPAREN) {
-                if (ends_with_newline) {
-                    if (!(found_comment || wrote_newline_)) write_line();
-                    write_indent();
-                }
-                write(")");
-                next_token_skip_space_or_newline();
-
-                indent_at(block_indent, [&] { format_block(block, needs_space); });
-                return false;
-            }
-            indent_at(block_indent, [&] { format_block(block, needs_space); });
-
-            skip_space();
-            if (tok_->type == Tok::NEWLINE) ends_with_newline = true;
-            skip_space_or_newline();
-
-            finish_args(has_parentheses, has_newlines, ends_with_newline, found_comment, base_indent);
-            return false;
-        }
-        indent_at(block_indent, [&] { format_block(block, needs_space); });
-
-        finish_args(has_parentheses, has_newlines, ends_with_newline, found_comment, base_indent);
-        return false;
+    struct Context {
+        Formatter& formatter;
+        Node* node;
+        int indent;
+    } context{*this, node, base_indent};
+    const CrystalCallArgsLayoutOps ops{
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Context*>(data)->formatter.tok_->type);
+        },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.slash_is_regex();
+            formatter.next_token();
+        },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.skip_space_or_newline();
+            formatter.check(Tok::OP_RPAREN);
+            formatter.next_token();
+        },
+        [](void* data, const char* text) { static_cast<Context*>(data)->formatter.write(text); },
+        [](void* data) { return static_cast<Context*>(data)->formatter.skip_space(); },
+        [](void* data, bool parenthesized) {
+            auto& ctx = *static_cast<Context*>(data);
+            const auto [newline, comment, unused] = ctx.formatter.format_call_args(ctx.node, parenthesized, ctx.indent);
+            (void)unused;
+            return CrystalFormatArgsResult{newline, comment};
+        },
+        [](void* data, bool newline) {
+            auto& ctx = *static_cast<Context*>(data);
+            auto& formatter = ctx.formatter;
+            formatter.indent_at(ctx.indent + 2, [&] { formatter.skip_space_or_newline(true, newline); });
+        },
+    };
+    const bool remove_empty = (obj || special_call) && !has_args && !node->block_arg && !node->block;
+    auto layout = crystal_format_call_args_layout(remove_empty, has_args || node->block_arg,
+                                                  passed_backslash_newline, &ops, &context);
+    if (layout.ended) return false;
+    if (Node* block = node->block) {
+        context.node = block;
+        const CrystalCallBlockOps block_ops{
+            ops.token,
+            [](const void* data) { return static_cast<const Context*>(data)->formatter.wrote_newline_; },
+            [](void* data, bool newline) {
+                auto& formatter = static_cast<Context*>(data)->formatter;
+                if (newline) formatter.next_token_skip_space_or_newline();
+                else formatter.next_token();
+            },
+            [](void* data, bool newline) {
+                auto& formatter = static_cast<Context*>(data)->formatter;
+                if (newline) formatter.skip_space_or_newline();
+                else formatter.skip_space();
+            },
+            [](void* data, int indent) { return static_cast<Context*>(data)->formatter.skip_space_at(indent, true); },
+            ops.write,
+            [](void* data) { static_cast<Context*>(data)->formatter.write_line(); },
+            [](void* data, int column) {
+                auto& formatter = static_cast<Context*>(data)->formatter;
+                if (column < 0) formatter.write_indent();
+                else formatter.write_indent(column);
+            },
+            [](void* data, int column, bool needs_space) {
+                auto& ctx = *static_cast<Context*>(data);
+                ctx.formatter.indent_at(column, [&] { ctx.formatter.format_block(ctx.node, needs_space); });
+            },
+        };
+        if (crystal_format_call_block(&layout, has_args, base_indent, &block_ops, &context)) return false;
     }
+    finish_args(layout.parenthesized, layout.newlines, layout.ends_with_newline, layout.comment, base_indent);
+    return false;
+}
 
-    finish_args(has_parentheses, has_newlines, ends_with_newline, found_comment, base_indent);
+bool Formatter::format_setter(Node* node, int indent, Tok index) {
+    struct Context {
+        Formatter& formatter;
+        Node* call;
+        int indent;
+        Node* value;
+    } context{*this, node, indent, nullptr};
+    const CrystalSetterOps ops{
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Context*>(data)->formatter.tok_->type);
+        },
+        [](void* data, CrystalTokenKind token) {
+            static_cast<Context*>(data)->formatter.write_token(static_cast<Tok>(token));
+        },
+        [](void* data, const char* text) { static_cast<Context*>(data)->formatter.write(text); },
+        [](void* data, bool newline) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            if (newline) formatter.skip_space_or_newline();
+            else formatter.skip_space();
+        },
+        [](void* data, bool skip_space, bool newline) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            if (newline) formatter.next_token_skip_space_or_newline();
+            else if (skip_space) formatter.next_token_skip_space();
+            else formatter.next_token();
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.slash_is_regex(); },
+        [](void* data, bool indexed) {
+            auto& ctx = *static_cast<Context*>(data);
+            if (indexed) {
+                ctx.value = Last(ctx.call->args);
+                ctx.call->args.pop_back();
+            }
+            ctx.formatter.format_call_args(ctx.call, true, ctx.indent);
+        },
+        [](void* data) {
+            auto& ctx = *static_cast<Context*>(data);
+            ctx.formatter.accept_assign_value_after_equals(ctx.value ? ctx.value : Last(ctx.call->args));
+        },
+    };
+    crystal_format_setter(static_cast<CrystalTokenKind>(index), &ops, &context);
     return false;
 }
 
@@ -394,125 +385,118 @@ std::tuple<bool, bool, int> Formatter::format_args(const std::vector<Node *> &ar
                                                    const std::vector<Node *> *named_args, Node *block_arg,
                                                    int needed_indent, bool do_consume_newlines) {
     (void)has_parentheses;
-    bool has_newlines = false;
-    bool found_comment = false;
-    inside_call_or_assign_++;
-
-    if (!args.empty()) {
-        std::tie(has_newlines, found_comment, needed_indent) =
-            format_args_simple(args, needed_indent, do_consume_newlines);
-    }
-
-    if (named_args) {
-        bool named_args_found_comment;
-        std::tie(has_newlines, named_args_found_comment, needed_indent) =
-            format_named_args(args, *named_args, needed_indent);
-        if (args.empty() && named_args_found_comment) found_comment = true;
-    }
-
-    if (block_arg) has_newlines = format_block_arg(block_arg, needed_indent);
-
-    inside_call_or_assign_--;
-
-    return {has_newlines, found_comment, needed_indent};
+    struct Context {
+        Formatter& formatter;
+        const std::vector<Node*>& args;
+        const std::vector<Node*>* named;
+        Node* block;
+    } context{*this, args, named_args, block_arg};
+    static constexpr CrystalCallArgsOps ops{
+        [](void* data, int indent, bool consume) {
+            auto& state = *static_cast<Context*>(data);
+            const auto [newlines, comment, final_indent] = state.formatter.format_args_simple(state.args, indent, consume);
+            return CrystalCallArgsResult{newlines, comment, final_indent};
+        },
+        [](void* data, int indent) {
+            auto& state = *static_cast<Context*>(data);
+            const auto [newlines, comment, final_indent] = state.formatter.format_named_args(state.args, *state.named, indent);
+            return CrystalCallArgsResult{newlines, comment, final_indent};
+        },
+        [](void* data, int indent) {
+            auto& state = *static_cast<Context*>(data);
+            return state.formatter.format_block_arg(state.block, indent);
+        },
+    };
+    ++inside_call_or_assign_;
+    const auto result = crystal_format_call_arguments(!args.empty(), named_args != nullptr, block_arg != nullptr,
+                                                      needed_indent, do_consume_newlines, &ops, &context);
+    --inside_call_or_assign_;
+    return {result.newlines, result.comment, result.indent};
 }
 
 std::tuple<bool, bool, int> Formatter::format_args_simple(const std::vector<Node *> &args, int needed_indent,
                                                           bool do_consume_newlines) {
-    bool has_newlines = false;
-    bool found_comment = false;
-    bool next_needs_indent = false;
-
-    if (tok_->type == Tok::NEWLINE) {
-        if (do_consume_newlines) {
-            indent_at(needed_indent, [&] { consume_newlines(); });
-            skip_space_or_newline();
-        } else {
-            write_line();
-            indent_at(needed_indent, [&] { next_token_skip_space_or_newline(); });
-        }
-        next_needs_indent = true;
-        has_newlines = true;
-    }
-
-    skip_space_or_newline();
-    for (size_t i = 0; i < args.size(); i++) {
-        Node *arg = args[i];
-        if (next_needs_indent) {
-            write_indent(needed_indent, arg);
-        } else {
-            indent_node(indent_, arg);
-        }
-        next_needs_indent = false;
-        if (!last_p(i, args)) {
-            if (last_is_heredoc_ && tok_->type == Tok::NEWLINE) {
-                skip_space_or_newline();
-                write_indent();
-            } else {
-                skip_space();
+    struct Context {
+        Formatter& formatter;
+        const std::vector<Node*>& args;
+    } context{*this, args};
+    static constexpr CrystalFormatArgsOps ops{
+        [](const void* data) {
+            const auto& formatter = static_cast<const Context*>(data)->formatter;
+            return CrystalFormatArgsState{static_cast<CrystalTokenKind>(formatter.tok_->type),
+                formatter.tok_->passed_backslash_newline, formatter.last_is_heredoc_};
+        },
+        [](void* data, CrystalFormatArgsAction action, int indent) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            switch (action) {
+            case CRYSTAL_ARGS_CONSUME_NEWLINES:
+                formatter.indent_at(indent, [&] { formatter.consume_newlines(); });
+                break;
+            case CRYSTAL_ARGS_ADVANCE_LINE:
+                formatter.indent_at(indent, [&] { formatter.next_token_skip_space_or_newline(); });
+                break;
+            case CRYSTAL_ARGS_SKIP_NEWLINES: formatter.skip_space_or_newline(); break;
+            case CRYSTAL_ARGS_WRITE_LINE: formatter.write_line(); break;
+            case CRYSTAL_ARGS_WRITE_INDENT: formatter.write_indent(); break;
+            case CRYSTAL_ARGS_SKIP_SPACE: formatter.skip_space(); break;
+            case CRYSTAL_ARGS_WRITE_COMMA:
+                formatter.slash_is_regex();
+                formatter.write_token(Tok::OP_COMMA);
+                break;
+            case CRYSTAL_ARGS_WRITE_SPACE: formatter.write(" "); break;
             }
-            slash_is_regex();
-            write_token(Tok::OP_COMMA);
-
-            if (tok_->passed_backslash_newline) {
-                write_line();
-                next_needs_indent = true;
-                has_newlines = true;
-            } else {
-                found_comment = skip_space_at(needed_indent);
-                if (found_comment) {
-                    write_indent(needed_indent);
-                } else if (tok_->type == Tok::NEWLINE) {
-                    indent_at(needed_indent, [&] { consume_newlines(); });
-                    next_needs_indent = true;
-                    has_newlines = true;
-                } else {
-                    write(" ");
-                }
-            }
-            skip_space_or_newline();
-        }
-    }
-
-    return {has_newlines, found_comment, needed_indent};
+        },
+        [](void* data, size_t index, bool new_line, int indent) {
+            auto& state = *static_cast<Context*>(data);
+            if (new_line) state.formatter.write_indent(indent, state.args[index]);
+            else state.formatter.indent_node(state.formatter.indent_, state.args[index]);
+        },
+        [](void* data, int indent) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            const bool comment = formatter.skip_space_at(indent);
+            if (comment) formatter.write_indent(indent);
+            return comment;
+        },
+    };
+    const auto result = crystal_format_positional_args(args.size(), needed_indent, do_consume_newlines, &ops, &context);
+    return {result.newlines, result.comment, needed_indent};
 }
 
 std::tuple<bool, bool, int> Formatter::format_named_args(const std::vector<Node *> &args,
                                                          const std::vector<Node *> &named_args, int needed_indent) {
-    skip_space_at(needed_indent);
-
-    const int named_args_column = needed_indent;
-
-    if (!args.empty()) {
-        write_token(Tok::OP_COMMA);
-        const bool found_comment = skip_space_at(needed_indent);
-        if (found_comment || tok_->type == Tok::NEWLINE) {
-            if (!last_is_heredoc_) write_indent(needed_indent);
-        } else {
-            write(" ");
-        }
-    }
-
-    return format_args(named_args, false, nullptr, nullptr, named_args_column, true);
+    format_argument_separator(true, !args.empty(), needed_indent);
+    return format_args(named_args, false, nullptr, nullptr, needed_indent, true);
 }
 
-bool Formatter::format_block_arg(Node *block_arg, int needed_indent) {
-    bool has_newlines = false;
-    skip_space_or_newline();
-    if (tok_->type == Tok::OP_COMMA) {
-        write(",");
-        next_token_skip_space();
-        if (tok_->type == Tok::NEWLINE) {
-            write_line();
-            write_indent(needed_indent);
-            has_newlines = true;
-        } else {
-            write(" ");
-        }
-    }
-    skip_space_or_newline();
-    write_token(Tok::OP_AMP);
-    skip_space_or_newline();
+bool Formatter::format_argument_separator(bool named, bool positional, int indent) {
+    static constexpr CrystalExtraArgOps ops{
+        [](const void* data) {
+            const auto& formatter = *static_cast<const Formatter*>(data);
+            return CrystalFormatArgsState{static_cast<CrystalTokenKind>(formatter.tok_->type),
+                formatter.tok_->passed_backslash_newline, formatter.last_is_heredoc_};
+        },
+        [](void* data, CrystalExtraArgAction action, int column) {
+            auto& formatter = *static_cast<Formatter*>(data);
+            switch (action) {
+            case CRYSTAL_ARG_TOKEN_COMMA: formatter.write_token(Tok::OP_COMMA); break;
+            case CRYSTAL_ARG_RAW_COMMA: formatter.write(","); break;
+            case CRYSTAL_ARG_TOKEN_AMP: formatter.write_token(Tok::OP_AMP); break;
+            case CRYSTAL_ARG_LINE: formatter.write_line(); break;
+            case CRYSTAL_ARG_INDENT: formatter.write_indent(column); break;
+            case CRYSTAL_ARG_SPACE: formatter.write(" "); break;
+            case CRYSTAL_ARG_SKIP_NEWLINES: formatter.skip_space_or_newline(); break;
+            case CRYSTAL_ARG_ADVANCE_SPACE: formatter.next_token_skip_space(); break;
+            }
+        },
+        [](void* data, int column) { return static_cast<Formatter*>(data)->skip_space_at(column); },
+    };
+    if (!named) return crystal_format_block_separator(indent, &ops, this);
+    crystal_format_named_separator(positional, indent, &ops, this);
+    return false;
+}
+
+bool Formatter::format_block_arg(Node* block_arg, int needed_indent) {
+    const bool has_newlines = format_argument_separator(false, false, needed_indent);
     accept(block_arg);
     return has_newlines;
 }
@@ -520,36 +504,28 @@ bool Formatter::format_block_arg(Node *block_arg, int needed_indent) {
 void Formatter::finish_args(bool has_parentheses, bool has_newlines, bool ends_with_newline, bool found_comment,
                             int column) {
     if (!has_parentheses) return;
-    if (tok_->type == Tok::OP_COMMA) {
-        next_token();
-        found_comment = skip_space_at(column + 2, true) || found_comment;
-        if (tok_->type == Tok::NEWLINE && has_newlines) {
-            write(",");
-            write_line();
-            skip_space_or_newline_at(column + 2);
-            write_indent(column);
-            skip_space_or_newline_at(column);
-        } else {
-            found_comment = skip_space_or_newline_at(column + 2) || found_comment;
-            if (has_newlines) {
-                if (!found_comment) {
-                    write(",");
-                    write_line();
-                }
-                write_indent(column);
+    static constexpr CrystalCloseArgsOps ops{
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Formatter*>(data)->tok_->type);
+        },
+        [](const void* data) { return static_cast<const Formatter*>(data)->wrote_newline_; },
+        [](void* data, CrystalCloseArgsAction action, int indent) {
+            auto& formatter = *static_cast<Formatter*>(data);
+            switch (action) {
+            case CRYSTAL_CLOSE_ADVANCE: formatter.next_token(); break;
+            case CRYSTAL_CLOSE_COMMA: formatter.write(","); break;
+            case CRYSTAL_CLOSE_LINE: formatter.write_line(); break;
+            case CRYSTAL_CLOSE_INDENT: formatter.write_indent(indent); break;
+            case CRYSTAL_CLOSE_CHECK: formatter.check(Tok::OP_RPAREN); break;
+            case CRYSTAL_CLOSE_PAREN: formatter.write(")"); break;
             }
-        }
-    } else if (found_comment) {
-        write_indent(column);
-    }
-    check(Tok::OP_RPAREN);
-
-    if (ends_with_newline) {
-        if (!wrote_newline_) write_line();
-        write_indent(column);
-    }
-    write(")");
-    next_token();
+        },
+        [](void* data, int indent, bool comma) {
+            auto& formatter = *static_cast<Formatter*>(data);
+            return comma ? formatter.skip_space_at(indent, true) : formatter.skip_space_or_newline_at(indent);
+        },
+    };
+    crystal_format_close_arguments(column, has_newlines, ends_with_newline, found_comment, &ops, this);
 }
 
 void Formatter::format_parenthesized_args(const std::vector<Node *> &args, const std::vector<Node *> *named_args) {
@@ -583,135 +559,131 @@ bool Formatter::visit_named_argument(Node *node) {
 // --- blocks --------------------------------------------------------------------------------
 
 void Formatter::format_block(Node *node, bool needs_space) {
-    bool needs_comma = false;
     const int old_inside_call_or_assign = inside_call_or_assign_;
     inside_call_or_assign_ = 0;
-
-    bool comma_before_comment = false;
-
-    if (tok_->type == Tok::OP_COMMA) {
-        next_token();
-        if (tok_->type == Tok::SPACE) next_token();
-        if (tok_->type == Tok::COMMENT) {
-            write(",");
-            needs_comma = false;
-            comma_before_comment = true;
-            indent_ += 2;
-        } else {
-            needs_comma = true;
-        }
-        skip_space_or_newline();
-        if (comma_before_comment) indent_ -= 2;
-    }
-
-    if (tok_->keyword(Keyword::DO)) {
-        if (comma_before_comment) {
-            indent_ += 2;
-            write_indent();
-        } else {
-            write(" ");
-        }
-        write("do");
-        next_token();
-        skip_space_at(indent_ + 2);
-        Node *body = format_block_args(node->exps, node);
-        const int old_implicit_exception_handler_indent = implicit_exception_handler_indent_;
-        implicit_exception_handler_indent_ = indent_;
-        format_nested_with_end(body);
-        implicit_exception_handler_indent_ = old_implicit_exception_handler_indent;
-        indent_ -= 2;
-    } else if (tok_->type == Tok::OP_LCURLY) {
-        if (needs_comma) write(",");
-        write(" {");
-        next_token_skip_space();
-        Node *body = format_block_args(node->exps, node);
-        if (tok_->type == Tok::OP_SEMICOLON) next_token_skip_space_or_newline();
-        if (tok_->type == Tok::NEWLINE) {
-            format_nested(body);
-            skip_space_or_newline();
-            write_indent();
-        } else {
-            if (!body->is(NodeKind::Nop)) {
-                write(" ");
-                accept(body);
+    struct Context {
+        Formatter& formatter;
+        Node* node;
+        Node* body = nullptr;
+    } context{*this, node};
+    const CrystalBlockLayoutOps ops{
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Context*>(data)->formatter.tok_->type);
+        },
+        [](const void* data) { return static_cast<const Context*>(data)->formatter.tok_->keyword(Keyword::DO); },
+        [](void* data) { static_cast<Context*>(data)->formatter.next_token(); },
+        [](void* data) { static_cast<Context*>(data)->formatter.skip_space_or_newline(); },
+        [](void* data, const char* text) { static_cast<Context*>(data)->formatter.write(text); },
+        [](void* data, bool after_comment) {
+            auto& ctx = *static_cast<Context*>(data);
+            auto& formatter = ctx.formatter;
+            if (after_comment) {
+                formatter.indent_ += 2;
+                formatter.write_indent();
+            } else {
+                formatter.write(" ");
             }
-            skip_space_or_newline();
-            write(" ");
-        }
-        write_token(Tok::OP_RCURLY);
-    } else {
-        // It's foo &.bar
-        if (needs_comma) write(",");
-        if (needs_space) write(" ");
-        write_token(Tok::OP_AMP);
-        skip_space_or_newline();
-        write(".");
-        lexer_.wants_def_or_macro_name_ = true;
-        next_token_skip_space_or_newline();
-        lexer_.wants_def_or_macro_name_ = false;
+            formatter.write("do");
+            formatter.next_token();
+            formatter.skip_space_at(formatter.indent_ + 2);
+            Node* body = formatter.format_block_args(ctx.node->exps, ctx.node);
+            const int old_indent = formatter.implicit_exception_handler_indent_;
+            formatter.implicit_exception_handler_indent_ = formatter.indent_;
+            formatter.format_nested_with_end(body);
+            formatter.implicit_exception_handler_indent_ = old_indent;
+            formatter.indent_ -= 2;
+        },
+        [](void* data) {
+            auto& ctx = *static_cast<Context*>(data);
+            auto& formatter = ctx.formatter;
+            formatter.write(" {");
+            formatter.next_token_skip_space();
+            ctx.body = formatter.format_block_args(ctx.node->exps, ctx.node);
+            if (formatter.tok_->type == Tok::OP_SEMICOLON) formatter.next_token_skip_space_or_newline();
+            return ctx.body->is(NodeKind::Nop);
+        },
+        [](void* data, bool nested) {
+            auto& ctx = *static_cast<Context*>(data);
+            if (nested) ctx.formatter.format_nested(ctx.body);
+            else ctx.formatter.accept(ctx.body);
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.write_token(Tok::OP_RCURLY); },
+        [](void* data) {
+            auto& ctx = *static_cast<Context*>(data);
+            auto& formatter = ctx.formatter;
+            formatter.write_token(Tok::OP_AMP);
+            formatter.skip_space_or_newline();
+            formatter.write(".");
+            formatter.lexer_.wants_def_or_macro_name_ = true;
+            formatter.next_token_skip_space_or_newline();
+            formatter.lexer_.wants_def_or_macro_name_ = false;
 
-        Node *body = node->body;
-        switch (body->kind) {
-            case NodeKind::Call:
-                clear_object(body);
-                indent_node(indent_, body);
-                break;
-            case NodeKind::IsA:
-                if (body->obj->is(NodeKind::Var)) {
-                    Node *call = body->nil_check ? new_call(nullptr, "nil?") : new_call(nullptr, "is_a?", {body->right});
-                    accept(call);
-                } else {
-                    clear_object(body);
-                    accept(body);
-                }
-                break;
-            case NodeKind::RespondsTo:
-                if (body->obj->is(NodeKind::Var)) {
-                    Node *sym = make(NodeKind::SymbolLiteral);
-                    sym->value = body->name;
-                    accept(new_call(nullptr, "responds_to?", {sym}));
-                } else {
-                    clear_object(body);
-                    accept(body);
-                }
-                break;
-            case NodeKind::Cast:
-                if (body->obj->is(NodeKind::Var)) {
-                    accept(new_call(nullptr, "as", {body->right}));
-                } else {
-                    clear_object(body);
-                    accept(body);
-                }
-                break;
-            case NodeKind::NilableCast:
-                if (body->obj->is(NodeKind::Var)) {
-                    accept(new_call(nullptr, "as?", {body->right}));
-                } else {
-                    clear_object(body);
-                    accept(body);
-                }
-                break;
-            case NodeKind::ReadInstanceVar:
-                if (body->obj->is(NodeKind::Var)) {
-                    accept(new_call(nullptr, body->name));
-                } else {
-                    clear_object(body);
-                    accept(body);
-                }
-                break;
-            case NodeKind::Not:
-                if (body->exp->is(NodeKind::Var)) {
-                    accept(new_call(nullptr, "!"));
-                } else {
-                    clear_object(body);
-                    accept(body);
-                }
-                break;
-            default:
-                throw FormatBug(std::string("BUG: unexpected node for &. argument, not ") +
-                                crystal::NodeKindName(body->kind));
-        }
-    }
+            Node *body = ctx.node->body;
+            switch (body->kind) {
+                case NodeKind::Call:
+                    formatter.clear_object(body);
+                    formatter.indent_node(formatter.indent_, body);
+                    break;
+                case NodeKind::IsA:
+                    if (body->obj->is(NodeKind::Var)) {
+                        Node *call = body->nil_check ? formatter.new_call(nullptr, "nil?")
+                                                     : formatter.new_call(nullptr, "is_a?", {body->right});
+                        formatter.accept(call);
+                    } else {
+                        formatter.clear_object(body);
+                        formatter.accept(body);
+                    }
+                    break;
+                case NodeKind::RespondsTo:
+                    if (body->obj->is(NodeKind::Var)) {
+                        Node *sym = formatter.make(NodeKind::SymbolLiteral);
+                        sym->value = body->name;
+                        formatter.accept(formatter.new_call(nullptr, "responds_to?", {sym}));
+                    } else {
+                        formatter.clear_object(body);
+                        formatter.accept(body);
+                    }
+                    break;
+                case NodeKind::Cast:
+                    if (body->obj->is(NodeKind::Var)) {
+                        formatter.accept(formatter.new_call(nullptr, "as", {body->right}));
+                    } else {
+                        formatter.clear_object(body);
+                        formatter.accept(body);
+                    }
+                    break;
+                case NodeKind::NilableCast:
+                    if (body->obj->is(NodeKind::Var)) {
+                        formatter.accept(formatter.new_call(nullptr, "as?", {body->right}));
+                    } else {
+                        formatter.clear_object(body);
+                        formatter.accept(body);
+                    }
+                    break;
+                case NodeKind::ReadInstanceVar:
+                    if (body->obj->is(NodeKind::Var)) {
+                        formatter.accept(formatter.new_call(nullptr, body->name));
+                    } else {
+                        formatter.clear_object(body);
+                        formatter.accept(body);
+                    }
+                    break;
+                case NodeKind::Not:
+                    if (body->exp->is(NodeKind::Var)) {
+                        formatter.accept(formatter.new_call(nullptr, "!"));
+                    } else {
+                        formatter.clear_object(body);
+                        formatter.accept(body);
+                    }
+                    break;
+                default:
+                    throw FormatBug(std::string("BUG: unexpected node for &. argument, not ") +
+                                    crystal::NodeKindName(body->kind));
+            }
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.write_indent(); },
+    };
+    crystal_format_block_layout(needs_space, &indent_, &ops, &context);
 
     inside_call_or_assign_ = old_inside_call_or_assign;
 }
@@ -749,54 +721,32 @@ void Formatter::clear_object(Node *node) {
 }
 
 Node *Formatter::format_block_args(const std::vector<Node *> &args, Node *node) {
-    if (args.empty()) return node->body;
-
-    write_token(" ", Tok::OP_BAR);
-    skip_space_or_newline();
-    for (size_t i = 0; i < args.size(); i++) {
-        format_block_arg();
-
-        if (tok_->type == Tok::OP_COMMA) {
-            next_token_skip_space_or_newline();
-            if (!last_p(i, args)) write(", ");
-        }
-    }
-    skip_space_or_newline();
-    write_token(Tok::OP_BAR);
-    skip_space();
-
-    return node->body;
-}
-
-void Formatter::format_block_arg() {
-    if (tok_->type == Tok::OP_STAR) write_token(Tok::OP_STAR);
-
-    if (tok_->type == Tok::OP_LPAREN) {
-        write("(");
-        next_token_skip_space_or_newline();
-
-        while (true) {
-            format_block_arg();
-            if (tok_->type == Tok::OP_COMMA) next_token_skip_space_or_newline();
-
-            if (tok_->type == Tok::OP_RPAREN) {
-                next_token();
-                write(")");
-                break;
-            }
-            write(", ");
-        }
-    } else if (tok_->type == Tok::IDENT) {
-        write(tok_->value_s());
-        next_token();
-    } else if (tok_->type == Tok::UNDERSCORE) {
-        write("_");
-        next_token();
-    } else {
+    const CrystalBlockArgsOps ops{
+        [](const void* data) { return static_cast<CrystalTokenKind>(static_cast<const Formatter*>(data)->tok_->type); },
+        [](void* data, CrystalTokenKind token, bool leading_space) {
+            auto& formatter = *static_cast<Formatter*>(data);
+            if (leading_space) formatter.write_token(" ", static_cast<Tok>(token));
+            else formatter.write_token(static_cast<Tok>(token));
+        },
+        [](void* data, const char* text) { static_cast<Formatter*>(data)->write(text); },
+        [](void* data) {
+            auto& formatter = *static_cast<Formatter*>(data);
+            formatter.write(formatter.tok_->value_s());
+        },
+        [](void* data, bool newline) {
+            auto& formatter = *static_cast<Formatter*>(data);
+            if (newline) formatter.next_token_skip_space_or_newline();
+            else formatter.next_token();
+        },
+        [](void* data, bool newline) {
+            auto& formatter = *static_cast<Formatter*>(data);
+            if (newline) formatter.skip_space_or_newline();
+            else formatter.skip_space();
+        },
+    };
+    if (!crystal_format_block_args(args.size(), &ops, this))
         throw FormatBug(std::string("BUG: unexpected token ") + crystal::TokName(tok_->type));
-    }
-
-    skip_space_or_newline();
+    return node->body;
 }
 
 Node *Formatter::remove_to_skip(Node *node, int to_skip) {
@@ -826,49 +776,62 @@ Node *Formatter::remove_to_skip(Node *node, int to_skip) {
 // --- operators and assignments -------------------------------------------------------------
 
 bool Formatter::format_binary(Node *node, Tok token, Tok alternative) {
-    const int column = column_;
-
-    accept(node->left);
-    skip_space_or_newline();
-
-    // This is the case of `left ||= right`
-    if (tok_->type == alternative) {
-        write(" ");
-        write(alternative);
-        write(" ");
-        next_token_skip_space();
-        Node *right = node->right;
-        if (right->is(NodeKind::Assign)) {
-            accept_assign_value(right->value_node);
-        } else if (right->is(NodeKind::Call)) {
-            accept_assign_value(Last(right->args));
-        } else {
-            throw FormatBug("BUG: expected Assign or Call after op assign");
-        }
-        return false;
-    }
-
-    write_token(" ", token);
-    const bool found_comment = skip_space();
-    if (found_comment || tok_->type == Tok::NEWLINE) {
-        int next_indent;
-        if (inside_call_or_assign_ == 0) {
-            next_indent = inside_cond_ == 0 ? indent_ + 2 : indent_;
-        } else {
-            next_indent = column == 0 ? 2 : column;
-        }
-        indent_at(next_indent, [&] {
-            skip_space_write_line();
-            skip_space_or_newline();
-        });
-        write_indent(next_indent, node->right);
-        return false;
-    }
-
-    skip_space_or_newline();
-    write(" ");
-    accept(node->right);
-
+    struct Context {
+        Formatter& formatter;
+        Node& binary;
+    } context{*this, *node};
+    static constexpr CrystalBinaryLayoutOps ops{
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Context*>(data)->formatter.tok_->type);
+        },
+        [](const void* data) {
+            const auto& formatter = static_cast<const Context*>(data)->formatter;
+            return CrystalBinaryIndent{formatter.indent_, formatter.inside_call_or_assign_ != 0,
+                                       formatter.inside_cond_ != 0};
+        },
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            state.formatter.accept(state.binary.left);
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.skip_space_or_newline(); },
+        [](void* data, CrystalTokenKind alternative_token) {
+            auto& state = *static_cast<Context*>(data);
+            auto& formatter = state.formatter;
+            formatter.write(" ");
+            formatter.write(static_cast<Tok>(alternative_token));
+            formatter.write(" ");
+            formatter.next_token_skip_space();
+            Node* right = state.binary.right;
+            if (right->is(NodeKind::Assign)) {
+                formatter.accept_assign_value(right->value_node);
+            } else if (right->is(NodeKind::Call)) {
+                formatter.accept_assign_value(Last(right->args));
+            } else {
+                throw FormatBug("BUG: expected Assign or Call after op assign");
+            }
+        },
+        [](void* data, CrystalTokenKind operator_token) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.write_token(" ", static_cast<Tok>(operator_token));
+            return formatter.skip_space();
+        },
+        [](void* data, bool multiline, int indent) {
+            auto& state = *static_cast<Context*>(data);
+            auto& formatter = state.formatter;
+            if (multiline) {
+                formatter.indent_at(indent, [&] {
+                    formatter.skip_space_write_line();
+                    formatter.skip_space_or_newline();
+                });
+                formatter.write_indent(indent, state.binary.right);
+            } else {
+                formatter.write(" ");
+                formatter.accept(state.binary.right);
+            }
+        },
+    };
+    crystal_format_binary_layout(static_cast<CrystalTokenKind>(token), static_cast<CrystalTokenKind>(alternative),
+                                 column_, &ops, &context);
     return false;
 }
 
@@ -890,7 +853,7 @@ bool Formatter::visit_not(Node *node) {
 
 bool Formatter::visit_assign(Node *node) {
     Node *target = node->target;
-    if (target->is(NodeKind::Var)) vars.back().insert(target->name);
+    if (target->is(NodeKind::Var)) declare_var(target->name);
 
     accept(target);
     skip_space_or_newline();
@@ -918,40 +881,59 @@ bool Formatter::visit_op_assign(Node *node) {
     return false;
 }
 
-void Formatter::accept_assign_value_after_equals(Node *value, bool check_align) {
-    if (tok_->type == Tok::NEWLINE) {
-        next_token_skip_space_or_newline();
-        write_line();
-        write_indent(indent_ + 2, value);
-    } else {
-        write(" ");
-        accept_assign_value(value, check_align);
-    }
+void Formatter::accept_assign_value_after_equals(Node* value, bool check_align) {
+    format_assignment_value(value, true, check_align);
 }
 
-void Formatter::accept_assign_value(Node *value, bool check_align) {
-    const int before_column = column_;
-    if (tok_->keyword(Keyword::IF) || tok_->keyword(Keyword::CASE) || value->is(NodeKind::MacroIf)) {
-        indent_node(column_, value);
-    } else {
-        inside_call_or_assign([&] { accept(value); });
-    }
-    if (check_align) check_assign_align(before_column, value);
+void Formatter::accept_assign_value(Node* value, bool check_align) {
+    format_assignment_value(value, false, check_align);
+}
+
+void Formatter::format_assignment_value(Node* value, bool after_equals, bool check_align) {
+    struct Context {
+        Formatter& formatter;
+        Node* value;
+    } context{*this, value};
+    static constexpr CrystalAssignLayoutOps ops{
+        [](const void* data) {
+            const auto& formatter = static_cast<const Context*>(data)->formatter;
+            const auto& token = *formatter.tok_;
+            CrystalKeyword keyword = CRYSTAL_KW_None;
+            if (token.keyword(Keyword::IF)) keyword = CRYSTAL_KW_IF;
+            else if (token.keyword(Keyword::CASE)) keyword = CRYSTAL_KW_CASE;
+            return CrystalAssignLayoutState{static_cast<CrystalTokenKind>(token.type), keyword, formatter.column_};
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.write(" "); },
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            auto& formatter = state.formatter;
+            formatter.next_token_skip_space_or_newline();
+            formatter.write_line();
+            formatter.write_indent(formatter.indent_ + 2, state.value);
+        },
+        [](void* data, bool align_to_column) {
+            auto& state = *static_cast<Context*>(data);
+            auto& formatter = state.formatter;
+            if (align_to_column) formatter.indent_node(formatter.column_, state.value);
+            else formatter.inside_call_or_assign([&] { formatter.accept(state.value); });
+        },
+        [](void* data, int column) {
+            auto& state = *static_cast<Context*>(data);
+            state.formatter.check_assign_align(column, state.value);
+        },
+    };
+    crystal_format_assignment_value(static_cast<CrystalNodeKind>(value->kind), after_equals, check_align, &ops, &context);
 }
 
 bool Formatter::check_assign_length(Node *exp) {
-    if (assign_length_) {
-        const int target_length = assign_length(exp);
-        const int gap = *assign_length_ - target_length;
-        for (int i = 0; i < gap; i++) write(" ");
-        assign_length_.reset();
-        return true;
-    }
-    return false;
+    int gap;
+    if (!has_assign_length_ || !crystal_format_assignment_gap(this, assign_length(exp), &gap)) return false;
+    for (int i = 0; i < gap; ++i) write(" ");
+    return true;
 }
 
 void Formatter::check_assign_align(int before_column, Node *exp) {
-    if (exp->is(NodeKind::NumberLiteral)) assign_infos_.push_back(AlignInfo{0, line_, before_column, column_, column_, true});
+    if (exp->is(NodeKind::NumberLiteral)) add_align(assign_infos_, AlignInfo{0, line_, before_column, column_, column_, true});
 }
 
 // --- type definitions ----------------------------------------------------------------------
@@ -973,13 +955,7 @@ bool Formatter::visit_visibility_modifier(Node *node) {
 }
 
 bool Formatter::visit_module_def(Node *node) {
-    write_keyword(Keyword::MODULE, " ");
-
-    accept(node->name_node);
-    format_type_vars(node);
-
-    format_nested_with_end(node->body);
-    return false;
+    return format_declaration(node, Keyword::MODULE, nullptr, nullptr);
 }
 
 bool Formatter::visit_annotation_def(Node *node) {
@@ -989,100 +965,113 @@ bool Formatter::visit_annotation_def(Node *node) {
 
     skip_space_at(indent_ + 2);
 
-    if (tok_->type == Tok::OP_SEMICOLON) {
-        skip_semicolon_or_space_or_newline();
-        check_end();
-        write("; end");
-    } else {
-        skip_space_or_newline();
-        check_end();
-        write_line();
-        write_indent();
-        write("end");
-    }
+    const CrystalAnnotationEndOps ops{
+        [](void* data, bool semicolon) {
+            auto& formatter = *static_cast<Formatter*>(data);
+            if (semicolon) formatter.skip_semicolon_or_space_or_newline();
+            else formatter.skip_space_or_newline();
+        },
+        [](void* data) { static_cast<Formatter*>(data)->check_end(); },
+        [](void* data) {
+            auto& formatter = *static_cast<Formatter*>(data);
+            formatter.write_line();
+            formatter.write_indent();
+        },
+        [](void* data, const char* text) { static_cast<Formatter*>(data)->write(text); },
+    };
+    crystal_format_annotation_end(static_cast<CrystalTokenKind>(tok_->type), &ops, this);
 
     next_token();
     return false;
 }
 
 bool Formatter::visit_class_def(Node *node) {
-    if (node->is_abstract) write_keyword(Keyword::ABSTRACT, " ");
-    write_keyword(node->is_struct ? Keyword::STRUCT : Keyword::CLASS, " ");
-
-    accept(node->name_node);
-    format_type_vars(node);
-
-    if (node->superclass) {
-        skip_space_or_newline();
-        write_token(" ", Tok::OP_LT, " ");
-        skip_space_or_newline();
-        accept(node->superclass);
-    }
-
-    format_nested_with_end(node->body);
-    return false;
+    return format_declaration(node, Keyword::CLASS, node->superclass, nullptr);
 }
 
 void Formatter::format_type_vars(Node *node) {
     if (!node->has_names) return;
-    const std::vector<std::string> &type_vars = node->names;
-    skip_space();
-    write_token(Tok::OP_LPAREN);
-    skip_space_or_newline();
-    for (size_t i = 0; i < type_vars.size(); i++) {
-        if (static_cast<int>(i) == node->splat_index) write_token(Tok::OP_STAR);
-        write(type_vars[i]);
-        next_token_skip_space_or_newline();
-        if (tok_->type == Tok::OP_COMMA) {
-            if (!last_p(i, type_vars)) write(", ");
-            next_token_skip_space_or_newline();
-        }
-    }
-    write_token(Tok::OP_RPAREN);
-    skip_space();
+    struct Context {
+        Formatter& formatter;
+        const Node& node;
+    } context{*this, *node};
+    const CrystalTypeVarsOps ops{
+        [](void* data, bool newline) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            if (newline) formatter.skip_space_or_newline();
+            else formatter.skip_space();
+        },
+        [](void* data, CrystalTokenKind token) {
+            static_cast<Context*>(data)->formatter.write_token(static_cast<Tok>(token));
+        },
+        [](void* data, size_t index) {
+            auto& ctx = *static_cast<Context*>(data);
+            ctx.formatter.write(ctx.node.names[index]);
+        },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.next_token_skip_space_or_newline();
+            return static_cast<CrystalTokenKind>(formatter.tok_->type);
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.write(", "); },
+    };
+    crystal_format_type_vars(node->names.size(), node->splat_index, &ops, &context);
 }
 
 bool Formatter::visit_c_struct_or_union_def(Node *node) {
-    write_keyword(node->is_union ? Keyword::UNION : Keyword::STRUCT, " ");
-
-    write(node->name);
-    next_token();
-
-    inside_struct_or_union++;
-    format_nested_with_end(node->body);
-    inside_struct_or_union--;
-
-    return false;
+    return format_declaration(node, Keyword::STRUCT, nullptr, &inside_struct_or_union);
 }
 
 bool Formatter::visit_lib_def(Node *node) {
-    inside_lib++;
-
-    write_keyword(Keyword::LIB, " ");
-
-    accept(node->name_node);
-
-    format_nested_with_end(node->body);
-
-    inside_lib--;
-    return false;
+    return format_declaration(node, Keyword::LIB, nullptr, &inside_lib);
 }
 
 bool Formatter::visit_enum_def(Node *node) {
-    write_keyword(Keyword::ENUM, " ");
-    accept(node->name_node);
+    return format_declaration(node, Keyword::ENUM, node->restriction, &inside_enum);
+}
 
-    if (Node *base_type = node->restriction) {
-        skip_space();
-        write_token(" ", Tok::OP_COLON, " ");
-        skip_space_or_newline();
-        accept(base_type);
-    }
-
-    inside_enum++;
-    format_nested_with_end(expressions_from(node->exps));
-    inside_enum--;
-
+bool Formatter::format_declaration(Node *node, Keyword keyword, Node *base, int *depth) {
+    struct Context {
+        Formatter& formatter;
+        Node* node;
+        Node* base;
+        bool is_enum;
+    } context{*this, node, base, keyword == Keyword::ENUM};
+    const CrystalDeclarationOps ops{
+        [](void* data, CrystalKeyword spelling) {
+            static_cast<Context*>(data)->formatter.write_keyword(static_cast<Keyword>(spelling), " ");
+        },
+        [](void* data, bool foreign) {
+            auto& ctx = *static_cast<Context*>(data);
+            if (foreign) {
+                ctx.formatter.write(ctx.node->name);
+                ctx.formatter.next_token();
+            } else {
+                ctx.formatter.accept(ctx.node->name_node);
+            }
+        },
+        [](void* data) {
+            auto& ctx = *static_cast<Context*>(data);
+            ctx.formatter.format_type_vars(ctx.node);
+        },
+        [](void* data, CrystalTokenKind separator) {
+            auto& ctx = *static_cast<Context*>(data);
+            if (separator == CRYSTAL_TOK_OP_COLON) ctx.formatter.skip_space();
+            else ctx.formatter.skip_space_or_newline();
+            ctx.formatter.write_token(" ", static_cast<Tok>(separator), " ");
+            ctx.formatter.skip_space_or_newline();
+            ctx.formatter.accept(ctx.base);
+        },
+        [](void* data) {
+            auto& ctx = *static_cast<Context*>(data);
+            auto& formatter = ctx.formatter;
+            formatter.format_nested_with_end(ctx.is_enum ? formatter.expressions_from(ctx.node->exps)
+                                                         : ctx.node->body);
+        },
+    };
+    const bool special = keyword == Keyword::STRUCT ? node->is_union : node->is_struct;
+    crystal_format_declaration(static_cast<CrystalKeyword>(keyword), node->is_abstract, special, base != nullptr,
+                               depth, &ops, &context);
     return false;
 }
 
@@ -1090,42 +1079,34 @@ bool Formatter::visit_type_declaration(Node *node) {
     accept(node->var);
     skip_space_or_newline();
 
-    // This is for a case like `x, y : Int32`
-    // (the original tests `@inside_struct_or_union && ...`, and an Int32 is always truthy)
-    if (tok_->type == Tok::OP_COMMA) {
-        exp_needs_indent_ = false;
-        write(", ");
-        next_token();
-        return false;
-    }
-
-    check(Tok::OP_COLON);
-    next_token_skip_space_or_newline();
-    write(" : ");
-    accept(node->declared_type);
-    if (Node *value = node->value_node) {
-        skip_space();
-        check(Tok::OP_EQ);
-        next_token_skip_space_or_newline();
-        write(" = ");
-        accept(value);
-    }
+    struct Context {
+        Formatter& formatter;
+        Node& node;
+    } context{*this, *node};
+    const CrystalTypeDeclarationOps ops{
+        [](void* data, CrystalTokenKind token) {
+            static_cast<Context*>(data)->formatter.check(static_cast<Tok>(token));
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.next_token_skip_space_or_newline(); },
+        [](void* data, const char* text) { static_cast<Context*>(data)->formatter.write(text); },
+        [](void* data, bool value) {
+            auto& ctx = *static_cast<Context*>(data);
+            ctx.formatter.accept(value ? ctx.node.value_node : ctx.node.declared_type);
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.skip_space(); },
+        [](void* data) { static_cast<Context*>(data)->formatter.next_token(); },
+    };
+    crystal_format_type_declaration(static_cast<CrystalTokenKind>(tok_->type), node->value_node != nullptr,
+                                    &exp_needs_indent_, &ops, &context);
     return false;
 }
 
 bool Formatter::visit_uninitialized_var(Node *node) {
     Node *var = node->var;
 
-    if (var->is(NodeKind::Var)) vars.back().insert(var->name);
+    if (var->is(NodeKind::Var)) declare_var(var->name);
 
-    accept(var);
-    skip_space_or_newline();
-    write_token(" ", Tok::OP_EQ, " ");
-    skip_space_or_newline();
-    write_keyword(Keyword::UNINITIALIZED, " ");
-    skip_space_or_newline();
-    accept(node->declared_type);
-    return false;
+    return format_type_binding(node, Keyword::UNINITIALIZED, node->declared_type);
 }
 
 // --- control expressions -----------------------------------------------------------------
@@ -1133,37 +1114,36 @@ bool Formatter::visit_uninitialized_var(Node *node) {
 bool Formatter::format_control_expression(Node *node, Keyword keyword) {
     write_keyword(keyword);
 
-    bool has_parentheses = false;
-    if (tok_->type == Tok::OP_LPAREN) {
-        has_parentheses = true;
-        write("(");
-        next_token_skip_space_or_newline();
-    }
-
-    if (Node *exp = node->exp) {
-        if (!has_parentheses) write(" ");
-        skip_space();
-
-        // If the number of consecutive `{`s starting a tuple literal is 1 less
-        // than the level of tuple nesting in the actual AST node, this means the
-        // parser synthesized a TupleLiteral from multiple expressions, e.g.
-        //
-        //     return {1, 2}, 3, 4
-        //     return { {1, 2}, 3, 4 }
-        //
-        // The tuple depth is 2 in both cases but only 1 leading curly brace is
-        // present on the first return.
-        if (exp->is(NodeKind::TupleLiteral) && opening_curly_brace_count() < leading_tuple_depth(exp)) {
-            format_args(exp->exps, has_parentheses);
-            if (has_parentheses) skip_space();
-        } else {
-            indent_node(indent_, exp);
-            skip_space();
-        }
-    }
-
-    if (has_parentheses) write_token(Tok::OP_RPAREN);
-
+    struct Context {
+        Formatter& formatter;
+        Node* expression;
+    } context{*this, node->exp};
+    static constexpr CrystalControlLayoutOps ops{
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Context*>(data)->formatter.tok_->type);
+        },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.write("(");
+            formatter.next_token_skip_space_or_newline();
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.write(" "); },
+        [](void* data) { static_cast<Context*>(data)->formatter.skip_space(); },
+        [](void* data) { return static_cast<Context*>(data)->formatter.opening_curly_brace_count(); },
+        [](const void* data, const void** first) {
+            const auto& expression = *static_cast<const Node*>(data);
+            if (!expression.is(NodeKind::TupleLiteral)) return false;
+            *first = expression.exps.empty() ? nullptr : expression.exps.front();
+            return true;
+        },
+        [](void* data, bool argument_list, bool parenthesized) {
+            auto& state = *static_cast<Context*>(data);
+            if (argument_list) state.formatter.format_args(state.expression->exps, parenthesized);
+            else state.formatter.indent_node(state.formatter.indent_, state.expression);
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.write_token(Tok::OP_RPAREN); },
+    };
+    crystal_format_control_layout(node->exp, &ops, &context);
     return false;
 }
 
@@ -1181,89 +1161,106 @@ int Formatter::opening_curly_brace_count() {
     return count;
 }
 
-int Formatter::leading_tuple_depth(Node *exp) {
-    int count = 0;
-    while (exp && exp->is(NodeKind::TupleLiteral)) {
-        count++;
-        exp = exp->exps.empty() ? nullptr : exp->exps.front();
-    }
-    return count;
-}
-
 bool Formatter::visit_yield(Node *node) {
-    if (Node *scope = node->scope) {
-        write_keyword(Keyword::WITH, " ");
-        accept(scope);
-        skip_space_or_newline();
-        write(" ");
-    }
-
-    write_keyword(Keyword::YIELD);
-
-    if (tok_->type == Tok::OP_LPAREN) {
-        format_parenthesized_args(node->exps);
-    } else {
-        if (!node->exps.empty()) write(" ");
-        skip_space();
-        format_args(node->exps, false);
-    }
-
+    struct Context {
+        Formatter& formatter;
+        Node& node;
+    } context{*this, *node};
+    static constexpr CrystalYieldLayoutOps ops{
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            state.formatter.write_keyword(Keyword::WITH, " ");
+            state.formatter.accept(state.node.scope);
+            state.formatter.skip_space_or_newline();
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.write_keyword(Keyword::YIELD); },
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Context*>(data)->formatter.tok_->type);
+        },
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            state.formatter.format_parenthesized_args(state.node.exps);
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.write(" "); },
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            state.formatter.skip_space();
+            state.formatter.format_args(state.node.exps, false);
+        },
+    };
+    crystal_format_yield_layout(node->scope != nullptr, !node->exps.empty(), &ops, &context);
     return false;
 }
 
 bool Formatter::visit_case(Node *node) {
-    slash_is_regex();
-    write_keyword(Keyword::CASE);
-    skip_space();
-
-    if (Node *cond = node->cond) {
-        write(" ");
-        accept(cond);
-    }
-
-    skip_space_write_line();
-
-    const bool align_number = std::all_of(node->exps.begin(), node->exps.end(), [](Node *a_when) {
-        return a_when->exps.size() == 1 && a_when->exps.front()->is(NodeKind::NumberLiteral);
-    });
-
-    for (size_t i = 0; i < node->exps.size(); i++) {
-        format_when(node, node->exps[i], last_p(i, node->exps), align_number);
-        skip_space_or_newline_at(indent_ + 2);
-    }
-
-    skip_space_or_newline();
-
-    if (Node *a_else = node->else_) {
-        write_indent();
-        write_keyword(Keyword::ELSE);
-        bool found_comment = skip_space_at(indent_ + 2);
-        if (tok_->type == Tok::NEWLINE || found_comment) {
-            if (!found_comment) write_line();
-            format_nested(a_else);
-            skip_space_or_newline_at(indent_ + 2);
-        } else {
-            while (tok_->type == Tok::OP_SEMICOLON) next_token_skip_space();
-
-            when_infos_.push_back(AlignInfo{Id(node), line_, column_, column_, column_, false});
-            write(" ");
-            accept(a_else);
-            const bool wrote_newline = wrote_newline_;
-            found_comment = skip_space_or_newline();
-            if (!(found_comment || wrote_newline)) write_line();
-        }
-    }
-
-    check_end();
-    write_indent();
-    write("end");
-    next_token();
-
+    struct Context {
+        Formatter& formatter;
+        Node* node;
+    } context{*this, node};
+    static constexpr CrystalCaseLayoutOps ops{
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            auto& formatter = state.formatter;
+            formatter.slash_is_regex();
+            formatter.write_keyword(Keyword::CASE);
+            formatter.skip_space();
+            if (state.node->cond) {
+                formatter.write(" ");
+                formatter.accept(state.node->cond);
+            }
+            formatter.skip_space_write_line();
+        },
+        [](const void* data, size_t index) {
+            const auto* arm = static_cast<const Context*>(data)->node->exps[index];
+            return arm->exps.size() == 1 && arm->exps.front()->is(NodeKind::NumberLiteral);
+        },
+        [](void* data, size_t index, bool numeric) {
+            auto& state = *static_cast<Context*>(data);
+            state.formatter.format_when(state.node, state.node->exps[index], numeric);
+        },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.skip_space_or_newline_at(formatter.indent_ + 2);
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.skip_space_or_newline(); },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.write_indent();
+            formatter.write_keyword(Keyword::ELSE);
+            return formatter.skip_space_at(formatter.indent_ + 2);
+        },
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Context*>(data)->formatter.tok_->type);
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.write_line(); },
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            state.formatter.format_nested(state.node->else_);
+        },
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            auto& formatter = state.formatter;
+            while (formatter.tok_->type == Tok::OP_SEMICOLON) formatter.next_token_skip_space();
+            const int column = formatter.column_;
+            add_align(formatter.when_infos_, AlignInfo{Id(state.node), formatter.line_, column, column, column, false});
+            formatter.write(" ");
+            formatter.accept(state.node->else_);
+            const bool newline = formatter.wrote_newline_;
+            if (!formatter.skip_space_or_newline() && !newline) formatter.write_line();
+        },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.check_end();
+            formatter.write_indent();
+            formatter.write("end");
+            formatter.next_token();
+        },
+    };
+    crystal_format_case_layout(node->exps.size(), node->else_ != nullptr, &ops, &context);
     return false;
 }
 
-bool Formatter::format_when(Node *case_node, Node *node, bool is_last, bool align_number) {
-    (void)is_last;
+bool Formatter::format_when(Node *case_node, Node *node, bool align_number) {
     skip_space_or_newline();
 
     slash_is_regex();
@@ -1272,114 +1269,150 @@ bool Formatter::format_when(Node *case_node, Node *node, bool is_last, bool alig
     const int base_indent = column_;
     const int when_start_line = line_;
     const int when_start_column = column_;
-    bool next_needs_indent = false;
-    for (size_t i = 0; i < node->exps.size(); i++) {
-        if (next_needs_indent) write_indent(base_indent);
-        accept(node->exps[i]);
-        next_needs_indent = false;
-        if (!last_p(i, node->exps)) {
-            skip_space_or_newline();
-            if (tok_->type == Tok::OP_COMMA) {
-                write(",");
-                slash_is_regex();
-                next_token();
-                const bool found_comment = skip_space();
-                if (found_comment || tok_->type == Tok::NEWLINE) {
-                    if (!found_comment) write_line();
-                    skip_space_or_newline();
-                    next_needs_indent = true;
-                } else {
-                    write(" ");
-                }
-            }
-        }
-    }
+    struct Context {
+        Formatter& formatter;
+        Node& arm;
+        int column;
+    } context{*this, *node, base_indent};
+    static constexpr CrystalWhenConditionsOps ops{
+        [](void* data, size_t index, bool indent) {
+            auto& state = *static_cast<Context*>(data);
+            if (indent) state.formatter.write_indent(state.column);
+            state.formatter.accept(state.arm.exps[index]);
+        },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.skip_space_or_newline();
+            return static_cast<CrystalTokenKind>(formatter.tok_->type);
+        },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.write(",");
+            formatter.slash_is_regex();
+            formatter.next_token();
+        },
+        [](void* data) { return static_cast<Context*>(data)->formatter.skip_space(); },
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Context*>(data)->formatter.tok_->type);
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.write_line(); },
+        [](void* data) { static_cast<Context*>(data)->formatter.write(" "); },
+    };
+    crystal_format_when_conditions(node->exps.size(), &ops, &context);
     const int when_column_middle = column_;
     indent2([&] { skip_space(); });
-    if (tok_->type == Tok::OP_SEMICOLON || tok_->keyword(Keyword::THEN)) {
-        const std::string separator = tok_->to_s();
-        slash_is_regex();
-        if (tok_->type == Tok::OP_SEMICOLON) {
-            skip_semicolon_or_space();
-        } else {
-            next_token_skip_space();
-        }
-        if (tok_->type == Tok::NEWLINE) {
-            format_nested(node->body, indent_);
-        } else {
-            if (separator == "then") write(" ");
-            write(separator);
-            write(" ");
-            const int when_column_end = column_;
-            accept(node->body);
-            const bool wrote_newline = wrote_newline_;
-            if (line_ == when_start_line) {
-                when_infos_.push_back(AlignInfo{Id(case_node), line_, when_start_column, when_column_middle,
-                                                when_column_end, align_number});
-            }
-            const bool found_comment = skip_space();
-            if (!(found_comment || wrote_newline)) write_line();
-        }
-    } else {
-        format_nested(node->body, indent_);
-    }
+    struct BodyContext {
+        Formatter& formatter;
+        Node* case_node;
+        Node* arm;
+        int start_column, middle_column;
+        bool numeric;
+        std::string separator;
+    } body{*this, case_node, node, when_start_column, when_column_middle, align_number, {}};
+    static constexpr CrystalWhenBodyOps body_ops{
+        [](const void* data) {
+            const auto& formatter = static_cast<const BodyContext*>(data)->formatter;
+            const auto& token = *formatter.tok_;
+            const CrystalKeyword keyword = token.keyword(Keyword::THEN) ? CRYSTAL_KW_THEN : CRYSTAL_KW_None;
+            return CrystalWhenBodyState{static_cast<CrystalTokenKind>(token.type), keyword, formatter.line_,
+                                        formatter.column_, formatter.wrote_newline_};
+        },
+        [](void* data, bool semicolon) {
+            auto& state = *static_cast<BodyContext*>(data);
+            state.separator = state.formatter.tok_->to_s();
+            state.formatter.slash_is_regex();
+            if (semicolon) state.formatter.skip_semicolon_or_space();
+            else state.formatter.next_token_skip_space();
+        },
+        [](void* data) {
+            auto& state = *static_cast<BodyContext*>(data);
+            if (state.separator == "then") state.formatter.write(" ");
+            state.formatter.write(state.separator);
+            state.formatter.write(" ");
+        },
+        [](void* data, bool nested) {
+            auto& state = *static_cast<BodyContext*>(data);
+            if (nested) state.formatter.format_nested(state.arm->body, state.formatter.indent_);
+            else state.formatter.accept(state.arm->body);
+        },
+        [](void* data, int column) {
+            auto& state = *static_cast<BodyContext*>(data);
+            add_align(state.formatter.when_infos_, AlignInfo{Id(state.case_node), state.formatter.line_,
+                state.start_column, state.middle_column, column, state.numeric});
+        },
+        [](void* data) { return static_cast<BodyContext*>(data)->formatter.skip_space(); },
+        [](void* data) { static_cast<BodyContext*>(data)->formatter.write_line(); },
+    };
+    crystal_format_when_body(when_start_line, &body_ops, &body);
 
     return false;
 }
 
 bool Formatter::visit_select(Node *node) {
-    slash_is_regex();
-    write_keyword(Keyword::SELECT);
-    skip_space_write_line();
-    skip_space_or_newline();
-
-    for (Node *a_when : node->exps) {
-        bool needs_indent = false;
-        write_indent();
-        write_keyword(Keyword::WHEN);
-        skip_space_or_newline_at(indent_ + 2);
-        write(" ");
-        accept(a_when->exps.at(0));
-        const bool found_comment = skip_space_at(indent_ + 2);
-        if (tok_->type == Tok::OP_SEMICOLON || tok_->keyword(Keyword::THEN)) {
-            const char *sep = tok_->type == Tok::OP_SEMICOLON ? "; " : " then ";
-            next_token();
-            skip_space_at(indent_ + 2);
-            if (tok_->type == Tok::NEWLINE) {
-                write_line();
-                skip_space_or_newline_at(indent_ + 2);
-                needs_indent = true;
-            } else {
-                write(sep);
-                skip_space_or_newline_at(indent_ + 2);
-            }
-        } else {
-            if (!found_comment) write_line();
-            skip_space_or_newline_at(indent_ + 2);
-            needs_indent = true;
-        }
-        if (needs_indent) {
-            format_nested(a_when->body);
-        } else {
-            accept(a_when->body);
-            write_line();
-        }
-        skip_space_or_newline_at(indent_ + 2);
-    }
-
-    if (Node *node_else = node->else_) {
-        write_indent();
-        write_keyword(Keyword::ELSE);
-        const bool found_comment = skip_space_at(indent_ + 2);
-        if (!found_comment) write_line();
-        skip_space_or_newline_at(indent_ + 2);
-        format_nested(node_else);
-        skip_space_or_newline_at(indent_ + 2);
-    }
-
-    write_indent();
-    write_keyword(Keyword::END);
-
+    struct Context {
+        Formatter& formatter;
+        Node& node;
+    } context{*this, *node};
+    static constexpr CrystalSelectLayoutOps ops{
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.slash_is_regex();
+            formatter.write_keyword(Keyword::SELECT);
+            formatter.skip_space_write_line();
+            formatter.skip_space_or_newline();
+        },
+        [](void* data, size_t index) {
+            auto& state = *static_cast<Context*>(data);
+            auto& formatter = state.formatter;
+            formatter.write_indent();
+            formatter.write_keyword(Keyword::WHEN);
+            formatter.skip_space_or_newline_at(formatter.indent_ + 2);
+            formatter.write(" ");
+            formatter.accept(state.node.exps[index]->exps.at(0));
+            return formatter.skip_space_at(formatter.indent_ + 2);
+        },
+        [](const void* data) {
+            const auto& formatter = static_cast<const Context*>(data)->formatter;
+            const auto& token = *formatter.tok_;
+            const CrystalKeyword keyword = token.keyword(Keyword::THEN) ? CRYSTAL_KW_THEN : CRYSTAL_KW_None;
+            return CrystalAssignLayoutState{static_cast<CrystalTokenKind>(token.type), keyword, formatter.column_};
+        },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.next_token();
+            formatter.skip_space_at(formatter.indent_ + 2);
+        },
+        [](void* data, bool then_keyword) {
+            static_cast<Context*>(data)->formatter.write(then_keyword ? " then " : "; ");
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.write_line(); },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.skip_space_or_newline_at(formatter.indent_ + 2);
+        },
+        [](void* data, size_t index, bool nested) {
+            auto& state = *static_cast<Context*>(data);
+            auto* body = state.node.exps[index]->body;
+            if (nested) state.formatter.format_nested(body);
+            else state.formatter.accept(body);
+        },
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            auto& formatter = state.formatter;
+            formatter.write_indent();
+            formatter.write_keyword(Keyword::ELSE);
+            if (!formatter.skip_space_at(formatter.indent_ + 2)) formatter.write_line();
+            formatter.skip_space_or_newline_at(formatter.indent_ + 2);
+            formatter.format_nested(state.node.else_);
+            formatter.skip_space_or_newline_at(formatter.indent_ + 2);
+        },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.write_indent();
+            formatter.write_keyword(Keyword::END);
+        },
+    };
+    crystal_format_select_layout(node->exps.size(), node->else_ != nullptr, &ops, &context);
     return false;
 }
 
@@ -1411,7 +1444,7 @@ bool Formatter::visit_multi_assign(Node *node) {
     const std::vector<Node *> &targets = node->exps;
     for (size_t i = 0; i < targets.size(); i++) {
         Node *target = targets[i];
-        if (target->is(NodeKind::Var)) vars.back().insert(target->name);
+        if (target->is(NodeKind::Var)) declare_var(target->name);
 
         accept(target);
         skip_space_or_newline();
@@ -1442,203 +1475,262 @@ bool Formatter::visit_multi_assign(Node *node) {
 void Formatter::format_multi_assign_values(const std::vector<Node *> &values) {
     if (values.size() == 1) {
         accept_assign_value(values.front());
-    } else {
-        indent_at(column_, [&] {
-            for (size_t i = 0; i < values.size(); i++) {
-                accept(values[i]);
-                if (!last_p(i, values)) {
-                    skip_space_or_newline();
-                    if (tok_->type == Tok::OP_COMMA) {
-                        write(", ");
-                        next_token_skip_space_or_newline();
-                    }
-                }
-            }
-        });
+        return;
     }
+    struct Context {
+        Formatter& formatter;
+        const std::vector<Node*>& values;
+    } context{*this, values};
+    static constexpr CrystalMultiValueOps ops{
+        [](void* data, size_t index) {
+            auto& state = *static_cast<Context*>(data);
+            state.formatter.accept(state.values[index]);
+        },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.skip_space_or_newline();
+            return static_cast<CrystalTokenKind>(formatter.tok_->type);
+        },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.write(", ");
+            formatter.next_token_skip_space_or_newline();
+        },
+    };
+    indent_at(column_, [&] { crystal_format_multi_values(values.size(), &ops, &context); });
 }
 
 bool Formatter::visit_exception_handler(Node *node) {
-    int column = indent_;
-
-    bool implicit_handler = false;
-    if (node->implicit) {
-        accept(node->body);
-        if (!skip_space_or_newline(true)) write_line();
-        implicit_handler = true;
-        column = implicit_exception_handler_indent_;
-    } else if (node->suffix_) {
-        bool inline_ = false;
-
-        // This is the case of:
-        //
-        //     begin exp rescue exp end
-        //
-        // It's parsed as:
-        //
-        //     begin (exp rescue exp) end
-        //
-        // So it's a suffix rescue inside a begin/end, but the Parser
-        // returns it as an ExceptionHandler node.
-        if (tok_->keyword(Keyword::BEGIN)) {
-            inline_ = true;
-            write_keyword(Keyword::BEGIN);
-            skip_space_or_newline();
-            write(" ");
-        }
-
-        accept(node->body);
-        const bool passed_backslash_newline = tok_->passed_backslash_newline;
-        skip_space();
-        if (!passed_backslash_newline) write(" ");
-        if (tok_->keyword(Keyword::RESCUE)) {
-            write_keyword(Keyword::RESCUE);
-            write(" ");
-            next_token_skip_space_or_newline();
-            if (!node->has_exps || node->exps.empty()) throw FormatBug("Nil assertion failed");
-            accept(node->exps.front()->body);
-        } else if (tok_->keyword(Keyword::ENSURE)) {
-            write_keyword(Keyword::ENSURE);
-            write(" ");
-            next_token_skip_space_or_newline();
-            if (!node->ensure_) throw FormatBug("Nil assertion failed");
-            accept(node->ensure_);
-        } else {
-            throw FormatBug("expected 'rescue' or 'ensure'");
-        }
-
-        if (inline_) {
-            skip_space_or_newline();
-            write(" ");
-            write_keyword(Keyword::END);
-        }
-
-        return false;
-    }
-
-    if (!implicit_handler) {
-        write_keyword(Keyword::BEGIN);
-        format_nested(node->body, column);
-    }
-
-    if (node->has_exps) {
-        for (Node *node_rescue : node->exps) {
-            skip_space_or_newline_at(column + 2, true);
-            write_indent(column);
-            write_keyword(Keyword::RESCUE);
-
-            if (node_rescue->has_name) {
-                skip_space_or_newline();
-                write(" ");
-                write(node_rescue->name);
-                next_token();
+    struct Context {
+        Formatter& formatter;
+        Node& handler;
+    } context{*this, *node};
+    static constexpr CrystalExceptionLayoutOps ops{
+        [](const void* data) -> CrystalKeyword {
+            const auto& token = *static_cast<const Context*>(data)->formatter.tok_;
+            if (token.type == Tok::IDENT && token.vkind == crystal::TokValue::Keyword) {
+                return static_cast<CrystalKeyword>(token.kw);
             }
-
-            if (node_rescue->has_exps) {
-                const std::vector<Node *> &types = node_rescue->exps;
-                skip_space_or_newline();
-                if (node_rescue->has_name) {
-                    write_token(" ", Tok::OP_COLON, " ");
-                    skip_space_or_newline();
-                } else {
-                    write(" ");
+            return CRYSTAL_KW_None;
+        },
+        [](const void* data) { return static_cast<const Context*>(data)->formatter.tok_->passed_backslash_newline; },
+        [](void* data, bool implicit, bool suffix) {
+            auto& state = *static_cast<Context*>(data);
+            auto& formatter = state.formatter;
+            const int column = formatter.indent_;
+            if (implicit || suffix) {
+                formatter.accept(state.handler.body);
+                if (implicit) {
+                    if (!formatter.skip_space_or_newline(true)) formatter.write_line();
+                    return formatter.implicit_exception_handler_indent_;
                 }
-                for (size_t j = 0; j < types.size(); j++) {
-                    accept(types[j]);
-                    if (!last_p(j, types)) {
-                        skip_space_or_newline();
-                        if (tok_->type == Tok::OP_BAR) {
-                            write(" | ");
-                            next_token_skip_space_or_newline();
-                        }
+            } else {
+                formatter.write_keyword(Keyword::BEGIN);
+                formatter.format_nested(state.handler.body, column);
+            }
+            return column;
+        },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.write_keyword(Keyword::BEGIN);
+            formatter.skip_space_or_newline();
+            formatter.write(" ");
+        },
+        [](void* data, bool continuation) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.skip_space();
+            if (!continuation) formatter.write(" ");
+        },
+        [](void* data, CrystalKeyword keyword) {
+            auto& state = *static_cast<Context*>(data);
+            auto& formatter = state.formatter;
+            if (keyword != CRYSTAL_KW_RESCUE && keyword != CRYSTAL_KW_ENSURE) {
+                throw FormatBug("expected 'rescue' or 'ensure'");
+            }
+            formatter.write_keyword(static_cast<Keyword>(keyword));
+            formatter.write(" ");
+            formatter.next_token_skip_space_or_newline();
+            if (keyword == CRYSTAL_KW_RESCUE) {
+                if (!state.handler.has_exps || state.handler.exps.empty()) throw FormatBug("Nil assertion failed");
+                formatter.accept(state.handler.exps.front()->body);
+            } else {
+                if (!state.handler.ensure_) throw FormatBug("Nil assertion failed");
+                formatter.accept(state.handler.ensure_);
+            }
+        },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.skip_space_or_newline();
+            formatter.write(" ");
+            formatter.write_keyword(Keyword::END);
+        },
+        [](void* data, size_t index, int column) {
+            auto& state = *static_cast<Context*>(data);
+            auto& formatter = state.formatter;
+            const auto& rescue = *state.handler.exps[index];
+            formatter.skip_space_or_newline_at(column + 2, true);
+            formatter.write_indent(column);
+            formatter.write_keyword(Keyword::RESCUE);
+            struct RescueContext {
+                Formatter& formatter;
+                const Node& rescue;
+            } rescue_context{formatter, rescue};
+            static constexpr CrystalRescueLayoutOps rescue_ops{
+                [](void* rescue_data) {
+                    auto& arm = *static_cast<RescueContext*>(rescue_data);
+                    arm.formatter.skip_space_or_newline();
+                    arm.formatter.write(" ");
+                    arm.formatter.write(arm.rescue.name);
+                    arm.formatter.next_token();
+                },
+                [](void* rescue_data, bool named) {
+                    auto& arm = static_cast<RescueContext*>(rescue_data)->formatter;
+                    arm.skip_space_or_newline();
+                    if (named) {
+                        arm.write_token(" ", Tok::OP_COLON, " ");
+                        arm.skip_space_or_newline();
+                    } else {
+                        arm.write(" ");
                     }
-                }
-            }
-            format_nested(node_rescue->body, column);
-        }
-    }
-
-    if (Node *node_else = node->else_) {
-        skip_space_or_newline_at(column + 2, true);
-        write_indent(column);
-        write_keyword(Keyword::ELSE);
-        format_nested(node_else, column);
-    }
-
-    if (Node *node_ensure = node->ensure_) {
-        skip_space_or_newline_at(column + 2, true);
-        write_indent(column);
-        write_keyword(Keyword::ENSURE);
-        format_nested(node_ensure, column);
-    }
-
-    if (!implicit_handler) {
-        skip_space_or_newline_at(column + 2, true);
-        check_end();
-        write_indent(column);
-        write("end");
-        next_token();
-    }
+                },
+                [](void* rescue_data, size_t type_index) {
+                    auto& arm = *static_cast<RescueContext*>(rescue_data);
+                    arm.formatter.accept(arm.rescue.exps[type_index]);
+                },
+                [](void* rescue_data) {
+                    auto& arm = static_cast<RescueContext*>(rescue_data)->formatter;
+                    arm.skip_space_or_newline();
+                    return static_cast<CrystalTokenKind>(arm.tok_->type);
+                },
+                [](void* rescue_data) {
+                    auto& arm = static_cast<RescueContext*>(rescue_data)->formatter;
+                    arm.write(" | ");
+                    arm.next_token_skip_space_or_newline();
+                },
+            };
+            crystal_format_rescue_layout(rescue.has_name, rescue.has_exps, rescue.exps.size(),
+                                         &rescue_ops, &rescue_context);
+            formatter.format_nested(rescue.body, column);
+        },
+        [](void* data, CrystalKeyword keyword, int column) {
+            auto& state = *static_cast<Context*>(data);
+            auto& formatter = state.formatter;
+            formatter.skip_space_or_newline_at(column + 2, true);
+            formatter.write_indent(column);
+            formatter.write_keyword(static_cast<Keyword>(keyword));
+            formatter.format_nested(keyword == CRYSTAL_KW_ELSE ? state.handler.else_ : state.handler.ensure_, column);
+        },
+        [](void* data, int column) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.skip_space_or_newline_at(column + 2, true);
+            formatter.check_end();
+            formatter.write_indent(column);
+            formatter.write("end");
+            formatter.next_token();
+        },
+    };
+    crystal_format_exception_layout(node->implicit, node->suffix_, node->has_exps ? node->exps.size() : 0,
+                                    node->else_ != nullptr, node->ensure_ != nullptr, &ops, &context);
 
     return false;
 }
 
-bool Formatter::format_alias_or_typedef(Node *node, Keyword keyword, Node *value) {
-    write_keyword(keyword, " ");
-
-    if (node->is(NodeKind::Alias)) {
-        accept(node->name_node);
-    } else {
-        write(node->name);
-        next_token();
-    }
-
-    skip_space();
-    write_token(" ", Tok::OP_EQ, " ");
-    skip_space_or_newline();
-
-    accept(value);
+bool Formatter::format_type_binding(Node *node, Keyword keyword, Node *value) {
+    struct Context {
+        Formatter& formatter;
+        Node& binding;
+        Node* value;
+        bool uninitialized;
+    } context{*this, *node, value, keyword == Keyword::UNINITIALIZED};
+    const CrystalTypeBindingOps ops{
+        [](void* data, CrystalKeyword spelling) {
+            static_cast<Context*>(data)->formatter.write_keyword(static_cast<Keyword>(spelling), " ");
+        },
+        [](void* data) {
+            auto& ctx = *static_cast<Context*>(data);
+            if (ctx.uninitialized) {
+                ctx.formatter.accept(ctx.binding.var);
+            } else if (ctx.binding.is(NodeKind::Alias)) {
+                ctx.formatter.accept(ctx.binding.name_node);
+            } else {
+                ctx.formatter.write(ctx.binding.name);
+                ctx.formatter.next_token();
+            }
+        },
+        [](void* data, bool newline) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            if (newline) formatter.skip_space_or_newline();
+            else formatter.skip_space();
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.write_token(" ", Tok::OP_EQ, " "); },
+        [](void* data) {
+            auto& ctx = *static_cast<Context*>(data);
+            ctx.formatter.accept(ctx.value);
+        },
+    };
+    crystal_format_type_binding(static_cast<CrystalKeyword>(keyword), &ops, &context);
 
     return false;
 }
 
 // --- procs ---------------------------------------------------------------------------------
 
+void Formatter::format_proc_args(const std::vector<Node*>& args, bool literal) {
+    struct Context {
+        Formatter& formatter;
+        const std::vector<Node*>& args;
+    } context{*this, args};
+    static constexpr CrystalProcArgsOps ops{
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Context*>(data)->formatter.tok_->type);
+        },
+        [](void* data, const char* text) { static_cast<Context*>(data)->formatter.write(text); },
+        [](void* data, bool newline) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            if (newline) formatter.next_token_skip_space_or_newline();
+            else formatter.next_token_skip_space();
+        },
+        [](void* data, size_t index) {
+            auto& state = *static_cast<Context*>(data);
+            state.formatter.accept(state.args[index]);
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.skip_space_or_newline(); },
+        [](void* data) { static_cast<Context*>(data)->formatter.check(Tok::OP_RPAREN); },
+    };
+    crystal_format_proc_args(args.size(), literal, &ops, &context);
+}
+
 bool Formatter::visit_proc_pointer(Node *node) {
-    write_token(Tok::OP_MINUS_GT);
-    skip_space_or_newline();
-
-    if (node->global) {
-        write_token(Tok::OP_COLON_COLON);
-        skip_space_or_newline();
-    }
-
-    if (Node *obj = node->obj) {
-        accept(obj);
-        skip_space();
-        write_token(Tok::OP_PERIOD);
-        skip_space_or_newline();
-    }
-
-    write(node->name);
-    next_token_skip_space();
-    if (tok_->type == Tok::OP_EQ) next_token_skip_space();
-
-    if (tok_->type == Tok::OP_LPAREN) {
-        if (!node->args.empty()) write("(");
-        next_token_skip_space();
-        for (size_t i = 0; i < node->args.size(); i++) {
-            accept(node->args[i]);
-            skip_space_or_newline();
-            if (tok_->type == Tok::OP_COMMA) {
-                if (!last_p(i, node->args)) write(", ");
-                next_token_skip_space_or_newline();
-            }
-        }
-        if (!node->args.empty()) write(")");
-        next_token_skip_space();
-    }
-
+    struct Context {
+        Formatter& formatter;
+        Node& pointer;
+    } context{*this, *node};
+    const CrystalProcPointerOps ops{
+        [](void* data, CrystalTokenKind token) {
+            static_cast<Context*>(data)->formatter.write_token(static_cast<Tok>(token));
+        },
+        [](void* data, bool newline) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            if (newline) formatter.skip_space_or_newline();
+            else formatter.skip_space();
+        },
+        [](void* data) {
+            auto& ctx = *static_cast<Context*>(data);
+            ctx.formatter.accept(ctx.pointer.obj);
+        },
+        [](void* data) {
+            auto& ctx = *static_cast<Context*>(data);
+            ctx.formatter.write(ctx.pointer.name);
+            ctx.formatter.next_token_skip_space();
+            return static_cast<CrystalTokenKind>(ctx.formatter.tok_->type);
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.next_token_skip_space(); },
+        [](void* data) {
+            auto& ctx = *static_cast<Context*>(data);
+            ctx.formatter.format_proc_args(ctx.pointer.args, false);
+        },
+    };
+    crystal_format_proc_pointer(node->global, node->obj != nullptr, &ops, &context);
     return false;
 }
 
@@ -1648,87 +1740,92 @@ bool Formatter::visit_proc_literal(Node *node) {
 
     Node *a_def = node->def_;
 
-    if (tok_->type == Tok::OP_LPAREN) {
-        if (!a_def->args.empty()) write("(");
-        next_token_skip_space_or_newline();
+    format_proc_args(a_def->args, true);
 
-        for (size_t i = 0; i < a_def->args.size(); i++) {
-            accept(a_def->args[i]);
-            skip_space_or_newline();
-            if (tok_->type == Tok::OP_COMMA) {
-                if (!last_p(i, a_def->args)) write(", ");
-                next_token_skip_space_or_newline();
+    struct Context {
+        Formatter& formatter;
+        Node& definition;
+    } context{*this, *a_def};
+    static constexpr CrystalProcBodyOps ops{
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            auto& formatter = state.formatter;
+            formatter.check(Tok::OP_COLON);
+            formatter.write(" : ");
+            formatter.next_token_skip_space_or_newline();
+            formatter.accept(state.definition.return_type);
+            formatter.skip_space_or_newline();
+        },
+        [](const void* data) { return static_cast<const Context*>(data)->formatter.tok_->keyword(Keyword::DO); },
+        [](void* data, bool do_block, bool empty) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.write(" ");
+            if (do_block) formatter.write_keyword(Keyword::DO);
+            else {
+                formatter.write_token(Tok::OP_LCURLY);
+                if (empty) formatter.write(" ");
             }
-        }
-
-        check(Tok::OP_RPAREN);
-        if (!a_def->args.empty()) write(")");
-        next_token_skip_space_or_newline();
-    }
-
-    if (Node *return_type = a_def->return_type) {
-        check(Tok::OP_COLON);
-        write(" : ");
-        next_token_skip_space_or_newline();
-        accept(return_type);
-        skip_space_or_newline();
-    }
-
-    write(" ");
-
-    bool is_do = false;
-    if (tok_->keyword(Keyword::DO)) {
-        write_keyword(Keyword::DO);
-        is_do = true;
-    } else {
-        write_token(Tok::OP_LCURLY);
-        if (a_def->body->is(NodeKind::Nop)) write(" ");
-    }
-    skip_space();
-
-    if (tok_->type == Tok::NEWLINE) {
-        format_nested(a_def->body);
-    } else {
-        skip_space_or_newline();
-        if (!a_def->body->is(NodeKind::Nop)) {
-            write(" ");
-            accept(a_def->body);
-            write(" ");
-        }
-    }
-
-    indent2([&] { skip_space_or_newline(); });
-
-    if (is_do) {
-        check_end();
-        write_indent();
-        write("end");
-        next_token();
-    } else {
-        if (wrote_newline_) write_indent();
-        write_token(Tok::OP_RCURLY);
-    }
+            formatter.skip_space();
+        },
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Context*>(data)->formatter.tok_->type);
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.skip_space_or_newline(); },
+        [](void* data, bool nested) {
+            auto& state = *static_cast<Context*>(data);
+            auto& formatter = state.formatter;
+            if (nested) formatter.format_nested(state.definition.body);
+            else {
+                formatter.write(" ");
+                formatter.accept(state.definition.body);
+                formatter.write(" ");
+            }
+        },
+        [](void* data, bool do_block) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.indent2([&] { formatter.skip_space_or_newline(); });
+            if (do_block) {
+                formatter.check_end();
+                formatter.write_indent();
+                formatter.write("end");
+                formatter.next_token();
+            } else {
+                if (formatter.wrote_newline_) formatter.write_indent();
+                formatter.write_token(Tok::OP_RCURLY);
+            }
+        },
+    };
+    crystal_format_proc_body(a_def->return_type != nullptr, a_def->body->is(NodeKind::Nop), &ops, &context);
 
     return false;
 }
 
 bool Formatter::visit_external_var(Node *node) {
-    check(Tok::GLOBAL);
-    write(tok_->value_s());
-    next_token_skip_space_or_newline();
-
-    if (tok_->type == Tok::OP_EQ) {
-        write(" = ");
-        next_token_skip_space_or_newline();
-        write(tok_->value_s());
-        next_token_skip_space_or_newline();
-    }
-
-    write_token(" ", Tok::OP_COLON, " ");
-    skip_space_or_newline();
-
-    accept(node->restriction);
-
+    struct Context {
+        Formatter& formatter;
+        Node* restriction;
+    } context{*this, node->restriction};
+    const CrystalExternalVarOps ops{
+        [](void* data) { static_cast<Context*>(data)->formatter.check(Tok::GLOBAL); },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.write(formatter.tok_->value_s());
+            formatter.next_token_skip_space_or_newline();
+            return static_cast<CrystalTokenKind>(formatter.tok_->type);
+        },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.write(" = ");
+            formatter.next_token_skip_space_or_newline();
+        },
+        [](void* data) {
+            auto& ctx = *static_cast<Context*>(data);
+            ctx.formatter.write_token(" ", Tok::OP_COLON, " ");
+            ctx.formatter.skip_space_or_newline();
+            ctx.formatter.accept(ctx.restriction);
+        },
+    };
+    crystal_format_external_var(&ops, &context);
     return false;
 }
 
@@ -1749,160 +1846,132 @@ bool Formatter::visit_asm(Node *node) {
     write_keyword(Keyword::ASM);
     skip_space_or_newline();
 
-    int column = column_;
-    bool has_newlines = false;
-
-    write_token(Tok::OP_LPAREN);
-    skip_space();
-
-    if (tok_->type == Tok::NEWLINE) {
-        indent_ += 2;
-        consume_newlines();
-        has_newlines = true;
-    }
-    skip_space_or_newline();
-
-    Node *string = string_literal(node->value);
-
-    if (has_newlines) {
-        write_indent(indent_, string);
-    } else {
-        indent_node(column_, string);
-    }
-
-    skip_space();
-
-    if (tok_->type == Tok::NEWLINE) {
-        consume_newlines();
-        if (node->has_exps || node->has_exps2) {
-            column += 4;
-            write_indent(column);
-        }
-    }
-
-    skip_space_or_newline();
-
-    int expected_parts;
-    if (node->volatile_ || node->alignstack || node->intel || node->can_throw) {
-        expected_parts = 4;
-    } else if (node->has_names) {
-        expected_parts = 3;
-    } else if (node->has_exps2) {
-        expected_parts = 2;
-    } else if (node->has_exps) {
-        expected_parts = 1;
-    } else {
-        expected_parts = 0;
-    }
-
-    if (expected_parts > 0) write(" ");
-    const int colon_column = column_;
-
-    int part_index = 0;
-    while (part_index < expected_parts) {
-        if (tok_->type == Tok::OP_COLON_COLON) {
-            write_token(Tok::OP_COLON_COLON);
-            part_index += 2;
-        } else if (tok_->type == Tok::OP_COLON) {
-            write_token(Tok::OP_COLON);
-            part_index += 1;
-        } else if (part_index > 0) {
-            // The original would go round again on the same part; it never
-            // gets here on code the parser accepted.
-            throw FormatBug("BUG: expected ':' in asm");
-        }
-        skip_space();
-        consume_newlines();
-
-        if (part_index == 1) {
-            if (node->has_exps) visit_asm_parts(node->exps, colon_column, [&](Node *output) { accept(output); });
-        } else if (part_index == 2) {
-            if (node->has_exps2) visit_asm_parts(node->exps2, colon_column, [&](Node *input) { accept(input); });
-        } else if (part_index == 3) {
-            if (node->has_names) {
-                visit_asm_parts(node->names, colon_column,
-                                [&](const std::string &clobber) { accept(string_literal(clobber)); });
+    struct Context {
+        Formatter& formatter;
+        Node& node;
+    } context{*this, *node};
+    const CrystalAsmLayoutOps ops{
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Context*>(data)->formatter.tok_->type);
+        },
+        [](const void* data) { return static_cast<const Context*>(data)->formatter.column_; },
+        [](const void* data) { return static_cast<const Context*>(data)->formatter.wrote_newline_; },
+        [](void* data, CrystalTokenKind token) {
+            static_cast<Context*>(data)->formatter.write_token(static_cast<Tok>(token));
+        },
+        [](void* data, CrystalAsmPartAction action, int column) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            switch (action) {
+                case CRYSTAL_ASM_SKIP_SPACE: formatter.skip_space(); break;
+                case CRYSTAL_ASM_SKIP_LAYOUT: formatter.skip_space_or_newline(); break;
+                case CRYSTAL_ASM_ADVANCE_LAYOUT: formatter.next_token_skip_space_or_newline(); break;
+                case CRYSTAL_ASM_CONSUME_NEWLINES: formatter.consume_newlines(); break;
+                case CRYSTAL_ASM_LINE: formatter.write_line(); break;
+                case CRYSTAL_ASM_INDENT:
+                    if (column < 0) formatter.write_indent();
+                    else formatter.write_indent(column);
+                    break;
+                case CRYSTAL_ASM_SPACE: formatter.write(" "); break;
+                case CRYSTAL_ASM_ADVANCE_SPACE:
+                case CRYSTAL_ASM_COMMA: break;
             }
-        } else if (part_index == 4) {
-            std::vector<bool> parts;
-            for (bool b : {node->volatile_, node->alignstack, node->intel, node->can_throw})
-                if (b) parts.push_back(b);
-            visit_asm_parts(parts, colon_column, [&](bool) { accept(string_literal("")); });
-        } else {
-            break;
-        }
-    }
-
-    // Mop up any trailing unused : or ::, don't write them since they should be removed
-    while (tok_->type == Tok::OP_COLON || tok_->type == Tok::OP_COLON_COLON) next_token_skip_space_or_newline();
-
-    skip_space_or_newline();
-
-    if (has_newlines) {
-        indent_ -= 2;
-
-        if (!wrote_newline_) write_line();
-        write_indent();
-    }
-
-    write_token(Tok::OP_RPAREN);
+        },
+        [](void* data, bool multiline) {
+            auto& ctx = *static_cast<Context*>(data);
+            auto& formatter = ctx.formatter;
+            Node* string = formatter.string_literal(ctx.node.value);
+            if (multiline) formatter.write_indent(formatter.indent_, string);
+            else formatter.indent_node(formatter.column_, string);
+        },
+        [](void* data, int index, int column) {
+            auto& ctx = *static_cast<Context*>(data);
+            auto& formatter = ctx.formatter;
+            auto& assembly = ctx.node;
+            switch (index) {
+                case 1:
+                    formatter.visit_asm_parts(assembly.exps, column, [&](Node* operand) { formatter.accept(operand); });
+                    break;
+                case 2:
+                    formatter.visit_asm_parts(assembly.exps2, column, [&](Node* operand) { formatter.accept(operand); });
+                    break;
+                case 3:
+                    formatter.visit_asm_parts(assembly.names, column, [&](const std::string& clobber) {
+                        formatter.accept(formatter.string_literal(clobber));
+                    });
+                    break;
+                case 4: {
+                    std::vector<bool> parts;
+                    for (bool enabled : {assembly.volatile_, assembly.alignstack, assembly.intel, assembly.can_throw})
+                        if (enabled) parts.push_back(enabled);
+                    formatter.visit_asm_parts(parts, column, [&](bool) {
+                        formatter.accept(formatter.string_literal(""));
+                    });
+                    break;
+                }
+            }
+        },
+    };
+    const bool options = node->volatile_ || node->alignstack || node->intel || node->can_throw;
+    if (!crystal_format_asm_layout(node->has_exps, node->has_exps2, node->has_names, options, &indent_, &ops, &context))
+        throw FormatBug("BUG: expected ':' in asm");
 
     return false;
 }
 
 bool Formatter::visit_asm_operand(Node *node) {
-    accept(string_literal(node->value));
-
-    skip_space_or_newline();
-    write_token(Tok::OP_LPAREN);
-    skip_space_or_newline();
-    accept(node->exp);
-    skip_space_or_newline();
-    write_token(Tok::OP_RPAREN);
-
+    struct Context {
+        Formatter& formatter;
+        Node& operand;
+    } context{*this, *node};
+    const CrystalAsmOperandOps ops{
+        [](void* data, bool constraint) {
+            auto& ctx = *static_cast<Context*>(data);
+            ctx.formatter.accept(constraint ? ctx.formatter.string_literal(ctx.operand.value) : ctx.operand.exp);
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.skip_space_or_newline(); },
+        [](void* data, CrystalTokenKind token) {
+            static_cast<Context*>(data)->formatter.write_token(static_cast<Tok>(token));
+        },
+    };
+    crystal_format_asm_operand(&ops, &context);
     return false;
 }
 
 template <typename T, typename F>
 void Formatter::visit_asm_parts(const std::vector<T> &parts, int colon_column, F &&f) {
-    if (wrote_newline_) {
-        write_indent();
-    } else {
-        write(" ");
-    }
-
-    const int column = column_;
-
-    for (size_t i = 0; i < parts.size(); i++) {
-        f(parts[i]);
-        skip_space();
-
-        if (tok_->type == Tok::OP_COMMA) {
-            if (!last_p(i, parts)) write(",");
-            next_token_skip_space();
-        }
-
-        if (tok_->type == Tok::NEWLINE) {
-            if (last_p(i, parts)) {
-                next_token_skip_space_or_newline();
-                if (tok_->type == Tok::OP_COLON || tok_->type == Tok::OP_COLON_COLON) {
-                    write_line();
-                    write_indent(colon_column);
-                }
-            } else {
-                consume_newlines();
-                write_indent(last_p(i, parts) ? colon_column : column);
-                skip_space_or_newline();
+    struct Context {
+        Formatter& formatter;
+        const std::vector<T>& parts;
+        F& visit;
+    } context{*this, parts, f};
+    const CrystalAsmPartOps ops{
+        [](const void* data) {
+            return static_cast<CrystalTokenKind>(static_cast<const Context*>(data)->formatter.tok_->type);
+        },
+        [](const void* data) { return static_cast<const Context*>(data)->formatter.column_; },
+        [](void* data, size_t index) {
+            auto& ctx = *static_cast<Context*>(data);
+            ctx.visit(ctx.parts[index]);
+        },
+        [](void* data, CrystalAsmPartAction action, int column) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            switch (action) {
+                case CRYSTAL_ASM_SKIP_SPACE: formatter.skip_space(); break;
+                case CRYSTAL_ASM_SKIP_LAYOUT: formatter.skip_space_or_newline(); break;
+                case CRYSTAL_ASM_ADVANCE_SPACE: formatter.next_token_skip_space(); break;
+                case CRYSTAL_ASM_ADVANCE_LAYOUT: formatter.next_token_skip_space_or_newline(); break;
+                case CRYSTAL_ASM_CONSUME_NEWLINES: formatter.consume_newlines(); break;
+                case CRYSTAL_ASM_LINE: formatter.write_line(); break;
+                case CRYSTAL_ASM_INDENT:
+                    if (column < 0) formatter.write_indent();
+                    else formatter.write_indent(column);
+                    break;
+                case CRYSTAL_ASM_SPACE: formatter.write(" "); break;
+                case CRYSTAL_ASM_COMMA: formatter.write(","); break;
             }
-        } else {
-            skip_space_or_newline();
-            if (last_p(i, parts)) {
-                if (tok_->type == Tok::OP_COLON || tok_->type == Tok::OP_COLON_COLON) write(" ");
-            } else {
-                write(" ");
-            }
-        }
-    }
+        },
+    };
+    crystal_format_asm_parts(parts.size(), colon_column, wrote_newline_, &ops, &context);
 }
 
 }  // namespace crfmt

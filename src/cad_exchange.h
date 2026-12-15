@@ -163,16 +163,10 @@ inline bool WriteGltf(const Model &model, const std::vector<EntityId> &bodies, s
 // triangle count and a volume that match what went in is the only claim
 // an exporter can make.
 inline bool ReadStl(const std::string &text, TessellationMesh *out, std::string *error) {
-    CadTessellationMesh m{};
+    TessellationMesh m;
     Str e = STR_INIT;
     const bool ok = cad_read_stl(mepc::sv(text), &m, &e);
-    *out = TessellationMesh{};
-    out->positions.reserve(m.positions.len);
-    for (std::size_t i = 0; i < m.positions.len; ++i) out->positions.push_back(FromC(m.positions.items[i]));
-    for (std::size_t i = 0; i < m.normals.len; ++i) out->normals.push_back(FromC(m.normals.items[i]));
-    out->indices.assign(m.indices.items, m.indices.items + m.indices.len);
-    out->triangle_face.assign(m.triangle_face.items, m.triangle_face.items + m.triangle_face.len);
-    cad_tessellation_mesh_free(&m);
+    *out = std::move(m);
     *error = mepc::take_std(e);
     return ok;
 }
@@ -196,10 +190,10 @@ inline bool WriteDxf(const Sketch &sketch, std::string *out, std::string *error)
 // given plane. Everything else is counted and named.
 inline bool ReadDxf(const std::string &text, const SketchPlane &plane, Sketch *out,
                     std::vector<std::string> *unsupported, std::string *error) {
-    *out = Sketch(plane);
     StrList u = STRLIST_INIT;
     Str e = STR_INIT;
-    const bool ok = cad_read_dxf(mepc::sv(text), nullptr, out->c(), &u, &e);
+    const SketchPlane on = plane;  // `plane` may be out's own
+    const bool ok = cad_read_dxf(mepc::sv(text), &on, out, &u, &e);
     *unsupported = mepc::to_std(u);
     strlist_free(&u);
     *error = mepc::take_std(e);

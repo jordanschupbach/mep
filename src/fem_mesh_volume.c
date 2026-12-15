@@ -686,13 +686,22 @@ static int cmp_use(const void *x, const void *y, void *ctx) {
     return cmp_int3(&((const Use *)x)->key, &((const Use *)y)->key, ctx);
 }
 
+// A run of Uses sharing one key: the elements are run[0..n).tet.
+typedef struct UseRun {
+    const Use *run;
+    size_t n;
+} UseRun;
+
 // The elements under `key`, in the order they were recorded (a
-// std::map<key, std::vector<int>> slot's contents).
-static void uses_of(const Uses *uses, Int3 key, Ints *out) {
-    array_clear(out);
+// std::map<key, std::vector<int>> slot's contents), as a view into the
+// sorted array rather than a copy: rings on a degenerate mesh are long, and
+// copying each one cost more than the whole flip pass around it.
+static UseRun uses_of(const Uses *uses, Int3 key) {
     const Use probe = {key, 0};
-    size_t at = sort_lower_bound(uses->items, uses->len, sizeof(Use), &probe, cmp_use, NULL);
-    for (; at < uses->len && cmp_int3(&uses->items[at].key, &key, NULL) == 0; ++at) array_push(out, uses->items[at].tet);
+    const size_t at = sort_lower_bound(uses->items, uses->len, sizeof(Use), &probe, cmp_use, NULL);
+    const size_t end = at + sort_upper_bound(uses->items + at, uses->len - at, sizeof(Use), &probe, cmp_use, NULL);
+    const UseRun r = {uses->items + at, end - at};
+    return r;
 }
 
 static Int3 edge_key(int a, int b) {
@@ -724,26 +733,26 @@ typedef struct FlipState {
     int flips;
 } FlipState;
 
-static bool usable(const FlipState *s, const Ints *which) {
-    for (size_t i = 0; i < which->len; ++i) {
-        if (!s->alive.items[which->items[i]]) return false;
+static bool usable(const FlipState *s, UseRun which) {
+    for (size_t i = 0; i < which.n; ++i) {
+        if (!s->alive.items[which.run[i].tet]) return false;
     }
     return true;
 }
 
-static const FemTetrahedra *gather(FlipState *s, const Ints *which) {
+static const FemTetrahedra *gather(FlipState *s, UseRun which) {
     array_clear(&s->gathered);
-    for (size_t i = 0; i < which->len; ++i) array_push(&s->gathered, s->tets->items[which->items[i]]);
+    for (size_t i = 0; i < which.n; ++i) array_push(&s->gathered, s->tets->items[which.run[i].tet]);
     return &s->gathered;
 }
 
-static void apply(FlipState *s, const Ints *replaced, const FemTetrahedron *with, size_t with_count) {
-    for (size_t i = 0; i < replaced->len; ++i) s->alive.items[replaced->items[i]] = false;
+static void apply(FlipState *s, UseRun replaced, const FemTetrahedron *with, size_t with_count) {
+    for (size_t i = 0; i < replaced.n; ++i) s->alive.items[replaced.run[i].tet] = false;
     for (size_t i = 0; i < with_count; ++i) array_push(&s->added, with[i]);
     ++s->flips;
 }
 
-static bool try_flip(FlipState *s, const Ints *replaced, const FemTetrahedron *after, size_t after_count) {
+static bool try_flip(FlipState *s, UseRun replaced, const FemTetrahedron *after, size_t after_count) {
     const FemTetrahedra *before = gather(s, replaced);
     if (!flip_is_an_improvement(s->nodes, before->items, before->len, after, after_count)) return false;
     apply(s, replaced, after, after_count);
@@ -767,8 +776,6 @@ static int improve_by_flipping(const CadVec3 *nodes, FemTetrahedra *tets, int pa
     Uses by_face = {NULL, 0, 0};
     Uses by_edge = {NULL, 0, 0};
     Ints order = {NULL, 0, 0};
-    Ints pair = {NULL, 0, 0};
-    Ints ring = {NULL, 0, 0};
     Ints around = {NULL, 0, 0};
     Ints cycle = {NULL, 0, 0};
     FemTetrahedra kept = {NULL, 0, 0};
@@ -825,13 +832,13 @@ static int improve_by_flipping(const CadVec3 *nodes, FemTetrahedra *tets, int pa
                     if (k != which) face3[at++] = v[k];
                 }
                 const Int3 face = sorted3(face3[0], face3[1], face3[2]);
-                uses_of(&by_face, face, &pair);
+                const UseRun pair = uses_of(&by_face, face);
                 // One element means the face is on the boundary, which a
                 // mesher may not alter.
-                if (pair.len != 2 || !usable(&s, &pair)) continue;
+                if (pair.n != 2 || !usable(&s, pair)) continue;
                 int apex[2] = {-1, -1};
                 for (int side = 0; side < 2; ++side) {
-                    const FemTetrahedron *other = &tets->items[pair.items[side]];
+                    const FemTetrahedron *other = &tets->items[pair.run[side].tet];
                     const int w[4] = {other->a, other->b, other->c, other->d};
                     for (int k = 0; k < 4; ++k) {
                         const int node = w[k];
@@ -842,7 +849,7 @@ static int improve_by_flipping(const CadVec3 *nodes, FemTetrahedra *tets, int pa
                 const FemTetrahedron after[3] = {wound(nodes, face.k[0], face.k[1], apex[0], apex[1]),
                                                  wound(nodes, face.k[1], face.k[2], apex[0], apex[1]),
                                                  wound(nodes, face.k[2], face.k[0], apex[0], apex[1])};
-                if (!try_flip(&s, &pair, after, 3)) continue;
+                if (!try_flip(&s, pair, after, 3)) continue;
                 done = true;
             }
 
@@ -850,12 +857,12 @@ static int improve_by_flipping(const CadVec3 *nodes, FemTetrahedra *tets, int pa
             for (int i0 = 0; i0 < 4 && !done; ++i0) {
                 for (int i1 = i0 + 1; i1 < 4 && !done; ++i1) {
                     const Int3 edge = edge_key(v[i0], v[i1]);
-                    uses_of(&by_edge, edge, &ring);
-                    if (!usable(&s, &ring)) continue;
+                    const UseRun ring = uses_of(&by_edge, edge);
+                    if (!usable(&s, ring)) continue;
                     // The vertices around the edge, one per element.
                     array_clear(&around);
-                    for (size_t r = 0; r < ring.len; ++r) {
-                        const FemTetrahedron *other = &tets->items[ring.items[r]];
+                    for (size_t r = 0; r < ring.n; ++r) {
+                        const FemTetrahedron *other = &tets->items[ring.run[r].tet];
                         const int w[4] = {other->a, other->b, other->c, other->d};
                         for (int k = 0; k < 4; ++k) {
                             const int node = w[k];
@@ -863,15 +870,15 @@ static int improve_by_flipping(const CadVec3 *nodes, FemTetrahedra *tets, int pa
                             if (!contains(&around, node)) array_push(&around, node);
                         }
                     }
-                    if (ring.len == 3 && around.len == 3) {
+                    if (ring.n == 3 && around.len == 3) {
                         const int *ar = around.items;
                         const FemTetrahedron after[2] = {wound(nodes, ar[0], ar[1], ar[2], edge.k[0]),
                                                          wound(nodes, ar[0], ar[1], ar[2], edge.k[1])};
-                        if (!try_flip(&s, &ring, after, 2)) continue;
+                        if (!try_flip(&s, ring, after, 2)) continue;
                         done = true;
                         continue;
                     }
-                    if (ring.len != 4 || around.len != 4) continue;
+                    if (ring.n != 4 || around.len != 4) continue;
                     // The ring in order, so that consecutive vertices
                     // share an element with the edge. Without that the
                     // quadrilateral's diagonals are not the diagonals.
@@ -880,8 +887,8 @@ static int improve_by_flipping(const CadVec3 *nodes, FemTetrahedra *tets, int pa
                     for (int step = 0; step < 3; ++step) {
                         const int from = array_last(&cycle);
                         int next = -1;
-                        for (size_t r = 0; r < ring.len; ++r) {
-                            const FemTetrahedron *other = &tets->items[ring.items[r]];
+                        for (size_t r = 0; r < ring.n; ++r) {
+                            const FemTetrahedron *other = &tets->items[ring.run[r].tet];
                             const int w[4] = {other->a, other->b, other->c, other->d};
                             bool has_from = false;
                             int candidate = -1;
@@ -910,7 +917,7 @@ static int improve_by_flipping(const CadVec3 *nodes, FemTetrahedra *tets, int pa
                         const FemTetrahedron after[4] = {
                             wound(nodes, p0, p1, p2, edge.k[0]), wound(nodes, p0, p1, p2, edge.k[1]),
                             wound(nodes, p0, p2, p3, edge.k[0]), wound(nodes, p0, p2, p3, edge.k[1])};
-                        if (!try_flip(&s, &ring, after, 4)) continue;
+                        if (!try_flip(&s, ring, after, 4)) continue;
                         done = true;
                     }
                 }
@@ -932,8 +939,6 @@ static int improve_by_flipping(const CadVec3 *nodes, FemTetrahedra *tets, int pa
     array_free(&by_face);
     array_free(&by_edge);
     array_free(&order);
-    array_free(&pair);
-    array_free(&ring);
     array_free(&around);
     array_free(&cycle);
     array_free(&kept);

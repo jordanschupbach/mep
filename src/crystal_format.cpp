@@ -4,6 +4,7 @@
 // crystal_format_internal.h.
 
 #include "crystal_format.h"
+#include "crystal_format_api.h"
 
 #include <algorithm>
 #include <cstring>
@@ -20,110 +21,39 @@ using crystal::SyntaxError;
 
 namespace {
 
-// Decodes the character at byte `i`; returns its width (1 for a stray byte).
-size_t DecodeAt(std::string_view s, size_t i, char32_t *out) {
-    const auto b = static_cast<unsigned char>(s[i]);
-    size_t n;
-    char32_t c;
-    if (b >= 0xF0 && i + 3 < s.size()) {
-        n = 4;
-        c = b & 0x07u;
-    } else if (b >= 0xE0 && i + 2 < s.size()) {
-        n = 3;
-        c = b & 0x0Fu;
-    } else if (b >= 0xC0 && i + 1 < s.size()) {
-        n = 2;
-        c = b & 0x1Fu;
-    } else {
-        *out = b;
-        return 1;
-    }
-    for (size_t k = 1; k < n; k++) c = (c << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3Fu);
-    *out = c;
-    return n;
-}
-
-// Char#whitespace?: ASCII whitespace or Unicode White_Space.
-bool UnicodeWhitespace(char32_t c) {
-    if (AsciiWhitespace(c)) return true;
-    switch (c) {
-        case 0x85: case 0xA0: case 0x1680: case 0x2028: case 0x2029: case 0x202F: case 0x205F: case 0x3000:
-            return true;
-        default:
-            return c >= 0x2000 && c <= 0x200A;
-    }
-}
-
-// Byte offset of character `n` (or s.size() when past the end); `ok` false past the end.
-size_t ByteOfChar(std::string_view s, size_t n, bool *ok) {
-    size_t i = 0;
-    size_t k = 0;
-    while (k < n && i < s.size()) {
-        char32_t c;
-        i += DecodeAt(s, i, &c);
-        k++;
-    }
-    *ok = k == n;
-    return i;
-}
-
 [[noreturn]] void IndexError() { throw FormatBug("Index out of bounds"); }
 
 }  // namespace
 
 std::string Strip(std::string_view s) {
-    std::string r = Rstrip(s);
-    size_t i = 0;
-    while (i < r.size()) {
-        char32_t c;
-        const size_t w = DecodeAt(r, i, &c);
-        if (!UnicodeWhitespace(c)) break;
-        i += w;
-    }
-    return r.substr(i);
+    const size_t end = crystal_format_rstrip(s.data(), s.size());
+    const size_t start = crystal_format_lstrip(s.data(), end);
+    return std::string(s.substr(start, end - start));
 }
 
 std::string Rstrip(std::string_view s) {
-    size_t end = s.size();
-    while (end > 0) {
-        size_t start = end - 1;
-        while (start > 0 && (static_cast<unsigned char>(s[start]) & 0xC0u) == 0x80u) start--;
-        char32_t c;
-        DecodeAt(s, start, &c);
-        if (!UnicodeWhitespace(c)) break;
-        end = start;
-    }
-    return std::string(s.substr(0, end));
+    return std::string(s.substr(0, crystal_format_rstrip(s.data(), s.size())));
 }
 
 std::string CharsFrom(std::string_view s, size_t from) {
     bool ok;
-    const size_t b = ByteOfChar(s, from, &ok);
+    const size_t offset = crystal_format_byte_of_char(s.data(), s.size(), from, &ok);
     if (!ok) IndexError();
-    return std::string(s.substr(b));
+    return std::string(s.substr(offset));
 }
 
 std::string CharsTo(std::string_view s, size_t n) {
     bool ok;
-    return std::string(s.substr(0, ByteOfChar(s, n, &ok)));
+    return std::string(s.substr(0, crystal_format_byte_of_char(s.data(), s.size(), n, &ok)));
 }
 
 char32_t CharAt(std::string_view s, size_t i) {
-    bool ok;
-    const size_t b = ByteOfChar(s, i, &ok);
-    if (!ok || b >= s.size()) return 0;
-    char32_t c;
-    DecodeAt(s, b, &c);
-    return c;
+    return crystal_format_char_at(s.data(), s.size(), i);
 }
 
 namespace {
 
 bool StartsWith(std::string_view s, std::string_view p) { return s.substr(0, p.size()) == p; }
-bool EndsWith(std::string_view s, std::string_view p) {
-    return s.size() >= p.size() && s.substr(s.size() - p.size()) == p;
-}
-
 size_t CharCount(std::string_view s) { return crystal::Utf8Length(s); }
 
 // Crystal's String#[](start, count) for a range with an open or given end (characters).
@@ -136,8 +66,8 @@ std::string CrSlice(std::string_view s, long start, long end_excl, bool to_end) 
     end = std::min(end, size);
     const long count = std::max(end - start, 0L);
     bool ok;
-    const size_t b = ByteOfChar(s, static_cast<size_t>(start), &ok);
-    const size_t e = ByteOfChar(s, static_cast<size_t>(start + count), &ok);
+    const size_t b = crystal_format_byte_of_char(s.data(), s.size(), static_cast<size_t>(start), &ok);
+    const size_t e = crystal_format_byte_of_char(s.data(), s.size(), static_cast<size_t>(start + count), &ok);
     return std::string(s.substr(b, e - b));
 }
 
@@ -149,50 +79,40 @@ auto &ArrayAt(V &v, long i) {
     return v[static_cast<size_t>(i)];
 }
 
-std::vector<std::string> SplitLines(const std::string &s) {  // String#split('\n')
-    std::vector<std::string> out;
-    size_t start = 0;
-    while (true) {
-        const size_t nl = s.find('\n', start);
-        if (nl == std::string::npos) {
-            out.push_back(s.substr(start));
-            break;
-        }
-        out.push_back(s.substr(start, nl - start));
-        start = nl + 1;
-    }
-    return out;
-}
-
-std::vector<std::string> Lines(const std::string &s) {  // String#lines (chomped)
-    std::vector<std::string> out;
-    size_t start = 0;
-    while (start < s.size()) {
-        size_t nl = s.find('\n', start);
-        if (nl == std::string::npos) {
-            out.push_back(s.substr(start));
-            break;
-        }
-        size_t end = nl;
-        if (end > start && s[end - 1] == '\r') end--;
-        out.push_back(s.substr(start, end - start));
-        start = nl + 1;
-    }
-    return out;
+std::vector<std::string> CollectLines(const std::string& text, bool chomp) {
+    std::vector<std::string> lines;
+    struct Context {
+        const std::string& text;
+        std::vector<std::string>& lines;
+    } context{text, lines};
+    crystal_format_lines(text.data(), text.size(), chomp, [](void* data, size_t offset, size_t length) {
+        auto& output = *static_cast<Context*>(data);
+        output.lines.emplace_back(output.text, offset, length);
+    }, &context);
+    return lines;
 }
 
 }  // namespace
 
 // --- construction ----------------------------------------------------------------------
 
-Formatter::Formatter(std::string_view source) : source_(source), lexer_(source_) {
+FormatterStorage::FormatterStorage(std::string_view source) {
+    crystal_format_state_init(this, sv_make(source.data(), source.size()));
+}
+
+FormatterStorage::~FormatterStorage() {
+    crystal_format_state_free(this, [](void* token) { delete static_cast<Token*>(token); });
+}
+
+Formatter::Formatter(std::string_view source)
+    : FormatterStorage(source), lexer_(std::string_view(str_cstr(&source_), source_.len)) {
     lexer_.comments_enabled = true;
     lexer_.count_whitespace = true;
     lexer_.wants_raw = true;
-    comment_columns_.push_back(kNoColumn);
     tok_ = &lexer_.next_token();
-    vars.emplace_back();
     shebang_ = tok_->type == Tok::COMMENT && StartsWith(tok_->value_s(), "#!");
+    crystal_format_push_scope(this);
+    crystal_format_add_comment_column(this, kNoColumn);
 }
 
 std::string Formatter::FormatSource(std::string_view source) {
@@ -264,46 +184,21 @@ void Formatter::next_macro_token() {
     macro_state_ = tok_->macro_state;
     increment_lines(lexer_.line_number - current_line_number);
     // Unescape
-    if (ch == '\\' && !StartsWith(tok_->raw, "\\")) tok_->raw = "\\" + tok_->raw;
+    if (ch == '\\' && !StartsWith(tok_->raw_view(), "\\")) str_insert(&tok_->raw, 0, SV_LIT("\\"));
 }
 
+const CrystalWhitespaceOps Formatter::whitespace_ops_{
+    &statement_space_ops_,
+    [](const void* data) { return static_cast<const Formatter*>(data)->tok_->passed_backslash_newline; },
+    [](void* data, const char* text) { static_cast<Formatter*>(data)->write(text); },
+    [](void* data) { static_cast<Formatter*>(data)->write_indent(); },
+    [](void* data, bool indent, bool consume_newline, bool next_end) {
+        static_cast<Formatter*>(data)->write_comment(indent, consume_newline, next_end);
+    },
+};
+
 bool Formatter::skip_space(bool write_comma, bool consume_newline) {
-    const int base_column = column_;
-    bool has_space = false;
-
-    if (tok_->type == Tok::SPACE) {
-        if (tok_->passed_backslash_newline) {
-            if (write_comma) {
-                write(", ");
-            } else {
-                write(" ");
-            }
-            write("\\");
-            write_line();
-            if (!passed_backslash_newline_) indent_ += 2;
-            write_indent();
-            next_token();
-            passed_backslash_newline_ = true;
-            if (tok_->type == Tok::SPACE || tok_->type == Tok::COMMENT) {
-                return skip_space(write_comma, consume_newline);
-            }
-            return false;
-        }
-        next_token();
-        has_space = true;
-    }
-
-    if (tok_->type == Tok::COMMENT) {
-        const bool needs_space = has_space && base_column != 0;
-        if (write_comma) {
-            write(", ");
-        } else if (needs_space) {
-            write(" ");
-        }
-        write_comment(!needs_space, consume_newline);
-        return true;
-    }
-    return false;
+    return crystal_format_skip_space(this, write_comma, consume_newline, &whitespace_ops_, this);
 }
 
 bool Formatter::skip_space_at(int indent, bool write_comma) {
@@ -312,155 +207,95 @@ bool Formatter::skip_space_at(int indent, bool write_comma) {
 
 bool Formatter::skip_space_or_newline(bool last, bool at_least_one, bool next_comes_end) {
     (void)next_comes_end;
-    const bool just_wrote_line = wrote_newline_;
-    const int base_column = column_;
-    bool has_space = false;
-    int newlines = 0;
-    while (true) {
-        if (tok_->type == Tok::SPACE) {
-            has_space = true;
-            next_token();
-        } else if (tok_->type == Tok::NEWLINE) {
-            newlines++;
-            next_token();
-        } else if (tok_->type == Tok::OP_SEMICOLON) {
-            next_token();
-        } else {
-            break;
-        }
-    }
-    if (tok_->type == Tok::COMMENT) {
-        const bool needs_space = has_space && newlines == 0 && base_column != 0;
-        if (needs_space) {
-            write(" ");
-        } else if (last && newlines > 0) {
-            if (newlines > 1) {
-                if (!just_wrote_line && !wrote_newline_) write_line();
-                write_line();
-            } else if (!wrote_newline_) {
-                write_line();
-            } else if (at_least_one) {
-                write_line();
-            }
-        }
-        write_comment(!needs_space, true, last);
-        return true;
-    }
-    return false;
+    return crystal_format_skip_layout(this, last, at_least_one, &whitespace_ops_, this);
 }
 
 bool Formatter::skip_space_or_newline_at(int indent, bool last, bool at_least_one, bool next_comes_end) {
     return indent_at(indent, [&] { return skip_space_or_newline(last, at_least_one, next_comes_end); });
 }
 
+const CrystalStatementSpaceOps Formatter::statement_space_ops_{
+    [](const void* data) { return static_cast<CrystalTokenKind>(static_cast<const Formatter*>(data)->tok_->type); },
+    [](void* data, bool skip_space) {
+        auto& formatter = *static_cast<Formatter*>(data);
+        if (skip_space) formatter.next_token_skip_space();
+        else formatter.next_token();
+    },
+    [](void* data) { return static_cast<Formatter*>(data)->skip_space(); },
+    [](void* data, bool last, bool at_least_one) {
+        static_cast<Formatter*>(data)->skip_space_or_newline(last, at_least_one);
+    },
+    [](void* data) { static_cast<Formatter*>(data)->write_line(); },
+};
+
 bool Formatter::skip_space_write_line() {
-    const bool found_comment = skip_space();
-    if (!found_comment && !wrote_newline_) write_line();
-    return found_comment;
+    return crystal_format_space_line(this, &statement_space_ops_, this);
 }
 
 void Formatter::skip_semicolon() {
-    while (tok_->type == Tok::OP_SEMICOLON) next_token();
+    crystal_format_skip_semicolons(CRYSTAL_SKIP_SEMICOLONS, &statement_space_ops_, this);
 }
 
 bool Formatter::skip_semicolon_or_space() {
-    bool found_comment = false;
-    while (true) {
-        if (tok_->type == Tok::OP_SEMICOLON) {
-            next_token();
-        } else if (tok_->type == Tok::SPACE) {
-            if (!found_comment) found_comment = skip_space();
-        } else {
-            break;
-        }
-    }
-    return found_comment;
+    return crystal_format_skip_semicolons(CRYSTAL_SKIP_SEMICOLONS_SPACE, &statement_space_ops_, this);
 }
 
 void Formatter::skip_semicolon_or_space_or_newline() {
-    while (true) {
-        if (tok_->type == Tok::OP_SEMICOLON) {
-            next_token();
-        } else if (tok_->type == Tok::SPACE || tok_->type == Tok::NEWLINE) {
-            skip_space_or_newline();
-        } else {
-            break;
-        }
-    }
+    crystal_format_skip_semicolons(CRYSTAL_SKIP_SEMICOLONS_LAYOUT, &statement_space_ops_, this);
 }
 
 void Formatter::jump_semicolon() {
-    skip_space();
-    skip_semicolon();
-    skip_space_or_newline();
+    crystal_format_skip_semicolons(CRYSTAL_SKIP_AROUND_SEMICOLONS, &statement_space_ops_, this);
 }
 
 void Formatter::write_comment(bool needs_indent, bool consume_newline, bool next_comes_end) {
-    while (tok_->type == Tok::COMMENT) {
-        const bool empty_line = line_output_.empty();
-        if (empty_line && needs_indent) write_indent();
-
-        std::string value = Strip(tok_->value_s());
-        const std::string raw_after_comment_value = CharsFrom(value, 1);
-        const std::string after_comment_value = Strip(raw_after_comment_value);
-        if (StartsWith(after_comment_value, "=>")) {
-            value = "# => " + Strip(CharsFrom(after_comment_value, 2));
-        } else if (std::all_of(after_comment_value.begin(), after_comment_value.end(),
-                               [](char c) { return AsciiWhitespace(static_cast<unsigned char>(c)) || c == '#'; })) {
-            // Nothing, leave sequences of whitespaces and '#' as is
-        } else {
-            const char32_t char_1 = CharAt(value, 1);
-            if (char_1 && !AsciiWhitespace(char_1)) value = "# " + Strip(CharsFrom(value, 1));
-        }
-
-        if (!last_write_.empty() && !AsciiWhitespace(static_cast<unsigned char>(last_write_.back()))) write(" ");
-
-        if (!Strip(line_output_).empty()) comment_columns_.back() = column_;
-
-        if (empty_line) {
-            if (StartsWith(after_comment_value, "```")) {
-                // Determine code fence language (what comes after "```")
-                std::string language = Strip(after_comment_value.substr(3));
-                if (current_doc_comment_ && language.empty()) {
-                    // A code fence ends when nothing comes after "```"
-                    current_doc_comment_->end_line = line_ - 1;
-                    if (current_doc_comment_->needs_format) doc_comments_.push_back(*current_doc_comment_);
-                    current_doc_comment_.reset();
-                } else {
-                    // Normalize crystal language tag
-                    if (language == "cr" || language == "crystal") {
-                        if (EndsWith(value, language)) value.resize(value.size() - language.size());
-                        language.clear();
-                    }
-                    // We only format crystal code (empty by default means crystal)
-                    const bool needs_format = language.empty();
-                    current_doc_comment_ = CommentInfo{line_ + 1, line_ + 1, true, needs_format};
-                }
-            }
-        }
-
-        wrote_comment_ = true;
-        write(value);
-        next_token_skip_space();
-        if (consume_newline) {
-            consume_newlines(next_comes_end);
-            skip_space_or_newline();
-        }
-    }
+    struct Context {
+        Formatter& formatter;
+        std::string raw;
+    } context{*this, {}};
+    const CrystalFormatCommentOps ops{
+        [](const void* data) { return static_cast<const Context*>(data)->formatter.tok_->type == Tok::COMMENT; },
+        [](const void* data) { return static_cast<const Context*>(data)->formatter.line_output_.len == 0; },
+        [](void* data) { static_cast<Context*>(data)->formatter.write_indent(); },
+        [](void* data) {
+            auto& ctx = *static_cast<Context*>(data);
+            ctx.raw = ctx.formatter.tok_->value_s();
+            return CrystalFormatView{ctx.raw.data(), ctx.raw.size()};
+        },
+        [](const void* data) {
+            const auto& last = static_cast<const Context*>(data)->formatter.last_write_;
+            return last.len && !AsciiWhitespace(static_cast<unsigned char>(last.ptr[last.len - 1]));
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.write(" "); },
+        [](void* data) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            const auto& line = formatter.line_output_;
+            if (crystal_format_lstrip(line.ptr, line.len) < line.len)
+                formatter.comment_columns_.items[formatter.comment_columns_.len - 1] = formatter.column_;
+        },
+        [](void* data, bool bare, bool format) {
+            crystal_format_record_fence(&static_cast<Context*>(data)->formatter, bare, format);
+        },
+        [](void* data, CrystalFormatComment text) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            std::string value;
+            if (text.prefix.size) value.append(text.prefix.data, text.prefix.size);
+            if (text.body.size) value.append(text.body.data, text.body.size);
+            formatter.wrote_comment_ = true;
+            formatter.write(value);
+        },
+        [](void* data) { static_cast<Context*>(data)->formatter.next_token_skip_space(); },
+        [](void* data, bool next_end) {
+            auto& formatter = static_cast<Context*>(data)->formatter;
+            formatter.consume_newlines(next_end);
+            formatter.skip_space_or_newline();
+        },
+    };
+    crystal_format_comments(needs_indent, consume_newline, next_comes_end, &ops, &context);
 }
 
 void Formatter::consume_newlines(bool next_comes_end) {
-    if (tok_->type == Tok::NEWLINE) {
-        if (!wrote_newline_) write_line();
-        next_token_skip_space();
-
-        if (tok_->type == Tok::NEWLINE && !next_comes_end) {
-            write_line();
-            wrote_double_newlines_ = true;
-        }
-
-        skip_space_or_newline(next_comes_end, true);
-    }
+    crystal_format_consume_lines(this, next_comes_end, &statement_space_ops_, this);
 }
 
 void Formatter::indent_node(Node *node) {
@@ -485,45 +320,24 @@ void Formatter::write_indent(int indent, Node *node) {
 }
 
 void Formatter::write(std::string_view s) {
-    output_ += s;
-    line_output_ += s;
-    const size_t last_newline = s.rfind('\n');
-    if (last_newline != std::string_view::npos) {
-        column_ = static_cast<int>(CharCount(s.substr(last_newline + 1)));
-    } else {
-        column_ += static_cast<int>(CharCount(s));
-    }
-    wrote_newline_ = false;
-    wrote_double_newlines_ = false;
-    last_write_ = s;
+    crystal_format_state_write(this, s.data(), s.size());
 }
 
 void Formatter::write_line() {
-    wrote_double_newlines_ = false;
-    if (!wrote_comment_) current_doc_comment_.reset();
-    wrote_comment_ = false;
-
-    output_ += '\n';
-    line_output_.clear();
-    column_ = 0;
-    wrote_newline_ = true;
+    crystal_format_state_line(this);
     increment_line();
-    last_write_.clear();
-    if (passed_backslash_newline_) {
-        passed_backslash_newline_ = false;
-        indent_ -= 2;
-    }
+    crystal_format_state_finish_line(this);
 }
 
 void Formatter::increment_line() {
     line_++;
-    comment_columns_.push_back(kNoColumn);
+    crystal_format_add_comment_column(this, kNoColumn);
 }
 
 void Formatter::decrement_line() {
     line_--;
-    if (comment_columns_.empty()) IndexError();
-    comment_columns_.pop_back();
+    if (!comment_columns_.len) IndexError();
+    --comment_columns_.len;
 }
 
 void Formatter::increment_lines(int count) {
@@ -537,199 +351,139 @@ void Formatter::increment_lines(int count) {
 // --- finish and the post-passes ----------------------------------------------------------
 
 std::string Formatter::finish() {
-    if (paren_count_ > 0) throw FormatBug("BUG: unclosed parenthesis");
-
-    skip_space();
-    write_line();
-    skip_space_or_newline(true);
-
-    // rstrip instead of string in case this is a subformat
-    // (we want to preserve the leading indentation)
-    std::string result = Rstrip(output_);
-
-    std::vector<std::string> lines = SplitLines(result);
-    fix_heredocs(lines);
-    align_infos(lines, when_infos_);
-    align_infos(lines, hash_infos_);
-    align_infos(lines, assign_infos_);
-    align_comments(lines);
-    format_doc_comments(lines);
-    result.clear();
-    for (size_t i = 0; i < lines.size(); i++) {
-        if (i > 0) result += '\n';
-        if (no_rstrip_lines.count(static_cast<int>(i))) {
-            result += lines[i];
-        } else {
-            result += Rstrip(lines[i]);
-        }
-    }
-    result += '\n';
-    if (result == "\n") result.clear();
-    if (shebang_) result = CrSlice(result, 0, 1, false) + CrSlice(result, 2, 0, true);
-    return result;
+    struct Context {
+        Formatter& formatter;
+        std::vector<std::string> lines;
+        std::string result;
+    } context{*this, {}, {}};
+    const CrystalFinishOps ops{
+        [](void* data) { return static_cast<Context*>(data)->formatter.skip_space(); },
+        [](void* data) { static_cast<Context*>(data)->formatter.write_line(); },
+        [](void* data) { static_cast<Context*>(data)->formatter.skip_space_or_newline(true); },
+        [](void* data) {
+            auto& ctx = *static_cast<Context*>(data);
+            const auto& output = ctx.formatter.output_;
+            ctx.lines = CollectLines(Rstrip({str_cstr(&output), output.len}), false);
+        },
+        [](void* data, CrystalFinishPass pass) {
+            auto& ctx = *static_cast<Context*>(data);
+            auto& formatter = ctx.formatter;
+            switch (pass) {
+                case CRYSTAL_FINISH_HEREDOCS: formatter.fix_heredocs(ctx.lines); break;
+                case CRYSTAL_FINISH_WHENS: formatter.align_infos(ctx.lines, formatter.when_infos_); break;
+                case CRYSTAL_FINISH_HASHES: formatter.align_infos(ctx.lines, formatter.hash_infos_); break;
+                case CRYSTAL_FINISH_ASSIGNMENTS: formatter.align_infos(ctx.lines, formatter.assign_infos_); break;
+                case CRYSTAL_FINISH_COMMENTS: formatter.align_comments(ctx.lines); break;
+                case CRYSTAL_FINISH_DOCS: formatter.format_doc_comments(ctx.lines); break;
+            }
+        },
+        [](void* data) {
+            auto& ctx = *static_cast<Context*>(data);
+            crystal_format_write_lines(ctx.lines.size(), [](const void* lines, size_t index, size_t* size,
+                                                           bool* preserve) {
+                const auto& output = *static_cast<const Context*>(lines);
+                const auto& line = output.lines[index];
+                *size = line.size();
+                *preserve = crystal_format_line_preserved(&output.formatter, static_cast<int>(index));
+                return line.data();
+            }, &ctx, [](void* output, const char* text, size_t size) {
+                static_cast<std::string*>(output)->append(text, size);
+            }, &ctx.result);
+        },
+        [](void* data) {
+            auto& result = static_cast<Context*>(data)->result;
+            result = CrSlice(result, 0, 1, false) + CrSlice(result, 2, 0, true);
+        },
+    };
+    if (!crystal_format_finish(this, &ops, &context)) throw FormatBug("BUG: unclosed parenthesis");
+    return std::move(context.result);
 }
 
 void Formatter::fix_heredocs(std::vector<std::string> &lines) {
-    for (const HeredocFix &fix : heredoc_fixes_) {
-        int min_difference = 0;
-        bool first = true;
-        for (int line_number = fix.start_line; line_number <= fix.end_line; line_number++) {
-            const int c = leading_space_count(ArrayAt(lines, line_number), fix.difference);
-            if (first || c < min_difference) min_difference = c;
-            first = false;
-        }
-        if (first) throw FormatBug("Empty enumerable");
-        const int indent_before_start = leading_space_count(ArrayAt(lines, fix.start_line - 1), fix.difference);
-        min_difference = std::max(min_difference - indent_before_start, 0);
-
-        for (int line_number = fix.start_line; line_number <= fix.end_line; line_number++) {
-            std::string &line = ArrayAt(lines, line_number);
-            line = CrSlice(line, min_difference, 0, true);
-        }
-    }
+    const bool complete = crystal_format_fix_heredocs(
+        heredoc_fixes_.items, heredoc_fixes_.len,
+        [](const void* context, int index, size_t* size) {
+            const auto& line = ArrayAt(*static_cast<const std::vector<std::string>*>(context), index);
+            *size = line.size();
+            return line.data();
+        },
+        [](void* context, int index, size_t count) {
+            auto& line = ArrayAt(*static_cast<std::vector<std::string>*>(context), index);
+            line.erase(0, count);
+        }, &lines);
+    if (!complete) throw FormatBug("Empty enumerable");
 }
 
-int Formatter::leading_space_count(const std::string &line, int max_count) {
-    for (int index = 0; index < max_count; index++) {
-        if (static_cast<size_t>(index) >= line.size() || line[static_cast<size_t>(index)] != ' ') return index;
-    }
-    return max_count;
+namespace {
+
+void PadLine(void* context, int index, int column, int gap) {
+    auto& line = ArrayAt(*static_cast<std::vector<std::string>*>(context), index);
+    std::string padded = CrSlice(line, 0, column, false);
+    if (gap > 0) padded.append(static_cast<size_t>(gap), ' ');
+    padded += CrSlice(line, column, 0, true);
+    line = std::move(padded);
 }
 
-void Formatter::align_infos(std::vector<std::string> &lines, const std::vector<AlignInfo> &infos) {
-    bool has_max = false;
-    int max_size = 0;
-    const AlignInfo *last_info = nullptr;
+}  // namespace
 
-    for (size_t i = 0; i < infos.size(); i++) {
-        const AlignInfo &info = infos[i];
-        if (has_max) {
-            align_info(lines, info, max_size);
-        } else {
-            auto found = find_last_info(infos, &info, i + 1);
-            last_info = found.first;
-            max_size = found.second;
-            has_max = true;
-            align_info(lines, info, max_size);
-        }
-
-        if (last_info && info.line == last_info->line) {
-            last_info = nullptr;
-            has_max = false;
-        }
-    }
+void Formatter::align_infos(std::vector<std::string>& lines, const CrystalFormatAlignArray& infos) {
+    crystal_format_align_infos(infos.items, infos.len, comment_columns_.items, comment_columns_.len,
+                              kNoColumn, PadLine, &lines);
 }
 
-std::pair<const Formatter::AlignInfo *, int> Formatter::find_last_info(const std::vector<AlignInfo> &infos,
-                                                                        const AlignInfo *base, size_t i) {
-    int max_size = base->size();
-    while (i < infos.size()) {
-        const AlignInfo &current = infos[i];
-        if (current.id != base->id) break;
-        if (base->line + 1 != current.line) break;
-
-        base = &current;
-        if (base->size() > 0 && base->size() > max_size) max_size = base->size();
-        i++;
-    }
-    return {base, max_size};
-}
-
-void Formatter::align_info(std::vector<std::string> &lines, const AlignInfo &info, int max_size) {
-    const int gap = max_size - info.size();
-    if (gap == 0) return;
-
-    std::string &line = ArrayAt(lines, info.line);
-    const int middle = info.number ? info.start_column : info.middle_column;
-
-    std::string before = CrSlice(line, 0, middle, false);
-    std::string after = CrSlice(line, middle, 0, true);
-    std::string result = before;
-    for (int k = 0; k < gap; k++) result += ' ';
-    result += after;
-    line = result;
-
-    // Make sure to move the comment in this line too
-    if (info.line >= 0 && static_cast<size_t>(info.line) < comment_columns_.size()) {
-        int &comment_column = comment_columns_[static_cast<size_t>(info.line)];
-        if (comment_column != kNoColumn) comment_column += gap;
-    }
-}
-
-void Formatter::align_comments(std::vector<std::string> &lines) {
-    bool has_max = false;
-    int max_column = 0;
-
-    for (size_t i = 0; i < lines.size(); i++) {
-        const int comment_column = i < comment_columns_.size() ? comment_columns_[i] : kNoColumn;
-        if (comment_column != kNoColumn) {
-            if (!has_max) {
-                max_column = find_max_column(i + 1, comment_column);
-                has_max = true;
-            }
-            lines[i] = align_comment(lines[i], comment_column, max_column);
-        } else {
-            has_max = false;
-        }
-    }
-}
-
-int Formatter::find_max_column(size_t base, int max) {
-    while (base < comment_columns_.size()) {
-        const int comment_column = comment_columns_[base];
-        if (comment_column == kNoColumn) break;
-        if (comment_column > max) max = comment_column;
-        base++;
-    }
-    return max;
-}
-
-std::string Formatter::align_comment(const std::string &line, int comment_column, int max_column) {
-    if (comment_column == max_column) return line;
-
-    std::string source_line = CrSlice(line, 0, comment_column, false);
-    std::string comment_line = CrSlice(line, comment_column, 0, true);
-    const int gap = max_column - comment_column;
-
-    std::string result = source_line;
-    for (int k = 0; k < gap; k++) result += ' ';
-    result += comment_line;
-    return result;
+void Formatter::align_comments(std::vector<std::string>& lines) {
+    crystal_format_align_comments(lines.size(), comment_columns_.items, comment_columns_.len,
+                                 kNoColumn, PadLine, &lines);
 }
 
 void Formatter::format_doc_comments(std::vector<std::string> &lines) {
-    for (auto it = doc_comments_.rbegin(); it != doc_comments_.rend(); ++it) {
-        const CommentInfo &doc_comment = *it;
-        if (doc_comment.start_line > doc_comment.end_line) continue;
-
-        const std::string &first_line = ArrayAt(lines, doc_comment.start_line);
-        const size_t sharp_byte = first_line.find('#');
-        if (sharp_byte == std::string::npos) throw FormatBug("Nil assertion failed");
-        const size_t sharp_index = CharCount(std::string_view(first_line).substr(0, sharp_byte));
-
-        std::string comment;
-        for (int i = doc_comment.start_line; i <= doc_comment.end_line; i++) {
-            std::string line = CrSlice(Strip(ArrayAt(lines, i)), 1, 0, true);
-            if (!line.empty() && line[0] == ' ') line = line.substr(1);
-            comment += line;
-            comment += '\n';
-        }
-
-        try {
-            const std::string formatted_comment = FormatSource(comment);
-            std::vector<std::string> formatted_lines = Lines(formatted_comment);
-            for (std::string &line : formatted_lines) line = std::string(sharp_index, ' ') + "# " + line;
-            // lines[start..end] = formatted_lines
-            ArrayAt(lines, doc_comment.start_line);
-            const auto first = lines.begin() + doc_comment.start_line;
-            const auto last = lines.begin() + std::min<long>(doc_comment.end_line + 1, static_cast<long>(lines.size()));
-            lines.erase(first, last);
-            lines.insert(lines.begin() + doc_comment.start_line, formatted_lines.begin(), formatted_lines.end());
-        } catch (const SyntaxError &) {
-            // For now we don't care if doc comments have syntax errors,
-            // they shouldn't prevent formatting the real code
-        }
-    }
+    struct Context {
+        const CrystalFormatDocArray& comments;
+        std::vector<std::string>& lines;
+        std::string source;
+        std::string formatted;
+        std::vector<std::string> replacement;
+    } context{doc_comments_, lines, {}, {}, {}};
+    const CrystalFormatDocsOps ops{
+        [](const void* data, size_t index, int* first, int* last) {
+            const auto& range = static_cast<const Context*>(data)->comments.items[index];
+            *first = range.start_line;
+            *last = range.end_line;
+        },
+        [](const void* data, int index) {
+            const auto& line = ArrayAt(static_cast<const Context*>(data)->lines, index);
+            return CrystalFormatView{line.data(), line.size()};
+        },
+        [](void* data) {
+            auto& ctx = *static_cast<Context*>(data);
+            ctx.source.clear();
+            ctx.replacement.clear();
+        },
+        [](void* data, const char* text, size_t size) { static_cast<Context*>(data)->source.append(text, size); },
+        [](void* data, CrystalFormatView* formatted) {
+            auto& ctx = *static_cast<Context*>(data);
+            try {
+                ctx.formatted = FormatSource(ctx.source);
+            } catch (const SyntaxError&) {
+                return false;
+            }
+            *formatted = CrystalFormatView{ctx.formatted.data(), ctx.formatted.size()};
+            return true;
+        },
+        [](void* data, size_t column, CrystalFormatView line) {
+            auto& result = static_cast<Context*>(data)->replacement.emplace_back(column, ' ');
+            result.append("# ").append(line.data, line.size);
+        },
+        [](void* data, int first, int last) {
+            auto& ctx = *static_cast<Context*>(data);
+            const auto end = std::min<long>(static_cast<long>(last) + 1, static_cast<long>(ctx.lines.size()));
+            ctx.lines.erase(ctx.lines.begin() + first, ctx.lines.begin() + end);
+            ctx.lines.insert(ctx.lines.begin() + first, ctx.replacement.begin(), ctx.replacement.end());
+        },
+    };
+    const auto status = crystal_format_docs(doc_comments_.len, &ops, &context);
+    if (status == CRYSTAL_DOC_MISSING_MARKER) throw FormatBug("Nil assertion failed");
+    if (status == CRYSTAL_DOC_EMPTY_LINE) IndexError();
 }
 
 // --- writing keywords and tokens ---------------------------------------------------------
@@ -829,16 +583,6 @@ bool Formatter::check_macro_whitespace() {
 
 namespace {
 
-bool IsWs(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f'; }
-
-std::string NoSpace(std::string_view s) {
-    std::string out;
-    for (char c : s)
-        if (!IsWs(c)) out += c;
-    return out;
-}
-
-// Parses for the proof-reading: the tree, the comments, or the error.
 struct Checked {
     crystal::Ast ast;
     Node *root = nullptr;
@@ -871,18 +615,8 @@ thread_local const CheckSources *g_sources = nullptr;
 
 // Whether `src` has `what` at `loc` (a line and a column in characters).
 bool TextAt(std::string_view src, crystal::Location loc, std::string_view what) {
-    if (!loc.known()) return false;
-    size_t i = 0;
-    for (int line = 1; line < loc.line; line++) {
-        i = src.find('\n', i);
-        if (i == std::string_view::npos) return false;
-        i++;
-    }
-    for (int col = 1; col < loc.column && i < src.size(); col++) {
-        i++;
-        while (i < src.size() && (static_cast<unsigned char>(src[i]) & 0xC0u) == 0x80u) i++;
-    }
-    return src.substr(i, what.size()) == what;
+    return loc.known() &&
+           crystal_format_text_at(src.data(), src.size(), loc.line, loc.column, what.data(), what.size());
 }
 
 // A `__LINE__` (which the parser replaces with its line number) on both sides.
@@ -921,7 +655,7 @@ std::vector<Piece> Pieces(const std::vector<Node *> &exps, NodeKind joined = Nod
 
 // Two runs of macro text: the same but for whitespace, or both Crystal code that parses to the same tree.
 bool SameMacroText(const std::string &a, const std::string &b) {
-    if (NoSpace(a) == NoSpace(b)) return true;
+    if (crystal_format_same_nonspace(a.data(), a.size(), b.data(), b.size())) return true;
     auto pa = ParseForCheck(a, false);
     auto pb = ParseForCheck(b, false);
     if (!pa->root || !pb->root) return false;
@@ -1050,17 +784,11 @@ bool SameTree(const Node *a, const Node *b) {
 std::string CommentText(const std::vector<std::string> &comments) {
     std::string out;
     bool in_fence = false;
-    for (const std::string &c : comments) {
-        std::string t;
-        for (char ch : c)
-            if (!IsWs(ch) && ch != '#') t += ch;
-        const bool fence = t.compare(0, 3, "```") == 0;
-        if (fence) {
-            in_fence = !in_fence;
-            out += "```";
-        } else if (!in_fence) {
-            out += t;
-        }
+    for (const auto& comment : comments) {
+        crystal_format_proof_comment(comment.data(), comment.size(), &in_fence,
+            [](void* context, const char* text, size_t size) {
+                static_cast<std::string*>(context)->append(text, size);
+            }, &out);
     }
     return out;
 }
@@ -1068,48 +796,86 @@ std::string CommentText(const std::vector<std::string> &comments) {
 }  // namespace
 
 Result Format(std::string_view src, const Options &opts) {
-    Result r;
-    r.text = std::string(src);
-    std::string out;
-    try {
-        out = Formatter::FormatSource(src);
-    } catch (const SyntaxError &e) {
-        r.error = std::string("syntax error: ") + e.what();
-        r.error_line = e.line;
-        return r;
-    } catch (const std::exception &e) {
-        r.error = std::string("couldn't format: ") + e.what();
-        return r;
+    struct Context {
+        std::string output;
+        std::string error;
+        std::unique_ptr<Checked> before;
+        std::unique_ptr<Checked> after;
+    } context;
+    static constexpr CrystalFormatOps ops{
+        [](void* data, CrystalFormatView source, CrystalFormatStep* step) -> CrystalFormatStatus {
+            auto& state = *static_cast<Context*>(data);
+            try {
+                state.output = Formatter::FormatSource({source.data, source.size});
+            } catch (const SyntaxError& error) {
+                state.error = error.what();
+                step->error = state.error.c_str();
+                step->error_line = error.line;
+                return CRYSTAL_FORMAT_SOURCE_ERROR;
+            } catch (const std::exception& error) {
+                state.error = error.what();
+                step->error = state.error.c_str();
+                return CRYSTAL_FORMAT_LAYOUT_ERROR;
+            }
+            step->text = {state.output.data(), state.output.size()};
+            return CRYSTAL_FORMAT_OK;
+        },
+        [](void* data, CrystalFormatView input, bool formatted, CrystalFormatStep* step) {
+            auto& state = *static_cast<Context*>(data);
+            auto& parsed = formatted ? state.after : state.before;
+            parsed = ParseForCheck({input.data, input.size}, true);
+            step->error = parsed->error.c_str();
+            step->error_line = parsed->error_line;
+            return parsed->root != nullptr;
+        },
+        [](void* data, CrystalFormatView source, CrystalFormatView formatted) {
+            const auto& state = *static_cast<const Context*>(data);
+            const CheckSources sources{{source.data, source.size}, {formatted.data, formatted.size}};
+            g_sources = &sources;
+            const bool same = SameTree(state.before->root, state.after->root);
+            g_sources = nullptr;
+            return same;
+        },
+        [](void* data) {
+            const auto& state = *static_cast<const Context*>(data);
+            return CommentText(state.before->comments) == CommentText(state.after->comments);
+        },
+    };
+    const CrystalFormatView source{src.data(), src.size()};
+    CrystalFormatStep step;
+    const auto status = crystal_format_run(source, opts.verify, &ops, &context, &step);
+    if (status == CRYSTAL_FORMAT_OK) return {true, std::move(context.output), {}, 0};
+
+    Result result;
+    result.text = std::string(src);
+    switch (status) {
+        case CRYSTAL_FORMAT_SOURCE_ERROR:
+            result.error = std::string("syntax error: ") + step.error;
+            result.error_line = step.error_line;
+            break;
+        case CRYSTAL_FORMAT_LAYOUT_ERROR:
+            result.error = std::string("couldn't format: ") + step.error;
+            break;
+        case CRYSTAL_FORMAT_OUTPUT_ERROR:
+            result.error = std::string("the formatted text does not parse (") + step.error + " at line " +
+                           std::to_string(step.error_line) + ")";
+            break;
+        case CRYSTAL_FORMAT_TREE_CHANGED:
+            result.error = "the formatted text does not parse to the same program";
+            break;
+        case CRYSTAL_FORMAT_COMMENTS_CHANGED:
+            result.error = "the formatted text does not have the same comments";
+            break;
+        case CRYSTAL_FORMAT_OK:
+            break;
     }
-    if (opts.verify && out != src) {
-        auto before = ParseForCheck(src, true);
-        auto after = ParseForCheck(out, true);
-        if (!before->root) {
-            r.error = "syntax error: " + before->error;
-            r.error_line = before->error_line;
-            return r;
-        }
-        if (!after->root) {
-            r.error = "the formatted text does not parse (" + after->error + " at line " +
-                      std::to_string(after->error_line) + ")";
-            return r;
-        }
-        const CheckSources sources{src, out};
-        g_sources = &sources;
-        const bool same = SameTree(before->root, after->root);
-        g_sources = nullptr;
-        if (!same) {
-            r.error = "the formatted text does not parse to the same program";
-            return r;
-        }
-        if (CommentText(before->comments) != CommentText(after->comments)) {
-            r.error = "the formatted text does not have the same comments";
-            return r;
-        }
-    }
-    r.ok = true;
-    r.text = std::move(out);
-    return r;
+    return result;
 }
 
 }  // namespace crfmt
+
+CrystalFormatResult crystal_format_source(StrView source, bool verify) {
+    const auto result = crfmt::Format({source.ptr ? source.ptr : "", source.len}, {verify});
+    return {result.ok, str_from({result.text.data(), result.text.size()}),
+            str_from({result.error.data(), result.error.size()}), result.error_line};
+}

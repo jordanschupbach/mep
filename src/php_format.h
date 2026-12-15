@@ -29,16 +29,36 @@
 // the input; otherwise Format refuses with an error. Formatting its own
 // output changes nothing.
 
+#include "base/defaults.h"
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct PhpFormatOptions {
+    int width MEP_DEFAULT(120);
+    int indent MEP_DEFAULT(4);
+} PhpFormatOptions;
+
+typedef struct {
+    bool ok;
+    Str text, error;
+    int error_line;
+} PhpFormatResult;
+
+void php_format(StrView source, const PhpFormatOptions *options, PhpFormatResult *result);
+void php_format_result_free(PhpFormatResult *result);
+
+#ifdef __cplusplus
+}
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace phpfmt {
 
-struct Options {
-    int width = 120;  // unused: lines are never broken
-    int indent = 4;
-};
+using Options = PhpFormatOptions;
 
 struct Result {
     bool ok = false;
@@ -87,3 +107,5 @@ bool IsKeyword(std::string_view word);
 std::string Lower(std::string_view s);
 
 }  // namespace phpfmt
+
+#endif  // __cplusplus

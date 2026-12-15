@@ -14,24 +14,9 @@ namespace detail {
 namespace {
 
 // rustc_ast::util::classify::expr_is_complete
-bool expr_is_complete(const Expr* e) {
-    switch (e->kind) {
-    case ExprKind::If:
-    case ExprKind::Match:
-    case ExprKind::Block:
-    case ExprKind::While:
-    case ExprKind::Loop:
-    case ExprKind::ForLoop:
-    case ExprKind::TryBlock:
-    case ExprKind::ConstBlock: return true;
-    default: return false;
-    }
-}
-
-// classify::expr_requires_semi_to_be_stmt
-bool expr_requires_semi_to_be_stmt(const Expr* e) {
-    if (e->kind == ExprKind::MacCall) return e->mac == nullptr || e->mac->args.delim != DelimKind::Brace;
-    return !expr_is_complete(e);
+bool expr_requires_semi_to_be_stmt(const Expr* expr) {
+    bool braced_macro = expr->kind == ExprKind::MacCall && expr->mac && expr->mac->args.delim == DelimKind::Brace;
+    return rust_ast_expr_requires_semi(static_cast<RustAstExprKind>(expr->kind), braced_macro);
 }
 
 // classify::path_return_type
@@ -607,42 +592,45 @@ bool Parser::maybe_suggest_struct_literal(Span lo, BlockCheckMode s, const Token
 /// Precondition: already parsed the '{'.
 Block* Parser::parse_block_tail(Span lo, BlockCheckMode s, AttemptLocalParseRecovery recover) {
     std::vector<Stmt*> stmts;
-    bool have_snapshot = false;
-    ParserState snapshot;
-    while (!eat(EXP(CloseBrace))) {
-        if (token.kind == Tok::Eof) break;
-        if (is_vcs_conflict_marker(Tok::Shl, Tok::Lt)) {
-            // Account for `<<<<<<<` diff markers. We can't proactively error here because
-            // that can be a valid path start, so we snapshot and reparse only we've
-            // encountered another parse error.
-            snapshot = create_snapshot_for_diagnostic();
-            have_snapshot = true;
-        }
-        Stmt* stmt = nullptr;
-        try {
-            stmt = parse_full_stmt(recover);
-        } catch (PErr& err) {
-            if (recover != AttemptLocalParseRecovery::Yes) throw;
-            if (have_snapshot) recover_vcs_conflict_marker_in(snapshot);
-            if (token.kind == Tok::Colon) {
-                // if a previous and next token of the current one is
-                // integer literal (e.g. `1:42`), it's likely a range
-                // expression for Pythonistas and we can suggest so.
-                if (tok_is_integer_lit(prev_token) && may_recover() &&
-                    look_ahead(1, [this](const Token& t) { return tok_is_integer_lit(t); })) {
-                    // suggestion only
-                } else {
-                    // if next token is following a colon, it's likely a path
-                    // and we can suggest a path separator
-                    bump();
-                }
+    struct Context {
+        Parser* parser;
+        std::vector<Stmt*>& statements;
+        AttemptLocalParseRecovery recover;
+        bool have_snapshot = false;
+        ParserState snapshot{};
+    } context{this, stmts, recover};
+    static const RustParseBlockOps ops{
+        [](void* opaque) { return static_cast<Context*>(opaque)->parser->eat(EXP(CloseBrace)); },
+        [](void* opaque) { return static_cast<Context*>(opaque)->parser->token.kind == Tok::Eof; },
+        [](void* opaque) {
+            auto& ctx = *static_cast<Context*>(opaque);
+            if (ctx.parser->is_vcs_conflict_marker(Tok::Shl, Tok::Lt)) {
+                ctx.snapshot = ctx.parser->create_snapshot_for_diagnostic();
+                ctx.have_snapshot = true;
             }
-            emit(err);
-            recover_stmt_(SemiColonMode::Ignore, BlockMode::Ignore);
-            stmt = mk_stmt_err(token.span);
-        }
-        if (stmt != nullptr) stmts.push_back(stmt);
-    }
+        },
+        [](void* opaque) {
+            auto& ctx = *static_cast<Context*>(opaque);
+            Parser* p = ctx.parser;
+            Stmt* stmt;
+            try {
+                stmt = p->parse_full_stmt(ctx.recover);
+            } catch (PErr& err) {
+                if (ctx.recover != AttemptLocalParseRecovery::Yes) throw;
+                if (ctx.have_snapshot) p->recover_vcs_conflict_marker_in(ctx.snapshot);
+                if (p->token.kind == Tok::Colon &&
+                    !(p->tok_is_integer_lit(p->prev_token) && p->may_recover() &&
+                      p->look_ahead(1, [p](const Token& t) { return p->tok_is_integer_lit(t); }))) {
+                    p->bump();
+                }
+                p->emit(err);
+                p->recover_stmt_(SemiColonMode::Ignore, BlockMode::Ignore);
+                stmt = p->mk_stmt_err(p->token.span);
+            }
+            if (stmt) ctx.statements.push_back(stmt);
+        },
+    };
+    rust_parse_block_statements(&ops, &context);
     return mk_block(std::move(stmts), s, lo.to(prev_token.span));
 }
 

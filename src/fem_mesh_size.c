@@ -22,6 +22,7 @@
 #include "cad_tessellate.h"
 #include "fem_mesh.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +41,11 @@ static double dmax3(double a, double b, double c) {
 }
 static int imin(int a, int b) { return (b < a) ? b : a; }
 static int imax(int a, int b) { return (a < b) ? b : a; }
+
+// (int)q as HEAD's static_cast gave it on x86-64: a NaN or out-of-range
+// step count (a zero or non-finite size or span) is undefined in C and
+// converted to INT_MIN there, which the clamps around it then pin.
+static int int_like_x86(double q) { return (q > -2147483649.0 && q < 2147483648.0) ? (int)q : INT_MIN; }
 
 // ---------------------------------------------------------------------
 // Lifecycles of the mesh types (fem_mesh.h), kept here with the first of
@@ -495,8 +501,8 @@ bool fem_sizing_field_build(FemSizingField *f, const CadModel *model, const CadE
                 const double span_u = walk(surface, u_lo, u_hi, v_lo, v_hi, true);
                 const double span_v = walk(surface, u_lo, u_hi, v_lo, v_hi, false);
                 const int cap = 96;
-                const int steps_u = imax(2, imin(cap, (int)ceil(span_u / (smallest * 0.7))));
-                const int steps_v = imax(2, imin(cap, (int)ceil(span_v / (smallest * 0.7))));
+                const int steps_u = imax(2, imin(cap, int_like_x86(ceil(span_u / (smallest * 0.7)))));
+                const int steps_v = imax(2, imin(cap, int_like_x86(ceil(span_v / (smallest * 0.7)))));
                 for (int i = 0; i <= steps_u; ++i) {
                     for (int j = 0; j <= steps_v; ++j) {
                         const double u = u_lo + (u_hi - u_lo) * (double)i / (double)steps_u;
@@ -559,7 +565,7 @@ bool fem_sizing_field_build(FemSizingField *f, const CadModel *model, const CadE
                 const CadVec3 inward = cad_v3_scale(cad_v3_normalized(normal), -1.0);
                 const double longest = dmax3(cad_v3_length(cad_v3_sub(b, a)), cad_v3_length(cad_v3_sub(c, b)),
                                              cad_v3_length(cad_v3_sub(a, c)));
-                const int steps = imax(1, imin(budget, (int)ceil(longest / (f->target * 0.5))));
+                const int steps = imax(1, imin(budget, int_like_x86(ceil(longest / (f->target * 0.5)))));
                 for (int i = 0; i <= steps; ++i) {
                     for (int j = 0; i + j <= steps; ++j) {
                         const double wa = (double)(steps - i - j) / steps;

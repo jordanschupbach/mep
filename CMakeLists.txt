@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.28)
 # MACOSX_DEPLOYMENT_TARGET environment variable). The Nix devShell
 # exports that variable (14.0, for its own toolchain's benefit), and a
 # mep build inherits it with fatal results: Homebrew Clang emits
-# Objective-C class-message-send stubs for backend_native_macos.mm at
+# Objective-C class-message-send stubs for backend_native_macos.m at
 # *every* deployment target (verified -- there is no codegen flag to
 # suppress them, unlike the instance-send stubs), and ld only accepts
 # those relocations when the link targets the current OS ("objc class
@@ -41,9 +41,26 @@ if(EXISTS "/usr/bin/sw_vers")
     endif()
 endif()
 
-project(mep LANGUAGES C CXX)
+# The editor core and driver are C in both configurations.
+option(MEP_CXX "Build optional C++ formatters, language servers and tests" OFF)
+if(MEP_CXX)
+    project(mep LANGUAGES C CXX)
+else()
+    project(mep LANGUAGES C)
+    set(MEP_PURE_C_METER "${CMAKE_BINARY_DIR}/cxx_remaining.txt")
+    file(WRITE "${MEP_PURE_C_METER}" "")
+    include(cmake/pure_c.cmake)
+endif()
 
 include(GNUInstallDirs)
+
+# A disabled language server has a configure-time placeholder only.
+function(mep_install_lsp target)
+    get_property(skipped GLOBAL PROPERTY MEP_PURE_C_SKIPPED_TARGETS)
+    if(NOT target IN_LIST skipped)
+        install(TARGETS ${target} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    endif()
+endfunction()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -93,7 +110,7 @@ endif()
 # tried on a Mac.
 if(APPLE)
     set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
-    # js_engine.cpp's generator coroutines use the POSIX ucontext
+    # js_interp.c's generator coroutines use the POSIX ucontext
     # routines; macOS's <ucontext.h> hard-errors unless _XOPEN_SOURCE is
     # defined (they're deprecated-but-present there). _DARWIN_C_SOURCE
     # keeps the BSD extensions visible that _XOPEN_SOURCE would
@@ -101,7 +118,7 @@ if(APPLE)
     # -Wno-deprecated-declarations: with _XOPEN_SOURCE defined the
     # routines exist but still carry Apple's deprecation attribute, which
     # -Werror would otherwise turn fatal.
-    set_source_files_properties(src/js_engine.cpp PROPERTIES
+    set_source_files_properties(src/js_interp.c PROPERTIES
         COMPILE_DEFINITIONS "_XOPEN_SOURCE=600;_DARWIN_C_SOURCE"
         COMPILE_OPTIONS "-Wno-deprecated-declarations")
     # Link with the real system linker, by concrete absolute path. The
@@ -111,7 +128,7 @@ if(APPLE)
     # on nixpkgs' older ld64 there (bisected live: the identical link
     # command succeeds with DEVELOPER_DIR unset and fails with it set).
     # That older ld rejects the Objective-C message-send stubs modern
-    # Clang emits for backend_native_macos.mm ("objc class message stub
+    # Clang emits for backend_native_macos.m ("objc class message stub
     # ... is not supported. Use ld, not ld_classic"), and the class-send
     # stubs have no codegen flag to turn them off (unlike the
     # instance-send ones; verified against Homebrew Clang 23). The CLT's
@@ -125,8 +142,12 @@ if(APPLE)
 endif()
 
 find_program(CCACHE_PROGRAM ccache)
-if(CCACHE_PROGRAM)
+if(CMAKE_C_COMPILER_ID STREQUAL "TinyCC")
+    include(cmake/tinycc.cmake)
+elseif(CCACHE_PROGRAM AND NOT DEFINED CMAKE_C_COMPILER_LAUNCHER)
     set(CMAKE_C_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
+endif()
+if(CCACHE_PROGRAM AND NOT DEFINED CMAKE_CXX_COMPILER_LAUNCHER)
     set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
 endif()
 
@@ -152,8 +173,10 @@ endif()
 # only provision either linker there.
 set(MEP_LINKER "auto" CACHE STRING "Linker to use for mep's own build: auto, lld, mold, or default")
 set_property(CACHE MEP_LINKER PROPERTY STRINGS auto lld mold default)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT MEP_LINKER STREQUAL "default")
-    include(CheckCXXCompilerFlag)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT MEP_LINKER STREQUAL "default" AND NOT CMAKE_C_COMPILER_ID STREQUAL "TinyCC")
+    if(MEP_CXX)
+        include(CheckCXXCompilerFlag)
+    endif()
     find_program(MOLD_PROGRAM mold)
     find_program(LLD_PROGRAM ld.lld)
     set(MEP_LINKER_FLAG "")
@@ -237,7 +260,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT MEP_LINKER STREQUAL "default")
 endif()
 
 # Strict warnings for mep's OWN targets only (mep_core, mep, mep-collabd,
-# the collab/agent-rpc test binaries, mep-amalgam) -- deliberately NOT
+# the collab/agent-rpc test binaries) -- deliberately NOT
 # applied to vendored third-party targets (lua, tree_sitter) since we
 # don't own that code and can't fix warnings inside it, nor to the ts_*
 # grammar libs, whose parser.c is generated. Applied via
@@ -367,10 +390,14 @@ endif()
 # features leaving unused parameters/variables, 32-bit size_t narrowing)
 # aren't kept warning-clean by the day-to-day native builds, so -Werror
 # there only ever means a web build that rots between releases.
-if(MSVC OR EMSCRIPTEN)
+if(MSVC OR EMSCRIPTEN OR CMAKE_C_COMPILER_ID STREQUAL "TinyCC")
     option(MEP_WARNINGS_AS_ERRORS "Treat mep's own strict compiler warnings as errors" OFF)
 else()
     option(MEP_WARNINGS_AS_ERRORS "Treat mep's own strict compiler warnings as errors" ON)
+endif()
+if(CMAKE_C_COMPILER_ID STREQUAL "TinyCC")
+    # TinyCC diagnoses unreachable fallthrough after noreturn functions.
+    set(MEP_STRICT_FLAGS -Wimplicit-function-declaration)
 endif()
 if(MEP_WARNINGS_AS_ERRORS)
     if(MSVC)
@@ -409,6 +436,7 @@ add_library(mep_base STATIC
     src/base/sort.c
     src/base/str.c
     src/base/thread.c
+    src/base/umap.c
 )
 target_include_directories(mep_base PUBLIC src)
 target_compile_options(mep_base PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -447,8 +475,8 @@ target_include_directories(lua SYSTEM PUBLIC "${lua_SOURCE_DIR}/src")
 # them are mep's own (grammars/tree-sitter-<name>, mep_grammar below;
 # plans/TREESITTER_GRAMMAR_PLAN.md). Deliberately small, not "as many as
 # possible": every other language is loaded dynamically at runtime
-# instead (see src/treesitter.cpp's LoadDynamicLanguage/
-# TS_DYNAMIC_LANGUAGES) from a compiled `.so` the user already has -- via
+# instead (see src/treesitter_dynamic.c and
+# src/treesitter_queries.c) from a compiled `.so` the user already has -- via
 # a Nix devShell (flake.nix demonstrates this:
 # `pkgs.tree-sitter.withPlugins`, exported as MEP_TS_PARSER_PATH), the
 # tree-sitter CLI's own build cache, an nvim-treesitter install, or mep's
@@ -512,7 +540,7 @@ foreach(rel ${MEP_EMBED_FILES})
     mep_write_generated("${CMAKE_BINARY_DIR}/generated/embed/${rel}.h" "${text}")
 endforeach()
 # Project-wide, not per target: the files that include these headers are
-# compiled into mep_core, the LSP servers, mep-amalgam and dozens of test
+# compiled into mep_core, the LSP servers and dozens of test
 # binaries, each of which would otherwise need it added by hand.
 include_directories("${CMAKE_BINARY_DIR}/generated")
 
@@ -531,7 +559,733 @@ target_include_directories(mep_audiodec PUBLIC src)
 # test binaries that compile sources directly) and lives here instead, and
 # its C++ callers keep reaching it through the C++ shim at the bottom of
 # its header. A static library contributes only the objects a link uses.
+# Keep the existing Lua literals intact. They fit the supported compilers'
+# concatenated-literal limits, but can exceed the C17 guaranteed minimum.
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(src/builtin_lua.c PROPERTIES COMPILE_OPTIONS -Wno-overlength-strings)
+    # The agent socket's methods call editor functions still in C++
+    # (editor_bridge.h); one that throws unwinds through these frames to
+    # the dispatcher's catch in agent_rpc.h's C++ shim, which answers with
+    # a JSON-RPC error as the C++ dispatcher did.
+    set_source_files_properties(src/agent_rpc_methods.c src/agent_rpc_dump.c src/agent_rpc_cad.c
+        src/agent_rpc_model.c src/agent_rpc_image.c src/agent_rpc_util.c PROPERTIES COMPILE_OPTIONS -fexceptions)
+endif()
+# Large, rarely edited tables. In a TinyCC development build, keep these
+# in a separate archive so editing a small C function does not rewrite
+# tens of megabytes of unrelated data. Other builds keep a single archive.
+set(MEP_C_TABLES
+    src/embedded_fonts_sans.c
+    src/embedded_fonts_mono.c
+    src/embedded_fonts_serif.c
+    src/embedded_fonts_icons.c
+    src/embedded_fonts_text.c
+    src/rust_lsp_vocab_data.c
+    src/go_lsp_vocab_data.c
+    src/gap_lsp_vocab.c
+    src/js_lsp_vocab.c
+    src/zig_lsp_vocab_data.c
+    src/c_lsp_std_names.c
+    src/scheme_lsp_names.c
+    src/python_lsp_vocab.c
+    src/maxima_lsp_builtin_names.c
+    src/clojure_lsp_core_names.c
+    src/haskell_lsp_stdlib.c
+    src/lua_lsp_vocab.c
+)
+if(CMAKE_C_COMPILER_ID STREQUAL "TinyCC")
+    add_library(mep_c_tables STATIC ${MEP_C_TABLES})
+    target_include_directories(mep_c_tables PRIVATE src third_party/tree-sitter/include)
+    target_compile_options(mep_c_tables PRIVATE ${MEP_STRICT_FLAGS})
+    set(MEP_C_TABLES "")
+endif()
 add_library(mep_c STATIC
+    ${MEP_C_TABLES}
+    src/ui_cad.c
+    src/ui_click.c
+    src/ui_geometry.c
+    src/ui_globals.c
+    src/ui_imgedit.c
+    src/ui_math.c
+    src/ui_media.c
+    src/ui_model3d.c
+    src/ui_office.c
+    src/ui_orgview.c
+    src/ui_overlays.c
+    src/ui_parse.c
+    src/ui_pdf.c
+    src/ui_pres.c
+    src/ui_sheet.c
+    src/ui_terminal.c
+    src/ui_text.c
+    src/ui_textures.c
+    src/editor_state.c
+    src/editor_layout_state.c
+    src/editor_buffer_core.c
+    src/editor_decoration.c
+    src/editor_notify.c
+    src/editor_theme.c
+    src/editor_term.c
+    src/editor_image.c
+    src/editor_imgedit.c
+    src/editor_music.c
+    src/editor_video.c
+    src/editor_inline_video.c
+    src/editor_youtube.c
+    src/editor_youtube_playback.c
+    src/editor_youtube_state.c
+    src/editor_sheet.c
+    src/editor_pres.c
+    src/editor_office.c
+    src/editor_pdf.c
+    src/model3d_doc.c
+    src/model3d_blend_import.c
+    src/editor_model3d.c
+    src/editor_cad.c
+    src/agent_transport.c
+    src/agent_rpc_methods.c
+    src/agent_rpc_dump.c
+    src/agent_rpc_cad.c
+    src/agent_rpc_model.c
+    src/agent_rpc_image.c
+    src/agent_rpc_events.c
+    src/agent_rpc_util.c
+    src/editor_mepml.c
+    src/editor_mepml_cards.c
+    src/editor_mepml_folds.c
+    src/editor_mepml_scan.c
+    src/editor_mepml_include.c
+    src/editor_mepml_settings.c
+    src/editor_mepml_runs.c
+    src/editor_mepml_guis.c
+    src/editor_mepml_present.c
+    src/editor_mepml_a11y.c
+    src/editor_org_cards.c
+    src/editor_org.c
+    src/editor_org_render.c
+    src/editor_orgview.c
+    src/editor_notebook.c
+    src/editor_exec.c
+    src/editor_mail.c
+    src/editor_collab.c
+    src/editor_activity.c
+    src/editor_git.c
+    src/editor_fold.c
+    src/editor_syntax.c
+    src/editor_motion.c
+    src/editor_normal.c
+    src/editor_view.c
+    src/editor_rows.c
+    src/editor_insert.c
+    src/editor_visual.c
+    src/editor_cmdline.c
+    src/editor_picker.c
+    src/editor_register.c
+    src/editor_file_preview.c
+    src/editor_sidebar.c
+    src/editor_complete.c
+    src/editor_overlay.c
+    src/editor_workspace.c
+    src/editor_sheet_input.c
+    src/bench_util.c
+    src/csharp_parse_driver.c
+    src/csharp_member_grammar.c
+    src/csharp_variable_grammar.c
+    src/csharp_statement_grammar.c
+    src/csharp_expression_grammar.c
+    src/csharp_pattern_grammar.c
+    src/csharp_interpolation_grammar.c
+    src/csharp_format_text.c
+    src/csharp_format_driver.c
+    src/csharp_format_rule_facts.c
+    src/csharp_format_trivia_analysis.c
+    src/csharp_format_runtime.c
+    src/csharp_format_intervals.c
+    src/csharp_format_indentation.c
+    src/csharp_format_context.c
+    src/csharp_format_index.c
+    src/csharp_parser_directives.c
+    src/csharp_source_index.c
+    src/csharp_lsp_flow.c
+    src/csharp_lsp_folds.c
+    src/csharp_lsp_edits.c
+    src/csharp_lsp_symbols.c
+    src/csharp_lsp_doc_text.c
+    src/csharp_lsp_document.c
+    src/csharp_lsp_project.c
+    src/csharp_lsp_scope.c
+    src/csharp_lsp_signatures.c
+    src/csharp_lsp_completion.c
+    src/csharp_lsp_type_name.c
+    src/csharp_lsp_source_tables.c
+    src/csharp_lsp_inference.c
+    src/csharp_lsp_bcl_index.c
+    src/csharp_tree_diagnostics.c
+    src/csharp_tree_positions.c
+    src/csharp_syntax_tables.c
+    src/csharp_syntax_text.c
+    src/csharp_syntax_arena.c
+    src/csharp_green_walk.c
+    src/csharp_syntax_constructors.c
+    src/csharp_syntax_metadata.c
+    src/csharp_syntax_kind_facts.c
+    src/csharp_syntax_unicode.c
+    src/octave_ast.c
+    src/octave_expr.c
+    src/octave_format_analyze.c
+    src/octave_format.c
+    src/octave_format_lex.c
+    src/octave_format_layout.c
+    src/octave_lex_patterns.c
+    src/octave_lexer.c
+    src/octave_lsp_class.c
+    src/octave_lsp_diagnostics.c
+    src/octave_lsp_docs.c
+    src/octave_lsp_document.c
+    src/octave_lsp_format.c
+    src/octave_lsp_help.c
+    src/octave_lsp_navigation.c
+    src/octave_lsp_outline.c
+    src/octave_lsp_queries.c
+    src/octave_lsp_paths.c
+    src/octave_lsp_ranges.c
+    src/octave_lsp_scope.c
+    src/octave_lsp_signature.c
+    src/octave_lsp_syntax.c
+    src/octave_lsp_types.c
+    src/octave_lsp_vocab.c
+    src/octave_parser.c
+    src/octave_scope.c
+    src/pascal_format.c
+    src/perl_format.c
+    src/perl_lsp_syntax.c
+    src/perl_lsp_pod.c
+    src/perl_lsp_declaration.c
+    src/perl_lsp_workspace.c
+    src/perl_lsp_type.c
+    src/perl_lsp_target.c
+    src/perl_lsp_docs.c
+    src/perl_lsp_completion.c
+    src/perl_lsp_help.c
+    src/perl_lsp_query.c
+    src/perl_lsp_check.c
+    src/perl_lsp_cli.c
+    src/php_lex.c
+    src/php_format_spacing.c
+    src/php_format.c
+    src/php_lsp_syntax.c
+    src/php_lsp_workspace.c
+    src/php_lsp_doc.c
+    src/php_lsp_scan.c
+    src/php_lsp_decl.c
+    src/php_lsp_type.c
+    src/php_lsp_document.c
+    src/php_lsp_navigation.c
+    src/lsp_workspace_files.c
+    src/pascal_lexer.c
+    src/pascal_lsp_doc.c
+    src/pascal_lsp_document.c
+    src/pascal_lsp_query.c
+    src/pascal_lsp_decl.c
+    src/pascal_lsp_extract.c
+    src/pascal_lsp_resolve.c
+    src/pascal_lsp_run.c
+    src/pascal_lsp_syntax.c
+    src/pascal_lsp_workspace.c
+    src/apl_lex.c
+    src/apl_format.c
+    src/apl_control.c
+    src/apl_lsp_vocab.c
+    src/apl_lsp_index.c
+    src/apl_lsp_diagnostics.c
+    src/apl_lsp_docs.c
+    src/apl_lsp_header.c
+    src/apl_lsp_brackets.c
+    src/apl_lsp_bindings.c
+    src/apl_lsp_walk.c
+    src/apl_lsp_analysis.c
+    src/apl_lsp_hover.c
+    src/apl_lsp_queries.c
+    src/apl_lsp_edits.c
+    src/apl_lsp_references.c
+    src/apl_lsp_resolve.c
+    src/apl_lsp_signature.c
+    src/apl_lsp_completion.c
+    src/apl_lsp_control.c
+    src/cobol_syntax.c
+    src/cobol_format_scan.c
+    src/cobol_format_lines.c
+    src/cobol_format_render.c
+    src/cobol_format_layout.c
+    src/cobol_format.c
+    src/cobol_lsp_lex.c
+    src/cobol_lsp_doc.c
+    src/cobol_lsp_unit.c
+    src/cobol_lsp_copy.c
+    src/cobol_lsp_document.c
+    src/cobol_lsp_nav.c
+    src/cobol_lsp_report.c
+    src/cobol_lsp_signature.c
+    src/cobol_lsp_hover.c
+    src/cobol_lsp_complete.c
+    src/cpp_format_lex.c
+    src/cpp_format_space.c
+    src/cpp_format_annotate.c
+    src/cpp_format_lines.c
+    src/cpp_format_comments.c
+    src/cpp_format_render.c
+    src/cpp_format_emit.c
+    src/cpp_format.c
+    src/cpp_ast_lex.c
+    src/cpp_ast_text.c
+    src/cpp_frontend.c
+    src/cpp_lsp_compile_db.c
+    src/cpp_lsp_dispatch.c
+    src/cpp_lsp_documents.c
+    src/lsp_documents.c
+    src/cpp_lsp_responses.c
+    src/cpp_lsp_lookup.c
+    src/cpp_lsp_navigation.c
+    src/cpp_lsp_hover.c
+    src/cpp_lsp_signature.c
+    src/cpp_lsp_completion.c
+    src/cpp_lsp_header.c
+    src/cpp_lsp_vocab.c
+    src/cpp_lsp_text.c
+    src/cpp_lsp_fold.c
+    src/cpp_lsp_file_diagnostics.c
+    src/cpp_lsp_symbols.c
+    src/cpp_parse_scan.c
+    src/cpp_parse_expr.c
+    src/cpp_parse_decl.c
+    src/cpp_parse_stmt.c
+    src/cpp_parse_tree.c
+    src/cpp_pp_condition.c
+    src/cpp_pp_directive.c
+    src/cpp_pp_driver.c
+    src/cpp_pp_include.c
+    src/cpp_pp_expand.c
+    src/cpp_pp_macros.c
+    src/apl_lsp_symbols.c
+    src/maxima_lex.c
+    src/maxima_operators.c
+    src/maxima_parser.c
+    src/maxima_format.c
+    src/maxima_format_source.c
+    src/maxima_format_comments.c
+    src/builtin_lua.c
+    src/lisp_lsp_cl_names.c
+    src/lisp_lsp_cl_lookup.c
+    src/lisp_lsp_lambda.c
+    src/lisp_lsp_features.c
+    src/lisp_lsp_document.c
+    src/lisp_lsp_package.c
+    src/lisp_lsp_scope.c
+    src/lisp_lsp_call.c
+    src/lisp_lsp_definition_index.c
+    src/lisp_lsp_local.c
+    src/lisp_lsp_expression.c
+    src/lisp_lsp_form.c
+    src/lisp_lsp_binding.c
+    src/lisp_lsp_diagnostics.c
+    src/lisp_lsp_rename.c
+    src/lisp_lsp_signature.c
+    src/lisp_lsp_definition.c
+    src/lisp_lsp_completion.c
+    src/lisp_lsp_vocab.c
+    src/lisp_lsp_library_doc.c
+    src/lisp_lsp_library_asd.c
+    src/lisp_lsp_library_source.c
+    src/lisp_lsp_library_scan.c
+    src/lisp_lsp_library_discover.c
+    src/lisp_lsp_library_cache.c
+    src/lisp_lsp_library_view.c
+    src/lisp_lsp_library_query.c
+    src/lisp_lsp_library_hover.c
+    src/lisp_lsp_hover.c
+    src/lisp_lsp_library_select.c
+    src/lisp_lsp_library_path.c
+    src/lisp_lsp_library.c
+    src/lisp_format_lex.c
+    src/lisp_format_methods.c
+    src/lisp_format_scan.c
+    src/lisp_format.c
+    src/lisp_indent.c
+    src/lisp_reader_tokens.c
+    src/lisp_reader_scan.c
+    src/lisp_reader_atoms.c
+    src/lisp_reader_tree.c
+    src/lisp_reader.c
+    src/haskell_haddock.c
+    src/haskell_lsp.c
+    src/haskell_lsp_complete.c
+    src/haskell_lsp_docs.c
+    src/haskell_lsp_extract.c
+    src/haskell_lsp_layout.c
+    src/haskell_lsp_lookup.c
+    src/haskell_lsp_outline.c
+    src/haskell_lsp_signature.c
+    src/haskell_lsp_lex.c
+    src/haskell_lsp_syntax.c
+    src/haskell_lsp_workspace.c
+    src/maxima_lsp_vocab.c
+    src/maxima_lsp_position.c
+    src/maxima_lsp_folds.c
+    src/maxima_lsp_index.c
+    src/maxima_lsp_walker.c
+    src/maxima_lsp_diagnostics.c
+    src/maxima_lsp_navigation.c
+    src/maxima_lsp_signature.c
+    src/maxima_lsp_presentation.c
+    src/nim_format.c
+    src/nim_ident.c
+    src/nim_number.c
+    src/nim_literal.c
+    src/nim_lex.c
+    src/nim_lsp.c
+    src/nix_parse_tables.c
+    src/nix_parse_driver.c
+    src/nix_parse_lexer.c
+    src/nix_parse_ast.c
+    src/nix_parse_semantic.c
+    src/nix_parse.c
+    src/nix_lsp_resolve.c
+    src/nix_lsp_navigation.c
+    src/nix_lsp_text.c
+    src/nix_lsp_outline.c
+    src/nix_lsp_diagnostics.c
+    src/nix_lsp_signature.c
+    src/nix_lsp_inspect.c
+    src/nix_lsp_document.c
+    src/nix_lsp_docs.c
+    src/nix_lsp_format.c
+    src/nix_format_layout.c
+    src/nix_format_trivia.c
+    src/nix_format_token.c
+    src/nix_format_string.c
+    src/nix_format_expr.c
+    src/nix_format_syntax.c
+    src/nix_format_verify.c
+    src/nix_format_parse.c
+    src/nix_format_pretty.c
+    src/nix_format.c
+    src/nix_lsp_builtins.c
+    src/objc_lsp_lex.c
+    src/objc_lsp_doc.c
+    src/objc_lsp_stream.c
+    src/objc_lsp_expr.c
+    src/objc_lsp_type.c
+    src/objc_lsp_signature.c
+    src/objc_lsp_completion.c
+    src/objc_lsp_navigation.c
+    src/objc_lsp_presentation.c
+    src/objc_lsp_format_edits.c
+    src/objc_lsp_clang_diagnostics.c
+    src/objc_lsp_tools.c
+    src/objc_lsp_index.c
+    src/objc_lsp_workspace.c
+    src/objc_lsp_decl.c
+    src/objc_lsp_extract.c
+    src/python_doc_format.c
+    src/python_format_text.c
+    src/python_format_lexer.c
+    src/python_format_layout.c
+    src/python_format_verify.c
+    src/python_format_emit.c
+    src/python_format.c
+    src/python_lexer.c
+    src/python_literals.c
+    src/python_nodes.c
+    src/python_node_queries.c
+    src/python_ast.c
+    src/ruby_lsp_vocab.c
+    src/ruby_lsp_yard.c
+    src/ruby_lsp_source.c
+    src/ruby_lsp_paths.c
+    src/ruby_lsp_extract.c
+    src/ruby_lsp_world.c
+    src/ruby_lsp_cache.c
+    src/ruby_lsp_layout.c
+    src/ruby_lsp_diagnostic.c
+    src/ruby_lsp_locals.c
+    src/ruby_lsp_outline.c
+    src/ruby_lsp_cursor.c
+    src/ruby_lsp_completion.c
+    src/ruby_lsp_infer.c
+    src/ruby_lsp_target.c
+    src/ruby_lsp_navigation.c
+    src/ruby_lsp_markdown.c
+    src/ruby_lsp_doc.c
+    src/ruby_lsp_signature.c
+    src/ruby_lsp_suggest.c
+    src/ruby_lsp_document.c
+    src/rust_lsp_vocab_lookup.c
+    src/rust_lsp_vocab_query.c
+    src/ruby_format.c
+    src/ruby_format_tokens.c
+    src/r_lsp_vocab.c
+    src/r_lsp_lex.c
+    src/r_format_text.c
+    src/r_format_lex.c
+    src/r_format_output.c
+    src/r_format.c
+    src/r_format_ast.c
+    src/r_format_parse_state.c
+    src/r_lsp_parse_rules.c
+    src/r_lsp_parse.c
+    src/r_lsp_outline.c
+    src/r_lsp_cursor.c
+    src/r_lsp_diagnostics.c
+    src/r_lsp_scope.c
+    src/r_lsp_navigation.c
+    src/r_lsp_flow.c
+    src/r_lsp_analyze.c
+    src/r_lsp.c
+    src/r_lsp_signature.c
+    src/r_lsp_hover.c
+    src/r_lsp_completion.c
+    src/r_lsp_base_names.c
+    src/python_lsp_folds.c
+    src/python_lsp_flow.c
+    src/python_lsp_import.c
+    src/python_lsp_call.c
+    src/python_lsp_signature.c
+    src/python_lsp_text.c
+    src/python_lsp_source.c
+    src/python_lsp_symbols.c
+    src/python_lsp_diagnostics.c
+    src/python_lsp_scope.c
+    src/python_lsp_classes.c
+    src/python_lsp_collect.c
+    src/python_lsp.c
+    src/python_lsp_analysis.c
+    src/python_lsp_semantic.c
+    src/python_lsp_refs.c
+    src/python_lsp_types.c
+    src/python_lsp_definition.c
+    src/python_lsp_hover.c
+    src/python_lsp_completion.c
+    src/python_lsp_bindings.c
+    src/prolog_lsp_builtins.c
+    src/prolog_lsp_builtin_index.c
+    src/prolog_lsp_index.c
+    src/prolog_lsp_text.c
+    src/prolog_lsp_workspace.c
+    src/uint128.c
+    src/c_lsp_vocab.c
+    src/bash_lsp_vocab.c
+    src/bash_lsp_index_scan.c
+    src/bash_lsp_records.c
+    src/fish_format.c
+    src/fish_format_indent.c
+    src/fish_format_words.c
+    src/fish_lsp_bindings.c
+    src/fish_lsp_completion.c
+    src/fish_lsp_declaration.c
+    src/fish_lsp_document.c
+    src/fish_lsp_format.c
+    src/fish_lsp_help.c
+    src/fish_lsp_index.c
+    src/fish_lsp_lint.c
+    src/fish_lsp_navigation.c
+    src/fish_lsp_outline.c
+    src/fish_lsp_source.c
+    src/fish_lsp_statement.c
+    src/fish_lsp_vocab.c
+    src/fish_parse_check.c
+    src/fish_parse_diagnostics.c
+    src/fish_parse_grammar.c
+    src/fish_parse_lex.c
+    src/fish_parse_token.c
+    src/fish_parse_tree.c
+    src/fish_parse_validation.c
+    src/fish_tokenizer.c
+    src/fish_unescape.c
+    src/zig_check.c
+    src/zig_check_literals.c
+    src/zig_check_namespace.c
+    src/zig_check_result.c
+    src/zig_check_rules.c
+    src/zig_check_scope.c
+    src/zig_lsp_protocol.c
+    src/zig_lsp_text.c
+    src/zig_format_driver.c
+    src/zig_format_indent.c
+    src/zig_format_text.c
+    src/zig_ast_core.c
+    src/zig_ast_bounds.c
+    src/zig_ast_diagnostics.c
+    src/zig_ast_metadata.c
+    src/zig_ast_records.c
+    src/zig_parse_token.c
+    src/zig_parse_state.c
+    src/zig_parse_common.c
+    src/zig_parse_expr.c
+    src/zig_tokenizer.c
+    src/go_lsp_vocab.c
+    src/go_tabwriter.c
+    src/go_token.c
+    src/go_ast_walk.c
+    src/go_ast_bounds.c
+    src/go_ast_storage.c
+    src/go_ast_nodes.c
+    src/go_parse_state.c
+    src/go_parse_expr.c
+    src/go_parse_type.c
+    src/go_parse_fields.c
+    src/go_parse_params.c
+    src/go_parse_stmt.c
+    src/go_parse.c
+    src/go_parse_cursor.c
+    src/go_parse_tokens.c
+    src/go_ast_list.c
+    src/go_scan.c
+    src/go_lines.c
+    src/go_comment_text.c
+    src/go_printer_build.c
+    src/go_doc_comment.c
+    src/go_print_text.c
+    src/go_print_buffer.c
+    src/go_print_comments.c
+    src/go_print_layout.c
+    src/go_print_emit.c
+    src/go_print_expr.c
+    src/go_printer.c
+    src/go_printer_nodes.c
+    src/go_format.c
+    src/go_lsp_format.c
+    src/go_lsp_analysis.c
+    src/go_lsp_bind.c
+    src/go_lsp_diagnostic.c
+    src/go_lsp_features.c
+    src/go_lsp_flow.c
+    src/go_lsp_navigation.c
+    src/go_lsp_scope.c
+    src/go_lsp_source.c
+    src/go_lsp_types.c
+    src/go_pkg_doc.c
+    src/go_pkg_index.c
+    src/go_pkg_member.c
+    src/go_pkg_resolve.c
+    src/go_module.c
+    src/java_format.c
+    src/java_gjf_comments.c
+    src/java_gjf_input.c
+    src/java_gjf_layout.c
+    src/java_gjf_ops.c
+    src/java_gjf_output.c
+    src/java_gjf_javadoc.c
+    src/java_gjf_javadoc_lex.c
+    src/java_javadoc_index.c
+    src/java_javadoc_render.c
+    src/java_lsp.c
+    src/java_lsp_javadoc.c
+    src/kotlin_format.c
+    src/kotlin_types.c
+    src/kotlin_psi.c
+    src/kotlin_lsp.c
+    src/kotlin_lex.c
+    src/swift_format.c
+    src/go_sort_imports.c
+    src/bash_parse_arith.c
+    src/bash_format_text.c
+    src/bash_format_layout.c
+    src/bash_format.c
+    src/bash_parse_grammar.c
+    src/bash_parse_lex.c
+    src/bash_parse_quote.c
+    src/bash_parse_recovery.c
+    src/bash_parse_source.c
+    src/c_lsp_folds.c
+    src/c_lsp_header_completion.c
+    src/c_lsp_include.c
+    src/c_lsp_macros.c
+    src/c_lsp_types.c
+    src/c_lsp_scope.c
+    src/c_lsp_order.c
+    src/c_lsp_binding.c
+    src/c_lsp_cursor.c
+    src/c_lsp_references.c
+    src/c_lsp_query.c
+    src/c_lsp_completion.c
+    src/c_lsp_diagnostics.c
+    src/c_lsp_analyze.c
+    src/c_lsp_flow_diagnostics.c
+    src/c_lsp_signature.c
+    src/c_lsp_symbols.c
+    src/c_ast_number.c
+    src/c_ast_source.c
+    src/c_ast_lex.c
+    src/c_ast_directive.c
+    src/c_ast_condition.c
+    src/c_ast_preprocessor.c
+    src/c_ast_expression.c
+    src/c_ast_fields.c
+    src/c_ast_node.c
+    src/c_ast_frontend.c
+    src/c_ast_cursor.c
+    src/c_ast_diagnostics.c
+    src/c_ast_typedefs.c
+    src/c_ast_parse_expression.c
+    src/c_ast_parse_statement.c
+    src/c_ast_parse_tag.c
+    src/c_ast_parse_declarator.c
+    src/c_ast_parse_declaration.c
+    src/c_ast_parse_unit.c
+    src/c_format_raw_lexer.c
+    src/c_format_lex_support.c
+    src/c_format_lex.c
+    src/c_format_token_pool.c
+    src/c_format_token_fields.c
+    src/c_format_annotated_line.c
+    src/c_format_layout_run.c
+    src/c_format_style.c
+    src/c_format_whitespace_runtime.c
+    src/c_format_verify.c
+    src/c_format_replacements.c
+    src/c_format_whitespace.c
+    src/c_format_branches.c
+    src/c_format_cursor.c
+    src/c_format_unwrapped.c
+    src/c_format_delimiters.c
+    src/c_format_statements.c
+    src/c_format_blocks.c
+    src/c_format_elements.c
+    src/c_format_directives.c
+    src/c_format_parser.c
+    src/c_format_parser_setup.c
+    src/c_format_token_traits.c
+    src/c_format_expression.c
+    src/c_format_break_rules.c
+    src/c_format_spacing.c
+    src/c_format_costs.c
+    src/c_format_metrics.c
+    src/c_format_decl_annotation.c
+    src/c_format_annotation_pass.c
+    src/c_format_annotation_setup.c
+    src/c_format_annotation_parser.c
+    src/c_format_directive_annotation.c
+    src/c_format_annotating_token.c
+    src/c_format_scope_annotation.c
+    src/c_format_consume_annotation.c
+    src/c_format_line_search.c
+    src/c_format_line_layout.c
+    src/c_format_line_runtime.c
+    src/c_format_line_join.c
+    src/c_format_break_text.c
+    src/c_format_block_comment.c
+    src/c_format_line_comment.c
+    src/c_format_token_wrap.c
+    src/c_format_overflow.c
+    src/c_format_indent_break.c
+    src/c_format_indent_scope.c
+    src/c_format_indent_state.c
+    src/c_format_continuation.c
+    src/c_format_indent_place.c
+    src/c_format_indent_list.c
+    src/c_format.c
+    src/c_ast_parse_specifiers.c
+    src/c_ast_recovery.c
+    src/cpp_lsp_std_names.c
     # Stage 3: codecs and containers
     src/aac_decoder.c
     src/h264_decoder.c
@@ -604,6 +1358,47 @@ add_library(mep_c STATIC
     src/fem_viz.c
     src/cad_step_parse.c
     src/cad_tessellate.c
+    src/cad_sketch.c
+    src/cad_step_write.c
+    src/fem_mesh_size.c
+    src/fem_mesh_surface.c
+    src/fem_mesh_volume.c
+    src/fem_mesh_curved.c
+    src/fem_mesh_sweep.c
+    src/fem_study.c
+    src/fem_assemble.c
+    src/fem_contact.c
+    src/fem_map.c
+    src/fem_plastic.c
+    src/cad_validate.c
+    src/fem_thermal.c
+    src/fem_probe.c
+    src/cad_boolean.c
+    src/cad_constraint.c
+    src/fem_static.c
+    src/fem_result.c
+    src/fem_modal.c
+    src/fem_nonlinear.c
+    src/fem_adapt.c
+    src/cad_drawing.c
+    src/fem_render.c
+    src/fem_movie.c
+    src/fem_animate.c
+    src/cad_exchange_mesh.c
+    src/cad_exchange_dxf.c
+    src/cad_exchange_iges.c
+    src/cad_modify.c
+    src/cad_step_read.c
+    src/cad_feature.c
+    src/cad_pattern.c
+    src/cad_assembly.c
+    src/cad_doc.c
+    # Part K's agent surface over the mesher, the solvers and
+    # post-processing. Linked into mep itself rather than only the mep-fem
+    # subprocess because `cad.*` and `fem.*` are answered on the editor's
+    # own agent socket -- a document an agent builds has to be one the
+    # human in the same editor can see.
+    src/cad_fem_api.c
     # Stage 8: document formats
     src/sheet_doc.c
     src/sheet_view.c
@@ -620,13 +1415,60 @@ add_library(mep_c STATIC
     src/pres_doc.c
     src/pres_pptx.c
     src/pres_odp.c
-    # The in-house .blend reader (model3d_blend_import.cpp's default importer).
+    # The in-house .blend reader (model3d_blend_import.c's default importer).
     src/blend_file.c
     src/blend_scene.c
     src/notebook_doc.c
+    src/a11y_file.c
+    src/a11y_html.c
     src/a11y_doc.c
+    src/mepml_a11y.c
+    src/mepml_convert_format.c
+    src/mepml_convert_notice.c
+    src/mepml_import_office.c
+    src/mepml_import_rtf.c
+    src/mepml_import_text.c
+    src/mepml_import_common.c
+    src/mepml_import_html.c
+    src/mepml_import_md.c
+    src/mepml_import_org.c
+    src/mepml_import_office_xml.c
+    src/mepml_import.c
+    src/doc_export.c
+    src/mepml_export_text.c
+    src/mepml_export_rtf.c
+    src/mepml_export_docx.c
+    src/mepml_export_odt.c
+    src/mepml_export.c
+    src/mepml_element.c
+    src/mepml_style.c
+    src/mepml_doc.c
+    src/mepml_doc_parse.c
+    src/mepml_doc_files.c
+    src/mepml_doc_highlight.c
+    src/mepml_doc_style.c
+    src/mepml_doc_html.c
+    src/mepml_doc_present.c
+    src/mepml_format.c
+    src/mepml_lsp.c
+    src/mepml_slides.c
+    # The DOM and CSS cascade (html_doc.h): html_doc.c parses and owns the
+    # tree, html_css.c holds selectors and the cascade.
+    src/html_doc.c
+    src/html_css.c
+    # Inline <svg> geometry (svg_doc.c) and an .svg file as a picture
+    # (svg_raster.c, filled with gfx/rasterizer.c, text by gfx/truetype.c).
+    src/svg_doc.c
+    src/svg_raster.c
     # Stage 9: JavaScript
-    src/js_lsp_vocab.c
+    # mep's own JavaScript language server, analysis half (js_lsp.h): js_lsp.c
+    # diagnostics, js_lsp_scope.c scopes, js_lsp_features.c hover/completion/
+    # navigation, js_lsp_dts.c the declaration files of the modules a document
+    # loads. The wire half is the mep-js-lsp executable below.
+    src/js_lsp.c
+    src/js_lsp_scope.c
+    src/js_lsp_features.c
+    src/js_lsp_dts.c
     # mep's own JavaScript parser (js_parse.h): a port of acorn 8.15.0 plus
     # acorn-jsx 5.3.2 -- same tokens, ESTree tree and errors, with error
     # recovery on top; checked against acorn itself by tools/js_parse_check.py.
@@ -642,6 +1484,19 @@ add_library(mep_c STATIC
     src/js_parse_ts.c
     src/js_parse_ts_statement.c
     src/js_parse_ts_expression.c
+    # The browser pane's script engine (js_engine.h): a tree-walking
+    # interpreter over its own parser, a mark-sweep conservative collector
+    # (js_gc.c) and the DOM/BOM bindings.
+    src/js_gc.c
+    src/js_value.c
+    src/js_lex.c
+    src/js_parse_engine.c
+    src/js_interp.c
+    src/js_member.c
+    src/js_eval.c
+    src/js_dom.c
+    src/js_globals.c
+    src/js_runtime.c
     # mep's JavaScript formatter (js_format.h): a port of prettier 3.6.2's
     # estree printer and doc printer over js_parse's tree, self-checked by
     # re-parsing its output. Compared with prettier by tools/format_compare.py.
@@ -681,7 +1536,6 @@ add_library(mep_c STATIC
     src/cad_pcurve.c
     src/cad_classify.c
     # Stage 10: language tools
-    src/lua_lsp_vocab.c
     src/lua_parse.c
     src/lua_lsp_meta.c
     src/lua_lsp.c
@@ -702,6 +1556,7 @@ add_library(mep_c STATIC
     src/gfx/backend_native_model_m3d.c
     src/gfx/backend_native_model_gltf.c
     src/gfx/backend.c
+    src/view_scene.c
     # Stage 2: leaf utilities
     src/base64.c
     src/folds.c
@@ -716,6 +1571,49 @@ add_library(mep_c STATIC
     src/platform_compat.c
     src/regex.c
     src/rpc_framing.c
+    src/rpc_json.c
+    src/rpc_stdio.c
+    src/lsp_uri.c
+    src/sql_lsp_server_core.c
+    src/sql_lsp_schema.c
+    src/tcl_format_storage.c
+    src/tcl_format_lex.c
+    src/tcl_format_expr.c
+    src/tcl_format_words.c
+    src/tcl_format_script.c
+    src/tcl_format_builtin.c
+    src/tcl_format.c
+    src/tcl_lsp_analyze.c
+    src/tcl_lsp_completion.c
+    src/tcl_lsp_document.c
+    src/vb_format.c
+    src/vb_lsp_xml.c
+    src/vb_lsp_source.c
+    src/vb_lsp_syntax.c
+    src/vb_lsp_edits.c
+    src/vb_lsp_workspace.c
+    src/vb_lsp_index.c
+    src/vb_lsp_decls.c
+    src/vb_lsp_chain.c
+    src/vb_lsp_lookup.c
+    src/vb_lsp_resolve.c
+    src/vb_lsp_refs.c
+    src/vb_lsp_complete.c
+    src/vb_lsp_presentation.c
+    src/vb_lsp_native.c
+    src/vb_lsp_project.c
+    src/vb_format_lex.c
+    src/vb_format_rules.c
+    src/tcl_lsp_help.c
+    src/tcl_lsp_index.c
+    src/tcl_lsp_lint.c
+    src/tcl_lsp_text.c
+    src/tcl_lsp_vocab.c
+    src/tcl_lsp_vocab_lookup.c
+    src/tcl_lsp_walk.c
+    src/tcl_lsp_workspace.c
+    src/tcl_parse_scan.c
+    src/tcl_format_print.c
     src/spell.c
     src/term_run_timer.c
     src/text_diff.c
@@ -723,12 +1621,29 @@ add_library(mep_c STATIC
     # Stage 8: the TeX switch's command table (its C++ callers use the shim)
     src/tex/tex_backend.c
     src/theme_recolor.c
+    src/treesitter_dynamic.c
+    src/treesitter_edit.c
+    src/treesitter_predicates.c
+    src/treesitter_parse_cache.c
+    src/treesitter_row_cache.c
+    src/treesitter_extract.c
+    src/treesitter_queries.c
+    src/treesitter_structure_queries.c
     src/url_util.c
 )
-target_include_directories(mep_c PUBLIC src)
+target_include_directories(mep_c PUBLIC src PRIVATE third_party/tree-sitter/include)
 target_compile_options(mep_c PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_libraries(mep_c PUBLIC mep_audiodec)
-link_libraries(mep_c)
+if(TARGET mep_c_tables)
+    target_link_libraries(mep_c PUBLIC mep_c_tables)
+endif()
+if(NOT EMSCRIPTEN AND NOT WIN32)
+    target_link_libraries(mep_c PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+endif()
+# libm: C links need it named (a C++ link got it through libstdc++).
+if(UNIX)
+    target_link_libraries(mep_c PUBLIC m)
+endif()
 
 # mep's own grammars (grammars/tree-sitter-<name>: grammar.js, a
 # hand-written src/scanner.c, and the parser.c mep-ts-generate produces
@@ -827,6 +1742,10 @@ mep_grammar(prolog Prolog)
 mep_grammar(ocaml Ocaml)
 mep_grammar(ocaml_interface OcamlInterface)
 
+# Standalone parsers have no editor dependencies. Let Ninja build their
+# archives while mep_c is compiling.
+link_libraries(mep_c)
+
 # Regenerating a grammar needs neither the tree-sitter CLI nor Node
 # (tools/ts_generate/README.md): mep-ts-generate runs grammar.js on mep's
 # own JS engine (with tools/ts_generate/dsl.js) and writes what `tree-sitter
@@ -845,15 +1764,19 @@ foreach(_embed "kTemplateAllocH:templates/alloc.h" "kTemplateArrayH:templates/ar
 endforeach()
 mep_write_generated("${CMAKE_BINARY_DIR}/generated/ts_generate_embedded.h" "${TS_GENERATE_EMBED}")
 add_executable(mep-ts-generate EXCLUDE_FROM_ALL
-    tools/ts_generate/main.cpp tools/ts_generate/grammar_js.cpp tools/ts_generate/parse_grammar.cpp
-    tools/ts_generate/prepare_grammar.cpp tools/ts_generate/node_types.cpp tools/ts_generate/build_tables.cpp
-    tools/ts_generate/build_lex_table.cpp tools/ts_generate/build_parse_table.cpp tools/ts_generate/render.cpp
-    tools/ts_generate/core.cpp tools/ts_generate/json.cpp tools/ts_generate/regex.cpp
-    src/html_doc.cpp src/js_engine.cpp src/svg_doc.cpp)
+    tools/ts_generate/main.c tools/ts_generate/pipeline.c tools/ts_generate/normalize_input.c tools/ts_generate/grammar_js.c tools/ts_generate/parse_grammar.c tools/ts_generate/validate_grammar.c
+    tools/ts_generate/intern_symbols.c tools/ts_generate/extract_tokens.c tools/ts_generate/expand_repeats.c tools/ts_generate/flatten_grammar.c tools/ts_generate/default_aliases.c tools/ts_generate/process_inlines.c tools/ts_generate/node_type_json.c tools/ts_generate/node_summary.c tools/ts_generate/token_conflicts.c tools/ts_generate/coincident_tokens.c tools/ts_generate/identify_keywords.c tools/ts_generate/following_tokens.c tools/ts_generate/table_tokens.c tools/ts_generate/external_lex_states.c tools/ts_generate/lex_groups.c tools/ts_generate/lex_dfa.c tools/ts_generate/lex_tables.c tools/ts_generate/minimize_lex.c tools/ts_generate/parse_state_groups.c tools/ts_generate/parse_compat.c tools/ts_generate/minimize_parse.c tools/ts_generate/parse_row_lex.c tools/ts_generate/parse_rows.c tools/ts_generate/unit_reductions.c tools/ts_generate/first_last.c tools/ts_generate/follow_closure.c tools/ts_generate/lr_items.c tools/ts_generate/parse_precedence.c tools/ts_generate/parse_item.c tools/ts_generate/production_info.c tools/ts_generate/parse_state_index.c tools/ts_generate/render_table.c tools/ts_generate/render_parse_table.c tools/ts_generate/render_lex_metadata.c tools/ts_generate/render_production.c tools/ts_generate/render_symbol_maps.c tools/ts_generate/render_lexer.c tools/ts_generate/render_language.c tools/ts_generate/render_symbols.c tools/ts_generate/build_tables.c
+    tools/ts_generate/build_parse_table.c tools/ts_generate/render.c
+    tools/ts_generate/character_set.c tools/ts_generate/token_set.c tools/ts_generate/nfa.c tools/ts_generate/nfa_build.c tools/ts_generate/json.c tools/ts_generate/regex_class.c
+    tools/ts_generate/regex_unicode.c tools/ts_generate/regex_input.c tools/ts_generate/regex_hir.c tools/ts_generate/regex_ast.c
+    tools/ts_generate/regex_translate.c tools/ts_generate/regex_parse.c tools/ts_generate/rust_sort.c)
 target_include_directories(mep-ts-generate PRIVATE src tools/ts_generate "${CMAKE_BINARY_DIR}/generated")
 target_compile_options(mep-ts-generate PRIVATE ${MEP_STRICT_FLAGS})
+if(UNIX)
+    target_link_libraries(mep-ts-generate PRIVATE m)
+endif()
 
-add_executable(mep-ts-corpus-test EXCLUDE_FROM_ALL tools/ts_generate/corpus_test.cpp)
+add_executable(mep-ts-corpus-test EXCLUDE_FROM_ALL tools/ts_generate/corpus_test.c)
 target_link_libraries(mep-ts-corpus-test PRIVATE tree_sitter ${TS_GRAMMAR_LIBS})
 target_compile_definitions(mep-ts-corpus-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(mep-ts-corpus-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -861,7 +1784,7 @@ target_link_options(mep-ts-corpus-test PRIVATE ${MEP_SANITIZE_FLAGS})
 
 # mepml's default style sheet (assets/mepml/default.mepss: mep's whole
 # default look for mepml documents, docs/mepml-spec/style.md) embedded for
-# src/mepml_style.cpp the same way.
+# src/mepml_style.c the same way.
 set(MEPML_DEFAULT_SHEET "${CMAKE_SOURCE_DIR}/assets/mepml/default.mepss")
 set(MEPML_DEFAULT_SHEET_H "// Generated by CMakeLists.txt from assets/mepml/default.mepss -- do not edit.\n#pragma once\n")
 mep_embed_array(MEPML_DEFAULT_SHEET_H "${MEPML_DEFAULT_SHEET}" kMepmlDefaultSheet)
@@ -879,7 +1802,7 @@ foreach(driver ${MEP_TEST_DRIVERS})
     mep_embed_array(MEP_TEST_DRIVERS_H "${CMAKE_SOURCE_DIR}/assets/test_drivers/${driver}" kMepTestDriver_${driver_ident})
     string(APPEND MEP_TEST_DRIVERS_TABLE "    {\"${driver}\", kMepTestDriver_${driver_ident}},\n")
 endforeach()
-string(APPEND MEP_TEST_DRIVERS_H "struct MepTestDriver { const char *name; const char *text; };\n")
+string(APPEND MEP_TEST_DRIVERS_H "typedef struct MepTestDriver { const char *name; const char *text; } MepTestDriver;\n")
 string(APPEND MEP_TEST_DRIVERS_H "static const MepTestDriver kMepTestDrivers[] = {\n${MEP_TEST_DRIVERS_TABLE}};\n")
 # :Mail's browser sign-in ("Sign in with Google/Microsoft"): the OAuth
 # client this build of mep presents to the provider -- registered once by
@@ -907,7 +1830,7 @@ mep_write_generated("${CMAKE_BINARY_DIR}/generated/test_drivers.h" "${MEP_TEST_D
 #
 # Detected here, well before the targets that consume it, because the
 # answer picks which of two transport translation units every one of them
-# compiles -- `mep` itself, mep-editor-fold-test, and the collab tests and
+# compiles -- `mep` itself, mep-pure-c-editor-test, and the collab tests and
 # relay further down. MEP_COLLAB_WEBSOCKET_SOURCE is that choice.
 if(NOT EMSCRIPTEN)
     # Homebrew's openssl@3 is keg-only (not in any default search prefix),
@@ -973,28 +1896,28 @@ set(MEP_GFX_NATIVE_SOURCES
     src/gfx/backend_native_renderer2d.c
     src/gfx/backend_native_renderer3d.c
     src/gfx/backend_native_text.c
-    src/gfx/backend_cxx.cpp
 )
 if(EMSCRIPTEN)
     list(APPEND MEP_GFX_NATIVE_SOURCES src/gfx/backend_native_emscripten.c src/gfx/backend_native_set.c)
 elseif(WIN32)
     # The Win32/WGL implementor -- the Windows counterpart of
-    # backend_native.cpp's X11/GLX layer. OpenGL::GL is opengl32 here,
+    # backend_native.c's X11/GLX layer (C; backend_native_set.c builds the
+    # set from it as on X11). OpenGL::GL is opengl32 here,
     # which exports GL 1.1 directly and everything above it through
-    # wglGetProcAddress (see that file's LoadProcAddressWin32 for the
+    # wglGetProcAddress (see that file's load_proc_address_win32 for the
     # fallback both halves need). No find_package for the windowing
     # pieces: user32/gdi32 are core Win32 and are linked by name below.
-    list(APPEND MEP_GFX_NATIVE_SOURCES src/gfx/backend_native_win32.cpp)
+    list(APPEND MEP_GFX_NATIVE_SOURCES src/gfx/backend_native_win32.c src/gfx/backend_native_set.c)
     find_package(OpenGL REQUIRED)
 elseif(APPLE)
-    # The Cocoa/NSOpenGL implementor (Objective-C++) -- the macOS
-    # counterpart of backend_native.cpp's X11/GLX layer. OpenGL::GL here
+    # The Cocoa/NSOpenGL implementor (Objective-C, manual reference
+    # counting as before: no -fobjc-arc) -- the macOS counterpart of
+    # backend_native.c's X11/GLX layer; backend_native_set.c builds the set
+    # from it. OpenGL::GL here
     # is the OpenGL.framework (deprecated by Apple but fully functional,
     # GL 4.1 core -- a superset of the 3.3 core the renderers use).
-    enable_language(OBJCXX)
-    set(CMAKE_OBJCXX_STANDARD 20)
-    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
-    list(APPEND MEP_GFX_NATIVE_SOURCES src/gfx/backend_native_macos.mm)
+    enable_language(OBJC)
+    list(APPEND MEP_GFX_NATIVE_SOURCES src/gfx/backend_native_macos.m src/gfx/backend_native_set.c)
     find_package(OpenGL REQUIRED)
 else()
     # backend_software.cpp: the CPU renderer backend_native.cpp falls back
@@ -1023,6 +1946,11 @@ else()
     # just CMake bookkeeping, so it must be requested too or
     # X11::Xtst's own target fails to configure.
     find_package(X11 REQUIRED COMPONENTS Xtst Xi)
+    # On Nix, X11::X11 can expose only xorgproto's include directory.
+    # TinyCC has no stdenv wrapper to supply the separate Xlib headers.
+    if(CMAKE_C_COMPILER_ID STREQUAL "TinyCC" AND X11_Xlib_INCLUDE_PATH)
+        set_property(TARGET X11::X11 APPEND PROPERTY INTERFACE_INCLUDE_DIRECTORIES "${X11_Xlib_INCLUDE_PATH}")
+    endif()
     # A Mesa to fall back on when the host has no GL driver mep's libGL can
     # load: Nix's libglvnd only looks in /run/opengl-driver, which exists
     # on NixOS alone, so on any other distro no GLX vendor loads and
@@ -1042,97 +1970,58 @@ endif()
 # sheet_xlsx/sheet_ods, html_doc, js_engine, doc_export, org_doc) is its own
 # translation unit, built here as a static library so touching one module
 # only recompiles that module + relinks, instead of the whole application.
-# main.cpp itself stays a separate translation unit (the driver) linked
-# against this library. See tools/amalgamate.cpp / the `mep-amalgam` target
-# below for an optional single-translation-unit build of the same sources.
+# The driver and UI link against this library in both build modes.
 
 # mep's port of the Crystal compiler's lexer and parser, and of its
 # formatter: shared by mep (mep.format_crystal) and mep-crystal-lsp.
 if(NOT DEFINED MEP_CRYSTAL_SYNTAX_SOURCES)
-    set(MEP_CRYSTAL_SYNTAX_SOURCES src/crystal_syntax.cpp src/crystal_ast.cpp src/crystal_parser.cpp)
+    set(MEP_CRYSTAL_SYNTAX_SOURCES src/crystal_syntax.cpp src/crystal_token.c src/crystal_lex_text.c src/crystal_lex_number.c src/crystal_ast.cpp src/crystal_ast_storage.c src/crystal_parser.cpp src/crystal_parse_operator.c)
 endif()
 if(NOT DEFINED MEP_SCHEME_FORMAT_SOURCES)
     set(MEP_SCHEME_FORMAT_SOURCES src/scheme_format.cpp src/scheme_reader.cpp)
 endif()
-# mep's own Fish formatter (fish_indent's layout) over mep's fish reader.
-if(NOT DEFINED MEP_FISH_FORMAT_SOURCES)
-    set(MEP_FISH_FORMAT_SOURCES src/fish_format.cpp src/fish_parse.cpp src/fish_parse_errors.cpp)
-endif()
-if(NOT DEFINED MEP_TCL_FORMAT_SOURCES)
-    set(MEP_TCL_FORMAT_SOURCES src/tcl_format.cpp src/tcl_format_parse.cpp)
-endif()
 # mep's own Fortran formatter (fprettify 0.3.7's layout; free form only).
 if(NOT DEFINED MEP_FORTRAN_FORMAT_SOURCES)
-    set(MEP_FORTRAN_FORMAT_SOURCES src/fortran_format.cpp)
-endif()
-# mep's own COBOL formatter (re-indents fixed and free format; cobol_format.h).
-if(NOT DEFINED MEP_COBOL_FORMAT_SOURCES)
-    set(MEP_COBOL_FORMAT_SOURCES src/cobol_format.cpp src/cobol_syntax.cpp)
-endif()
-if(NOT DEFINED MEP_OCTAVE_FORMAT_SOURCES)
-    set(MEP_OCTAVE_FORMAT_SOURCES src/octave_format.cpp src/octave_parse.cpp)
+    set(MEP_FORTRAN_FORMAT_SOURCES src/fortran_format_text.c)
 endif()
 if(NOT DEFINED MEP_GAP_FORMAT_SOURCES)
-    set(MEP_GAP_FORMAT_SOURCES src/gap_format.cpp src/gap_parse.cpp)
+    set(MEP_GAP_FORMAT_SOURCES src/gap_format.c src/gap_scan.c src/gap_cursor.c src/gap_expression.c src/gap_tree.c)
 endif()
 # mep's JuliaSyntax 0.4.10 port: the Julia formatter (a Runic port) walks its
 # green trees, and mep-julia-lsp below gets it through MEP_JULIA_FORMAT_SOURCES.
 if(NOT DEFINED MEP_JULIA_PARSE_SOURCES)
-    set(MEP_JULIA_PARSE_SOURCES src/julia_parse_kinds.cpp src/julia_tokenize.cpp src/julia_parse_stream.cpp
-        src/julia_parser.cpp)
+    set(MEP_JULIA_PARSE_SOURCES src/julia_green_tree.c src/julia_literals.c src/julia_parse_buffer.c
+        src/julia_parse_blocks.c src/julia_parse_imports.c src/julia_parse_operators.c src/julia_parse_strings.c src/julia_parse_kinds.c src/julia_unicode.c src/julia_tokenize.c src/julia_parse_stream.c)
 endif()
 if(NOT DEFINED MEP_JULIA_FORMAT_SOURCES)
-    set(MEP_JULIA_FORMAT_SOURCES src/julia_format.cpp src/julia_format_passes.cpp src/julia_format_indent.cpp
+    set(MEP_JULIA_FORMAT_SOURCES src/julia_format.c
         ${MEP_JULIA_PARSE_SOURCES})
-endif()
-if(NOT DEFINED MEP_GO_FORMAT_SOURCES)
-    # gofmt's port (go_printer*, go_doc_comment, go_tabwriter, go_sort_imports) over the
-    # go/parser port (go_parse, go_ast), which mep-go-lsp shares through this list.
-    set(MEP_GO_FORMAT_SOURCES src/go_format.cpp src/go_printer.cpp src/go_printer_nodes.cpp
-        src/go_printer_build.cpp src/go_sort_imports.cpp src/go_doc_comment.cpp src/go_tabwriter.cpp
-        src/go_parse.cpp src/go_ast.cpp)
 endif()
 if(NOT DEFINED MEP_RUST_PARSE_SOURCES)
     # The rustc_lexer + rustc_parse port (rust_lex, rust_ast, rust_parse*),
     # shared by the Rust formatter and mep-rust-lsp through MEP_RUST_FORMAT_SOURCES.
-    set(MEP_RUST_PARSE_SOURCES src/rust_lex.cpp src/rust_ast.cpp src/rust_parse.cpp src/rust_parse_expr.cpp
-        src/rust_parse_item.cpp src/rust_parse_stmt.cpp src/rust_parse_attr.cpp src/rust_parse_pat.cpp
-        src/rust_parse_ty.cpp src/rust_parse_path.cpp src/rust_parse_generics.cpp)
+    set(MEP_RUST_PARSE_SOURCES src/rust_lex.cpp src/rust_lex_text.c src/rust_lex_keyword.c src/rust_lex_scan.c src/rust_lex_escape.c
+        src/rust_lex_token.c src/rust_lex_validate.c src/rust_lex_cook.c src/rust_lex_stream.c
+        src/rust_ast.cpp src/rust_ast_arena.c src/rust_ast_kinds.c src/rust_parse.cpp src/rust_parse_token.c src/rust_parse_expr.cpp src/rust_parse_operator.c src/rust_parse_recovery.c
+        src/rust_parse_item.cpp src/rust_parse_item.c src/rust_parse_stmt.cpp src/rust_parse_attr.cpp src/rust_parse_attr.c src/rust_parse_pat.cpp src/rust_parse_pat.c
+        src/rust_parse_ty.cpp src/rust_parse_ty.c src/rust_parse_path.cpp src/rust_parse_path.c src/rust_parse_generics.cpp src/rust_parse_generics.c)
 endif()
 if(NOT DEFINED MEP_RUST_FORMAT_SOURCES)
     # rustfmt's port (one rust_format_<module>.cpp per rustfmt module, see
     # src/rust_format_internal.h) over the rustc_parse port.
-    set(MEP_RUST_FORMAT_SOURCES src/rust_format.cpp src/rust_format_utils.cpp src/rust_format_check.cpp
-        src/rust_format_comment.cpp src/rust_format_attr.cpp src/rust_format_lists.cpp
-        src/rust_format_overflow.cpp src/rust_format_pairs.cpp src/rust_format_expr.cpp
-        src/rust_format_stmt.cpp src/rust_format_matches.cpp src/rust_format_chains.cpp
-        src/rust_format_closures.cpp src/rust_format_patterns.cpp src/rust_format_types.cpp
-        src/rust_format_items.cpp src/rust_format_visitor.cpp src/rust_format_missed_spans.cpp
-        src/rust_format_imports.cpp src/rust_format_reorder.cpp src/rust_format_macros.cpp
+    set(MEP_RUST_FORMAT_SOURCES src/rust_format.cpp src/rust_format_core.c src/rust_format_utils.cpp src/rust_format_spelling.c src/rust_format_shape.c src/rust_format_check.cpp src/rust_format_token_check.c
+        src/rust_format_comment.cpp src/rust_format_comment_scan.c src/rust_format_comment_layout.c src/rust_format_string.c src/rust_format_attr.cpp src/rust_format_attr_core.c src/rust_format_lists.cpp src/rust_format_list_layout.c
+        src/rust_format_overflow.cpp src/rust_format_overflow_core.c src/rust_format_pairs.cpp src/rust_format_pairs.c src/rust_format_expr.cpp src/rust_format_expr_core.c
+        src/rust_format_stmt.cpp src/rust_format_stmt.c src/rust_format_matches.cpp src/rust_format_match_core.c src/rust_format_chains.cpp src/rust_format_chain_core.c
+        src/rust_format_closures.cpp src/rust_format_closure_core.c src/rust_format_patterns.cpp src/rust_format_pattern_core.c src/rust_format_types.cpp src/rust_format_type_core.c
+        src/rust_format_items.cpp src/rust_format_visitor.cpp src/rust_format_visitor_core.c src/rust_format_missed_spans.cpp src/rust_format_text.c
+        src/rust_format_imports.cpp src/rust_format_use_order.c src/rust_format_reorder.cpp src/rust_format_reorder_core.c src/rust_format_macros.cpp src/rust_format_macro_core.c
         ${MEP_RUST_PARSE_SOURCES})
-    # src/rust_format_stubs.cpp and src/rust_format_parse_stubs.cpp (weak
-    # placeholders from the port's early days) are left out: every stub has a
-    # real definition by now, and in mep_core -- a static library -- an
-    # already-pulled stub object's weak rust::lex satisfied rust_parse's
-    # reference, so rust_lex.o was never linked and `gf` in a Rust buffer
-    # crashed the editor in the parser.
 endif()
 if(NOT DEFINED MEP_ZIG_FORMAT_SOURCES)
     # The formatter (a port of `zig fmt`'s Ast/Render.zig) over the port of
     # Zig's own tokenizer and parser, which mep-zig-lsp shares.
     set(MEP_ZIG_FORMAT_SOURCES src/zig_format.cpp src/zig_ast.cpp src/zig_parse.cpp src/zig_tokenizer.cpp)
-endif()
-if(NOT DEFINED MEP_KOTLIN_FORMAT_SOURCES)
-    set(MEP_KOTLIN_FORMAT_SOURCES src/kotlin_format.cpp)
-endif()
-if(NOT DEFINED MEP_JAVA_FORMAT_SOURCES)
-    set(MEP_JAVA_FORMAT_SOURCES src/java_format.cpp)
-endif()
-if(NOT DEFINED MEP_NIM_FORMAT_SOURCES)
-    set(MEP_NIM_FORMAT_SOURCES src/nim_format.cpp)
-endif()
-if(NOT DEFINED MEP_RUBY_FORMAT_SOURCES)
-    set(MEP_RUBY_FORMAT_SOURCES src/ruby_format.cpp)
 endif()
 if(NOT DEFINED MEP_VB_FORMAT_SOURCES)
     set(MEP_VB_FORMAT_SOURCES src/vb_format.cpp)
@@ -1143,39 +2032,30 @@ endif()
 if(NOT DEFINED MEP_PERL_FORMAT_SOURCES)
     set(MEP_PERL_FORMAT_SOURCES src/perl_format.cpp)
 endif()
-if(NOT DEFINED MEP_SWIFT_FORMAT_SOURCES)
-    set(MEP_SWIFT_FORMAT_SOURCES src/swift_format.cpp)
-endif()
 if(NOT DEFINED MEP_PASCAL_FORMAT_SOURCES)
     set(MEP_PASCAL_FORMAT_SOURCES src/pascal_format.cpp)
 endif()
-if(NOT DEFINED MEP_APL_FORMAT_SOURCES)
-    set(MEP_APL_FORMAT_SOURCES src/apl_format.cpp src/apl_lex.cpp)
-endif()
 if(NOT DEFINED MEP_OCAML_FORMAT_SOURCES)
-    set(MEP_OCAML_FORMAT_SOURCES src/ocaml_format.cpp)
-endif()
-if(NOT DEFINED MEP_NIX_FORMAT_SOURCES)
-    set(MEP_NIX_FORMAT_SOURCES src/nix_format.cpp src/nix_format_parse.cpp src/nix_format_pretty.cpp
-        src/nix_format_layout.cpp)
+    set(MEP_OCAML_FORMAT_SOURCES src/ocaml_lex.c src/ocaml_format_spacing.c
+        src/ocaml_format_render.c src/ocaml_format_indent.c src/ocaml_format_core.c)
 endif()
 if(NOT DEFINED MEP_CRYSTAL_FORMAT_SOURCES)
-    set(MEP_CRYSTAL_FORMAT_SOURCES src/crystal_format.cpp src/crystal_format_visit.cpp src/crystal_format_call.cpp)
+    set(MEP_CRYSTAL_FORMAT_SOURCES src/crystal_format.cpp src/crystal_format_text.c src/crystal_format_layout.c src/crystal_format_visit.cpp src/crystal_format_call.cpp)
 endif()
 
 # mep's own C# parser: a method-for-method translation of Roslyn's lexer and
 # parsers (src/csharp_lexer*.cpp, csharp_parser_*.cpp, csharp_directive_parser.cpp,
-# csharp_doc_parser.cpp over the green trees of csharp_syntax.cpp; the node
+# csharp_doc_parser.cpp over the green trees of csharp_syntax_shim.cpp; the node
 # factories and kind/error tables generated from Roslyn's own Syntax.xml,
 # SyntaxKind.cs and resources by tools/gen_csharp_syntax.py and committed).
 # The same trees and syntax errors as Roslyn, checked against it on a corpus
 # (tools/csharp_oracle). Shared by mep-csharp-lsp and mep (the C# formatter below).
 if(NOT DEFINED MEP_CSHARP_SYNTAX_SOURCES)
-set(MEP_CSHARP_SYNTAX_SOURCES src/csharp_syntax.cpp src/csharp_syntax_factory.cpp src/csharp_syntax_facts.cpp
-    src/csharp_syntax_parser.cpp src/csharp_lexer.cpp src/csharp_lexer_xml.cpp src/csharp_lexer_string.cpp
-    src/csharp_directives.cpp src/csharp_directive_parser.cpp src/csharp_doc_parser.cpp src/csharp_parser_a.cpp
-    src/csharp_parser_b.cpp src/csharp_parser_c.cpp src/csharp_parser_d.cpp src/csharp_parser_e.cpp
-    src/csharp_parser_f.cpp src/csharp_parser_f2.cpp src/csharp_parser.cpp)
+set(MEP_CSHARP_SYNTAX_SOURCES src/csharp_syntax_shim.cpp src/csharp_syntax_factory.cpp src/csharp_syntax_facts.cpp
+    src/csharp_syntax_parser.cpp src/csharp_parser_cursor.c src/csharp_lexer.cpp src/csharp_lexer_cursor.c src/csharp_lexer_xml.cpp src/csharp_lexer_xml_scan.c src/csharp_lexer_string.cpp
+    src/csharp_directives.cpp src/csharp_directive_state.c src/csharp_directive_parser.cpp src/csharp_doc_parser.cpp src/csharp_doc_grammar.c src/csharp_parser_a_shim.cpp
+    src/csharp_parser_b_shim.cpp src/csharp_parser_c_shim.cpp src/csharp_parser_d_shim.cpp src/csharp_parser_e_shim.cpp
+    src/csharp_parser_f_shim.cpp src/csharp_parser_f2_shim.cpp src/csharp_parser_shim.cpp)
 endif()
 # mep's own C# formatter (csharp_format.h): a port of Roslyn's formatting
 # engine and C# rules (attribution in csharp_format_internal.h) over the
@@ -1188,91 +2068,85 @@ endif()
 
 # mep's own C formatter (c_format.h): clang-format's lexer, unwrapped-line
 # parser, token annotator, line-break search and whitespace pass, ported
-# and restricted to C (attribution in c_format_internal.h). Dependency-free;
+# and restricted to C (attribution in c_format.h). Dependency-free;
 # shared by mep (mep.format_c), mep-c-lsp and mep-c-format-test.
-set(MEP_C_FORMAT_SOURCES src/c_format.cpp src/c_format_lexer.cpp src/c_format_parser.cpp
-    src/c_format_annotator.cpp src/c_format_indenter.cpp src/c_format_line_formatter.cpp
-    src/c_format_whitespace.cpp)
+set(MEP_C_FORMAT_SOURCES src/c_format.cpp)
+
+file(GLOB MEP_EDITOR_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/pure_c/*.c")
+list(FILTER MEP_EDITOR_SOURCES EXCLUDE REGEX "/(cxx_target_stub|lua_bind_format_stubs)[.]c$")
+set(MEP_UI_SOURCES ${MEP_EDITOR_SOURCES})
+list(FILTER MEP_UI_SOURCES INCLUDE REGEX "/(main|ui_[^/]*)[.]c$")
+list(FILTER MEP_EDITOR_SOURCES EXCLUDE REGEX "/(main|ui_[^/]*)[.]c$")
+
+# The C portions of the mixed language engines remain part of the C build.
+set(MEP_FORMATTER_SOURCES
+    ${MEP_RUST_FORMAT_SOURCES}
+    ${MEP_CRYSTAL_SYNTAX_SOURCES} ${MEP_CRYSTAL_FORMAT_SOURCES}
+    ${MEP_CSHARP_SYNTAX_SOURCES} ${MEP_CSHARP_FORMAT_SOURCES})
+if(MEP_CXX)
+    list(APPEND MEP_FORMATTER_SOURCES src/lua_bind.cpp
+        src/bash_format.cpp src/bash_parse.cpp src/sql_format.cpp src/sql_parse.cpp src/sql_lex.cpp
+        ${MEP_SCHEME_FORMAT_SOURCES})
+else()
+    list(FILTER MEP_FORMATTER_SOURCES EXCLUDE REGEX "[.]cpp$")
+    list(APPEND MEP_FORMATTER_SOURCES src/pure_c/lua_bind_format_stubs.c)
+endif()
 
 add_library(mep_core STATIC
-    src/treesitter.cpp
-    src/model3d_doc.cpp
-    src/model3d_blend_import.cpp
-    # CAD kernel + FEM foundations (plans/CAD_FEM_PLAN.md Part 0). Compiled
-    # into mep_core so the editor links them directly; the mep-fem solver
-    # binary below compiles the solver half again rather than linking
-    # mep_core, same reasoning as the language-server targets.
-    src/cad_validate.cpp
-    src/cad_boolean.cpp
-    src/cad_sketch.cpp
-    src/cad_constraint.cpp
-    src/cad_feature.cpp
-    src/cad_modify.cpp
-    src/cad_pattern.cpp
-    src/cad_assembly.cpp
-    src/cad_doc.cpp
-    src/cad_step_read.cpp
-    src/cad_step_write.cpp
-    src/cad_exchange_mesh.cpp
-    src/cad_exchange_dxf.cpp
-    src/cad_exchange_iges.cpp
-    src/cad_drawing.cpp
-    # Parts G to K: the mesher, the solvers, post-processing and the agent
-    # surface that Part K exposes them through. In mep_core rather than
-    # only in the mep-fem subprocess because `cad.*` and `fem.*` are
-    # answered on the editor's own agent socket -- a document an agent
-    # builds has to be one the human in the same editor can see.
-    src/fem_mesh_size.cpp
-    src/fem_mesh_surface.cpp
-    src/fem_mesh_volume.cpp
-    src/fem_mesh_curved.cpp
-    src/fem_mesh_sweep.cpp
-    src/fem_study.cpp
-    src/fem_assemble.cpp
-    src/fem_static.cpp
-    src/fem_result.cpp
-    src/fem_thermal.cpp
-    src/fem_map.cpp
-    src/fem_modal.cpp
-    src/fem_nonlinear.cpp
-    src/fem_plastic.cpp
-    src/fem_contact.cpp
-    src/fem_render.cpp
-    src/fem_movie.cpp
-    src/view_scene.cpp
-    src/fem_animate.cpp
-    src/fem_probe.cpp
-    src/fem_adapt.cpp
-    src/cad_fem_api.cpp
-    src/svg_doc.cpp
-    # An .svg as an inline image: svg_doc's shapes filled on the CPU with
-    # gfx/rasterizer.c, its text drawn with gfx/truetype.c (both in
-    # MEP_GFX_NATIVE_SOURCES).
-    src/svg_raster.cpp
-    # The PDF stack (PDFIUM_REMOVAL_PLAN.md Phase 13's in-house parser/
-    # interpreter/rasterizer, pdf_doc.c's backend) is C, in mep_c.
-    # Accessibility: a PDF's structure tree, and any document as a screen
-    # reader meets it (src/a11y_doc.h).
-    src/a11y_html.cpp
-    src/a11y_file.cpp
-    src/mepml_a11y.cpp
-    src/html_doc.cpp
-    src/mepml_doc.cpp
-    src/mepml_format.cpp
-    src/mepml_style.cpp
-    src/mepml_export.cpp
-    src/mepml_slides.cpp
-    src/mepml_import.cpp
-    src/agent_rpc.cpp
-    src/lua_env.cpp
-    src/doc_export.cpp
-    src/js_engine.cpp
-    src/editor.cpp
-    src/editor_mepml.cpp
-    src/editor_exec.cpp
-    src/editor_file_preview.cpp
-    src/editor_mail.cpp
-    src/editor_pres.cpp
+    ${MEP_EDITOR_SOURCES}
+    ${MEP_FORMATTER_SOURCES}
+    src/lua_env.c
+    src/lua_bind_image.c
+    src/lua_bind_youtube.c
+    src/lua_bind_sheet.c
+    src/lua_bind_activity.c
+    src/lua_bind_collab.c
+    src/lua_bind_workspace.c
+    src/lua_bind_git.c
+    src/lua_bind_syntax.c
+    src/lua_bind_exec.c
+    src/lua_bind_terminal.c
+    src/lua_bind_notify.c
+    src/lua_bind_theme.c
+    src/lua_bind_complete.c
+    src/lua_bind_overlay.c
+    src/lua_bind_sidebar.c
+    src/lua_bind_picker.c
+    src/lua_bind_edit.c
+    src/lua_bind_layout.c
+    src/lua_bind_buffer.c
+    src/lua_bind_spell.c
+    src/lua_bind_hooks.c
+    src/lua_bind_misc.c
+    src/lua_bind_format.c
+    src/lua_bind_decoration.c
+    src/lua_bind_job.c
+    src/lua_bind_http.c
+    src/lua_bind_pres.c
+    src/lua_bind_office.c
+    src/lua_bind_lsp.c
+    src/lua_bind_model3d.c
+    src/lua_bind_cad.c
+    src/lua_bind_notebook.c
+    src/lua_bind_pdf.c
+    src/lua_bind_org.c
+    src/lua_bind_org_babel.c
+    src/lua_bind_mepml.c
+    src/lua_bind_mepml_export.c
+    src/lua_bind_fs.c
+    src/lua_bind_ref.c
+    src/lua_bind_test.c
+    src/lua_bind_git_repo.c
+    src/lua_bind_settings.c
+    src/lua_bind_prompt.c
+    src/lua_bind_lines.c
+    src/lua_bind_keymap.c
+    src/lua_bind_panels.c
+    src/lua_bind_runtime.c
+    src/lua_bind_textutil.c
+    src/lua_bind_lsp_util.c
+    src/lua_bind_register.c
+    src/lua_json.c
     # Another program's window inside the document (mepml exec-gui):
     # gui_embed.c is the platform-free half, gui_embed_x11.c the X11
     # implementor (compiled to nothing without MEP_GUI_EMBED_X11), and
@@ -1280,102 +2154,16 @@ add_library(mep_core STATIC
     # program below, adopted like any other (also nothing without it).
     # C (C_MIGRATION_PLAN.md Stage 8), but here rather than in mep_c: the
     # backend gui_embed.c picks follows mep_core's MEP_GUI_EMBED_*
-    # definitions, and on macOS its implementors are mep_core's .mm files.
-    # gui_embed_cxx.cpp is the header's C++ shim.
+    # definitions, and on macOS its implementors are mep_core's .m files.
     src/gui_embed.c
     src/gui_embed_x11.c
     src/gui_embed_webview_x11.c
-    src/gui_embed_cxx.cpp
-    # POSIX-shaped shims for the Windows build, and the few helpers whose
-    # correct implementation genuinely differs per platform (see the
-    # header's own scope note).
-    src/r_format.cpp
-    src/python_format.cpp
-    src/python_doc_format.cpp
-    src/cpp_format.cpp
-    src/maxima_format.cpp
-    src/maxima_ast.cpp
-    # mep's own Bash formatter (mep.format_bash), over the Bash language
-    # server's parser.
-    src/bash_format.cpp
-    src/bash_parse.cpp
-    # mep's own SQL formatter (mep.format_sql), over the SQL language
-    # server's SQLite parser.
-    src/sql_format.cpp
-    src/sql_parse.cpp
-    src/sql_lex.cpp
-    # mep's own Clojure formatter (mep.format_clojure), over its reader.
-    src/clojure_format.cpp
-    src/clojure_reader.cpp
-    # mep's own Nix formatter (mep.format_nix): a port of nixfmt's lexer,
-    # parser, printer and layout engine.
-    ${MEP_NIX_FORMAT_SOURCES}
-    # mep.format_ocaml: mep's own OCaml formatter.
+    src/sql_format_core.c src/sql_parse_core.c src/sql_lex.c
+    src/clojure_format.c src/clojure_reader.c src/clojure_reader_token.c src/clojure_reader_tree.c
     ${MEP_OCAML_FORMAT_SOURCES}
-    # mep.format_apl: mep's own APL formatter.
-    ${MEP_APL_FORMAT_SOURCES}
-    # mep.format_ruby: mep's own Ruby formatter.
-    ${MEP_RUBY_FORMAT_SOURCES}
-    # mep.format_vb: mep's own Visual Basic formatter.
-    ${MEP_VB_FORMAT_SOURCES}
-    # mep.format_php: mep's own PHP formatter.
-    ${MEP_PHP_FORMAT_SOURCES}
-    # mep.format_perl: mep's own Perl formatter (over tree-sitter-perl).
-    ${MEP_PERL_FORMAT_SOURCES}
-    # mep.format_swift: mep's own Swift formatter.
-    ${MEP_SWIFT_FORMAT_SOURCES}
-    # mep.format_pascal: mep's own Pascal formatter.
-    ${MEP_PASCAL_FORMAT_SOURCES}
-    # mep.format_nim: mep's own Nim formatter.
-    ${MEP_NIM_FORMAT_SOURCES}
-    # mep.format_java: mep's own Java formatter.
-    ${MEP_JAVA_FORMAT_SOURCES}
-    # mep.format_kotlin: mep's own Kotlin formatter.
-    ${MEP_KOTLIN_FORMAT_SOURCES}
-    # mep.format_zig: mep's own Zig formatter.
-    ${MEP_ZIG_FORMAT_SOURCES}
-    # mep.format_rust: mep's own Rust formatter.
-    ${MEP_RUST_FORMAT_SOURCES}
-    # mep.format_go: mep's own Go formatter.
-    ${MEP_GO_FORMAT_SOURCES}
-    # mep.format_julia: mep's own Julia formatter (a port of Runic) over its
-    # JuliaSyntax port.
     ${MEP_JULIA_FORMAT_SOURCES}
-    # mep.format_tcl: mep's own Tcl formatter.
-    ${MEP_TCL_FORMAT_SOURCES}
-    # mep.format_octave: mep's own Octave formatter, over its Octave reader.
-    ${MEP_OCTAVE_FORMAT_SOURCES}
-    # mep.format_gap: mep's own GAP formatter, over its GAP reader.
     ${MEP_GAP_FORMAT_SOURCES}
-    # mep.format_scheme: mep's own Scheme formatter.
-    ${MEP_SCHEME_FORMAT_SOURCES}
-    # mep.format_fish: mep's own Fish formatter.
-    ${MEP_FISH_FORMAT_SOURCES}
-    # mep.format_fortran: mep's own Fortran formatter (fprettify's layout).
     ${MEP_FORTRAN_FORMAT_SOURCES}
-    # mep.format_lua: mep's own Lua formatter, in mep_c (lua_format.c).
-    # mep's own C formatter (mep.format_c): a port of clang-format's
-    # pipeline in its LLVM style.
-    ${MEP_C_FORMAT_SOURCES}
-    # mep's own Crystal formatter (mep.format_crystal): a port of the
-    # compiler's, over mep's port of its lexer and parser.
-    ${MEP_CRYSTAL_SYNTAX_SOURCES}
-    ${MEP_CRYSTAL_FORMAT_SOURCES}
-    # mep's own C# formatter (mep.format_csharp): a port of Roslyn's
-    # formatting engine, over mep's port of Roslyn's parser.
-    ${MEP_CSHARP_SYNTAX_SOURCES}
-    ${MEP_CSHARP_FORMAT_SOURCES}
-    # Common Lisp indentation for Enter-key auto-indent (editor.cpp), over
-    # mep's own Common Lisp formatter (mep.format_lisp, Emacs's
-    # common-lisp-indent-function layout) -- the same code mep-lisp-lsp
-    # formats with, and no dependency on the Lisp reader or the
-    # COMMON-LISP name table.
-    src/lisp_indent.cpp
-    src/lisp_format.cpp
-    # COBOL line structure (shared with mep-cobol-lsp) and mep.format_cobol,
-    # mep's own COBOL formatter. (Highlighting is grammars/tree-sitter-cobol.)
-    src/cobol_syntax.cpp
-    src/cobol_format.cpp
     ${MEP_GFX_NATIVE_SOURCES}
 )
 target_include_directories(mep_core PUBLIC src "${CMAKE_BINARY_DIR}/generated")
@@ -1383,21 +2171,7 @@ target_compile_definitions(mep_core PRIVATE MEP_SOURCE_HELP_DIR="${CMAKE_SOURCE_
 target_compile_options(mep_core PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep_core PRIVATE ${MEP_SANITIZE_FLAGS})
 
-# Precompiled headers (BUILD_PERFORMANCE_PLAN.md Round 2 Phase B): this
-# exact list -- <memory>/<vector>/<functional>/<fstream>/<cmath>/<iterator>/
-# ... -- came from a one-off ClangBuildAnalyzer profiling run (`-ftime-trace`
-# over a Clang build of this same mep_core target; Clang-only, this
-# project's actual default compiler stays GCC, see MEP_LINKER/CMAKE_CXX_
-# COMPILER above), which found these as the most expensive-to-parse
-# standard headers across mep_core's ~49 translation units -- together
-# roughly a quarter of total frontend parse time. Deliberately does NOT
-# include editor.h, despite it costing even more per-include (747ms avg,
-# ClangBuildAnalyzer's own "Expensive headers" report): it's only included
-# by 4 of mep_core's ~49 files, so forcing every other TU to carry it would
-# likely cost more than it saves, and it's large/macro-heavy enough
-# (9k+ lines) that verifying it's actually safe to force-include into files
-# that never asked for it wasn't attempted this round -- see this phase's
-# own notes for the numbers this traded off against.
+# Share standard headers among the optional C++ formatter sources.
 # C++ only: CMake builds a precompiled header for every language a target
 # compiles, and these are C++ standard headers a .c file cannot include
 # (C_MIGRATION_PLAN.md -- targets mix .c and .cpp throughout it). The
@@ -1436,14 +2210,14 @@ set(MEP_UNITY_BATCH_SIZE "8" CACHE STRING "Files per unity batch when MEP_UNITY_
 if(MEP_UNITY_BUILD)
     set_target_properties(mep_core PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE ${MEP_UNITY_BATCH_SIZE})
 endif()
-target_link_libraries(mep_core PUBLIC lua tree_sitter mep_audiodec ${TS_GRAMMAR_LIBS})
+target_link_libraries(mep_core PUBLIC mep_c lua tree_sitter mep_audiodec ${TS_GRAMMAR_LIBS})
 if(NOT EMSCRIPTEN)
     if(APPLE)
-        # Cocoa: gfx/backend_native_macos.mm's windowing/input layer;
+        # Cocoa: gfx/backend_native_macos.m's windowing/input layer;
         # AudioToolbox: gfx/backend_native_audio.c's CoreAudio output.
         target_link_libraries(mep_core PUBLIC OpenGL::GL "-framework Cocoa" "-framework AudioToolbox")
     elseif(WIN32)
-        # gfx/backend_native_win32.cpp's window/input/WGL-context layer:
+        # gfx/backend_native_win32.c's window/input/WGL-context layer:
         # user32 for the window and message pump, gdi32 for the pixel
         # format and SwapBuffers, opengl32 (OpenGL::GL) for WGL itself.
         target_link_libraries(mep_core PUBLIC OpenGL::GL user32 gdi32 winmm)
@@ -1539,13 +2313,14 @@ if(NOT EMSCRIPTEN AND NOT WIN32 AND NOT APPLE)
     endif()
 endif()
 if(APPLE)
-    # gui_embed.h's macOS implementor (Objective-C++, ARC -- the one .mm
-    # that holds Cocoa objects in C++ members): Accessibility and
-    # CGWindowList from ApplicationServices, pictures from ScreenCaptureKit
-    # (weak: its screenshot API is macOS 14+, checked at run time). WebKit
-    # is :Browser's web view in mep's own window (gui_embed_webkit_macos.mm).
-    target_sources(mep_core PRIVATE src/gui_embed_macos.mm src/gui_embed_webkit_macos.mm)
-    set_source_files_properties(src/gui_embed_macos.mm src/gui_embed_webkit_macos.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    # gui_embed.h's macOS implementor (plain Objective-C, ARC, on the C
+    # API -- C_MIGRATION_PLAN.md D7): Accessibility and CGWindowList from
+    # ApplicationServices, pictures from ScreenCaptureKit (weak: its
+    # screenshot API is macOS 14+, checked at run time). WebKit is
+    # :Browser's web view in mep's own window (gui_embed_webkit_macos.m).
+    enable_language(OBJC)
+    target_sources(mep_core PRIVATE src/gui_embed_macos.m src/gui_embed_webkit_macos.m)
+    set_source_files_properties(src/gui_embed_macos.m src/gui_embed_webkit_macos.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_compile_definitions(mep_core PRIVATE MEP_GUI_EMBED_MACOS=1)
     target_link_libraries(mep_core PUBLIC "-framework ApplicationServices" "-weak_framework ScreenCaptureKit" "-framework WebKit")
     # X11 programs on a private Xvfb each (gui_embed_xvfb.c), layered
@@ -1600,10 +2375,6 @@ set_source_files_properties(${MEP_FP_EXACT_SOURCES} PROPERTIES COMPILE_OPTIONS "
 
 find_package(Threads REQUIRED)
     target_link_libraries(mep_core PUBLIC Threads::Threads)
-    # dlopen/dlsym for the dynamic-grammar-loading path (treesitter.cpp).
-    # Emscripten/wasm has no filesystem access to arbitrary shared
-    # libraries, so that whole path is compiled out there instead of
-    # linked against a (nonexistent) libdl.
     target_link_libraries(mep_core PUBLIC ${CMAKE_DL_LIBS})
 endif()
 if(NOT EMSCRIPTEN AND NOT WIN32 AND NOT APPLE)
@@ -1627,8 +2398,8 @@ function(mep_add_gfx_native_smoke name main_src)
     # STB_IMAGE_REMOVAL_PLAN.md). None of these are part of
     # MEP_GFX_NATIVE_SOURCES itself since mep_core already lists them all
     # separately (each is also used outside the gfx:: backend -- wav_doc.c
-    # by html_doc.cpp's media playback, deflate.c by office_doc.c/
-    # doc_export.cpp's ZIP support, image_codec.c by image_doc.c's
+    # by html_doc.c's media playback, deflate.c by office_doc.c/
+    # doc_export.c's ZIP support, image_codec.c by image_doc.c's
     # image-editor document model) and listing them twice there would
     # double-compile them.
     # EXCLUDE_FROM_ALL (BUILD_PERFORMANCE_PLAN.md Round 3): a smoke test,
@@ -1696,9 +2467,9 @@ endif()
 target_link_libraries(mep_core PUBLIC mep_audio_capture)
 foreach(t mep-audio-capture-test mep-audio-capture-smoke)
     if(t STREQUAL "mep-audio-capture-test")
-        add_executable(${t} EXCLUDE_FROM_ALL src/audio_capture_test.cpp)
+        add_executable(${t} EXCLUDE_FROM_ALL src/audio_capture_test.c)
     else()
-        add_executable(${t} EXCLUDE_FROM_ALL src/audio_capture_smoke_main.cpp)
+        add_executable(${t} EXCLUDE_FROM_ALL src/audio_capture_smoke_main.c)
     endif()
     target_include_directories(${t} PRIVATE src)
     target_compile_options(${t} PRIVATE ${MEP_STRICT_FLAGS})
@@ -1713,7 +2484,7 @@ endif()
 
 # Music-player decoder smoke test: decodes wav/mp3/flac/ogg via DecodeAudioFile
 # (no audio device). Links the vendored-decoder lib + the WAV path directly.
-add_executable(mep-music-decode-smoke EXCLUDE_FROM_ALL src/music_decode_smoke_main.cpp)
+add_executable(mep-music-decode-smoke EXCLUDE_FROM_ALL src/music_decode_smoke_main.c)
 target_include_directories(mep-music-decode-smoke PRIVATE src)
 target_link_libraries(mep-music-decode-smoke PRIVATE mep_audiodec)
 target_compile_options(mep-music-decode-smoke PRIVATE ${MEP_STRICT_FLAGS})
@@ -1738,12 +2509,12 @@ mep_add_gfx_native_smoke(mep-gfx-native-index32-smoke src/gfx/native_index32_smo
 # The Part 0.6 vertical slice on screen: mesh -> solve -> colour -> draw,
 # with a framebuffer check that the result really is a contour plot. The
 # FEM units it uses are C now, in mep_c (C_MIGRATION_PLAN.md Stage 6).
-mep_add_gfx_native_smoke(mep-gfx-native-fem-smoke src/gfx/native_fem_smoke_main.cpp)
+mep_add_gfx_native_smoke(mep-gfx-native-fem-smoke src/gfx/native_fem_smoke_main.c)
 
 # Part B.5 on screen: B-rep solids tessellated and drawn. Catches what a
 # volume check cannot -- a misplaced seam, a pinched pole, an inverted
 # normal -- all of which are obvious in a picture and invisible in a number.
-mep_add_gfx_native_smoke(mep-gfx-native-brep-smoke src/gfx/native_brep_smoke_main.cpp)
+mep_add_gfx_native_smoke(mep-gfx-native-brep-smoke src/gfx/native_brep_smoke_main.c)
 target_sources(mep-gfx-native-brep-smoke PRIVATE
     )
 
@@ -1762,10 +2533,7 @@ add_dependencies(tests mep-gfx-native-integration-smoke mep-gfx-native-audio-smo
     mep-gfx-native-index32-smoke mep-gfx-native-fem-smoke mep-gfx-native-brep-smoke
     mep-music-decode-smoke mep-music-playback-smoke mep-audio-capture-test mep-audio-capture-smoke)
 
-add_executable(mep
-    src/main.cpp
-    src/agent_ui_input.c
-)
+add_executable(mep ${MEP_UI_SOURCES} src/agent_ui_input.c)
 if(WIN32)
     # Launch from Explorer/Start Menu without allocating a console window.
     # Keep the CRT's main entry point so argument parsing and initialization
@@ -1781,7 +2549,15 @@ target_include_directories(mep PRIVATE src)
 target_compile_definitions(mep PRIVATE MEP_SOURCE_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets")
 target_compile_options(mep PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep PRIVATE ${MEP_SANITIZE_FLAGS})
-target_link_libraries(mep PRIVATE mep_core)
+function(mep_link_editor target)
+    target_link_libraries(${target} PRIVATE mep_core)
+    if(CMAKE_C_COMPILER_ID STREQUAL "TinyCC")
+        # TinyCC scans archives once. Editor calls into mep_c introduce
+        # callbacks into the editor before the grammar and mail libraries.
+        target_link_libraries(${target} PRIVATE mep_c mep_core)
+    endif()
+endfunction()
+mep_link_editor(mep)
 install(TARGETS mep RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY help/ DESTINATION ${CMAKE_INSTALL_DATADIR}/mep/help
         FILES_MATCHING PATTERN "*.html")
@@ -1818,25 +2594,43 @@ endif()
 # replacements for the Python scripts the build, `just test` and the
 # routine `just` recipes used to need, so Python is not required to build
 # or test mep. All EXCLUDE_FROM_ALL -- the recipes build each on demand
-# (`cmake --build build/native --target <tool>`); mep-amalgamate is built
-# automatically when the mep-amalgam target needs it. MEP_SOURCE_DIR
+# (`cmake --build build/native --target <tool>`). MEP_SOURCE_DIR
 # is the default repository root the help tools read help/ and src/ from.
 #   mep-check-help              `just help-check` / `just test` (was scripts/check_help.py)
 #   mep-gen-reference-pages     `just help` (was scripts/gen_reference_pages.py)
-#   mep-amalgamate              the mep-amalgam target (was tools/amalgamate.py)
+
 #   mep-filter-compile-commands `just lint-cppcheck` (was scripts/filter_compile_commands.py)
-foreach(_mep_tool check_help gen_reference_pages amalgamate filter_compile_commands)
-    string(REPLACE "_" "-" _mep_tool_target "mep-${_mep_tool}")
-    add_executable(${_mep_tool_target} EXCLUDE_FROM_ALL tools/${_mep_tool}.cpp)
-    target_compile_options(${_mep_tool_target} PRIVATE ${MEP_STRICT_FLAGS})
-    target_compile_definitions(${_mep_tool_target} PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-endforeach()
+add_executable(mep-gen-reference-pages EXCLUDE_FROM_ALL tools/gen_reference_pages.c)
+target_compile_options(mep-gen-reference-pages PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-gen-reference-pages PRIVATE ${MEP_SANITIZE_FLAGS})
+target_compile_definitions(mep-gen-reference-pages PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
+add_executable(mep-check-help EXCLUDE_FROM_ALL tools/check_help.c)
+target_compile_definitions(mep-check-help PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(mep-check-help PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-check-help PRIVATE ${MEP_SANITIZE_FLAGS})
+if(NOT WIN32)
+    target_link_libraries(mep-check-help PRIVATE m)
+endif()
+
+add_executable(mep-amalgamate EXCLUDE_FROM_ALL tools/amalgamate.c)
+target_compile_options(mep-amalgamate PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-amalgamate PRIVATE ${MEP_SANITIZE_FLAGS})
+
+add_executable(mep-filter-compile-commands EXCLUDE_FROM_ALL tools/filter_compile_commands.c)
+target_compile_definitions(mep-filter-compile-commands PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(mep-filter-compile-commands PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-filter-compile-commands PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-filter-compile-commands PRIVATE mep_c)
+if(NOT WIN32)
+    target_link_libraries(mep-filter-compile-commands PRIVATE m)
+endif()
 
 # Part K.4: writes the generated halves of the CAD/FEM reference into
 # MEP_AGENT_API.md and help/cad-fem.org. Links the method table and
 # nothing else, so `just cad-fem-docs` cannot fail for an unrelated
 # reason.
-add_executable(mep-cad-fem-docs EXCLUDE_FROM_ALL src/cad_fem_docs_main.cpp)
+add_executable(mep-cad-fem-docs EXCLUDE_FROM_ALL src/cad_fem_docs_main.c)
 target_include_directories(mep-cad-fem-docs PRIVATE src)
 target_compile_options(mep-cad-fem-docs PRIVATE ${MEP_STRICT_FLAGS})
 
@@ -1900,7 +2694,7 @@ if(NOT EMSCRIPTEN)
     add_dependencies(mep mep-tex)
 endif()
 # The TeX switch's command table (tex/tex_backend.c, in mep_c) driven directly.
-add_executable(mep-tex-backend-test EXCLUDE_FROM_ALL src/tex/tex_backend_test.cpp)
+add_executable(mep-tex-backend-test EXCLUDE_FROM_ALL src/tex/tex_backend_test.c)
 target_include_directories(mep-tex-backend-test PRIVATE src)
 target_compile_options(mep-tex-backend-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-tex-backend-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -1924,59 +2718,62 @@ if(NOT EMSCRIPTEN)
     endif()
     target_compile_options(mep-org-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-org-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-org-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-org-lsp)
 endif()
 
 # The org language server's analysis half (diagnostics, completion, hover,
 # symbols, folding, definition) driven directly -- no process, no JSON-RPC
 # client. Same CHECK()-based shape as mep-org-doc-test.
-add_executable(mep-org-lsp-test EXCLUDE_FROM_ALL src/org_lsp_test.cpp)
+add_executable(mep-org-lsp-test EXCLUDE_FROM_ALL src/org_lsp_test.c)
 target_include_directories(mep-org-lsp-test PRIVATE src)
 target_compile_options(mep-org-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-org-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-org-lsp-test)
 
-# mep's own mepml language server (src/mepml_lsp_server.cpp on the wire,
-# the analysis in mepml_lsp.cpp over mepml_doc.cpp's parser -- the same one
+# mep's own mepml language server (src/mepml_lsp_server.c on the wire,
+# the analysis in mepml_lsp.c over mepml_doc.c's parser -- the same one
 # the editor renders from). Same deal as mep-org-lsp above: no mep_core, no
 # raylib, built by default because kBuiltinLsp's `mepml_ls` entry spawns it
 # out of mep's own bin directory. org_lsp.c (mep_c) comes along for its babel
 # language and header-argument vocabularies (code block completion).
-set(MEP_MEPML_LSP_SOURCES src/mepml_lsp.cpp src/mepml_doc.cpp src/mepml_style.cpp)
 if(NOT EMSCRIPTEN)
-    add_executable(mep-mepml-lsp src/mepml_lsp_server.cpp ${MEP_MEPML_LSP_SOURCES})
-    target_include_directories(mep-mepml-lsp PRIVATE src "${CMAKE_BINARY_DIR}/generated")
+    add_executable(mep-mepml-lsp src/mepml_lsp_server.c)
+    target_include_directories(mep-mepml-lsp PRIVATE src)
+    # A C executable: the C driver does not link libm by itself (mepml_doc's ceil, lroundf).
+    if(UNIX)
+        target_link_libraries(mep-mepml-lsp PRIVATE m)
+    endif()
     target_compile_options(mep-mepml-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-mepml-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-mepml-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-mepml-lsp)
 endif()
 
 # Its analysis half driven directly, the same CHECK()-based shape as
 # mep-org-lsp-test.
-add_executable(mep-mepml-lsp-test EXCLUDE_FROM_ALL src/mepml_lsp_test.cpp ${MEP_MEPML_LSP_SOURCES})
+add_executable(mep-mepml-lsp-test EXCLUDE_FROM_ALL src/mepml_lsp_test.c)
 target_include_directories(mep-mepml-lsp-test PRIVATE src "${CMAKE_BINARY_DIR}/generated")
 target_compile_definitions(mep-mepml-lsp-test PRIVATE MEPML_REFERENCE_FILE="${CMAKE_SOURCE_DIR}/test.mepml")
 target_compile_options(mep-mepml-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-mepml-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-mepml-lsp-test)
 
-# mep's own R language server (src/r_lsp_server.cpp on the wire, with the
-# analysis in r_lsp.cpp, the hand-written R reader in r_lsp_parse.cpp, the
-# curated signature/documentation tables in r_lsp_vocab.cpp and the
-# generated base-R name list in r_lsp_base_names.cpp). Same deal as
+# mep's own R language server (src/r_lsp_server.c on the wire, with the
+# analysis in r_lsp.c, the hand-written R reader in r_lsp_parse.c, the
+# curated signature/documentation tables in r_lsp_vocab.c and the
+# generated base-R name list in r_lsp_base_names.c). Same deal as
 # mep-org-lsp above: no mep_core, no raylib, built by default because
 # kBuiltinLsp's `r_ls` entry spawns it out of mep's own bin directory.
 #
 # Analysis runs without R installed. The wire server optionally reads installed
 # package help through Rscript; generated base names and curated docs still work
 # without it, and the build itself needs no R.
-set(MEP_R_LSP_SOURCES src/r_lsp.cpp src/r_lsp_parse.cpp src/r_lsp_vocab.cpp src/r_lsp_base_names.cpp)
+set(MEP_R_LSP_SOURCES src/r_lsp_compat.cpp src/r_lsp_parse_compat.cpp)
 if(NOT EMSCRIPTEN)
-    add_executable(mep-r-lsp src/r_lsp_server.cpp src/r_lsp_help.cpp ${MEP_R_LSP_SOURCES})
+    add_executable(mep-r-lsp src/r_lsp_server.c src/r_lsp_help.c)
     target_include_directories(mep-r-lsp PRIVATE src)
     target_compile_options(mep-r-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-r-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-r-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-r-lsp)
 endif()
 
 # The R language server's analysis half (the parser, then diagnostics,
@@ -1988,27 +2785,26 @@ target_compile_options(mep-r-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE
 target_link_options(mep-r-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-r-lsp-test)
 
-# mep's own Python language server: the wire half (src/python_lsp_server.cpp)
-# over the analysis half (src/python_lsp.cpp), its baked-in standard-library
-# vocabulary (src/python_lsp_vocab.cpp) and the tokenizer/parser under both
-# (src/python_ast.cpp). Same reasoning as mep-org-lsp above, point for
+# mep's own Python language server: the wire half (src/python_lsp_server.c)
+# over the analysis half (src/python_lsp.c), its baked-in standard-library
+# vocabulary (src/python_lsp_vocab.c) and the tokenizer/parser under both
+# (src/python_ast.c). Same reasoning as mep-org-lsp above, point for
 # point: no mep_core, built by default rather than EXCLUDE_FROM_ALL because
 # kBuiltinLsp's `python_ls` entry spawns it out of mep's own bin directory,
 # and skipped on Emscripten, which cannot spawn a subprocess at all.
 if(NOT EMSCRIPTEN)
-    add_executable(mep-python-lsp src/python_lsp_server.cpp src/python_lsp.cpp src/python_lsp_vocab.cpp
-                   src/python_ast.cpp)
+    add_executable(mep-python-lsp src/python_lsp_server.c
+        src/python_lsp_responses.c src/python_lsp_interpreter.c src/python_lsp_external.c)
     target_include_directories(mep-python-lsp PRIVATE src)
     target_compile_options(mep-python-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-python-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-python-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-python-lsp)
 endif()
 
 # The Python language server's parser and analysis halves driven directly --
 # no process, no JSON-RPC client, no Python installation. Same CHECK()-based
 # shape as mep-org-lsp-test.
-add_executable(mep-python-lsp-test EXCLUDE_FROM_ALL src/python_lsp_test.cpp src/python_lsp.cpp
-               src/python_lsp_vocab.cpp src/python_ast.cpp)
+add_executable(mep-python-lsp-test EXCLUDE_FROM_ALL src/python_lsp_test.cpp src/python_lsp_compat.cpp)
 target_include_directories(mep-python-lsp-test PRIVATE src)
 target_compile_options(mep-python-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-python-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -2016,7 +2812,7 @@ add_dependencies(tests mep-python-lsp-test)
 
 # The auto-indent policy (src/indent.c) driven directly -- pure string->string
 # helpers, no mep_core, no editor, no display. Same CHECK()-based shape.
-add_executable(mep-indent-test EXCLUDE_FROM_ALL src/indent_test.cpp)
+add_executable(mep-indent-test EXCLUDE_FROM_ALL src/indent_test.c)
 target_include_directories(mep-indent-test PRIVATE src)
 target_compile_options(mep-indent-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-indent-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -2024,7 +2820,7 @@ add_dependencies(tests mep-indent-test)
 
 # The ctest parsing behind the Tests sidebar (src/test_runner.c): pure
 # string functions, checked against verbatim ctest output. No mep_core.
-add_executable(mep-test-runner-test EXCLUDE_FROM_ALL src/test_runner_test.cpp)
+add_executable(mep-test-runner-test EXCLUDE_FROM_ALL src/test_runner_test.c)
 target_include_directories(mep-test-runner-test PRIVATE src)
 target_compile_options(mep-test-runner-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-test-runner-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -2032,15 +2828,9 @@ add_dependencies(tests mep-test-runner-test)
 
 # The syntax-highlighting queries (src/treesitter_queries.h) and the span
 # pipeline TreesitterHighlight runs them through: which capture each token ends
-# up wearing, per language. Links the Treesitter runtime and the compiled-in
-# grammars (the same ${TS_GRAMMAR_LIBS} mep itself uses) but nothing else -- no
-# mep_core, no editor, no display, since treesitter.cpp depends on none of it.
-add_executable(mep-treesitter-test EXCLUDE_FROM_ALL src/treesitter_test.cpp src/treesitter.cpp)
-# "${CMAKE_BINARY_DIR}/generated" for mepml_queries.h, the one query header
-# treesitter.cpp includes that is generated at configure time (from
-# grammars/tree-sitter-mepml/queries) rather than checked in -- mep_core gets it
-# as a PUBLIC include directory, and this target compiles treesitter.cpp itself.
-target_include_directories(mep-treesitter-test PRIVATE src "${CMAKE_BINARY_DIR}/generated")
+# up wearing, per language. Uses the C highlighter and compiled-in grammars.
+add_executable(mep-treesitter-test EXCLUDE_FROM_ALL src/treesitter_test.c)
+target_include_directories(mep-treesitter-test PRIVATE src third_party/tree-sitter/include)
 target_link_libraries(mep-treesitter-test PRIVATE tree_sitter ${TS_GRAMMAR_LIBS})
 target_compile_options(mep-treesitter-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-treesitter-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -2051,7 +2841,7 @@ add_dependencies(tests mep-treesitter-test)
 # unlike mep-model3d-doc-test they link nothing but their own sources.
 
 # Part 0.1: the double-precision math core.
-add_executable(mep-cad-math-test EXCLUDE_FROM_ALL src/cad_math_test.cpp)
+add_executable(mep-cad-math-test EXCLUDE_FROM_ALL src/cad_math_test.c)
 target_include_directories(mep-cad-math-test PRIVATE src)
 target_compile_options(mep-cad-math-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-cad-math-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -2060,7 +2850,7 @@ add_dependencies(tests mep-cad-math-test)
 # Part 0.2: exact geometric predicates. Inherits the -ffp-contract=off
 # source property set above, and PredicatesSelfTest() fails loudly at
 # startup if it is ever lost.
-add_executable(mep-cad-predicates-test EXCLUDE_FROM_ALL src/cad_predicates_test.cpp)
+add_executable(mep-cad-predicates-test EXCLUDE_FROM_ALL src/cad_predicates_test.c)
 target_include_directories(mep-cad-predicates-test PRIVATE src)
 target_compile_options(mep-cad-predicates-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-cad-predicates-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -2068,7 +2858,7 @@ add_dependencies(tests mep-cad-predicates-test)
 
 # Part A.2/A.3: the B-spline and NURBS engine -- knot vectors, basis
 # functions, evaluation, the shape-preserving operations and fitting.
-add_executable(mep-cad-nurbs-test EXCLUDE_FROM_ALL src/cad_nurbs_test.cpp)
+add_executable(mep-cad-nurbs-test EXCLUDE_FROM_ALL src/cad_nurbs_test.c)
 target_include_directories(mep-cad-nurbs-test PRIVATE src)
 target_compile_options(mep-cad-nurbs-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-cad-nurbs-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -2076,7 +2866,7 @@ add_dependencies(tests mep-cad-nurbs-test)
 
 # Part A.1/A.5: the curve interface, the analytic families, and point
 # inversion.
-add_executable(mep-cad-curve-test EXCLUDE_FROM_ALL src/cad_curve_test.cpp
+add_executable(mep-cad-curve-test EXCLUDE_FROM_ALL src/cad_curve_test.c
     )
 target_include_directories(mep-cad-curve-test PRIVATE src)
 target_compile_options(mep-cad-curve-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2085,7 +2875,7 @@ add_dependencies(tests mep-cad-curve-test)
 
 # Part A.1/A.3/A.4: the surface interface, the analytic families, the
 # derived surfaces and the loft/sweep construction operations.
-add_executable(mep-cad-surface-test EXCLUDE_FROM_ALL src/cad_surface_test.cpp
+add_executable(mep-cad-surface-test EXCLUDE_FROM_ALL src/cad_surface_test.c
     )
 target_include_directories(mep-cad-surface-test PRIVATE src)
 target_compile_options(mep-cad-surface-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2094,7 +2884,7 @@ add_dependencies(tests mep-cad-surface-test)
 
 # Part A.6: mass properties by the divergence theorem -- the volume check
 # every later operation is verified against.
-add_executable(mep-cad-mass-test EXCLUDE_FROM_ALL src/cad_mass_test.cpp
+add_executable(mep-cad-mass-test EXCLUDE_FROM_ALL src/cad_mass_test.c
     )
 target_include_directories(mep-cad-mass-test PRIVATE src)
 target_compile_options(mep-cad-mass-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2104,8 +2894,7 @@ add_dependencies(tests mep-cad-mass-test)
 # Part B: the boundary representation -- topology, p-curves, the validity
 # checker, tessellation and persistent naming. Links cad_predicates.cpp
 # because the tessellator's Delaunay runs on the exact predicates.
-add_executable(mep-cad-topology-test EXCLUDE_FROM_ALL src/cad_topology_test.cpp
-    src/cad_validate.cpp
+add_executable(mep-cad-topology-test EXCLUDE_FROM_ALL src/cad_topology_test.c
     )
 target_include_directories(mep-cad-topology-test PRIVATE src)
 target_compile_options(mep-cad-topology-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2115,7 +2904,7 @@ add_dependencies(tests mep-cad-topology-test)
 # Part C.1/C.2 plus the classification third of C.4: curve-curve and
 # curve-surface intersection, the analytic surface-surface table, and
 # point-in-solid classification by ray parity.
-add_executable(mep-cad-intersect-test EXCLUDE_FROM_ALL src/cad_intersect_test.cpp
+add_executable(mep-cad-intersect-test EXCLUDE_FROM_ALL src/cad_intersect_test.c
     )
 target_include_directories(mep-cad-intersect-test PRIVATE src)
 target_compile_options(mep-cad-intersect-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2124,8 +2913,7 @@ add_dependencies(tests mep-cad-intersect-test)
 
 # Part C.4/C.5: boolean operations -- imprint, classify, stitch -- and the
 # algebraic identities they have to satisfy.
-add_executable(mep-cad-boolean-test EXCLUDE_FROM_ALL src/cad_boolean_test.cpp src/cad_boolean.cpp
-    src/cad_validate.cpp
+add_executable(mep-cad-boolean-test EXCLUDE_FROM_ALL src/cad_boolean_test.c
     )
 target_include_directories(mep-cad-boolean-test PRIVATE src)
 target_compile_options(mep-cad-boolean-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2135,8 +2923,7 @@ add_dependencies(tests mep-cad-boolean-test)
 
 # Part D: the sketcher -- 2D geometry, the constraint solver, its
 # diagnosis, and profile extraction.
-add_executable(mep-cad-sketch-test EXCLUDE_FROM_ALL src/cad_sketch_test.cpp src/cad_sketch.cpp
-    src/cad_constraint.cpp
+add_executable(mep-cad-sketch-test EXCLUDE_FROM_ALL src/cad_sketch_test.c
     )
 target_include_directories(mep-cad-sketch-test PRIVATE src)
 target_compile_options(mep-cad-sketch-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2145,9 +2932,7 @@ add_dependencies(tests mep-cad-sketch-test)
 
 # Part E.1/E.2: the feature tree and the sketch-based features -- extrude,
 # revolve and loft, each with its boolean variants.
-add_executable(mep-cad-feature-test EXCLUDE_FROM_ALL src/cad_feature_test.cpp src/cad_feature.cpp
-    src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-cad-feature-test EXCLUDE_FROM_ALL src/cad_feature_test.c
     )
 target_include_directories(mep-cad-feature-test PRIVATE src)
 target_compile_options(mep-cad-feature-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2155,9 +2940,7 @@ target_link_options(mep-cad-feature-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-cad-feature-test)
 
 # Part E.4: offset, draft, shell and thicken.
-add_executable(mep-cad-modify-test EXCLUDE_FROM_ALL src/cad_modify_test.cpp src/cad_modify.cpp
-    src/cad_feature.cpp src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-cad-modify-test EXCLUDE_FROM_ALL src/cad_modify_test.c
     )
 target_include_directories(mep-cad-modify-test PRIVATE src)
 target_compile_options(mep-cad-modify-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2165,10 +2948,7 @@ target_link_options(mep-cad-modify-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-cad-modify-test)
 
 # Part E.5: patterns and transforms.
-add_executable(mep-cad-pattern-test EXCLUDE_FROM_ALL src/cad_pattern_test.cpp src/cad_pattern.cpp
-    src/cad_modify.cpp src/cad_feature.cpp src/cad_boolean.cpp src/cad_sketch.cpp
-    src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-cad-pattern-test EXCLUDE_FROM_ALL src/cad_pattern_test.c
     )
 target_include_directories(mep-cad-pattern-test PRIVATE src)
 target_compile_options(mep-cad-pattern-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2176,10 +2956,7 @@ target_link_options(mep-cad-pattern-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-cad-pattern-test)
 
 # Part E.6: datums and assemblies.
-add_executable(mep-cad-assembly-test EXCLUDE_FROM_ALL src/cad_assembly_test.cpp src/cad_assembly.cpp
-    src/cad_pattern.cpp src/cad_modify.cpp src/cad_feature.cpp src/cad_boolean.cpp src/cad_sketch.cpp
-    src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-cad-assembly-test EXCLUDE_FROM_ALL src/cad_assembly_test.c
     )
 target_include_directories(mep-cad-assembly-test PRIVATE src)
 target_compile_options(mep-cad-assembly-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2187,9 +2964,7 @@ target_link_options(mep-cad-assembly-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-cad-assembly-test)
 
 # Part F.1: the native .mepcad document.
-add_executable(mep-cad-doc-test EXCLUDE_FROM_ALL src/cad_doc_test.cpp src/cad_doc.cpp
-    src/cad_feature.cpp src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-cad-doc-test EXCLUDE_FROM_ALL src/cad_doc_test.c
     )
 target_include_directories(mep-cad-doc-test PRIVATE src)
 target_compile_options(mep-cad-doc-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2197,10 +2972,7 @@ target_link_options(mep-cad-doc-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-cad-doc-test)
 
 # Parts F.2 and F.3: STEP read and write.
-add_executable(mep-cad-step-test EXCLUDE_FROM_ALL src/cad_step_test.cpp
-    src/cad_step_read.cpp src/cad_step_write.cpp src/cad_modify.cpp src/cad_feature.cpp
-    src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-cad-step-test EXCLUDE_FROM_ALL src/cad_step_test.c
     )
 target_include_directories(mep-cad-step-test PRIVATE src)
 target_compile_options(mep-cad-step-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2208,11 +2980,7 @@ target_link_options(mep-cad-step-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-cad-step-test)
 
 # Part F.4: STL/OBJ/glTF export, DXF both ways, IGES in, drawing views.
-add_executable(mep-cad-exchange-test EXCLUDE_FROM_ALL src/cad_exchange_test.cpp
-    src/cad_exchange_mesh.cpp src/cad_exchange_dxf.cpp src/cad_exchange_iges.cpp src/cad_drawing.cpp
-    src/cad_step_read.cpp src/cad_step_write.cpp src/cad_modify.cpp
-    src/cad_feature.cpp src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-cad-exchange-test EXCLUDE_FROM_ALL src/cad_exchange_test.c
     )
 target_include_directories(mep-cad-exchange-test PRIVATE src)
 target_compile_options(mep-cad-exchange-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2220,10 +2988,7 @@ target_link_options(mep-cad-exchange-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-cad-exchange-test)
 
 # Part G: the mesher.
-add_executable(mep-fem-mesh-test EXCLUDE_FROM_ALL src/fem_mesh_test.cpp src/fem_mesh_size.cpp
-    src/fem_mesh_surface.cpp src/fem_mesh_volume.cpp src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp src/cad_feature.cpp
-    src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-fem-mesh-test EXCLUDE_FROM_ALL src/fem_mesh_test.cpp
     )
 target_include_directories(mep-fem-mesh-test PRIVATE src)
 target_compile_options(mep-fem-mesh-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2231,7 +2996,7 @@ target_link_options(mep-fem-mesh-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-fem-mesh-test)
 
 # Part H.1: the element library, held to the identities an element obeys.
-add_executable(mep-fem-elem-test EXCLUDE_FROM_ALL src/fem_elem_test.cpp)
+add_executable(mep-fem-elem-test EXCLUDE_FROM_ALL src/fem_elem_test.c)
 target_include_directories(mep-fem-elem-test PRIVATE src)
 target_compile_options(mep-fem-elem-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fem-elem-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -2239,11 +3004,7 @@ add_dependencies(tests mep-fem-elem-test)
 
 # Part H.2: the analysis model, bound to named CAD faces rather than to
 # node numbers. Links the CAD side because that is the whole point.
-add_executable(mep-fem-study-test EXCLUDE_FROM_ALL src/fem_study_test.cpp src/fem_study.cpp src/fem_assemble.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp src/fem_mesh_volume.cpp
-    src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp src/cad_feature.cpp
-    src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-fem-study-test EXCLUDE_FROM_ALL src/fem_study_test.c
     )
 target_include_directories(mep-fem-study-test PRIVATE src)
 target_compile_options(mep-fem-study-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2252,12 +3013,7 @@ add_dependencies(tests mep-fem-study-test)
 
 # Part H.3: assembly -- the symbolic pattern, the numeric fill, and the
 # three ways a constraint can be applied.
-add_executable(mep-fem-assemble-test EXCLUDE_FROM_ALL src/fem_assemble_test.cpp
-    src/fem_assemble.cpp src/fem_study.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp src/fem_mesh_volume.cpp
-    src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp src/cad_feature.cpp
-    src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-fem-assemble-test EXCLUDE_FROM_ALL src/fem_assemble_test.c
     )
 target_include_directories(mep-fem-assemble-test PRIVATE src)
 target_compile_options(mep-fem-assemble-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2265,61 +3021,39 @@ target_link_options(mep-fem-assemble-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-fem-assemble-test)
 
 # Part H.6: linear static, verified against a manufactured solution.
-add_executable(mep-fem-static-test EXCLUDE_FROM_ALL src/fem_static_test.cpp src/fem_static.cpp src/fem_result.cpp
-    src/fem_assemble.cpp src/fem_study.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp src/fem_mesh_volume.cpp
-    src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp src/cad_feature.cpp
-    src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-fem-static-test EXCLUDE_FROM_ALL src/fem_static_test.c
     )
 target_include_directories(mep-fem-static-test PRIVATE src)
 target_compile_options(mep-fem-static-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fem-static-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-fem-static-test)
 
-add_executable(mep-fem-result-test EXCLUDE_FROM_ALL src/fem_result_test.cpp src/fem_static.cpp src/fem_result.cpp
-    src/fem_assemble.cpp src/fem_study.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp src/fem_mesh_volume.cpp
-    src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp src/cad_feature.cpp
-    src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-fem-result-test EXCLUDE_FROM_ALL src/fem_result_test.c
     )
 target_include_directories(mep-fem-result-test PRIVATE src)
 target_compile_options(mep-fem-result-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fem-result-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-fem-result-test)
 
-add_executable(mep-fem-adapt-test EXCLUDE_FROM_ALL src/fem_adapt_test.cpp src/fem_adapt.cpp src/fem_static.cpp src/fem_result.cpp
-    src/fem_assemble.cpp src/fem_study.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp src/fem_mesh_volume.cpp
-    src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp src/cad_feature.cpp
-    src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-fem-adapt-test EXCLUDE_FROM_ALL src/fem_adapt_test.cpp
     )
 target_include_directories(mep-fem-adapt-test PRIVATE src)
 target_compile_options(mep-fem-adapt-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fem-adapt-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-fem-adapt-test)
 
-add_executable(mep-fem-nafems-test EXCLUDE_FROM_ALL src/fem_nafems_test.cpp src/fem_adapt.cpp src/fem_thermal.cpp src/fem_modal.cpp src/fem_animate.cpp src/fem_static.cpp src/fem_result.cpp
-    src/fem_assemble.cpp src/fem_study.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp src/fem_mesh_volume.cpp
-    src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp src/cad_feature.cpp
-    src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-fem-nafems-test EXCLUDE_FROM_ALL src/fem_nafems_test.c
     )
 target_include_directories(mep-fem-nafems-test PRIVATE src)
 target_compile_options(mep-fem-nafems-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fem-nafems-test PRIVATE ${MEP_SANITIZE_FLAGS})
+if(UNIX)
+    target_link_libraries(mep-fem-nafems-test PRIVATE m)
+endif()
 add_dependencies(tests mep-fem-nafems-test)
 
 
-add_executable(mep-cad-fem-api-test EXCLUDE_FROM_ALL src/cad_fem_api_test.cpp src/cad_fem_api.cpp src/cad_doc.cpp src/fem_movie.cpp src/fem_render.cpp src/fem_adapt.cpp src/fem_animate.cpp src/fem_probe.cpp src/fem_map.cpp src/fem_modal.cpp src/cad_step_read.cpp src/cad_step_write.cpp src/cad_exchange_mesh.cpp src/fem_static.cpp src/fem_result.cpp
-    src/fem_assemble.cpp src/fem_study.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp src/fem_mesh_volume.cpp
-    src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp src/cad_feature.cpp
-    src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-cad-fem-api-test EXCLUDE_FROM_ALL src/cad_fem_api_test.c
     )
 target_include_directories(mep-cad-fem-api-test PRIVATE src)
 target_compile_options(mep-cad-fem-api-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2331,77 +3065,50 @@ add_dependencies(tests mep-cad-fem-api-test)
 
 
 
-add_executable(mep-fem-render-test EXCLUDE_FROM_ALL src/fem_render_test.cpp src/fem_render.cpp src/fem_static.cpp src/fem_result.cpp
-    src/fem_assemble.cpp src/fem_study.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp src/fem_mesh_volume.cpp
-    src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp src/cad_feature.cpp
-    src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-fem-render-test EXCLUDE_FROM_ALL src/fem_render_test.c
     )
 target_include_directories(mep-fem-render-test PRIVATE src)
 target_compile_options(mep-fem-render-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fem-render-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-fem-render-test)
 
-add_executable(mep-nafems-examples EXCLUDE_FROM_ALL src/nafems_examples_main.cpp
-    src/cad_doc.cpp src/cad_feature.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_boolean.cpp src/cad_modify.cpp
-    src/cad_validate.cpp
-    )
+add_executable(mep-nafems-examples EXCLUDE_FROM_ALL src/nafems_examples_main.c)
 target_include_directories(mep-nafems-examples PRIVATE src)
 target_compile_options(mep-nafems-examples PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-nafems-examples PRIVATE ${MEP_SANITIZE_FLAGS})
+if(UNIX)
+    target_link_libraries(mep-nafems-examples PRIVATE m)
+endif()
 
-add_executable(mep-view-scene-test EXCLUDE_FROM_ALL src/view_scene_test.cpp src/view_scene.cpp
-    src/fem_movie.cpp src/fem_render.cpp src/fem_animate.cpp src/fem_modal.cpp
-    src/fem_static.cpp src/fem_result.cpp
-    src/fem_assemble.cpp src/fem_study.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp src/fem_mesh_volume.cpp
-    src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp src/cad_feature.cpp
-    src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-view-scene-test EXCLUDE_FROM_ALL src/view_scene_test.c
     )
 target_include_directories(mep-view-scene-test PRIVATE src)
 target_compile_options(mep-view-scene-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-view-scene-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-view-scene-test)
 
-add_executable(mep-fem-movie-test EXCLUDE_FROM_ALL src/fem_movie_test.cpp src/fem_movie.cpp
-    src/fem_render.cpp src/fem_animate.cpp src/fem_modal.cpp src/fem_static.cpp
-    src/fem_result.cpp
-    src/fem_assemble.cpp src/fem_study.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp src/fem_mesh_volume.cpp
-    src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp src/cad_feature.cpp
-    src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-fem-movie-test EXCLUDE_FROM_ALL src/fem_movie_test.c
     )
 target_include_directories(mep-fem-movie-test PRIVATE src)
 target_compile_options(mep-fem-movie-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fem-movie-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-fem-movie-test)
 
-add_executable(mep-fem-report-test EXCLUDE_FROM_ALL src/fem_report_test.cpp src/fem_animate.cpp src/fem_probe.cpp src/fem_map.cpp src/fem_modal.cpp src/fem_thermal.cpp src/fem_static.cpp src/fem_result.cpp
-    src/fem_assemble.cpp src/fem_study.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp src/fem_mesh_volume.cpp
-    src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp src/cad_feature.cpp
-    src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-fem-report-test EXCLUDE_FROM_ALL src/fem_report_test.c
     )
 target_include_directories(mep-fem-report-test PRIVATE src)
 target_compile_options(mep-fem-report-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fem-report-test PRIVATE ${MEP_SANITIZE_FLAGS})
+if(UNIX)
+    target_link_libraries(mep-fem-report-test PRIVATE m)
+endif()
 add_dependencies(tests mep-fem-report-test)
 
 
 
 
 # Part I.1: steady-state heat conduction.
-add_executable(mep-fem-thermal-test EXCLUDE_FROM_ALL src/fem_thermal_test.cpp src/fem_thermal.cpp
-    src/fem_static.cpp src/fem_result.cpp src/fem_assemble.cpp src/fem_study.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp
-    src/fem_mesh_volume.cpp src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp
-    src/cad_feature.cpp src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-fem-thermal-test EXCLUDE_FROM_ALL src/fem_thermal_test.cpp
     )
 target_include_directories(mep-fem-thermal-test PRIVATE src)
 target_compile_options(mep-fem-thermal-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2409,26 +3116,18 @@ target_link_options(mep-fem-thermal-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-fem-thermal-test)
 
 # Part I.3: thermal-structural coupling, and the field mapping it needs.
-add_executable(mep-fem-couple-test EXCLUDE_FROM_ALL src/fem_couple_test.cpp src/fem_map.cpp
-    src/fem_thermal.cpp src/fem_static.cpp src/fem_result.cpp src/fem_assemble.cpp src/fem_study.cpp
-    src/fem_mesh_size.cpp
-    src/fem_mesh_surface.cpp src/fem_mesh_volume.cpp src/fem_mesh_curved.cpp
-    src/fem_mesh_sweep.cpp src/cad_modify.cpp src/cad_feature.cpp src/cad_boolean.cpp
-    src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-fem-couple-test EXCLUDE_FROM_ALL src/fem_couple_test.c
     )
 target_include_directories(mep-fem-couple-test PRIVATE src)
 target_compile_options(mep-fem-couple-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fem-couple-test PRIVATE ${MEP_SANITIZE_FLAGS})
+if(UNIX)
+    target_link_libraries(mep-fem-couple-test PRIVATE m)
+endif()
 add_dependencies(tests mep-fem-couple-test)
 
 # Part I.4: modal analysis.
-add_executable(mep-fem-modal-test EXCLUDE_FROM_ALL src/fem_modal_test.cpp src/fem_modal.cpp
-    src/fem_static.cpp src/fem_result.cpp src/fem_assemble.cpp src/fem_study.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp
-    src/fem_mesh_volume.cpp src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp
-    src/cad_feature.cpp src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-fem-modal-test EXCLUDE_FROM_ALL src/fem_modal_test.cpp
     )
 target_include_directories(mep-fem-modal-test PRIVATE src)
 target_compile_options(mep-fem-modal-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2437,12 +3136,6 @@ add_dependencies(tests mep-fem-modal-test)
 
 # Parts I.6 to I.8: nonlinearity and contact.
 add_executable(mep-fem-nonlinear-test EXCLUDE_FROM_ALL src/fem_nonlinear_test.cpp
-    src/fem_nonlinear.cpp src/fem_plastic.cpp src/fem_contact.cpp src/fem_modal.cpp
-    src/fem_static.cpp src/fem_result.cpp src/fem_assemble.cpp src/fem_study.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp
-    src/fem_mesh_volume.cpp src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp
-    src/cad_feature.cpp src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
     )
 target_include_directories(mep-fem-nonlinear-test PRIVATE src)
 target_compile_options(mep-fem-nonlinear-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -2452,43 +3145,43 @@ add_dependencies(tests mep-fem-nonlinear-test)
 # Part H.6: the cross-check against CalculiX. Needs CalculiX, so it takes
 # the path as an argument and is not part of `tests`, same as the mesher's
 # Gmsh comparison.
-add_executable(mep-fem-static-compare-test EXCLUDE_FROM_ALL src/fem_static_compare_test.cpp
-    src/fem_static.cpp src/fem_result.cpp src/fem_assemble.cpp src/fem_study.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp
-    src/fem_mesh_volume.cpp src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp
-    src/cad_feature.cpp src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
+add_executable(mep-fem-static-compare-test EXCLUDE_FROM_ALL src/fem_static_compare_test.c
     )
 target_include_directories(mep-fem-static-compare-test PRIVATE src)
 target_compile_options(mep-fem-static-compare-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fem-static-compare-test PRIVATE ${MEP_SANITIZE_FLAGS})
+if(UNIX)
+    target_link_libraries(mep-fem-static-compare-test PRIVATE m)
+endif()
 
 # Part G.7: the same bodies meshed by Gmsh, for a second opinion. Needs
 # Gmsh on the machine, so it takes the path to it as an argument and is
 # not part of `tests` -- the same arrangement the live tests use.
-add_executable(mep-fem-mesh-compare-test EXCLUDE_FROM_ALL src/fem_mesh_compare_test.cpp
-    src/fem_mesh_size.cpp src/fem_mesh_surface.cpp src/fem_mesh_volume.cpp
-    src/fem_mesh_curved.cpp src/fem_mesh_sweep.cpp src/cad_modify.cpp
-    src/cad_feature.cpp src/cad_boolean.cpp src/cad_sketch.cpp src/cad_constraint.cpp
-    src/cad_validate.cpp
-    src/cad_step_read.cpp src/cad_step_write.cpp)
+add_executable(mep-fem-mesh-compare-test EXCLUDE_FROM_ALL src/fem_mesh_compare_test.c
+    )
 target_include_directories(mep-fem-mesh-compare-test PRIVATE src)
 target_compile_options(mep-fem-mesh-compare-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fem-mesh-compare-test PRIVATE ${MEP_SANITIZE_FLAGS})
+if(UNIX)
+    target_link_libraries(mep-fem-mesh-compare-test PRIVATE m)
+endif()
 
 # Part 0.3: sparse linear algebra. Links cad_math.cpp only for the dense
 # cross-check the test does against it.
-add_executable(mep-num-sparse-test EXCLUDE_FROM_ALL src/num_sparse_test.cpp)
+add_executable(mep-num-sparse-test EXCLUDE_FROM_ALL src/num_sparse_test.c)
 target_include_directories(mep-num-sparse-test PRIVATE src)
 target_compile_options(mep-num-sparse-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-num-sparse-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-num-sparse-test)
 
 # Part 0.6: the linear static solver, including the element patch test.
-add_executable(mep-fem-test EXCLUDE_FROM_ALL src/fem_test.cpp)
+add_executable(mep-fem-test EXCLUDE_FROM_ALL src/fem_test.c)
 target_include_directories(mep-fem-test PRIVATE src)
 target_compile_options(mep-fem-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fem-test PRIVATE ${MEP_SANITIZE_FLAGS})
+if(UNIX)
+    target_link_libraries(mep-fem-test PRIVATE m)
+endif()
 add_dependencies(tests mep-fem-test)
 
 # Part 0.5: the mep-fem solver binary. Built by default (not
@@ -2506,113 +3199,104 @@ if(NOT EMSCRIPTEN)
     target_link_options(mep-fem PRIVATE ${MEP_SANITIZE_FLAGS})
 endif()
 
-# mep's own C++ language server: the wire half (src/cpp_lsp_server.cpp) over
-# the analysis half (src/cpp_lsp.cpp's scope model, src/cpp_lsp_diagnostics.cpp
-# and src/cpp_lsp_features.cpp), its vocabulary (src/cpp_lsp_vocab.cpp plus the
-# generated src/cpp_lsp_std_names.cpp, which scripts/gen_cpp_std_names.sh
+# mep's own C++ language server: the wire half (src/cpp_lsp_server.c) over
+# the C index, diagnostics and features in mep_c, its vocabulary (src/cpp_lsp_vocab.c plus the
+# generated src/cpp_lsp_std_names.c, which scripts/gen_cpp_std_names.sh
 # refreshes from the real standard headers) and the front end under all of it
-# (src/cpp_ast.cpp's tokenizer and preprocessor, src/cpp_parse.cpp's parser).
+# through the compatibility adapter in src/cpp_ast.cpp.
 # Same reasoning as mep-python-lsp above, point for point: no mep_core, built
 # by default rather than EXCLUDE_FROM_ALL because kBuiltinLsp's `cpp_ls` entry
 # spawns it out of mep's own bin directory, and skipped on Emscripten, which
 # cannot spawn a subprocess at all.
-set(MEP_CPP_LSP_SOURCES src/cpp_lsp.cpp src/cpp_lsp_diagnostics.cpp src/cpp_lsp_features.cpp
-    src/cpp_lsp_vocab.cpp src/cpp_lsp_std_names.cpp src/cpp_ast.cpp src/cpp_parse.cpp)
+set(MEP_CPP_LSP_SOURCES src/cpp_lsp.cpp src/cpp_ast.cpp src/cpp_lsp_compat.cpp)
 if(NOT EMSCRIPTEN)
-    add_executable(mep-cpp-lsp src/cpp_lsp_server.cpp ${MEP_CPP_LSP_SOURCES})
+    add_executable(mep-cpp-lsp src/cpp_lsp_server.c src/cpp_lsp_server_analysis.c src/cpp_lsp_compat.cpp)
     target_include_directories(mep-cpp-lsp PRIVATE src)
     target_compile_options(mep-cpp-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-cpp-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-cpp-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-cpp-lsp)
 endif()
 
 # The C++ language server's front end and analysis halves driven directly --
 # no process, no JSON-RPC client, no compiler. Same CHECK()-based shape as
 # mep-python-lsp-test.
-add_executable(mep-cpp-lsp-test EXCLUDE_FROM_ALL src/cpp_lsp_test.cpp ${MEP_CPP_LSP_SOURCES})
+add_executable(mep-cpp-lsp-test EXCLUDE_FROM_ALL src/cpp_lsp_test_main.c src/cpp_lsp_test.c src/cpp_lsp_compat_test.cpp ${MEP_CPP_LSP_SOURCES})
 target_include_directories(mep-cpp-lsp-test PRIVATE src)
 target_compile_options(mep-cpp-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-cpp-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-cpp-lsp-test)
 
-# mep's own C language server: the wire half (src/c_lsp_server.cpp) over the
-# analysis half (src/c_lsp.cpp), the lexer/preprocessor/parser under both
-# (src/c_ast.cpp), the hand-written keyword and prose vocabulary
-# (src/c_lsp_vocab.cpp) and the generated standard-library declaration
-# tables (src/c_lsp_std_names.cpp, produced by scripts/gen_c_names.py and
-# committed, so building mep never needs a compiler's headers to hand).
+# mep's own C language server links its C analysis, frontend and generated
+# standard-library declarations from mep_c. The source tables are committed,
+# so building mep does not need a compiler's headers to generate them.
 # Same reasoning as mep-org-lsp above, point for point: no mep_core, built
 # by default rather than EXCLUDE_FROM_ALL because kBuiltinLsp's `c_ls` entry
 # spawns it out of mep's own bin directory, and skipped on Emscripten, which
 # cannot spawn a subprocess at all.
-set(MEP_C_LSP_SOURCES src/c_lsp.cpp src/c_lsp_vocab.cpp src/c_lsp_std_names.cpp src/c_ast.cpp
-    ${MEP_C_FORMAT_SOURCES})
 if(NOT EMSCRIPTEN)
-    add_executable(mep-c-lsp src/c_lsp_server.cpp ${MEP_C_LSP_SOURCES})
+    add_executable(mep-c-lsp src/c_lsp_server.c src/c_lsp_server_responses.c)
     target_include_directories(mep-c-lsp PRIVATE src)
     target_compile_options(mep-c-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-c-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-c-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-c-lsp)
 endif()
 
 # The C language server's parser and analysis halves driven directly -- no
 # process, no JSON-RPC client, no compiler. Same CHECK()-based shape as
 # mep-org-lsp-test.
-add_executable(mep-c-lsp-test EXCLUDE_FROM_ALL src/c_lsp_test.cpp ${MEP_C_LSP_SOURCES})
+add_executable(mep-c-lsp-test EXCLUDE_FROM_ALL src/c_lsp_test.c)
 target_include_directories(mep-c-lsp-test PRIVATE src)
 target_compile_options(mep-c-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-c-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-c-lsp-test)
 
-# mep's own Maxima language server: the wire half (src/maxima_lsp_server.cpp)
-# over the analysis half (src/maxima_lsp.cpp), the hand-written reader under
-# both (src/maxima_ast.cpp -- lexer plus a Pratt parser using Maxima's own
-# binding powers), the prose vocabulary (src/maxima_lsp_vocab.cpp) and the
-# generated name/signature table (src/maxima_lsp_builtin_names.cpp, produced
+# mep's own Maxima language server: the wire half (src/maxima_lsp_server.c)
+# over the C analysis in mep_c and the hand-written reader
+# (src/maxima_parser.c -- Pratt parser using Maxima's own
+# binding powers), the prose vocabulary (src/maxima_lsp_vocab.c) and the
+# generated name/signature table (src/maxima_lsp_builtin_names.c, produced
 # by scripts/gen_maxima_names.py from a real Maxima's documentation index and
 # committed, so building mep never needs Maxima installed). Same reasoning as
 # mep-org-lsp above, point for point: no mep_core, built by default rather
 # than EXCLUDE_FROM_ALL because kBuiltinLsp's `maxima_ls` entry spawns it out
 # of mep's own bin directory, and skipped on Emscripten, which cannot spawn a
 # subprocess at all.
-set(MEP_MAXIMA_LSP_SOURCES src/maxima_lsp.cpp src/maxima_lsp_vocab.cpp src/maxima_lsp_builtin_names.cpp
-    src/maxima_ast.cpp)
 if(NOT EMSCRIPTEN)
-    add_executable(mep-maxima-lsp src/maxima_lsp_server.cpp ${MEP_MAXIMA_LSP_SOURCES})
+    add_executable(mep-maxima-lsp src/maxima_lsp_server.c)
     target_include_directories(mep-maxima-lsp PRIVATE src)
     target_compile_options(mep-maxima-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-maxima-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-maxima-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-maxima-lsp)
 endif()
 
 # The Maxima language server's reader and analysis halves driven directly --
 # no process, no JSON-RPC client, no Maxima. Same CHECK()-based shape as
 # mep-org-lsp-test.
-add_executable(mep-maxima-lsp-test EXCLUDE_FROM_ALL src/maxima_lsp_test.cpp ${MEP_MAXIMA_LSP_SOURCES})
+add_executable(mep-maxima-lsp-test EXCLUDE_FROM_ALL src/maxima_lsp_test.c)
 target_include_directories(mep-maxima-lsp-test PRIVATE src)
 target_compile_options(mep-maxima-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-maxima-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-maxima-lsp-test)
 
 # mep's own Common Lisp language server and linter: the wire half
-# (src/lisp_lsp_server.cpp, which is also `mep-lisp-lsp --lint FILE...`)
-# over the analysis half (src/lisp_lsp.cpp), the hand-written standard
-# reader under both (src/lisp_reader.cpp), the indenter shared with the
-# editor's Enter key (src/lisp_indent.cpp), the prose vocabulary
-# (src/lisp_lsp_vocab.cpp) and the generated COMMON-LISP symbol table
-# (src/lisp_lsp_cl_names.cpp, produced by scripts/gen_cl_names.py from a
+# (src/lisp_lsp_server.c, which is also `mep-lisp-lsp --lint FILE...`)
+# over the C analyzer and its C++ adapters, the hand-written standard
+# reader under both (src/lisp_reader.c), the indenter shared with the
+# editor's Enter key (src/lisp_indent.c), the prose vocabulary
+# (src/lisp_lsp_vocab.c) and the generated COMMON-LISP symbol table
+# (src/lisp_lsp_cl_names.c, produced by scripts/gen_cl_names.py from a
 # live SBCL and committed, so building mep never needs a Lisp). Same
 # reasoning as mep-maxima-lsp above: no mep_core, built by default because
 # kBuiltinLsp's `lisp_ls` entry spawns it out of mep's own bin directory,
 # skipped on Emscripten.
-set(MEP_LISP_LSP_SOURCES src/lisp_lsp.cpp src/lisp_lsp_library.cpp src/lisp_lsp_vocab.cpp src/lisp_lsp_cl_names.cpp
-    src/lisp_reader.cpp src/lisp_indent.cpp src/lisp_format.cpp)
+set(MEP_LISP_LSP_SOURCES src/lisp_lsp_cxx.cpp src/lisp_lsp_library_cxx.cpp)
 if(NOT EMSCRIPTEN)
-    add_executable(mep-lisp-lsp src/lisp_lsp_server.cpp ${MEP_LISP_LSP_SOURCES})
+    add_executable(mep-lisp-lsp src/lisp_lsp_server.c)
+    target_link_libraries(mep-lisp-lsp PRIVATE mep_c)
     target_include_directories(mep-lisp-lsp PRIVATE src)
     target_compile_options(mep-lisp-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-lisp-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-lisp-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-lisp-lsp)
 endif()
 
 # The Common Lisp reader, indenter and analysis halves driven directly --
@@ -2625,20 +3309,20 @@ target_link_options(mep-lisp-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-lisp-lsp-test)
 
 # mep's own Bash language server and linter: the wire half
-# (src/bash_lsp_server.cpp, also `mep-bash-lsp --lint FILE...`) over the
+# (src/bash_lsp_server.c, also `mep-bash-lsp --lint FILE...`) over the
 # analysis half (src/bash_lsp*.cpp) and a hand-written Bash parser
 # (src/bash_parse.cpp) whose syntax errors agree with `bash -n`. Same
 # reasoning as mep-lisp-lsp above: no mep_core, built by default because
 # kBuiltinLsp's `bash_ls` entry spawns it out of mep's own bin directory,
 # skipped on Emscripten.
 set(MEP_BASH_LSP_SOURCES src/bash_lsp.cpp src/bash_lsp_diagnostics.cpp src/bash_lsp_completion.cpp
-    src/bash_lsp_index.cpp src/bash_lsp_vocab.cpp src/bash_parse.cpp src/bash_format.cpp)
+    src/bash_lsp_index.cpp src/bash_parse.cpp src/bash_format.cpp)
 if(NOT EMSCRIPTEN)
-    add_executable(mep-bash-lsp src/bash_lsp_server.cpp ${MEP_BASH_LSP_SOURCES})
+    add_executable(mep-bash-lsp src/bash_lsp_server.c src/bash_lsp_server_analysis.cpp ${MEP_BASH_LSP_SOURCES})
     target_include_directories(mep-bash-lsp PRIVATE src)
     target_compile_options(mep-bash-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-bash-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-bash-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-bash-lsp)
 endif()
 
 # The Bash parser and analysis driven directly: no process, no client, no
@@ -2650,20 +3334,20 @@ target_link_options(mep-bash-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-bash-lsp-test)
 
 # mep's own SQL language server and linter (SQLite's dialect): the wire
-# half (src/sql_lsp_server.cpp, also `mep-sql-lsp --lint FILE...` and
+# half (src/sql_lsp_server.c, also `mep-sql-lsp --lint FILE...` and
 # `--describe NAME`) over the analysis half (src/sql_lsp*.cpp) and a
 # hand-written SQLite parser (src/sql_lex.cpp, src/sql_parse.cpp) whose
 # syntax errors are sqlite3_prepare's own (tools/sql_parse_check.py).
 # Same reasoning as mep-bash-lsp above: no mep_core, built by default
 # because kBuiltinLsp's `sql_ls` entry spawns it, skipped on Emscripten.
-set(MEP_SQL_LSP_SOURCES src/sql_lex.cpp src/sql_parse.cpp src/sql_lsp_analysis.cpp src/sql_lsp_features.cpp
-    src/sql_lsp_vocab.cpp src/sql_lsp_names.cpp src/sql_format.cpp)
+set(MEP_SQL_LSP_SOURCES src/sql_lex.cpp src/sql_lex.c src/sql_parse.cpp src/sql_parse_core.c src/sql_lsp_analysis.cpp src/sql_lsp_index_core.c src/sql_lsp_features.cpp
+    src/sql_lsp_vocab.cpp src/sql_lsp_vocab.c src/sql_lsp_names.c src/sql_format.cpp src/sql_format_core.c)
 if(NOT EMSCRIPTEN)
-    add_executable(mep-sql-lsp src/sql_lsp_server.cpp ${MEP_SQL_LSP_SOURCES})
+    add_executable(mep-sql-lsp src/sql_lsp_server.c src/sql_lsp_server_bridge.cpp ${MEP_SQL_LSP_SOURCES})
     target_include_directories(mep-sql-lsp PRIVATE src)
     target_compile_options(mep-sql-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-sql-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-sql-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-sql-lsp)
 endif()
 
 # The SQL parser and analysis driven directly: no process, no client, no
@@ -2686,7 +3370,7 @@ if(NOT EMSCRIPTEN)
     endif()
     target_compile_options(mep-lua-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-lua-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-lua-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-lua-lsp)
 endif()
 
 add_executable(mep-lua-lsp-test EXCLUDE_FROM_ALL src/lua_lsp_test.cpp)
@@ -2696,21 +3380,24 @@ target_link_options(mep-lua-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-lua-lsp-test)
 
 # mep's own JavaScript language server and linter: the wire half
-# (src/js_lsp_server.cpp, also `mep-js-lsp --lint FILE...`) over the
-# analysis half (src/js_lsp.cpp diagnostics, js_lsp_scope.cpp scopes,
-# js_lsp_features.cpp hover/completion/navigation, js_lsp_dts.cpp the
-# declaration files of the modules a document loads) on js_parse.h. Same
-# reasoning as mep-nix-lsp above.
-set(MEP_JS_LSP_SOURCES src/js_lsp.cpp src/js_lsp_scope.cpp src/js_lsp_features.cpp src/js_lsp_dts.cpp)
+# (src/js_lsp_server.c, also `mep-js-lsp --lint FILE...`) over the
+# analysis half (src/js_lsp.c diagnostics, js_lsp_scope.c scopes,
+# js_lsp_features.c hover/completion/navigation, js_lsp_dts.c the
+# declaration files of the modules a document loads; all in mep_c) on
+# js_parse.h. Same reasoning as mep-nix-lsp above.
 if(NOT EMSCRIPTEN)
-    add_executable(mep-js-lsp src/js_lsp_server.cpp ${MEP_JS_LSP_SOURCES})
+    add_executable(mep-js-lsp src/js_lsp_server.c)
     target_include_directories(mep-js-lsp PRIVATE src)
+    # A C executable: the C driver does not link libm by itself (the lints' and the JSON writer's maths).
+    if(UNIX)
+        target_link_libraries(mep-js-lsp PRIVATE m)
+    endif()
     target_compile_options(mep-js-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-js-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-js-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-js-lsp)
 endif()
 
-add_executable(mep-js-lsp-test EXCLUDE_FROM_ALL src/js_lsp_test.cpp ${MEP_JS_LSP_SOURCES})
+add_executable(mep-js-lsp-test EXCLUDE_FROM_ALL src/js_lsp_test.c)
 target_include_directories(mep-js-lsp-test PRIVATE src)
 target_compile_options(mep-js-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-js-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -2719,13 +3406,13 @@ add_dependencies(tests mep-js-lsp-test)
 # mep's own Scheme language server and linter: the wire half
 # (src/scheme_lsp_server.cpp, also `mep-scheme-lsp --lint FILE...`) over the
 # analysis half (src/scheme_lsp.cpp). Same reasoning as mep-nix-lsp above.
-set(MEP_SCHEME_LSP_SOURCES src/scheme_lsp.cpp src/scheme_lsp_names.cpp ${MEP_SCHEME_FORMAT_SOURCES})
+set(MEP_SCHEME_LSP_SOURCES src/scheme_lsp.cpp ${MEP_SCHEME_FORMAT_SOURCES})
 if(NOT EMSCRIPTEN)
     add_executable(mep-scheme-lsp src/scheme_lsp_server.cpp ${MEP_SCHEME_LSP_SOURCES})
     target_include_directories(mep-scheme-lsp PRIVATE src)
     target_compile_options(mep-scheme-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-scheme-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-scheme-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-scheme-lsp)
 endif()
 
 add_executable(mep-scheme-lsp-test EXCLUDE_FROM_ALL src/scheme_lsp_test.cpp ${MEP_SCHEME_LSP_SOURCES})
@@ -2735,55 +3422,54 @@ target_link_options(mep-scheme-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-scheme-lsp-test)
 
 # mep's own Fish language server and linter: the wire half
-# (src/fish_lsp_server.cpp, also `mep-fish-lsp --lint FILE...` and
-# `--fish-check FILE...`) over the analysis half (src/fish_lsp.cpp) and
-# mep's fish reader (src/fish_parse*.cpp). Same reasoning as mep-nix-lsp.
-set(MEP_FISH_LSP_SOURCES src/fish_lsp.cpp src/fish_lsp_vocab.cpp ${MEP_FISH_FORMAT_SOURCES})
+# The wire handlers and CLI sit over the native Fish analysis in mep_c.
 if(NOT EMSCRIPTEN)
-    add_executable(mep-fish-lsp src/fish_lsp_server.cpp ${MEP_FISH_LSP_SOURCES})
+    add_executable(mep-fish-lsp src/fish_lsp_main.c src/fish_lsp_server.c)
     target_include_directories(mep-fish-lsp PRIVATE src)
     target_compile_options(mep-fish-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-fish-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-fish-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    target_link_libraries(mep-fish-lsp PRIVATE mep_c)
+    mep_install_lsp(mep-fish-lsp)
 endif()
 
-add_executable(mep-fish-lsp-test EXCLUDE_FROM_ALL src/fish_lsp_test.cpp ${MEP_FISH_LSP_SOURCES})
+add_executable(mep-fish-lsp-test EXCLUDE_FROM_ALL src/fish_lsp_test.c)
 target_include_directories(mep-fish-lsp-test PRIVATE src)
 target_compile_options(mep-fish-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fish-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-fish-lsp-test PRIVATE mep_c)
 add_dependencies(tests mep-fish-lsp-test)
 
 # mep's own Fortran language server and linter: the wire half
-# (src/fortran_lsp_server.cpp, also `mep-fortran-lsp --lint FILE...` and
-# `--gfortran-check FILE...`) over the analysis half (src/fortran_lsp.cpp)
-# and mep's Fortran reader (src/fortran_parse*.cpp: free and fixed form,
+# (src/fortran_lsp_server.c, also `mep-fortran-lsp --lint FILE...` and
+# `--gfortran-check FILE...`) over the analysis half (src/fortran_lsp_document.c)
+# and mep's Fortran reader (src/fortran_parse*.c: free and fixed form,
 # the preprocessor model). Same reasoning as mep-nix-lsp.
-set(MEP_FORTRAN_LSP_SOURCES src/fortran_lsp.cpp src/fortran_lsp_modules.cpp src/fortran_lsp_vocab.cpp src/fortran_parse.cpp
-    src/fortran_parse_stmt.cpp ${MEP_FORTRAN_FORMAT_SOURCES})
+set(MEP_FORTRAN_LSP_SOURCES src/fortran_lsp_call.c src/fortran_lsp_complete.c src/fortran_lsp_decl.c src/fortran_lsp_diagnostics.c src/fortran_lsp_document.c src/fortran_lsp_doc.c src/fortran_lsp_format.c src/fortran_lsp_indexes.c src/fortran_lsp_lint.c src/fortran_lsp_lookup.c src/fortran_lsp_members.c src/fortran_lsp_model.c src/fortran_lsp_name_index.c src/fortran_lsp_outline.c src/fortran_lsp_query.c src/fortran_lsp_refs.c src/fortran_lsp_render.c src/fortran_lsp_resolve.c src/fortran_lsp_scope.c src/fortran_lsp_symbols.c src/fortran_lsp_text.c src/fortran_lsp_use.c src/fortran_lsp_workspace.c src/fortran_lsp_module_files.c src/fortran_lsp_module_index.c src/fortran_lsp_vocab.c src/fortran_parse_tokens.c src/fortran_parse_condition.c src/fortran_parse_assembly.c
+    src/fortran_parse_decl.c src/fortran_parse_dispatch.c src/fortran_parse_entities.c src/fortran_parse_expr.c src/fortran_parse_fixed.c src/fortran_parse_flow.c src/fortran_parse_pass.c src/fortran_parse_reader.c src/fortran_parse_references.c src/fortran_parse_source.c src/fortran_parse_statement.c src/fortran_parse_structure.c src/fortran_parse_unit.c src/fortran_stmt_kinds.c ${MEP_FORTRAN_FORMAT_SOURCES})
 if(NOT EMSCRIPTEN)
-    add_executable(mep-fortran-lsp src/fortran_lsp_server.cpp ${MEP_FORTRAN_LSP_SOURCES})
+    add_executable(mep-fortran-lsp src/fortran_lsp_main.c src/fortran_lsp_wire.c src/fortran_lsp_wire_results.c src/fortran_lsp_server.c ${MEP_FORTRAN_LSP_SOURCES})
     target_include_directories(mep-fortran-lsp PRIVATE src)
     target_compile_options(mep-fortran-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-fortran-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-fortran-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-fortran-lsp)
 endif()
 
-add_executable(mep-fortran-lsp-test EXCLUDE_FROM_ALL src/fortran_lsp_test.cpp ${MEP_FORTRAN_LSP_SOURCES})
+add_executable(mep-fortran-lsp-test EXCLUDE_FROM_ALL src/fortran_lsp_test_support.c src/fortran_lsp_test_workspace.c ${MEP_FORTRAN_LSP_SOURCES})
 target_include_directories(mep-fortran-lsp-test PRIVATE src)
 target_compile_options(mep-fortran-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fortran-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-fortran-lsp-test)
 
 # mep's own Tcl language server and linter: the wire half
-# (src/tcl_lsp_server.cpp, also `mep-tcl-lsp --lint FILE...`) over the
+# (src/tcl_lsp_server.c, also `mep-tcl-lsp --lint FILE...`) over the
 # analysis half (src/tcl_lsp.cpp). Same reasoning as mep-nix-lsp above.
-set(MEP_TCL_LSP_SOURCES src/tcl_lsp.cpp src/tcl_parse.cpp src/tcl_lsp_vocab.cpp ${MEP_TCL_FORMAT_SOURCES})
+set(MEP_TCL_LSP_SOURCES src/tcl_lsp.cpp src/tcl_parse.cpp)
 if(NOT EMSCRIPTEN)
-    add_executable(mep-tcl-lsp src/tcl_lsp_server.cpp ${MEP_TCL_LSP_SOURCES})
+    add_executable(mep-tcl-lsp src/tcl_lsp_server.c src/tcl_lsp_cli.c src/tcl_lsp_responses.c src/tcl_lsp_wire_adapter.cpp ${MEP_TCL_LSP_SOURCES})
     target_include_directories(mep-tcl-lsp PRIVATE src)
     target_compile_options(mep-tcl-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-tcl-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-tcl-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-tcl-lsp)
 endif()
 
 add_executable(mep-tcl-lsp-test EXCLUDE_FROM_ALL src/tcl_lsp_test.cpp ${MEP_TCL_LSP_SOURCES})
@@ -2793,51 +3479,53 @@ target_link_options(mep-tcl-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-tcl-lsp-test)
 
 # mep's own Octave language server and linter: the wire half
-# (src/octave_lsp_server.cpp, also `mep-octave-lsp --lint FILE...` and
-# `--octave-check FILE...`) over the analysis half (src/octave_lsp.cpp), the
-# Octave reader (src/octave_parse.cpp) and the generated vocabulary.
-set(MEP_OCTAVE_LSP_SOURCES src/octave_lsp.cpp src/octave_lsp_vocab.cpp ${MEP_OCTAVE_FORMAT_SOURCES})
+# (src/octave_lsp_server.c, also `mep-octave-lsp --lint FILE...` and
+# `--octave-check FILE...`) over the C analysis modules, the
+# Octave reader (src/octave_parser.c) and the generated vocabulary.
 if(NOT EMSCRIPTEN)
-    add_executable(mep-octave-lsp src/octave_lsp_server.cpp ${MEP_OCTAVE_LSP_SOURCES})
+    add_executable(mep-octave-lsp src/octave_lsp_server.c src/octave_lsp_cli.c src/octave_lsp_responses.c)
     target_include_directories(mep-octave-lsp PRIVATE src)
     target_compile_options(mep-octave-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-octave-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-octave-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-octave-lsp)
 endif()
 
-add_executable(mep-octave-lsp-test EXCLUDE_FROM_ALL src/octave_lsp_test.cpp ${MEP_OCTAVE_LSP_SOURCES})
+add_executable(mep-octave-lsp-test EXCLUDE_FROM_ALL src/octave_lsp_test.c)
 target_include_directories(mep-octave-lsp-test PRIVATE src)
 target_compile_options(mep-octave-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-octave-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-octave-lsp-test)
 
 # mep's own Julia language server and linter: the wire half
-# (src/julia_lsp_server.cpp, also `mep-julia-lsp --lint FILE...` and
-# `--julia-check FILE...`) over the analysis half (src/julia_lsp.cpp) and
+# (src/julia_lsp_server.c, also `mep-julia-lsp --lint FILE...` and
+# `--julia-check FILE...`) over the analysis half (src/julia_lsp.c) and
 # mep's JuliaSyntax port. Same reasoning as mep-nix-lsp below.
 # (MEP_JULIA_PARSE_SOURCES is set with MEP_JULIA_FORMAT_SOURCES, which carries it.)
-set(MEP_JULIA_LSP_SOURCES src/julia_lsp.cpp src/julia_lsp_features.cpp src/julia_lsp_packages.cpp src/julia_lsp_vocab.cpp
+set(MEP_JULIA_LSP_SOURCES src/julia_lsp_lint.c src/julia_lsp_scope.c src/julia_lsp_diagnostics.c src/julia_lsp_syntax.c src/julia_lsp_folds.c src/julia_lsp_format.c src/julia_lsp_outline.c src/julia_lsp_navigation.c src/julia_lsp_document.c src/julia_lsp.c src/julia_package_collect.c src/julia_package_index.c src/julia_package_paths.c src/julia_lsp_vocab.c
     ${MEP_JULIA_FORMAT_SOURCES})
 if(NOT EMSCRIPTEN)
-    add_executable(mep-julia-lsp src/julia_lsp_server.cpp ${MEP_JULIA_LSP_SOURCES})
+    add_executable(mep-julia-lsp src/julia_lsp_server.c src/julia_lsp_responses.c ${MEP_JULIA_LSP_SOURCES})
     target_include_directories(mep-julia-lsp PRIVATE src)
     target_compile_options(mep-julia-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-julia-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-julia-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    target_link_libraries(mep-julia-lsp PRIVATE mep_c)
+    mep_install_lsp(mep-julia-lsp)
 endif()
 
-add_executable(mep-julia-lsp-test EXCLUDE_FROM_ALL src/julia_lsp_test.cpp ${MEP_JULIA_LSP_SOURCES})
+add_executable(mep-julia-lsp-test EXCLUDE_FROM_ALL src/julia_lsp_test.c ${MEP_JULIA_LSP_SOURCES})
 target_include_directories(mep-julia-lsp-test PRIVATE src)
 target_compile_options(mep-julia-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-julia-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-julia-lsp-test PRIVATE mep_base)
 add_dependencies(tests mep-julia-lsp-test)
 
 # The JuliaSyntax port's unit tests; `--tree FILE` / `--diag FILE` dump the
 # green tree / diagnostics for tools/julia_parse_check.py.
-add_executable(mep-julia-parse-test EXCLUDE_FROM_ALL src/julia_parse_test.cpp ${MEP_JULIA_PARSE_SOURCES})
+add_executable(mep-julia-parse-test EXCLUDE_FROM_ALL src/julia_parse_test.c ${MEP_JULIA_PARSE_SOURCES})
 target_include_directories(mep-julia-parse-test PRIVATE src)
 target_compile_options(mep-julia-parse-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-julia-parse-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-julia-parse-test PRIVATE mep_base)
 add_dependencies(tests mep-julia-parse-test)
 
 # The rustc_parse port's unit tests; `--check FILE...` / `--dump FILE` for
@@ -2846,192 +3534,200 @@ add_executable(mep-rust-parse-test EXCLUDE_FROM_ALL src/rust_parse_test.cpp ${ME
 target_include_directories(mep-rust-parse-test PRIVATE src)
 target_compile_options(mep-rust-parse-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-rust-parse-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-rust-parse-test PRIVATE mep_c)
 add_dependencies(tests mep-rust-parse-test)
 
 # mep's own GAP language server and linter: the wire half
-# (src/gap_lsp_server.cpp, also `mep-gap-lsp --lint FILE...` and
-# `--gap-check FILE...`) over the analysis half (src/gap_lsp.cpp) and its
-# GAP reader (src/gap_parse.cpp). Same reasoning as mep-nix-lsp below.
-set(MEP_GAP_LSP_SOURCES src/gap_lsp.cpp src/gap_lsp_vocab.cpp ${MEP_GAP_FORMAT_SOURCES})
+# (src/gap_lsp_server.c, also `mep-gap-lsp --lint FILE...` and
+# `--gap-check FILE...`) over the analysis half (src/gap_lsp_document.c) and its
+# GAP reader (src/gap_expression.c). Same reasoning as mep-nix-lsp below.
+set(MEP_GAP_LSP_SOURCES src/gap_lsp_format.c src/gap_lsp_source.c src/gap_lsp_queries.c src/gap_lsp_names.c src/gap_lsp_bindings.c src/gap_lsp_scope.c src/gap_lsp_navigation.c src/gap_lsp_diagnostics.c src/gap_lsp_completion.c src/gap_lsp_hover.c src/gap_lsp_document.c ${MEP_GAP_FORMAT_SOURCES})
 if(NOT EMSCRIPTEN)
-    add_executable(mep-gap-lsp src/gap_lsp_server.cpp ${MEP_GAP_LSP_SOURCES})
+    add_executable(mep-gap-lsp src/gap_lsp_main.c src/gap_lsp_lint.c src/gap_lsp_workspace.c src/gap_lsp_server.c ${MEP_GAP_LSP_SOURCES})
     target_include_directories(mep-gap-lsp PRIVATE src)
     target_compile_options(mep-gap-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-gap-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-gap-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-gap-lsp)
 endif()
 
-add_executable(mep-gap-lsp-test EXCLUDE_FROM_ALL src/gap_lsp_test.cpp ${MEP_GAP_LSP_SOURCES})
+add_executable(mep-gap-lsp-test EXCLUDE_FROM_ALL src/gap_lsp_test.c ${MEP_GAP_LSP_SOURCES})
 target_include_directories(mep-gap-lsp-test PRIVATE src)
 target_compile_options(mep-gap-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-gap-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-gap-lsp-test)
 
 # mep's own Go language server and linter: the wire half
-# (src/go_lsp_server.cpp, also `mep-go-lsp --lint FILE...`) over the
-# analysis half (src/go_lsp.cpp). Same reasoning as mep-nix-lsp above.
-set(MEP_GO_LSP_SOURCES src/go_lsp.cpp src/go_lsp_features.cpp src/go_lsp_pkgdoc.cpp src/go_lsp_vocab.cpp src/go_lsp_vocab_data.cpp ${MEP_GO_FORMAT_SOURCES})
+# (src/go_lsp_server.c, also `mep-go-lsp --lint FILE...`) over the
+# C analysis, features, and package documentation in mep_c.
 if(NOT EMSCRIPTEN)
-    add_executable(mep-go-lsp src/go_lsp_server.cpp ${MEP_GO_LSP_SOURCES})
+    add_executable(mep-go-lsp src/go_lsp_server.c)
     target_include_directories(mep-go-lsp PRIVATE src)
     target_compile_options(mep-go-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-go-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-go-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    target_link_libraries(mep-go-lsp PRIVATE mep_c)
+    if(NOT WIN32)
+        target_link_libraries(mep-go-lsp PRIVATE m)
+    endif()
+    mep_install_lsp(mep-go-lsp)
 endif()
 
-add_executable(mep-go-lsp-test EXCLUDE_FROM_ALL src/go_lsp_test.cpp ${MEP_GO_LSP_SOURCES})
+add_executable(mep-go-lsp-test EXCLUDE_FROM_ALL src/go_lsp_test.cpp)
 target_include_directories(mep-go-lsp-test PRIVATE src)
 target_compile_options(mep-go-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-go-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-go-lsp-test PRIVATE mep_c)
 add_dependencies(tests mep-go-lsp-test)
 
 # mep's own Rust language server and linter: the wire half
 # (src/rust_lsp_server.cpp, also `mep-rust-lsp --lint FILE...`) over the
 # analysis half (src/rust_lsp.cpp). Same reasoning as mep-nix-lsp above.
-set(MEP_RUST_LSP_SOURCES src/rust_lsp.cpp src/rust_lsp_index.cpp src/rust_lsp_vocab.cpp src/rust_lsp_vocab_data.cpp ${MEP_RUST_FORMAT_SOURCES})
+set(MEP_RUST_LSP_SOURCES src/rust_lsp.cpp src/rust_lsp_index.cpp src/rust_lsp_index_scan.c src/rust_lsp_cargo.c src/rust_lsp_workspace.c src/rust_lsp_vocab.cpp ${MEP_RUST_FORMAT_SOURCES})
 if(NOT EMSCRIPTEN)
     add_executable(mep-rust-lsp src/rust_lsp_server.cpp ${MEP_RUST_LSP_SOURCES})
     target_include_directories(mep-rust-lsp PRIVATE src)
     target_compile_options(mep-rust-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-rust-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-rust-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    target_link_libraries(mep-rust-lsp PRIVATE mep_c)
+    mep_install_lsp(mep-rust-lsp)
 endif()
 
 add_executable(mep-rust-lsp-test EXCLUDE_FROM_ALL src/rust_lsp_test.cpp ${MEP_RUST_LSP_SOURCES})
 target_include_directories(mep-rust-lsp-test PRIVATE src)
 target_compile_options(mep-rust-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-rust-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-rust-lsp-test PRIVATE mep_c)
 add_dependencies(tests mep-rust-lsp-test)
 
 # The generated std vocabulary (tools/gen_rust_vocab.py) on its own: no
 # parser, no server.
-add_executable(mep-rust-vocab-test EXCLUDE_FROM_ALL src/rust_lsp_vocab_test.cpp src/rust_lsp_vocab.cpp src/rust_lsp_vocab_data.cpp)
+add_executable(mep-rust-vocab-test EXCLUDE_FROM_ALL src/rust_lsp_vocab_test.c)
 target_include_directories(mep-rust-vocab-test PRIVATE src)
 target_compile_options(mep-rust-vocab-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-rust-vocab-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-rust-vocab-test)
 
 # mep's own Zig language server and linter: the wire half
-# (src/zig_lsp_server.cpp, also `mep-zig-lsp --lint FILE...`) over the
-# analysis half (src/zig_lsp.cpp), the AstGen checks (src/zig_check.cpp) and
-# the generated vocabulary (src/zig_lsp_vocab_data.cpp, `just zig-lsp-vocab`).
+# (src/zig_lsp_server.c, also `mep-zig-lsp --lint FILE...`) over the
+# analysis and formatting adapter, the AstGen checks (src/zig_check.c) and
+# the generated vocabulary (src/zig_lsp_vocab_data.c).
 # Same reasoning as mep-nix-lsp above.
-set(MEP_ZIG_LSP_SOURCES src/zig_lsp.cpp src/zig_check.cpp src/zig_lsp_vocab_data.cpp ${MEP_ZIG_FORMAT_SOURCES})
+set(MEP_ZIG_LSP_SOURCES src/zig_lsp_format.c)
 if(NOT EMSCRIPTEN)
-    add_executable(mep-zig-lsp src/zig_lsp_server.cpp ${MEP_ZIG_LSP_SOURCES})
+    add_executable(mep-zig-lsp src/zig_lsp_main.c src/zig_lsp_server.c ${MEP_ZIG_LSP_SOURCES})
     target_include_directories(mep-zig-lsp PRIVATE src)
     target_compile_options(mep-zig-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-zig-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-zig-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    target_link_libraries(mep-zig-lsp PRIVATE mep_c)
+    mep_install_lsp(mep-zig-lsp)
 endif()
 
-add_executable(mep-zig-lsp-test EXCLUDE_FROM_ALL src/zig_lsp_test.cpp ${MEP_ZIG_LSP_SOURCES})
+add_executable(mep-zig-lsp-test EXCLUDE_FROM_ALL src/zig_lsp_test.c ${MEP_ZIG_LSP_SOURCES})
 target_include_directories(mep-zig-lsp-test PRIVATE src)
 target_compile_options(mep-zig-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-zig-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-zig-lsp-test PRIVATE mep_c)
 add_dependencies(tests mep-zig-lsp-test)
 
 # mep's own Kotlin language server and linter: the wire half
-# (src/kotlin_lsp_server.cpp, also `mep-kotlin-lsp --lint FILE...`) over the
-# analysis half (src/kotlin_lsp.cpp). Same reasoning as mep-nix-lsp above.
-set(MEP_KOTLIN_LSP_SOURCES src/kotlin_lsp.cpp ${MEP_KOTLIN_FORMAT_SOURCES})
+# (src/kotlin_lsp_server.c, also `mep-kotlin-lsp --lint FILE...`) over the
+# analysis half (src/kotlin_lsp.c). Same reasoning as mep-nix-lsp above.
 if(NOT EMSCRIPTEN)
-    add_executable(mep-kotlin-lsp src/kotlin_lsp_server.cpp ${MEP_KOTLIN_LSP_SOURCES})
+    add_executable(mep-kotlin-lsp src/kotlin_lsp_server.c)
     target_include_directories(mep-kotlin-lsp PRIVATE src)
     target_compile_options(mep-kotlin-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-kotlin-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-kotlin-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    target_link_libraries(mep-kotlin-lsp PRIVATE mep_c)
+    mep_install_lsp(mep-kotlin-lsp)
 endif()
 
-add_executable(mep-kotlin-lsp-test EXCLUDE_FROM_ALL src/kotlin_lsp_test.cpp ${MEP_KOTLIN_LSP_SOURCES})
+add_executable(mep-kotlin-lsp-test EXCLUDE_FROM_ALL src/kotlin_lsp_test.c)
 target_include_directories(mep-kotlin-lsp-test PRIVATE src)
 target_compile_options(mep-kotlin-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-kotlin-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-kotlin-lsp-test PRIVATE mep_c)
 add_dependencies(tests mep-kotlin-lsp-test)
 
 # mep's own Java language server and linter: the wire half
-# (src/java_lsp_server.cpp, also `mep-java-lsp --lint FILE...`) over the
-# analysis half (src/java_lsp.cpp). Same reasoning as mep-nix-lsp above.
-set(MEP_JAVA_LSP_SOURCES src/java_lsp.cpp src/java_lsp_javadoc.cpp ${MEP_JAVA_FORMAT_SOURCES})
+# (src/java_lsp_server.c, also `mep-java-lsp --lint FILE...`) over the
+# analysis half (src/java_lsp.c). Same reasoning as mep-nix-lsp above.
 if(NOT EMSCRIPTEN)
-    add_executable(mep-java-lsp src/java_lsp_server.cpp ${MEP_JAVA_LSP_SOURCES})
+    add_executable(mep-java-lsp src/java_lsp_server.c)
     target_include_directories(mep-java-lsp PRIVATE src)
     target_compile_options(mep-java-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-java-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-java-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    target_link_libraries(mep-java-lsp PRIVATE mep_c)
+    mep_install_lsp(mep-java-lsp)
 endif()
 
-add_executable(mep-java-lsp-test EXCLUDE_FROM_ALL src/java_lsp_test.cpp ${MEP_JAVA_LSP_SOURCES})
+add_executable(mep-java-lsp-test EXCLUDE_FROM_ALL src/java_lsp_test.c)
 target_include_directories(mep-java-lsp-test PRIVATE src)
 target_compile_options(mep-java-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-java-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-java-lsp-test PRIVATE mep_c)
 add_dependencies(tests mep-java-lsp-test)
 
 # mep's own Nim language server and linter: the wire half
-# (src/nim_lsp_server.cpp, also `mep-nim-lsp --lint FILE...`) over the
-# analysis half (src/nim_lsp.cpp). Same reasoning as mep-nix-lsp above.
-set(MEP_NIM_LSP_SOURCES src/nim_lsp.cpp ${MEP_NIM_FORMAT_SOURCES})
+# (src/nim_lsp_server.c, also `mep-nim-lsp --lint FILE...`) over the
+# analysis half (src/nim_lsp.c). Same reasoning as mep-nix-lsp above.
 if(NOT EMSCRIPTEN)
-    add_executable(mep-nim-lsp src/nim_lsp_server.cpp ${MEP_NIM_LSP_SOURCES})
+    add_executable(mep-nim-lsp src/nim_lsp_server.c)
     target_include_directories(mep-nim-lsp PRIVATE src)
     target_compile_options(mep-nim-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-nim-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-nim-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-nim-lsp)
 endif()
 
-add_executable(mep-nim-lsp-test EXCLUDE_FROM_ALL src/nim_lsp_test.cpp ${MEP_NIM_LSP_SOURCES})
+add_executable(mep-nim-lsp-test EXCLUDE_FROM_ALL src/nim_lsp_test.c)
 target_include_directories(mep-nim-lsp-test PRIVATE src)
 target_compile_options(mep-nim-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-nim-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-nim-lsp-test)
 
 # mep's own COBOL language server and linter: the wire half
-# (src/cobol_lsp_server.cpp, also `mep-cobol-lsp --lint FILE...` and
-# `--hover FILE LINE COL`) over the analysis half (src/cobol_lsp.cpp) and
-# the line structure it shares with the formatter (src/cobol_syntax.cpp);
-# textDocument/formatting is src/cobol_format.cpp. It reads the copybooks a program COPYs -- with
+# (src/cobol_lsp_server.c, also `mep-cobol-lsp --lint FILE...` and
+# `--hover FILE LINE COL`) over the analysis half (src/cobol_lsp.h) and
+# the line structure it shares with the formatter (src/cobol_syntax.c);
+# textDocument/formatting is src/cobol_format.c. It reads the copybooks a program COPYs -- with
 # rosetta's `*>>` doc comments, hover on a `CALL "dm_x"` literal -- and
 # never runs cobc. Same reasoning as mep-nix-lsp above.
-set(MEP_COBOL_LSP_SOURCES src/cobol_lsp.cpp src/cobol_syntax.cpp src/cobol_format.cpp)
 if(NOT EMSCRIPTEN)
-    add_executable(mep-cobol-lsp src/cobol_lsp_server.cpp ${MEP_COBOL_LSP_SOURCES})
+    add_executable(mep-cobol-lsp src/cobol_lsp_server.c)
     target_include_directories(mep-cobol-lsp PRIVATE src)
     target_compile_options(mep-cobol-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-cobol-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-cobol-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-cobol-lsp)
 endif()
 
-add_executable(mep-cobol-lsp-test EXCLUDE_FROM_ALL src/cobol_lsp_test.cpp ${MEP_COBOL_LSP_SOURCES})
+add_executable(mep-cobol-lsp-test EXCLUDE_FROM_ALL src/cobol_lsp_test.c)
 target_include_directories(mep-cobol-lsp-test PRIVATE src)
 target_compile_options(mep-cobol-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-cobol-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-cobol-lsp-test)
 
-add_executable(mep-cobol-format-test EXCLUDE_FROM_ALL src/cobol_format_test.cpp ${MEP_COBOL_FORMAT_SOURCES})
+add_executable(mep-cobol-format-test EXCLUDE_FROM_ALL src/cobol_format_test.c)
 target_include_directories(mep-cobol-format-test PRIVATE src)
 target_compile_options(mep-cobol-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-cobol-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-cobol-format-test)
 
 # mep's own Ruby language server and linter: the wire half
-# (src/ruby_lsp_server.cpp, also `mep-ruby-lsp --lint FILE...` and
-# `--doc NAME`) over the analysis half (src/ruby_lsp.cpp: features;
-# ruby_lsp_index.cpp: definitions, the load path and require resolution;
-# ruby_lsp_yard.cpp: YARD doc comments; ruby_lsp_vocab.cpp: Ruby core).
+# (src/ruby_lsp_server.c, also `mep-ruby-lsp --lint FILE...` and
+# `--doc NAME`) over the C analysis and its windowless test suite.
+# The C analysis includes the following modules.
+# ruby_lsp_document.c: definitions, the load path and require resolution;
+# ruby_lsp_yard.c: YARD doc comments; ruby_lsp_vocab.c: Ruby core.
 # Ruby is read with the vendored tree-sitter grammar (ts_ruby), the
 # formatter's parser too. No mep_core, like mep-nix-lsp above.
-set(MEP_RUBY_LSP_SOURCES src/ruby_lsp.cpp src/ruby_lsp_index.cpp src/ruby_lsp_yard.cpp src/ruby_lsp_vocab.cpp
-    ${MEP_RUBY_FORMAT_SOURCES})
 if(NOT EMSCRIPTEN)
-    add_executable(mep-ruby-lsp src/ruby_lsp_server.cpp ${MEP_RUBY_LSP_SOURCES})
+    add_executable(mep-ruby-lsp src/ruby_lsp_server.c src/ruby_lsp_cli.c src/ruby_lsp_responses.c src/ruby_lsp_wire.c)
     target_include_directories(mep-ruby-lsp PRIVATE src)
     target_link_libraries(mep-ruby-lsp PRIVATE tree_sitter ts_ruby)
     target_compile_options(mep-ruby-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-ruby-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-ruby-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-ruby-lsp)
 endif()
 
-add_executable(mep-ruby-lsp-test EXCLUDE_FROM_ALL src/ruby_lsp_test.cpp ${MEP_RUBY_LSP_SOURCES})
+add_executable(mep-ruby-lsp-test EXCLUDE_FROM_ALL src/ruby_lsp_test.c)
 target_include_directories(mep-ruby-lsp-test PRIVATE src)
 target_link_libraries(mep-ruby-lsp-test PRIVATE tree_sitter ts_ruby)
 target_compile_definitions(mep-ruby-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -3039,22 +3735,17 @@ target_compile_options(mep-ruby-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANIT
 target_link_options(mep-ruby-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-ruby-lsp-test)
 
-# mep's own Visual Basic (VB.NET) language server: the wire half
-# (src/vb_lsp_server.cpp, also `mep-vb-lsp --lint FILE...`, `--doc NAME`,
-# `--outline FILE` and `--run-project FILE`) over the analysis half
-# (src/vb_lsp.cpp: the tree-sitter-vb tree, XML doc comments, the
-# workspace/MEP_VB_PATH index) and the formatter (src/vb_format.cpp).
-set(MEP_VB_LSP_SOURCES src/vb_lsp.cpp ${MEP_VB_FORMAT_SOURCES})
+# Visual Basic language server and CLI over the C analysis engine.
 if(NOT EMSCRIPTEN)
-    add_executable(mep-vb-lsp src/vb_lsp_server.cpp ${MEP_VB_LSP_SOURCES})
+    add_executable(mep-vb-lsp src/vb_lsp_server.c src/vb_lsp_stdio.c src/vb_lsp_responses.c)
     target_include_directories(mep-vb-lsp PRIVATE src)
     target_link_libraries(mep-vb-lsp PRIVATE tree_sitter ts_vb)
     target_compile_options(mep-vb-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-vb-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-vb-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-vb-lsp)
 endif()
 
-add_executable(mep-vb-lsp-test EXCLUDE_FROM_ALL src/vb_lsp_test.cpp ${MEP_VB_LSP_SOURCES})
+add_executable(mep-vb-lsp-test EXCLUDE_FROM_ALL src/vb_lsp_test.c)
 target_include_directories(mep-vb-lsp-test PRIVATE src)
 target_link_libraries(mep-vb-lsp-test PRIVATE tree_sitter ts_vb)
 target_compile_definitions(mep-vb-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -3062,23 +3753,17 @@ target_compile_options(mep-vb-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZ
 target_link_options(mep-vb-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-vb-lsp-test)
 
-# mep's own PHP language server: the wire half (src/php_lsp_server.cpp, also
-# `mep-php-lsp --lint FILE...`, `--doc NAME [FILE]`, `--outline FILE` and
-# `--format FILE...`) over the analysis half (src/php_lsp.cpp: a token walk
-# over php_format.h's lexer for declarations and PHPDoc, the tree-sitter-php
-# tree for syntax errors, the workspace/MEP_PHP_PATH index) and the
-# formatter (src/php_format.cpp).
-set(MEP_PHP_LSP_SOURCES src/php_lsp.cpp src/php_format.cpp)
+# Native PHP language server and CLI (lint, documentation, outline, format).
 if(NOT EMSCRIPTEN)
-    add_executable(mep-php-lsp src/php_lsp_server.cpp ${MEP_PHP_LSP_SOURCES})
+    add_executable(mep-php-lsp src/php_lsp_server.c src/php_lsp_cli.c)
     target_include_directories(mep-php-lsp PRIVATE src)
     target_link_libraries(mep-php-lsp PRIVATE tree_sitter ts_php)
     target_compile_options(mep-php-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-php-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-php-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-php-lsp)
 endif()
 
-add_executable(mep-php-lsp-test EXCLUDE_FROM_ALL src/php_lsp_test.cpp ${MEP_PHP_LSP_SOURCES})
+add_executable(mep-php-lsp-test EXCLUDE_FROM_ALL src/php_lsp_test.c)
 target_include_directories(mep-php-lsp-test PRIVATE src)
 target_link_libraries(mep-php-lsp-test PRIVATE tree_sitter ts_php)
 target_compile_definitions(mep-php-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -3086,22 +3771,17 @@ target_compile_options(mep-php-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITI
 target_link_options(mep-php-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-php-lsp-test)
 
-# mep's own Perl language server: the wire half (src/perl_lsp_server.cpp, also
-# `mep-perl-lsp --lint FILE...`, `--doc NAME [FILE]`, `--outline FILE` and
-# `--format FILE...`) over the analysis half (src/perl_lsp.cpp: the
-# tree-sitter-perl tree for declarations, POD and syntax errors, the
-# workspace/MEP_PERL_PATH index) and the formatter (src/perl_format.cpp).
-set(MEP_PERL_LSP_SOURCES src/perl_lsp.cpp ${MEP_PERL_FORMAT_SOURCES})
+# Native Perl language server and CLI (lint, documentation, outline, format).
 if(NOT EMSCRIPTEN)
-    add_executable(mep-perl-lsp src/perl_lsp_server.cpp ${MEP_PERL_LSP_SOURCES})
+    add_executable(mep-perl-lsp src/perl_lsp_server.c)
     target_include_directories(mep-perl-lsp PRIVATE src)
     target_link_libraries(mep-perl-lsp PRIVATE tree_sitter ts_perl)
     target_compile_options(mep-perl-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-perl-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-perl-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-perl-lsp)
 endif()
 
-add_executable(mep-perl-lsp-test EXCLUDE_FROM_ALL src/perl_lsp_test.cpp ${MEP_PERL_LSP_SOURCES})
+add_executable(mep-perl-lsp-test EXCLUDE_FROM_ALL src/perl_lsp_test.c)
 target_include_directories(mep-perl-lsp-test PRIVATE src)
 target_link_libraries(mep-perl-lsp-test PRIVATE tree_sitter ts_perl)
 target_compile_definitions(mep-perl-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -3114,67 +3794,71 @@ add_dependencies(tests mep-perl-lsp-test)
 # `--format FILE...`) over the analysis half (src/swift_lsp.cpp: a token walk
 # over swift_format.h's lexer for declarations, DocC comments and locals, the
 # tree-sitter-swift tree for syntax errors, the workspace/MEP_SWIFT_PATH
-# index) and the formatter (src/swift_format.cpp).
-set(MEP_SWIFT_LSP_SOURCES src/swift_lsp.cpp ${MEP_SWIFT_FORMAT_SOURCES})
+# index) and the formatter (src/swift_format.c, in mep_c).
+set(MEP_SWIFT_LSP_SOURCES src/swift_lsp.cpp)
 if(NOT EMSCRIPTEN)
     add_executable(mep-swift-lsp src/swift_lsp_server.cpp ${MEP_SWIFT_LSP_SOURCES})
     target_include_directories(mep-swift-lsp PRIVATE src)
-    target_link_libraries(mep-swift-lsp PRIVATE tree_sitter ts_swift)
+    target_link_libraries(mep-swift-lsp PRIVATE tree_sitter ts_swift mep_c)
     target_compile_options(mep-swift-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-swift-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-swift-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-swift-lsp)
 endif()
 
 add_executable(mep-swift-lsp-test EXCLUDE_FROM_ALL src/swift_lsp_test.cpp ${MEP_SWIFT_LSP_SOURCES})
 target_include_directories(mep-swift-lsp-test PRIVATE src)
-target_link_libraries(mep-swift-lsp-test PRIVATE tree_sitter ts_swift)
+target_link_libraries(mep-swift-lsp-test PRIVATE tree_sitter ts_swift mep_c)
 target_compile_definitions(mep-swift-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(mep-swift-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-swift-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-swift-lsp-test)
 
 # mep's own Pascal language server (Free Pascal, Delphi): the wire half
-# (src/pascal_lsp_server.cpp, also `mep-pascal-lsp --lint FILE...`, `--doc NAME
+# (src/pascal_lsp_server.c, also `mep-pascal-lsp --lint FILE...`, `--doc NAME
 # [FILE]`, `--outline FILE`, `--format FILE...` and `--run FILE`) over the
-# analysis half (src/pascal_lsp.cpp: a token walk over pascal_format.h's lexer
+# analysis half (src/pascal_lsp_extract.c: a token walk over the native Pascal lexer
 # for declarations, XML doc comments and locals, the tree-sitter-pascal tree for
 # syntax errors and folds, the workspace/MEP_PASCAL_PATH index) and the
 # formatter (src/pascal_format.cpp).
-set(MEP_PASCAL_LSP_SOURCES src/pascal_lsp.cpp ${MEP_PASCAL_FORMAT_SOURCES})
 if(NOT EMSCRIPTEN)
-    add_executable(mep-pascal-lsp src/pascal_lsp_server.cpp ${MEP_PASCAL_LSP_SOURCES})
+    add_executable(mep-pascal-lsp src/pascal_lsp_server.c src/pascal_lsp_cli.c)
     target_include_directories(mep-pascal-lsp PRIVATE src)
     target_link_libraries(mep-pascal-lsp PRIVATE tree_sitter ts_pascal)
+    if(NOT WIN32)
+        target_link_libraries(mep-pascal-lsp PRIVATE m)
+    endif()
     target_compile_options(mep-pascal-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-pascal-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-pascal-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-pascal-lsp)
 endif()
 
-add_executable(mep-pascal-lsp-test EXCLUDE_FROM_ALL src/pascal_lsp_test.cpp ${MEP_PASCAL_LSP_SOURCES})
+add_executable(mep-pascal-lsp-test EXCLUDE_FROM_ALL src/pascal_lsp_test.c)
 target_include_directories(mep-pascal-lsp-test PRIVATE src)
 target_link_libraries(mep-pascal-lsp-test PRIVATE tree_sitter ts_pascal)
+if(NOT WIN32)
+    target_link_libraries(mep-pascal-lsp-test PRIVATE m)
+endif()
 target_compile_definitions(mep-pascal-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(mep-pascal-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pascal-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-pascal-lsp-test)
 
-# mep's own Haskell language server: the wire half (src/haskell_lsp_server.cpp,
+# mep's own Haskell language server: the wire half (src/haskell_lsp_server.c,
 # also `mep-haskell-lsp --lint FILE...`, `--doc NAME`, `--outline FILE`) and the
-# analysis half (src/haskell_lsp.cpp: a layout-aware token walk for declarations,
+# analysis half (src/haskell_lsp.c: a layout-aware token walk for declarations,
 # imports, Haddock comments and locals, the tree-sitter-haskell tree for syntax
-# errors and folds, the workspace/MEP_HASKELL_PATH index; src/haskell_lsp_stdlib.cpp:
+# errors and folds, the workspace/MEP_HASKELL_PATH index; src/haskell_lsp_stdlib.c:
 # the Prelude/base/containers names, generated by tools/gen_haskell_vocab.py).
-set(MEP_HASKELL_LSP_SOURCES src/haskell_lsp.cpp src/haskell_lsp_stdlib.cpp)
 if(NOT EMSCRIPTEN)
-    add_executable(mep-haskell-lsp src/haskell_lsp_server.cpp ${MEP_HASKELL_LSP_SOURCES})
+    add_executable(mep-haskell-lsp src/haskell_lsp_server.c)
     target_include_directories(mep-haskell-lsp PRIVATE src)
     target_link_libraries(mep-haskell-lsp PRIVATE tree_sitter ts_haskell)
     target_compile_options(mep-haskell-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-haskell-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-haskell-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-haskell-lsp)
 endif()
 
-add_executable(mep-haskell-lsp-test EXCLUDE_FROM_ALL src/haskell_lsp_test.cpp ${MEP_HASKELL_LSP_SOURCES})
+add_executable(mep-haskell-lsp-test EXCLUDE_FROM_ALL src/haskell_lsp_test.c)
 target_include_directories(mep-haskell-lsp-test PRIVATE src)
 target_link_libraries(mep-haskell-lsp-test PRIVATE tree_sitter ts_haskell)
 target_compile_definitions(mep-haskell-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -3195,7 +3879,7 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(mep-dart-lsp PRIVATE tree_sitter ts_dart)
     target_compile_options(mep-dart-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-dart-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-dart-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-dart-lsp)
 endif()
 
 add_executable(mep-dart-lsp-test EXCLUDE_FROM_ALL src/dart_lsp_test.cpp ${MEP_DART_LSP_SOURCES})
@@ -3219,7 +3903,7 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(mep-ada-lsp PRIVATE tree_sitter ts_ada)
     target_compile_options(mep-ada-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-ada-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-ada-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-ada-lsp)
 endif()
 
 add_executable(mep-ada-lsp-test EXCLUDE_FROM_ALL src/ada_lsp_test.cpp ${MEP_ADA_LSP_SOURCES})
@@ -3231,51 +3915,110 @@ target_link_options(mep-ada-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-ada-lsp-test)
 
 # mep's own Objective-C language server: the wire half
-# (src/objc_lsp_server.cpp, also `mep-objc-lsp --lint FILE...`, `--doc NAME`,
+# (src/objc_lsp_transport.c, also `mep-objc-lsp --lint FILE...`, `--doc NAME`,
 # `--outline FILE`, `--format FILE`, `--run FILE`) and the analysis half
-# (src/objc_lsp.cpp: a token walk for declarations, doc comments, #imports
+# (src/objc_lsp_document.c: a token walk for declarations, doc comments, #imports
 # and locals, receiver typing for message sends, a built-in Foundation
 # vocabulary, the tree-sitter-objc tree for syntax errors, the
 # workspace/MEP_OBJC_PATH index, `clang -fsyntax-only` with MEP_OBJC_LINT=1,
 # clang-format when it is on PATH). src/m_dialect.h tells its .m and .h
 # files from Octave's and C's.
-set(MEP_OBJC_LSP_SOURCES src/objc_lsp.cpp)
+set(MEP_OBJC_LSP_SOURCES src/objc_lsp_syntax.c src/objc_lsp_query.c src/objc_lsp_document.c)
 if(NOT EMSCRIPTEN)
-    add_executable(mep-objc-lsp src/objc_lsp_server.cpp ${MEP_OBJC_LSP_SOURCES})
+    if(MEP_CXX)
+        include(CheckCXXSourceCompiles)
+    endif()
+    # The existing C hash reproduces the 64-bit libstdc++ cache key.
+    check_cxx_source_compiles("
+        #include <string>
+        #ifndef __GLIBCXX__
+        #error A different C++ string hash is in use
+        #endif
+        static_assert(sizeof(size_t) == 8);
+        int main() { return 0; }
+    " MEP_OBJC_COMPATIBLE_C_HASH)
+    if(MEP_OBJC_COMPATIBLE_C_HASH)
+        set(MEP_OBJC_RUN_KEY_SOURCE src/objc_lsp_run_key.c)
+    else()
+        if(WIN32)
+            check_cxx_source_compiles("
+                #include <filesystem>
+                #ifndef _LIBCPP_VERSION
+                #error A different C++ filesystem implementation is in use
+                #endif
+                int main() { return 0; }
+            " MEP_OBJC_LIBCPP_WINDOWS_PATHS)
+            if(MEP_OBJC_LIBCPP_WINDOWS_PATHS)
+                target_compile_definitions(mep_c PRIVATE MEP_OBJC_LIBCPP_WINDOWS_PATHS)
+            endif()
+        endif()
+        check_cxx_source_compiles("
+            #include <string>
+            #ifndef _LIBCPP_VERSION
+            #error A different C++ string hash is in use
+            #endif
+            static_assert(sizeof(size_t) == 8);
+            int main() { return 0; }
+        " MEP_OBJC_LIBCPP_C_HASH)
+        if(MEP_OBJC_LIBCPP_C_HASH)
+            set(MEP_OBJC_RUN_KEY_SOURCE src/objc_lsp_libcpp_key.c)
+            check_cxx_source_compiles("
+                #include <string>
+                #ifndef _LIBCPP_ABI_FIX_CITYHASH_IMPLEMENTATION
+                #error libc++ uses the original short-input ABI
+                #endif
+                int main() { return 0; }
+            " MEP_OBJC_LIBCPP_FIXED_CITYHASH)
+            if(MEP_OBJC_LIBCPP_FIXED_CITYHASH)
+                set_property(SOURCE src/objc_lsp_libcpp_key.c APPEND PROPERTY
+                    COMPILE_DEFINITIONS MEP_OBJC_LIBCPP_FIXED_CITYHASH)
+            endif()
+        else()
+            set(MEP_OBJC_RUN_KEY_SOURCE src/objc_lsp_fallback_key.c)
+        endif()
+    endif()
+    add_executable(mep-objc-lsp src/objc_lsp_transport.c src/objc_lsp_server_documents.c
+        src/objc_lsp_server_responses.c src/objc_lsp_cli.c ${MEP_OBJC_RUN_KEY_SOURCE} ${MEP_OBJC_LSP_SOURCES})
     target_include_directories(mep-objc-lsp PRIVATE src)
     target_link_libraries(mep-objc-lsp PRIVATE tree_sitter ts_objc)
+    if(UNIX)
+        target_link_libraries(mep-objc-lsp PRIVATE m)
+    endif()
     target_compile_options(mep-objc-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-objc-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-objc-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-objc-lsp)
 endif()
 
-add_executable(mep-objc-lsp-test EXCLUDE_FROM_ALL src/objc_lsp_test.cpp ${MEP_OBJC_LSP_SOURCES})
+add_executable(mep-objc-lsp-test EXCLUDE_FROM_ALL src/objc_lsp_test.c ${MEP_OBJC_RUN_KEY_SOURCE} ${MEP_OBJC_LSP_SOURCES})
 target_include_directories(mep-objc-lsp-test PRIVATE src)
 target_link_libraries(mep-objc-lsp-test PRIVATE tree_sitter ts_objc)
+if(UNIX)
+    target_link_libraries(mep-objc-lsp-test PRIVATE m)
+endif()
 target_compile_definitions(mep-objc-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(mep-objc-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-objc-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-objc-lsp-test)
 
-# mep's own Prolog language server: the wire half (src/prolog_lsp_server.cpp,
+# mep's own Prolog language server: the wire half (src/prolog_lsp_server.c,
 # also `mep-prolog-lsp --lint FILE...`, `--doc NAME`, `--outline FILE`) and the
-# analysis half (src/prolog_lsp.cpp: the tree-sitter-prolog tree for clauses,
+# analysis half (src/prolog_lsp_document.c: the tree-sitter-prolog tree for clauses,
 # directives, imports, PlDoc comments, variables and syntax errors, the
 # workspace/MEP_PROLOG_PATH index, SWI-Prolog's reader as the syntax check when
-# swipl is on PATH; src/prolog_lsp_builtins.cpp: SWI-Prolog's built-in and
+# swipl is on PATH; src/prolog_lsp_builtins.c: SWI-Prolog's built-in and
 # library predicates, generated by tools/gen_prolog_vocab.py). src/pl_dialect.h
 # tells its .pl files from Perl's.
-set(MEP_PROLOG_LSP_SOURCES src/prolog_lsp.cpp src/prolog_lsp_builtins.cpp)
+set(MEP_PROLOG_LSP_SOURCES src/prolog_lsp_tree.c src/prolog_lsp_source.c src/prolog_lsp_diagnostics.c src/prolog_lsp_decl.c src/prolog_lsp_outline.c src/prolog_lsp_files.c src/prolog_lsp_document.c src/prolog_lsp_resolve.c src/prolog_lsp_help.c src/prolog_lsp_navigation.c src/prolog_lsp_signature.c src/prolog_lsp_completion.c src/prolog_lsp_swipl.c)
 if(NOT EMSCRIPTEN)
-    add_executable(mep-prolog-lsp src/prolog_lsp_server.cpp ${MEP_PROLOG_LSP_SOURCES})
+    add_executable(mep-prolog-lsp src/prolog_lsp_server.c src/prolog_lsp_cli.c ${MEP_PROLOG_LSP_SOURCES})
     target_include_directories(mep-prolog-lsp PRIVATE src)
     target_link_libraries(mep-prolog-lsp PRIVATE tree_sitter ts_prolog)
     target_compile_options(mep-prolog-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-prolog-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-prolog-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-prolog-lsp)
 endif()
 
-add_executable(mep-prolog-lsp-test EXCLUDE_FROM_ALL src/prolog_lsp_test.cpp ${MEP_PROLOG_LSP_SOURCES})
+add_executable(mep-prolog-lsp-test EXCLUDE_FROM_ALL src/prolog_lsp_test.c ${MEP_PROLOG_LSP_SOURCES})
 target_include_directories(mep-prolog-lsp-test PRIVATE src)
 target_link_libraries(mep-prolog-lsp-test PRIVATE tree_sitter ts_prolog)
 target_compile_definitions(mep-prolog-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -3284,45 +4027,45 @@ target_link_options(mep-prolog-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-prolog-lsp-test)
 
 # mep's own APL language server and linter (GNU APL and Dyalog): the wire
-# half (src/apl_lsp_server.cpp, also `mep-apl-lsp --lint FILE...` and
+# half (src/apl_lsp_server.c, with `mep-apl-lsp --lint FILE...` and
 # `--doc NAME`, the APL UI mode's Help tab) over the analysis half
-# (src/apl_lsp.cpp), the glyph/⎕name vocabulary (src/apl_lsp_vocab.cpp) and
-# the workspace/MEP_APL_PATH index (src/apl_lsp_index.cpp); formatting is
-# src/apl_format.cpp (help/apl-lsp.org).
-set(MEP_APL_LSP_SOURCES src/apl_lsp.cpp src/apl_lsp_vocab.cpp src/apl_lsp_index.cpp ${MEP_APL_FORMAT_SOURCES})
+# (src/apl_lsp_analysis.c), the glyph/⎕name vocabulary (src/apl_lsp_vocab.c) and
+# the workspace/MEP_APL_PATH index (src/apl_lsp_index.c); formatting is
+# src/apl_format.c (help/apl-lsp.org).
 if(NOT EMSCRIPTEN)
-    add_executable(mep-apl-lsp src/apl_lsp_server.cpp ${MEP_APL_LSP_SOURCES})
+    add_executable(mep-apl-lsp src/apl_lsp_main.c src/apl_lsp_server.c src/apl_lsp_cli.c)
     target_include_directories(mep-apl-lsp PRIVATE src)
     target_compile_options(mep-apl-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-apl-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-apl-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-apl-lsp)
 endif()
 
-add_executable(mep-apl-lsp-test EXCLUDE_FROM_ALL src/apl_lsp_test.cpp ${MEP_APL_LSP_SOURCES})
+add_executable(mep-apl-lsp-test EXCLUDE_FROM_ALL src/apl_lsp_test.c)
 target_include_directories(mep-apl-lsp-test PRIVATE src)
 target_compile_options(mep-apl-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-apl-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-apl-lsp-test)
 
 # mep's own OCaml language server and linter: the wire half
-# (src/ocaml_lsp_server.cpp, also `mep-ocaml-lsp --lint FILE...` and
-# `--doc NAME`) over the analysis half (src/ocaml_lsp.cpp: features;
-# ocaml_lsp_index.cpp: modules, the load path, resolution; ocaml_lsp_odoc.cpp:
-# odoc comments; ocaml_lsp_vocab.cpp: keywords and the stdlib fallback).
+# (src/ocaml_lsp_server.c, also `mep-ocaml-lsp --lint FILE...` and
+# `--doc NAME`) over the analysis half (src/ocaml_lsp_analysis.c: features;
+# ocaml_lsp_index.c: module indexing; ocaml_lsp_odoc.c:
+# odoc comments; ocaml_lsp_vocab.c: keywords and the stdlib fallback).
 # OCaml is read with the vendored tree-sitter grammars (ts_ocaml for .ml,
 # ts_ocaml_interface for .mli). help/ocaml-lsp.org.
-set(MEP_OCAML_LSP_SOURCES src/ocaml_lsp.cpp src/ocaml_lsp_index.cpp src/ocaml_lsp_odoc.cpp src/ocaml_lsp_vocab.cpp
-    ${MEP_OCAML_FORMAT_SOURCES})
+set(MEP_OCAML_LSP_SOURCES src/ocaml_lsp_analysis.c src/ocaml_lsp_odoc.c src/ocaml_lsp_vocab.c
+    src/ocaml_lsp_source.c src/ocaml_lsp_type.c src/ocaml_lsp_loadpath.c src/ocaml_lsp_cache.c
+    src/ocaml_lsp_bindings.c src/ocaml_lsp_call.c src/ocaml_lsp_edits.c src/ocaml_lsp_syntax.c src/ocaml_lsp_diagnostics.c src/ocaml_lsp_completion.c src/ocaml_lsp_outline.c src/ocaml_lsp_document.c src/ocaml_lsp_target.c src/ocaml_lsp_navigation.c src/ocaml_lsp_query.c src/ocaml_lsp_declaration.c src/ocaml_lsp_index.c src/ocaml_lsp_resolve.c ${MEP_OCAML_FORMAT_SOURCES})
 if(NOT EMSCRIPTEN)
-    add_executable(mep-ocaml-lsp src/ocaml_lsp_server.cpp ${MEP_OCAML_LSP_SOURCES})
+    add_executable(mep-ocaml-lsp src/ocaml_lsp_server.c src/ocaml_lsp_cli.c ${MEP_OCAML_LSP_SOURCES})
     target_include_directories(mep-ocaml-lsp PRIVATE src)
     target_link_libraries(mep-ocaml-lsp PRIVATE tree_sitter ts_ocaml ts_ocaml_interface)
     target_compile_options(mep-ocaml-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-ocaml-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-ocaml-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-ocaml-lsp)
 endif()
 
-add_executable(mep-ocaml-lsp-test EXCLUDE_FROM_ALL src/ocaml_lsp_test.cpp ${MEP_OCAML_LSP_SOURCES})
+add_executable(mep-ocaml-lsp-test EXCLUDE_FROM_ALL src/ocaml_lsp_test.c ${MEP_OCAML_LSP_SOURCES})
 target_include_directories(mep-ocaml-lsp-test PRIVATE src)
 target_link_libraries(mep-ocaml-lsp-test PRIVATE tree_sitter ts_ocaml ts_ocaml_interface)
 target_compile_definitions(mep-ocaml-lsp-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -3331,22 +4074,21 @@ target_link_options(mep-ocaml-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-ocaml-lsp-test)
 
 # mep's own Nix language server and linter: the wire half
-# (src/nix_lsp_server.cpp, also `mep-nix-lsp --lint FILE...` and
-# `--nix-check FILE...`) over the analysis half (src/nix_lsp.cpp) and a
+# (src/nix_lsp_server.c, also `mep-nix-lsp --lint FILE...` and
+# `--nix-check FILE...`) over the analysis modules in mep_c and a
 # parser built from Nix's own lexer rules and LALR tables
-# (src/nix_parse.cpp, src/nix_parse_tables.h from tools/nix_lalr.py) whose
+# (src/nix_parse.c, src/nix_parse_tables.h from tools/nix_lalr.py) whose
 # errors are `nix-instantiate --parse`'s (tools/nix_parse_check.py).
 # Formatting reuses the nixfmt port. Same reasoning as mep-sql-lsp above.
-set(MEP_NIX_LSP_SOURCES src/nix_parse.cpp src/nix_lsp.cpp src/nix_lsp_builtins.cpp ${MEP_NIX_FORMAT_SOURCES})
 if(NOT EMSCRIPTEN)
-    add_executable(mep-nix-lsp src/nix_lsp_server.cpp ${MEP_NIX_LSP_SOURCES})
+    add_executable(mep-nix-lsp src/nix_lsp_server.c src/nix_lsp_cli.c)
     target_include_directories(mep-nix-lsp PRIVATE src)
     target_compile_options(mep-nix-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-nix-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-nix-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-nix-lsp)
 endif()
 
-add_executable(mep-nix-lsp-test EXCLUDE_FROM_ALL src/nix_lsp_test.cpp ${MEP_NIX_LSP_SOURCES})
+add_executable(mep-nix-lsp-test EXCLUDE_FROM_ALL src/nix_lsp_test.c)
 target_include_directories(mep-nix-lsp-test PRIVATE src)
 target_compile_options(mep-nix-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-nix-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3354,25 +4096,24 @@ add_dependencies(tests mep-nix-lsp-test)
 
 # mep's own SQL formatter (sql_format.cpp). `--format FILE...` prints each
 # file formatted, for checking it against a corpus.
-add_executable(mep-sql-format-test EXCLUDE_FROM_ALL src/sql_format_test.cpp src/sql_format.cpp src/sql_parse.cpp
-               src/sql_lex.cpp)
+add_executable(mep-sql-format-test EXCLUDE_FROM_ALL src/sql_format_test.cpp src/sql_format.cpp src/sql_format_core.c src/sql_parse.cpp src/sql_parse_core.c
+               src/sql_lex.cpp src/sql_lex.c)
 target_include_directories(mep-sql-format-test PRIVATE src)
 target_compile_options(mep-sql-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-sql-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-sql-format-test)
 
-# Pure DOM/CSS test: intentionally links only html_doc.cpp, so selector and
+# Pure DOM/CSS test: intentionally links only html_doc (now C, in mep_c), so selector and
 # cascade behavior can be verified without opening a window.
-add_executable(mep-html-doc-test EXCLUDE_FROM_ALL src/html_doc_test.cpp src/html_doc.cpp src/js_engine.cpp src/svg_doc.cpp)
+add_executable(mep-html-doc-test EXCLUDE_FROM_ALL src/html_doc_test.c)
 target_include_directories(mep-html-doc-test PRIVATE src)
 target_compile_options(mep-html-doc-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-html-doc-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-html-doc-test)
 
-# An SVG drawn into pixels (svg_raster.cpp) -- the inline-image path for
+# An SVG drawn into pixels (svg_raster.c, in mep_c) -- the inline-image path for
 # .svg files -- checked pixel by pixel, without a window.
-add_executable(mep-svg-raster-test EXCLUDE_FROM_ALL src/svg_raster_test.cpp src/svg_raster.cpp src/svg_doc.cpp
-               src/html_doc.cpp src/js_engine.cpp)
+add_executable(mep-svg-raster-test EXCLUDE_FROM_ALL src/svg_raster_test.c)
 target_include_directories(mep-svg-raster-test PRIVATE src)
 target_compile_options(mep-svg-raster-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-svg-raster-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3384,38 +4125,40 @@ add_dependencies(tests mep-svg-raster-test)
 # Networking for the browser pane (url_util.h, http_client, http_server) plus
 # the examples/web capability ladder run headlessly through html_doc/js_engine.
 # The unit checks gate; the ladder is a report (pass --strict to gate on it).
-add_executable(mep-web-ladder-test EXCLUDE_FROM_ALL src/web_ladder_test.cpp
-               src/html_doc.cpp src/js_engine.cpp src/svg_doc.cpp)
+add_executable(mep-web-ladder-test EXCLUDE_FROM_ALL src/web_ladder_test.c)
 target_include_directories(mep-web-ladder-test PRIVATE src)
 target_compile_definitions(mep-web-ladder-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(mep-web-ladder-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-web-ladder-test PRIVATE ${MEP_SANITIZE_FLAGS})
 find_package(Threads REQUIRED)
 target_link_libraries(mep-web-ladder-test PRIVATE Threads::Threads)
+if(NOT WIN32)
+    target_link_libraries(mep-web-ladder-test PRIVATE m)
+endif()
 add_dependencies(tests mep-web-ladder-test)
 
 # mep's LaTeX-math parser (src/math_tex.c) -- the pure half of the math
 # engine behind org/HTML `$..$` spans, split out of main.cpp precisely so it
 # could be tested: the layout half needs font metrics, this half does not.
-add_executable(mep-math-tex-test EXCLUDE_FROM_ALL src/math_tex_test.cpp)
+add_executable(mep-math-tex-test EXCLUDE_FROM_ALL src/math_tex_test.c)
 target_include_directories(mep-math-tex-test PRIVATE src)
 target_compile_options(mep-math-tex-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-math-tex-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-math-tex-test)
 
-add_executable(mep-org-doc-test EXCLUDE_FROM_ALL src/org_doc_test.cpp)
+add_executable(mep-org-doc-test EXCLUDE_FROM_ALL src/org_doc_test.c)
 target_include_directories(mep-org-doc-test PRIVATE src)
 target_compile_options(mep-org-doc-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-org-doc-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-org-doc-test)
 
-# mepml (src/mepml_doc.cpp): parser, editor highlight spans, HTML export and
+# mepml (src/mepml_doc.c): parser, editor highlight spans, HTML export and
 # code-result splicing, all pure. Same CHECK()-based shape as
 # mep-org-doc-test; also parses the repo's own test.mepml reference file.
 # gui_embed.h's abstraction (EmbeddedApp) through a fake windowing backend:
 # real child processes, no display needed.
 if(NOT EMSCRIPTEN AND NOT WIN32)
-    add_executable(mep-gui-embed-test EXCLUDE_FROM_ALL src/gui_embed_test.cpp src/gui_embed.c src/gui_embed_cxx.cpp)
+    add_executable(mep-gui-embed-test EXCLUDE_FROM_ALL src/gui_embed_test.c src/gui_embed.c)
     target_include_directories(mep-gui-embed-test PRIVATE src)
     target_compile_options(mep-gui-embed-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-gui-embed-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3423,9 +4166,9 @@ if(NOT EMSCRIPTEN AND NOT WIN32)
     add_dependencies(tests mep-gui-embed-test)
 endif()
 
-# mepml style sheets (src/mepml_style.cpp): the .mepss parser, selector
+# mepml style sheets (src/mepml_style.c): the .mepss parser, selector
 # matching and the cascade, against docs/mepml-spec/style.md.
-add_executable(mep-mepml-style-test EXCLUDE_FROM_ALL src/mepml_style_test.cpp src/mepml_style.cpp src/mepml_doc.cpp)
+add_executable(mep-mepml-style-test EXCLUDE_FROM_ALL src/mepml_style_test.c)
 target_include_directories(mep-mepml-style-test PRIVATE src "${CMAKE_BINARY_DIR}/generated")
 target_compile_definitions(mep-mepml-style-test PRIVATE MEPML_REFERENCE_FILE="${CMAKE_SOURCE_DIR}/test.mepml"
     MEPML_SPEC_DIR="${CMAKE_SOURCE_DIR}/docs/mepml-spec")
@@ -3433,18 +4176,17 @@ target_compile_options(mep-mepml-style-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SA
 target_link_options(mep-mepml-style-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-mepml-style-test)
 
-add_executable(mep-mepml-doc-test EXCLUDE_FROM_ALL src/mepml_doc_test.cpp src/mepml_doc.cpp src/mepml_style.cpp)
+add_executable(mep-mepml-doc-test EXCLUDE_FROM_ALL src/mepml_doc_test.c)
 target_include_directories(mep-mepml-doc-test PRIVATE src "${CMAKE_BINARY_DIR}/generated")
 target_compile_definitions(mep-mepml-doc-test PRIVATE MEPML_REFERENCE_FILE="${CMAKE_SOURCE_DIR}/test.mepml")
 target_compile_options(mep-mepml-doc-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-mepml-doc-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-mepml-doc-test)
 
-# mep's mepml formatter (src/mepml_format.cpp, gf in a .mepml buffer): unit
+# mep's mepml formatter (src/mepml_format.c, gf in a .mepml buffer): unit
 # cases, then every .mepml file in the repository at several widths --
 # self-checked, idempotent, and the same document after as before.
-add_executable(mep-mepml-format-test EXCLUDE_FROM_ALL src/mepml_format_test.cpp src/mepml_format.cpp src/mepml_doc.cpp
-    src/mepml_style.cpp)
+add_executable(mep-mepml-format-test EXCLUDE_FROM_ALL src/mepml_format_test.c)
 target_include_directories(mep-mepml-format-test PRIVATE src "${CMAKE_BINARY_DIR}/generated")
 target_compile_definitions(mep-mepml-format-test PRIVATE MEPML_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(mep-mepml-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -3455,17 +4197,23 @@ add_dependencies(tests mep-mepml-format-test)
 # inline constructs on test.mepml, and a mutation run over the external
 # scanner (see the file's own comment).
 # org_doc.c and the org grammar agree on the repository's .org files.
-add_executable(mep-org-ts-test EXCLUDE_FROM_ALL src/org_ts_test.cpp)
+add_executable(mep-org-ts-test EXCLUDE_FROM_ALL src/org_ts_test.c)
 target_include_directories(mep-org-ts-test PRIVATE src)
 target_link_libraries(mep-org-ts-test PRIVATE tree_sitter ts_org)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(mep-org-ts-test PRIVATE m)
+endif()
 target_compile_definitions(mep-org-ts-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(mep-org-ts-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-org-ts-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-org-ts-test)
 
-add_executable(mep-mepml-ts-test EXCLUDE_FROM_ALL src/mepml_ts_test.cpp src/mepml_doc.cpp src/mepml_style.cpp)
+add_executable(mep-mepml-ts-test EXCLUDE_FROM_ALL src/mepml_ts_test.c)
 target_include_directories(mep-mepml-ts-test PRIVATE src "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(mep-mepml-ts-test PRIVATE tree_sitter ts_mepml)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(mep-mepml-ts-test PRIVATE m)
+endif()
 target_compile_definitions(mep-mepml-ts-test PRIVATE MEPML_REFERENCE_FILE="${CMAKE_SOURCE_DIR}/test.mepml")
 target_compile_options(mep-mepml-ts-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-mepml-ts-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3476,35 +4224,26 @@ add_dependencies(tests mep-ts-corpus-test)
 
 # The presentation editor's model and its .pptx/.odp readers and writers
 # (src/pres_doc.h) -- no window.
-add_executable(mep-pres-test EXCLUDE_FROM_ALL src/pres_doc_test.cpp)
+add_executable(mep-pres-test EXCLUDE_FROM_ALL src/pres_doc_test.c)
 target_include_directories(mep-pres-test PRIVATE src)
 target_compile_options(mep-pres-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pres-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-pres-test)
 
-# mepml's converters (src/mepml_export.cpp / mepml_import.cpp) and the
-# pieces of mep they build on: the HTML DOM parser, the office document
-# loaders, the HTML->LaTeX/ODT exporters and the zip writer -- none of
-# which needs a window.
-set(MEPML_CONVERT_SOURCES
-    src/mepml_doc.cpp src/mepml_style.cpp src/mepml_export.cpp src/mepml_slides.cpp src/mepml_import.cpp
-    src/html_doc.cpp src/js_engine.cpp src/svg_doc.cpp
-    src/doc_export.cpp)
-# Accessibility (src/a11y_doc.h): any document as a screen reader meets it
-# -- mepml from its parse, HTML from its DOM, a PDF from its structure tree
-# and the marked content of its pages (so the PDF text stack comes along).
-set(MEP_A11Y_SOURCES
-    src/a11y_html.cpp src/a11y_file.cpp src/mepml_a11y.cpp
-)
+# mepml's converters (import and export) and accessibility (src/a11y_doc.h)
+# are C, in mep_c.
 # `mep-mepml convert IN OUT`: every mepml conversion from the command line
 # (built by default and installed beside mep, like mep-org-lsp);
 # `mep-mepml a11y FILE` reads a document the way a screen reader would.
-add_executable(mep-mepml src/mepml_tool.cpp ${MEPML_CONVERT_SOURCES} ${MEP_A11Y_SOURCES})
+add_executable(mep-mepml src/mepml_tool.c)
+if(NOT WIN32)
+    target_link_libraries(mep-mepml PRIVATE m)
+endif()
 target_include_directories(mep-mepml PRIVATE src "${CMAKE_BINARY_DIR}/generated")
 target_compile_options(mep-mepml PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-mepml PRIVATE ${MEP_SANITIZE_FLAGS})
 install(TARGETS mep-mepml RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-add_executable(mep-mepml-convert-test EXCLUDE_FROM_ALL src/mepml_convert_test.cpp ${MEPML_CONVERT_SOURCES})
+add_executable(mep-mepml-convert-test EXCLUDE_FROM_ALL src/mepml_convert_test.c)
 target_include_directories(mep-mepml-convert-test PRIVATE src "${CMAKE_BINARY_DIR}/generated")
 target_compile_definitions(mep-mepml-convert-test PRIVATE MEPML_REFERENCE_FILE="${CMAKE_SOURCE_DIR}/test.mepml")
 target_compile_options(mep-mepml-convert-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -3513,8 +4252,8 @@ add_dependencies(tests mep-mepml-convert-test)
 # Accessibility: the model's reading / outline / checks, mepml and HTML into
 # it, the PDF structure-tree reader over synthetic tagged PDFs, and -- when
 # tectonic is on PATH -- a mepml document through its tagged PDF export and
-# back (src/a11y_test.cpp).
-add_executable(mep-a11y-test EXCLUDE_FROM_ALL src/a11y_test.cpp ${MEPML_CONVERT_SOURCES} ${MEP_A11Y_SOURCES})
+# back (src/a11y_test.c).
+add_executable(mep-a11y-test EXCLUDE_FROM_ALL src/a11y_test.c src/a11y_test_convert.cpp)
 target_include_directories(mep-a11y-test PRIVATE src "${CMAKE_BINARY_DIR}/generated")
 target_compile_options(mep-a11y-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-a11y-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3523,10 +4262,12 @@ add_dependencies(tests mep-a11y-test)
 # highlight spans, exporters, importers, language-server analyses and the
 # tree-sitter grammar -- over generated corpora (plans/MEPML_PERFORMANCE_PLAN.md).
 # Results go to bench_results/history.jsonl like the other bench binaries.
-add_executable(mep-mepml-bench EXCLUDE_FROM_ALL src/mepml_bench.cpp ${MEPML_CONVERT_SOURCES}
-    src/mepml_lsp.cpp)
+add_executable(mep-mepml-bench EXCLUDE_FROM_ALL src/mepml_bench.c)
 target_include_directories(mep-mepml-bench PRIVATE src "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(mep-mepml-bench PRIVATE tree_sitter ts_mepml)
+if(NOT WIN32)
+    target_link_libraries(mep-mepml-bench PRIVATE m)
+endif()
 target_compile_definitions(mep-mepml-bench PRIVATE MEPML_REFERENCE_FILE="${CMAKE_SOURCE_DIR}/test.mepml")
 target_compile_options(mep-mepml-bench PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-mepml-bench PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3536,7 +4277,7 @@ add_dependencies(tests mep-mepml-bench)
 # classification (VTermCharWidth), zero-width drops, and wide (CJK/emoji)
 # lead+continuation pair integrity across overwrite/wrap/erase/shift/
 # resize. Same CHECK()-based shape as mep-org-doc-test.
-add_executable(mep-vterm-test EXCLUDE_FROM_ALL src/vterm_test.cpp)
+add_executable(mep-vterm-test EXCLUDE_FROM_ALL src/vterm_test.c)
 target_include_directories(mep-vterm-test PRIVATE src)
 target_compile_options(mep-vterm-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-vterm-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3545,28 +4286,23 @@ add_dependencies(tests mep-vterm-test)
 # The terminal run timer's state machine (term_run_timer.h, header-only):
 # sent -> running -> finished from samples of the PTY's foreground, and the
 # elapsed-time formatting.
-add_executable(mep-term-run-timer-test EXCLUDE_FROM_ALL src/term_run_timer_test.cpp)
+add_executable(mep-term-run-timer-test EXCLUDE_FROM_ALL src/term_run_timer_test.c)
 target_include_directories(mep-term-run-timer-test PRIVATE src)
 target_compile_options(mep-term-run-timer-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-term-run-timer-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-term-run-timer-test)
 
-# mep's own R formatter (r_format.cpp): lexer, parser and width-driven
+# mep's own R formatter (r_format.c): lexer, parser and width-driven
 # printer for the `gf` binding on R buffers, with no external `air`/
-# `styler`/R installation involved. Dependency-free std::string code, so
-# this links only r_format.cpp itself -- same windowless shape as
-# mep-spell-test below.
-add_executable(mep-r-format-test EXCLUDE_FROM_ALL src/r_format_test.cpp src/r_format.cpp)
+# `styler`/R installation involved. The test links the formatter through mep_c.
+add_executable(mep-r-format-test EXCLUDE_FROM_ALL src/r_format_test.c)
 target_include_directories(mep-r-format-test PRIVATE src)
 target_compile_options(mep-r-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-r-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-r-format-test)
 
-# mep's own Maxima formatter (maxima_format.cpp), over the same reader the
-# Maxima language server uses (maxima_ast.cpp) -- so this test links both,
-# unlike the R one next to it, which carries its own lexer.
-add_executable(mep-maxima-format-test EXCLUDE_FROM_ALL src/maxima_format_test.cpp src/maxima_format.cpp
-               src/maxima_ast.cpp)
+# mep's Maxima formatter uses the C reader in mep_c.
+add_executable(mep-maxima-format-test EXCLUDE_FROM_ALL src/maxima_format_test.c)
 target_include_directories(mep-maxima-format-test PRIVATE src)
 target_compile_options(mep-maxima-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-maxima-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3575,7 +4311,7 @@ add_dependencies(tests mep-maxima-format-test)
 # mep's own Bash formatter (bash_format.cpp), over the Bash language
 # server's parser. `--format FILE...` prints each file formatted, for
 # checking it against a corpus.
-add_executable(mep-bash-format-test EXCLUDE_FROM_ALL src/bash_format_test.cpp src/bash_format.cpp
+add_executable(mep-bash-format-test EXCLUDE_FROM_ALL src/bash_format_test.c src/bash_format.cpp
                src/bash_parse.cpp)
 target_include_directories(mep-bash-format-test PRIVATE src)
 target_compile_options(mep-bash-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -3585,20 +4321,22 @@ add_dependencies(tests mep-bash-format-test)
 # mep's own Clojure language server and linter: the wire half
 # (src/clojure_lsp_server.cpp, also `mep-clojure-lsp --lint FILE...`) over
 # the analysis (src/clojure_lsp*.cpp), a hand-written reader whose errors
-# are the JVM reader's (src/clojure_reader.cpp), the generated vocabulary
+# are the JVM reader's (src/clojure_reader.c), the generated vocabulary
 # of clojure.core and the namespaces shipped with it
-# (src/clojure_lsp_core_names.cpp, from tools/gen_clojure_vocab.clj and a
+# (src/clojure_lsp_core_names.c, from tools/gen_clojure_vocab.clj and a
 # real Clojure, committed so building mep never needs a JVM), and the
-# cljfmt-shaped formatter (src/clojure_format.cpp). No mep_core; built by
+# cljfmt-shaped formatter (src/clojure_format.c). No mep_core; built by
 # default because kBuiltinLsp's `clojure_ls` entry spawns it.
 set(MEP_CLOJURE_LSP_SOURCES src/clojure_lsp.cpp src/clojure_lsp_analysis.cpp src/clojure_lsp_diagnostics.cpp
-    src/clojure_lsp_core_names.cpp src/clojure_reader.cpp src/clojure_format.cpp)
+    src/clojure_reader_cxx.cpp src/clojure_lsp_core_names.c
+    src/clojure_reader.c src/clojure_reader_token.c src/clojure_reader_tree.c src/clojure_format.c)
 if(NOT EMSCRIPTEN)
     add_executable(mep-clojure-lsp src/clojure_lsp_server.cpp ${MEP_CLOJURE_LSP_SOURCES})
     target_include_directories(mep-clojure-lsp PRIVATE src)
+    target_link_libraries(mep-clojure-lsp PRIVATE mep_base)
     target_compile_options(mep-clojure-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-clojure-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-clojure-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    mep_install_lsp(mep-clojure-lsp)
 endif()
 
 # The reader, analysis and features driven directly; `--read-check` reads
@@ -3606,46 +4344,50 @@ endif()
 # tools/clojure_reader_check.clj does with the JVM's reader.
 add_executable(mep-clojure-lsp-test EXCLUDE_FROM_ALL src/clojure_lsp_test.cpp ${MEP_CLOJURE_LSP_SOURCES})
 target_include_directories(mep-clojure-lsp-test PRIVATE src)
+target_link_libraries(mep-clojure-lsp-test PRIVATE mep_base)
 target_compile_options(mep-clojure-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-clojure-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-clojure-lsp-test)
 
 # mep's own Crystal language server and linter: the wire half
-# (src/crystal_lsp_server.cpp, also `mep-crystal-lsp --lint FILE...`) over
+# (src/crystal_lsp_server_entry.c, also `mep-crystal-lsp --lint FILE...`) over
 # the analysis (src/crystal_lsp*.cpp), mep's port of the Crystal compiler's
 # lexer and parser (MEP_CRYSTAL_SYNTAX_SOURCES: the compiler's syntax
 # errors, word for word), the standard library's API table
-# (src/crystal_lsp_stdlib.cpp, generated by tools/gen_crystal_vocab.py from
+# (src/crystal_lsp_stdlib.c, generated by tools/gen_crystal_vocab.py from
 # `crystal docs` and committed, so building mep never needs Crystal), and
 # the formatter (MEP_CRYSTAL_FORMAT_SOURCES). No mep_core; built by default
 # because kBuiltinLsp's `crystal_ls` entry spawns it.
-set(MEP_CRYSTAL_LSP_SOURCES src/crystal_lsp.cpp src/crystal_lsp_analysis.cpp src/crystal_lsp_diagnostics.cpp
-    src/crystal_lsp_format.cpp src/crystal_lsp_stdlib.cpp ${MEP_CRYSTAL_SYNTAX_SOURCES} ${MEP_CRYSTAL_FORMAT_SOURCES})
+set(MEP_CRYSTAL_LSP_SOURCES src/crystal_lsp.cpp src/crystal_lsp_analysis.cpp src/crystal_lsp_diagnostics.c
+    src/crystal_lsp_format.c src/crystal_lsp_folds.c src/crystal_lsp_positions.c src/crystal_lsp_outline.c src/crystal_lsp_references.c src/crystal_lsp_stdlib_lookup.c src/crystal_lsp_type_text.c src/crystal_lsp_bindings.c src/crystal_lsp_recovery.c src/crystal_lsp_walk.c src/crystal_lsp_completion.c src/crystal_lsp_project.c src/crystal_lsp_stdlib.c ${MEP_CRYSTAL_SYNTAX_SOURCES} ${MEP_CRYSTAL_FORMAT_SOURCES})
 if(NOT EMSCRIPTEN)
-    add_executable(mep-crystal-lsp src/crystal_lsp_server.cpp ${MEP_CRYSTAL_LSP_SOURCES})
+    add_executable(mep-crystal-lsp src/crystal_lsp_server_entry.c src/lsp_documents.c ${MEP_CRYSTAL_LSP_SOURCES})
     target_include_directories(mep-crystal-lsp PRIVATE src)
     target_compile_options(mep-crystal-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-crystal-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    install(TARGETS mep-crystal-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    target_link_libraries(mep-crystal-lsp PRIVATE mep_c)
+    mep_install_lsp(mep-crystal-lsp)
 endif()
 
 # The parser, analysis and features driven directly; `--parse FILE...`
 # prints each file's tree in tools/crystal_ast_dump.cr's format (the
 # compiler-checked oracle for the parser).
-add_executable(mep-crystal-lsp-test EXCLUDE_FROM_ALL src/crystal_lsp_test.cpp ${MEP_CRYSTAL_LSP_SOURCES})
+add_executable(mep-crystal-lsp-test EXCLUDE_FROM_ALL src/crystal_lsp_test_driver.c src/crystal_lsp_test.cpp ${MEP_CRYSTAL_LSP_SOURCES})
 target_include_directories(mep-crystal-lsp-test PRIVATE src)
 target_compile_options(mep-crystal-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-crystal-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-crystal-lsp-test PRIVATE mep_base)
 add_dependencies(tests mep-crystal-lsp-test)
 
 # The Crystal formatter (a port of `crystal tool format`); `--format
 # FILE...` prints each file formatted, for comparing with the compiler's
 # formatter on a corpus.
-add_executable(mep-crystal-format-test EXCLUDE_FROM_ALL src/crystal_format_test.cpp ${MEP_CRYSTAL_SYNTAX_SOURCES}
+add_executable(mep-crystal-format-test EXCLUDE_FROM_ALL src/crystal_format_test.c ${MEP_CRYSTAL_SYNTAX_SOURCES}
                ${MEP_CRYSTAL_FORMAT_SOURCES})
 target_include_directories(mep-crystal-format-test PRIVATE src)
 target_compile_options(mep-crystal-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-crystal-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-crystal-format-test PRIVATE mep_base)
 add_dependencies(tests mep-crystal-format-test)
 
 # (MEP_CSHARP_SYNTAX_SOURCES, mep's port of Roslyn's C# parser, is defined
@@ -3654,44 +4396,57 @@ add_dependencies(tests mep-crystal-format-test)
 find_package(Threads REQUIRED)
 
 # mep's own C# language server and linter: the wire half
-# (src/csharp_lsp_server.cpp, also `mep-csharp-lsp --lint FILE...`) over the
+# (src/csharp_lsp_server.c, also `mep-csharp-lsp --lint FILE...`) over the
 # analysis (src/csharp_lsp*.cpp), the parser above (Roslyn's syntax errors,
 # word for word), and the .NET base class library's API table
-# (src/csharp_lsp_bcl.cpp, generated by tools/csharp_vocab from the SDK's
+# (src/csharp_lsp_bcl.c, generated by tools/csharp_vocab from the SDK's
 # reference assemblies and XML docs and committed, so building mep never
 # needs .NET). No mep_core; built by default because kBuiltinLsp's
 # `csharp_ls` entry spawns it.
-set(MEP_CSHARP_LSP_SOURCES src/csharp_lsp.cpp src/csharp_lsp_analysis.cpp src/csharp_lsp_types.cpp
-    src/csharp_lsp_diagnostics.cpp src/csharp_lsp_bcl.cpp ${MEP_CSHARP_SYNTAX_SOURCES} ${MEP_CSHARP_FORMAT_SOURCES})
+# The standalone server and test drivers use the same compiler settings.
+if(MEP_CXX)
+add_library(mep-csharp-syntax-format OBJECT EXCLUDE_FROM_ALL
+    ${MEP_CSHARP_SYNTAX_SOURCES} ${MEP_CSHARP_FORMAT_SOURCES})
+target_include_directories(mep-csharp-syntax-format PRIVATE src)
+target_compile_options(mep-csharp-syntax-format PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-csharp-syntax-format PRIVATE Threads::Threads)
+
+add_library(mep-csharp-lsp-analysis OBJECT EXCLUDE_FROM_ALL
+    src/csharp_lsp.cpp src/csharp_lsp_analysis.cpp src/csharp_lsp_types.cpp
+    src/csharp_lsp_diagnostics.cpp src/csharp_lsp_bcl.c)
+target_include_directories(mep-csharp-lsp-analysis PRIVATE src)
+target_compile_options(mep-csharp-lsp-analysis PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-csharp-lsp-analysis PRIVATE Threads::Threads)
 if(NOT EMSCRIPTEN)
-    add_executable(mep-csharp-lsp src/csharp_lsp_server.cpp ${MEP_CSHARP_LSP_SOURCES})
+    add_executable(mep-csharp-lsp src/csharp_lsp_server.c src/csharp_lsp_server_responses.c)
     target_include_directories(mep-csharp-lsp PRIVATE src)
     target_compile_options(mep-csharp-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-csharp-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
-    target_link_libraries(mep-csharp-lsp PRIVATE Threads::Threads)
-    install(TARGETS mep-csharp-lsp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    target_link_libraries(mep-csharp-lsp PRIVATE mep-csharp-lsp-analysis mep-csharp-syntax-format Threads::Threads)
+    mep_install_lsp(mep-csharp-lsp)
 endif()
 
 # The parser, analysis and features driven directly; `--parse FILE...` prints
 # each file's tree in tools/csharp_oracle/DUMP.md's format (the oracle for
 # the parser is Roslyn itself: `csharp-oracle dump`).
-add_executable(mep-csharp-lsp-test EXCLUDE_FROM_ALL src/csharp_lsp_test.cpp ${MEP_CSHARP_LSP_SOURCES})
+add_executable(mep-csharp-lsp-test EXCLUDE_FROM_ALL src/csharp_lsp_test.cpp)
 target_include_directories(mep-csharp-lsp-test PRIVATE src)
 target_compile_options(mep-csharp-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-csharp-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
-target_link_libraries(mep-csharp-lsp-test PRIVATE Threads::Threads)
+target_link_libraries(mep-csharp-lsp-test PRIVATE mep-csharp-lsp-analysis mep-csharp-syntax-format Threads::Threads)
 add_dependencies(tests mep-csharp-lsp-test)
 
 # The C# formatter (a port of Roslyn's, `dotnet format whitespace`'s layout):
 # cases from Roslyn's own formatting tests; `--format FILE...` prints each
 # file formatted, for comparing with `csharp-oracle format` on a corpus.
-add_executable(mep-csharp-format-test EXCLUDE_FROM_ALL src/csharp_format_test.cpp ${MEP_CSHARP_SYNTAX_SOURCES}
-               ${MEP_CSHARP_FORMAT_SOURCES})
+add_executable(mep-csharp-format-test EXCLUDE_FROM_ALL src/csharp_format_test.c
+    src/csharp_format_test_scramble.cpp src/csharp_format_test_scramble_edit.c)
 target_include_directories(mep-csharp-format-test PRIVATE src)
 target_compile_options(mep-csharp-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-csharp-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
-target_link_libraries(mep-csharp-format-test PRIVATE Threads::Threads)
+target_link_libraries(mep-csharp-format-test PRIVATE mep-csharp-syntax-format Threads::Threads)
 add_dependencies(tests mep-csharp-format-test)
+endif()
 
 # The Clojure formatter (cljfmt's layout); `--format FILE...` prints each
 # file formatted, for comparing with cljfmt on a corpus.
@@ -3705,7 +4460,7 @@ add_dependencies(tests mep-lua-format-test)
 
 # The JavaScript parser's unit tests; `--json [--module|--script] [--jsx] FILE`
 # prints acorn-shaped JSON for tools/js_parse_check.py.
-add_executable(mep-js-parse-test EXCLUDE_FROM_ALL src/js_parse_test.cpp)
+add_executable(mep-js-parse-test EXCLUDE_FROM_ALL src/js_parse_test.c)
 target_include_directories(mep-js-parse-test PRIVATE src)
 target_compile_options(mep-js-parse-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-js-parse-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3713,7 +4468,7 @@ add_dependencies(tests mep-js-parse-test)
 
 # The JavaScript formatter's unit tests; `--format [-w N] [--tabs] [--no-semi]
 # [--single-quote] FILE...` prints each file formatted, for format_compare.py.
-add_executable(mep-js-format-test EXCLUDE_FROM_ALL src/js_format_test.cpp)
+add_executable(mep-js-format-test EXCLUDE_FROM_ALL src/js_format_test.c)
 target_include_directories(mep-js-format-test PRIVATE src)
 target_compile_options(mep-js-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-js-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3729,15 +4484,16 @@ add_dependencies(tests mep-scheme-format-test)
 
 # The Fish formatter; `--format FILE...` prints each file formatted, for
 # tools/format_compare.py (against fish_indent).
-add_executable(mep-fish-format-test EXCLUDE_FROM_ALL src/fish_format_test.cpp ${MEP_FISH_FORMAT_SOURCES})
+add_executable(mep-fish-format-test EXCLUDE_FROM_ALL src/fish_format_test.c)
 target_include_directories(mep-fish-format-test PRIVATE src)
 target_compile_options(mep-fish-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fish-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-fish-format-test PRIVATE mep_c)
 add_dependencies(tests mep-fish-format-test)
 
 # The Fortran formatter; `--format FILE...` prints each file formatted, for
 # tools/format_compare.py (against fprettify).
-add_executable(mep-fortran-format-test EXCLUDE_FROM_ALL src/fortran_format_test.cpp ${MEP_FORTRAN_FORMAT_SOURCES})
+add_executable(mep-fortran-format-test EXCLUDE_FROM_ALL src/fortran_format_test.c src/fortran_format_text.c)
 target_include_directories(mep-fortran-format-test PRIVATE src)
 target_compile_options(mep-fortran-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fortran-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3745,7 +4501,7 @@ add_dependencies(tests mep-fortran-format-test)
 
 # The Tcl formatter; `--format FILE...` prints each file formatted, for
 # tools/format_compare.py.
-add_executable(mep-tcl-format-test EXCLUDE_FROM_ALL src/tcl_format_test.cpp ${MEP_TCL_FORMAT_SOURCES})
+add_executable(mep-tcl-format-test EXCLUDE_FROM_ALL src/tcl_format_test.cpp)
 target_include_directories(mep-tcl-format-test PRIVATE src)
 target_compile_options(mep-tcl-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-tcl-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3753,7 +4509,7 @@ add_dependencies(tests mep-tcl-format-test)
 
 # The Octave formatter (MISS_HIT mh_style's layout); `--format FILE...`
 # prints each file formatted, for tools/format_compare.py.
-add_executable(mep-octave-format-test EXCLUDE_FROM_ALL src/octave_format_test.cpp ${MEP_OCTAVE_FORMAT_SOURCES})
+add_executable(mep-octave-format-test EXCLUDE_FROM_ALL src/octave_format_test.c)
 target_include_directories(mep-octave-format-test PRIVATE src)
 target_compile_options(mep-octave-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-octave-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3761,15 +4517,16 @@ add_dependencies(tests mep-octave-format-test)
 
 # The Julia formatter (Runic's layout); `--format FILE...` prints each file
 # formatted, for tools/format_compare.py (against Runic).
-add_executable(mep-julia-format-test EXCLUDE_FROM_ALL src/julia_format_test.cpp ${MEP_JULIA_FORMAT_SOURCES})
+add_executable(mep-julia-format-test EXCLUDE_FROM_ALL src/julia_format_test.c ${MEP_JULIA_FORMAT_SOURCES})
 target_include_directories(mep-julia-format-test PRIVATE src)
 target_compile_options(mep-julia-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-julia-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-julia-format-test PRIVATE mep_base)
 add_dependencies(tests mep-julia-format-test)
 
 # The GAP formatter; `--format FILE...` prints each file formatted, for
 # tools/format_compare.py.
-add_executable(mep-gap-format-test EXCLUDE_FROM_ALL src/gap_format_test.cpp ${MEP_GAP_FORMAT_SOURCES})
+add_executable(mep-gap-format-test EXCLUDE_FROM_ALL src/gap_format_test.c ${MEP_GAP_FORMAT_SOURCES})
 target_include_directories(mep-gap-format-test PRIVATE src)
 target_compile_options(mep-gap-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-gap-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3777,10 +4534,14 @@ add_dependencies(tests mep-gap-format-test)
 
 # The Go formatter; `--format FILE...` prints each file formatted, for
 # tools/format_compare.py.
-add_executable(mep-go-format-test EXCLUDE_FROM_ALL src/go_format_test.cpp ${MEP_GO_FORMAT_SOURCES})
+add_executable(mep-go-format-test EXCLUDE_FROM_ALL src/go_format_test.c)
 target_include_directories(mep-go-format-test PRIVATE src)
 target_compile_options(mep-go-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-go-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-go-format-test PRIVATE mep_c)
+if(UNIX)
+    target_link_libraries(mep-go-format-test PRIVATE m)
+endif()
 add_dependencies(tests mep-go-format-test)
 
 # The Rust formatter; `--format FILE...` prints each file formatted, for
@@ -3792,11 +4553,12 @@ add_executable(mep-rust-format-test EXCLUDE_FROM_ALL src/rust_format_test.cpp ${
 target_include_directories(mep-rust-format-test PRIVATE src)
 target_compile_options(mep-rust-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-rust-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-rust-format-test PRIVATE mep_c)
 add_dependencies(tests mep-rust-format-test)
 
 # The Zig formatter; `--format FILE...` prints each file formatted, for
 # tools/format_compare.py.
-add_executable(mep-zig-format-test EXCLUDE_FROM_ALL src/zig_format_test.cpp ${MEP_ZIG_FORMAT_SOURCES})
+add_executable(mep-zig-format-test EXCLUDE_FROM_ALL src/zig_format_test.c)
 target_include_directories(mep-zig-format-test PRIVATE src)
 target_compile_options(mep-zig-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-zig-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3804,23 +4566,25 @@ add_dependencies(tests mep-zig-format-test)
 
 # The Kotlin formatter; `--format FILE...` prints each file formatted, for
 # tools/format_compare.py.
-add_executable(mep-kotlin-format-test EXCLUDE_FROM_ALL src/kotlin_format_test.cpp ${MEP_KOTLIN_FORMAT_SOURCES})
+add_executable(mep-kotlin-format-test EXCLUDE_FROM_ALL src/kotlin_format_test.c)
 target_include_directories(mep-kotlin-format-test PRIVATE src)
 target_compile_options(mep-kotlin-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-kotlin-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-kotlin-format-test PRIVATE mep_c)
 add_dependencies(tests mep-kotlin-format-test)
 
 # The Java formatter; `--format FILE...` prints each file formatted, for
 # tools/format_compare.py.
-add_executable(mep-java-format-test EXCLUDE_FROM_ALL src/java_format_test.cpp ${MEP_JAVA_FORMAT_SOURCES})
+add_executable(mep-java-format-test EXCLUDE_FROM_ALL src/java_format_test.c)
 target_include_directories(mep-java-format-test PRIVATE src)
 target_compile_options(mep-java-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-java-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-java-format-test PRIVATE mep_c)
 add_dependencies(tests mep-java-format-test)
 
 # The Nim formatter; `--format FILE...` prints each file formatted, for
 # tools/format_compare.py.
-add_executable(mep-nim-format-test EXCLUDE_FROM_ALL src/nim_format_test.cpp ${MEP_NIM_FORMAT_SOURCES})
+add_executable(mep-nim-format-test EXCLUDE_FROM_ALL src/nim_format_test.c)
 target_include_directories(mep-nim-format-test PRIVATE src)
 target_compile_options(mep-nim-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-nim-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3828,7 +4592,7 @@ add_dependencies(tests mep-nim-format-test)
 
 # The Ruby formatter (over the tree-sitter grammar); `--format FILE...`
 # prints each file formatted, `--check FILE...` verifies a corpus.
-add_executable(mep-ruby-format-test EXCLUDE_FROM_ALL src/ruby_format_test.cpp ${MEP_RUBY_FORMAT_SOURCES})
+add_executable(mep-ruby-format-test EXCLUDE_FROM_ALL src/ruby_format_test.c)
 target_include_directories(mep-ruby-format-test PRIVATE src)
 target_link_libraries(mep-ruby-format-test PRIVATE tree_sitter ts_ruby)
 target_compile_definitions(mep-ruby-format-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -3838,7 +4602,7 @@ add_dependencies(tests mep-ruby-format-test)
 
 # The Visual Basic formatter (lexer-based); `--format FILE...` prints each
 # file formatted.
-add_executable(mep-vb-format-test EXCLUDE_FROM_ALL src/vb_format_test.cpp ${MEP_VB_FORMAT_SOURCES})
+add_executable(mep-vb-format-test EXCLUDE_FROM_ALL src/vb_format_test.c)
 target_include_directories(mep-vb-format-test PRIVATE src)
 target_compile_definitions(mep-vb-format-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(mep-vb-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -3847,21 +4611,22 @@ add_dependencies(tests mep-vb-format-test)
 
 # The PHP formatter (lexer-based); `--format FILE...` prints each file
 # formatted, `--check FILE...` reports changed lines and fixed points.
-add_executable(mep-php-format-test EXCLUDE_FROM_ALL src/php_format_test.cpp ${MEP_PHP_FORMAT_SOURCES})
+add_executable(mep-php-format-test EXCLUDE_FROM_ALL src/php_format_test.c)
 target_include_directories(mep-php-format-test PRIVATE src)
 target_compile_definitions(mep-php-format-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(mep-php-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-php-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-php-format-test)
 
-add_executable(mep-swift-format-test EXCLUDE_FROM_ALL src/swift_format_test.cpp ${MEP_SWIFT_FORMAT_SOURCES})
+add_executable(mep-swift-format-test EXCLUDE_FROM_ALL src/swift_format_test.c)
 target_include_directories(mep-swift-format-test PRIVATE src)
+target_link_libraries(mep-swift-format-test PRIVATE mep_c)
 target_compile_definitions(mep-swift-format-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(mep-swift-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-swift-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-swift-format-test)
 
-add_executable(mep-pascal-format-test EXCLUDE_FROM_ALL src/pascal_format_test.cpp ${MEP_PASCAL_FORMAT_SOURCES})
+add_executable(mep-pascal-format-test EXCLUDE_FROM_ALL src/pascal_format_test.c)
 target_include_directories(mep-pascal-format-test PRIVATE src)
 target_compile_definitions(mep-pascal-format-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(mep-pascal-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -3870,7 +4635,7 @@ add_dependencies(tests mep-pascal-format-test)
 
 # The Perl formatter (over tree-sitter-perl); `--format FILE...` prints each
 # file formatted, `--check FILE...` reports changed lines and fixed points.
-add_executable(mep-perl-format-test EXCLUDE_FROM_ALL src/perl_format_test.cpp ${MEP_PERL_FORMAT_SOURCES})
+add_executable(mep-perl-format-test EXCLUDE_FROM_ALL src/perl_format_test.c)
 target_include_directories(mep-perl-format-test PRIVATE src)
 target_link_libraries(mep-perl-format-test PRIVATE tree_sitter ts_perl)
 target_compile_definitions(mep-perl-format-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -3880,7 +4645,7 @@ add_dependencies(tests mep-perl-format-test)
 
 # The APL formatter; `--format FILE...` prints each file formatted, for
 # tools/format_compare.py.
-add_executable(mep-apl-format-test EXCLUDE_FROM_ALL src/apl_format_test.cpp ${MEP_APL_FORMAT_SOURCES})
+add_executable(mep-apl-format-test EXCLUDE_FROM_ALL src/apl_format_test.c)
 target_include_directories(mep-apl-format-test PRIVATE src)
 target_compile_options(mep-apl-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-apl-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3888,7 +4653,7 @@ add_dependencies(tests mep-apl-format-test)
 
 # The OCaml formatter; `--format FILE...` prints each file formatted, for
 # tools/format_compare.py.
-add_executable(mep-ocaml-format-test EXCLUDE_FROM_ALL src/ocaml_format_test.cpp ${MEP_OCAML_FORMAT_SOURCES})
+add_executable(mep-ocaml-format-test EXCLUDE_FROM_ALL src/ocaml_format_test.c ${MEP_OCAML_FORMAT_SOURCES})
 target_include_directories(mep-ocaml-format-test PRIVATE src)
 target_compile_options(mep-ocaml-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-ocaml-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3896,15 +4661,17 @@ add_dependencies(tests mep-ocaml-format-test)
 
 # The Nix formatter (nixfmt's layout); `--format FILE...` prints each file
 # formatted, for comparing with nixfmt on a corpus.
-add_executable(mep-nix-format-test EXCLUDE_FROM_ALL src/nix_format_test.cpp ${MEP_NIX_FORMAT_SOURCES})
+add_executable(mep-nix-format-test EXCLUDE_FROM_ALL src/nix_format_test.c)
 target_include_directories(mep-nix-format-test PRIVATE src)
 target_compile_options(mep-nix-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-nix-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-nix-format-test)
 
-add_executable(mep-clojure-format-test EXCLUDE_FROM_ALL src/clojure_format_test.cpp src/clojure_format.cpp
-               src/clojure_reader.cpp)
+add_executable(mep-clojure-format-test EXCLUDE_FROM_ALL src/clojure_format_test.cpp src/clojure_format.c
+               src/clojure_reader_cxx.cpp
+               src/clojure_reader.c src/clojure_reader_token.c src/clojure_reader_tree.c)
 target_include_directories(mep-clojure-format-test PRIVATE src)
+target_link_libraries(mep-clojure-format-test PRIVATE mep_base)
 target_compile_options(mep-clojure-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-clojure-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-clojure-format-test)
@@ -3912,15 +4679,16 @@ add_dependencies(tests mep-clojure-format-test)
 # The Common Lisp formatter (Emacs's common-lisp-indent-function layout);
 # `--format FILE...` prints each file formatted, for comparing with Emacs
 # on a corpus (tools/cl_format_compare.py).
-add_executable(mep-lisp-format-test EXCLUDE_FROM_ALL src/lisp_format_test.cpp src/lisp_format.cpp)
+add_executable(mep-lisp-format-test EXCLUDE_FROM_ALL src/lisp_format_test.c)
 target_include_directories(mep-lisp-format-test PRIVATE src)
 target_compile_options(mep-lisp-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-lisp-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-lisp-format-test PRIVATE mep_c)
 add_dependencies(tests mep-lisp-format-test)
 
 # The C formatter (clang-format's LLVM layout); `--format FILE...` prints
 # each file formatted, for comparing with clang-format on a corpus.
-add_executable(mep-c-format-test EXCLUDE_FROM_ALL src/c_format_test.cpp ${MEP_C_FORMAT_SOURCES})
+add_executable(mep-c-format-test EXCLUDE_FROM_ALL src/c_format_test.c)
 target_include_directories(mep-c-format-test PRIVATE src)
 target_compile_options(mep-c-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-c-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3930,38 +4698,36 @@ add_dependencies(tests mep-c-format-test)
 # helpers, case-insensitive IsMisspelled with its skip rules and personal
 # good/wrong overrides, Suggest ranking + capitalization, and spellfile
 # persistence. Same CHECK()-based shape as mep-org-doc-test.
-add_executable(mep-spell-test EXCLUDE_FROM_ALL src/spell_test.cpp)
+add_executable(mep-spell-test EXCLUDE_FROM_ALL src/spell_test.c)
 target_include_directories(mep-spell-test PRIVATE src)
 target_compile_options(mep-spell-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-spell-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-spell-test)
 
-# The in-house Python formatter (python_format.cpp is dependency-free -- it
+# The in-house Python formatter (python_format.c uses the C base library -- it
 # includes <string> and <vector> and nothing else, and shells out to nothing):
 # the tokenizer and the errors it has to refuse on, the spacing table,
 # statement and bracket splitting with their trailing-comma rules, blank-line
 # placement, and the token-equivalence check that backs the whole thing. Same
 # CHECK()-based shape as mep-org-doc-test.
-add_executable(mep-python-format-test EXCLUDE_FROM_ALL src/python_format_test.cpp src/python_format.cpp)
+add_executable(mep-python-format-test EXCLUDE_FROM_ALL src/python_format_test.c)
 target_include_directories(mep-python-format-test PRIVATE src)
 target_compile_options(mep-python-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-python-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-python-format-test)
 
-add_executable(mep-python-doc-format-test EXCLUDE_FROM_ALL src/python_doc_format_test.cpp src/python_doc_format.cpp)
+add_executable(mep-python-doc-format-test EXCLUDE_FROM_ALL src/python_doc_format_test.c)
 target_include_directories(mep-python-doc-format-test PRIVATE src)
 target_compile_options(mep-python-doc-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-python-doc-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-python-doc-format-test)
 
-# The in-house C++ formatter (cpp_format.cpp is dependency-free -- it includes
-# <string>, <vector>, <algorithm> and <cctype>, and shells out to nothing, in
-# particular not to clang-format): the lexer and the inputs it has to refuse
+# The in-house C++ formatter: the lexer and the inputs it has to refuse
 # on, the spacing table and the pointer/template/brace guesses behind it,
 # unwrapped-line splitting and indentation, the bracket/operator/assignment
 # splitter, preprocessor handling, and the token-equivalence check that backs
 # the whole thing. Same CHECK()-based shape as mep-org-doc-test.
-add_executable(mep-cpp-format-test EXCLUDE_FROM_ALL src/cpp_format_test.cpp src/cpp_format.cpp)
+add_executable(mep-cpp-format-test EXCLUDE_FROM_ALL src/cpp_format_test.c)
 target_include_directories(mep-cpp-format-test PRIVATE src)
 target_compile_options(mep-cpp-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-cpp-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3976,7 +4742,7 @@ add_dependencies(tests mep-cpp-format-test)
 # Word-shaped RTF into the paragraph/span model and back. office_doc.c
 # for the model's helpers and image sniffing, image_doc for a picture's
 # size; neither needs a window.
-add_executable(mep-office-rtf-test EXCLUDE_FROM_ALL src/office_rtf_test.cpp)
+add_executable(mep-office-rtf-test EXCLUDE_FROM_ALL src/office_rtf_test.c)
 target_include_directories(mep-office-rtf-test PRIVATE src)
 target_compile_options(mep-office-rtf-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-office-rtf-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -3990,13 +4756,13 @@ add_dependencies(tests mep-office-rtf-test)
 # CPU-side -- no window, no font, no GL context -- the same windowless
 # model as mep-notebook-doc-test below. Links regex.c (via mep_c) for the regex
 # filter.
-add_executable(mep-sheet-view-test EXCLUDE_FROM_ALL src/sheet_view_test.cpp)
+add_executable(mep-sheet-view-test EXCLUDE_FROM_ALL src/sheet_view_test.c)
 target_include_directories(mep-sheet-view-test PRIVATE src)
 target_compile_options(mep-sheet-view-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-sheet-view-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-sheet-view-test)
 
-add_executable(mep-notebook-doc-test EXCLUDE_FROM_ALL src/notebook_doc_test.cpp)
+add_executable(mep-notebook-doc-test EXCLUDE_FROM_ALL src/notebook_doc_test.c)
 target_include_directories(mep-notebook-doc-test PRIVATE src)
 target_compile_options(mep-notebook-doc-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-notebook-doc-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4008,7 +4774,7 @@ add_dependencies(tests mep-notebook-doc-test)
 # links only image_procgen.c + png_codec.c (to dump sample PNGs for
 # visual inspection) + deflate.c (png_codec's zlib dependency), same
 # windowless model as mep-html-doc-test above.
-add_executable(mep-image-procgen-test EXCLUDE_FROM_ALL src/image_procgen_test.cpp)
+add_executable(mep-image-procgen-test EXCLUDE_FROM_ALL src/image_procgen_test.c)
 target_include_directories(mep-image-procgen-test PRIVATE src)
 target_compile_options(mep-image-procgen-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-image-procgen-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4020,10 +4786,13 @@ add_dependencies(tests mep-image-procgen-test)
 # windowless model as mep-image-procgen-test above. Links only
 # jpeg_codec.c itself (Encode/Decode have no dependency on the rest of
 # the image codec stack).
-add_executable(mep-jpeg-codec-test EXCLUDE_FROM_ALL src/jpeg_encoder_test.cpp)
+add_executable(mep-jpeg-codec-test EXCLUDE_FROM_ALL src/jpeg_encoder_test.c)
 target_include_directories(mep-jpeg-codec-test PRIVATE src)
 target_compile_options(mep-jpeg-codec-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-jpeg-codec-test PRIVATE ${MEP_SANITIZE_FLAGS})
+if(UNIX)
+    target_link_libraries(mep-jpeg-codec-test PRIVATE m)
+endif()
 add_dependencies(tests mep-jpeg-codec-test)
 
 # image_codec.h's header-only dimension sniffer (Dimensions/
@@ -4034,7 +4803,7 @@ add_dependencies(tests mep-jpeg-codec-test)
 # (image_codec.c calls into all four decoders, and deflate.c is
 # png_codec's zlib), same windowless pure-buffer shape as
 # mep-jpeg-codec-test above.
-add_executable(mep-image-codec-test EXCLUDE_FROM_ALL src/image_codec_test.cpp
+add_executable(mep-image-codec-test EXCLUDE_FROM_ALL src/image_codec_test.c
    )
 target_include_directories(mep-image-codec-test PRIVATE src)
 target_compile_options(mep-image-codec-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -4044,7 +4813,7 @@ add_dependencies(tests mep-image-codec-test)
 # PDFIUM_REMOVAL_PLAN.md Phase 2: pdf_object.h/.cpp's object-model
 # parser/tokenizer, standalone -- no xref/document context needed yet.
 # Same windowless, pure-buffer-parsing shape as mep-jpeg-codec-test above.
-add_executable(mep-pdf-object-test EXCLUDE_FROM_ALL src/pdf_object_test.cpp)
+add_executable(mep-pdf-object-test EXCLUDE_FROM_ALL src/pdf_object_test.c)
 target_include_directories(mep-pdf-object-test PRIVATE src)
 target_compile_options(mep-pdf-object-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pdf-object-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4059,7 +4828,7 @@ add_dependencies(tests mep-pdf-object-test)
 # pulls this in transitively even though this test doesn't exercise it
 # directly). Same windowless, pure-buffer-parsing shape as
 # mep-pdf-object-test above.
-add_executable(mep-pdf-xref-test EXCLUDE_FROM_ALL src/pdf_xref_test.cpp)
+add_executable(mep-pdf-xref-test EXCLUDE_FROM_ALL src/pdf_xref_test.c)
 target_include_directories(mep-pdf-xref-test PRIVATE src)
 target_compile_options(mep-pdf-xref-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pdf-xref-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4072,7 +4841,7 @@ add_dependencies(tests mep-pdf-xref-test)
 # Object type SetupStandardSecurityHandler reads /Filter/V/R/O/U/P/
 # Length/CF from). Pure computational module otherwise, same windowless
 # shape as mep-pdf-object-test above.
-add_executable(mep-pdf-crypt-test EXCLUDE_FROM_ALL src/pdf_crypt_test.cpp)
+add_executable(mep-pdf-crypt-test EXCLUDE_FROM_ALL src/pdf_crypt_test.c)
 target_include_directories(mep-pdf-crypt-test PRIVATE src)
 target_compile_options(mep-pdf-crypt-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pdf-crypt-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4083,7 +4852,7 @@ add_dependencies(tests mep-pdf-crypt-test)
 # left unbounded (see text_diff.h's kMaxEditDistance note). The
 # randomized round-trip in this test is what guards the trimmed
 # backtracking trace that bound made possible.
-add_executable(mep-text-diff-test EXCLUDE_FROM_ALL src/text_diff_test.cpp)
+add_executable(mep-text-diff-test EXCLUDE_FROM_ALL src/text_diff_test.c)
 target_include_directories(mep-text-diff-test PRIVATE src)
 target_compile_options(mep-text-diff-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-text-diff-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4092,7 +4861,7 @@ add_dependencies(tests mep-text-diff-test)
 # ccitt_codec.h/.cpp's Group 3/Group 4 fax decoder, against strips
 # libtiff encoded (see that test's own header). Standalone: the codec
 # deliberately depends on nothing but the standard library.
-add_executable(mep-ccitt-codec-test EXCLUDE_FROM_ALL src/ccitt_codec_test.cpp)
+add_executable(mep-ccitt-codec-test EXCLUDE_FROM_ALL src/ccitt_codec_test.c)
 target_include_directories(mep-ccitt-codec-test PRIVATE src)
 target_compile_options(mep-ccitt-codec-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-ccitt-codec-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4104,7 +4873,7 @@ add_dependencies(tests mep-ccitt-codec-test)
 # mep-pdf-xref-test in Phase 3. Needs jpeg_codec.c (DCTDecode's own
 # dependency, and jpeg::Encode to build this test's synthetic JPEG) and
 # deflate.c (FlateDecode, exercised via DecodeStream's chain test).
-add_executable(mep-pdf-filters-test EXCLUDE_FROM_ALL src/pdf_filters_test.cpp)
+add_executable(mep-pdf-filters-test EXCLUDE_FROM_ALL src/pdf_filters_test.c)
 target_include_directories(mep-pdf-filters-test PRIVATE src)
 target_compile_options(mep-pdf-filters-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pdf-filters-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4115,7 +4884,7 @@ add_dependencies(tests mep-pdf-filters-test)
 # protection). Needs pdf_xref.cpp/pdf_filters.cpp/pdf_object.cpp/
 # deflate.c/jpeg_codec.c transitively (pdf_document.cpp resolves
 # objects through pdf_xref.h, same as mep-pdf-xref-test above).
-add_executable(mep-pdf-document-test EXCLUDE_FROM_ALL src/pdf_document_test.cpp)
+add_executable(mep-pdf-document-test EXCLUDE_FROM_ALL src/pdf_document_test.c)
 target_include_directories(mep-pdf-document-test PRIVATE src)
 target_compile_options(mep-pdf-document-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pdf-document-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4126,7 +4895,7 @@ add_dependencies(tests mep-pdf-document-test)
 # PDFIUM_REMOVAL_PLAN.md's own 14 phases. Same dependency set as
 # mep-pdf-document-test above (pdf_outline.cpp only needs pdf_document.h
 # for the page-index lookup, no rendering/font/text-extraction stack).
-add_executable(mep-pdf-outline-test EXCLUDE_FROM_ALL src/pdf_outline_test.cpp)
+add_executable(mep-pdf-outline-test EXCLUDE_FROM_ALL src/pdf_outline_test.c)
 target_include_directories(mep-pdf-outline-test PRIVATE src)
 target_compile_options(mep-pdf-outline-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pdf-outline-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4138,7 +4907,7 @@ add_dependencies(tests mep-pdf-outline-test)
 # pdf_outline.cpp itself; no rendering/font/text-extraction stack needed
 # (pdf_links.cpp keeps its own tiny page-to-device transform rather than
 # linking pdf_content.cpp for it -- see that file's own comment).
-add_executable(mep-pdf-links-test EXCLUDE_FROM_ALL src/pdf_links_test.cpp)
+add_executable(mep-pdf-links-test EXCLUDE_FROM_ALL src/pdf_links_test.c)
 target_include_directories(mep-pdf-links-test PRIVATE src)
 target_compile_options(mep-pdf-links-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pdf-links-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4146,7 +4915,7 @@ add_dependencies(tests mep-pdf-links-test)
 
 # Markup-annotation reader (pdf_annots.cpp): /Highlight + /Text into a
 # point-space model, a fork of pdf_links.cpp -- same minimal dependency set.
-add_executable(mep-pdf-annots-test EXCLUDE_FROM_ALL src/pdf_annots_test.cpp)
+add_executable(mep-pdf-annots-test EXCLUDE_FROM_ALL src/pdf_annots_test.c)
 target_include_directories(mep-pdf-annots-test PRIVATE src)
 target_compile_options(mep-pdf-annots-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pdf-annots-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4155,7 +4924,7 @@ add_dependencies(tests mep-pdf-annots-test)
 # PDF writer (pdf_writer.cpp): object serializer + incremental-update
 # builder. Needs pdf_annots.cpp for the annotation model plus the parse/
 # xref/filter stack it round-trips against.
-add_executable(mep-pdf-writer-test EXCLUDE_FROM_ALL src/pdf_writer_test.cpp)
+add_executable(mep-pdf-writer-test EXCLUDE_FROM_ALL src/pdf_writer_test.c)
 target_include_directories(mep-pdf-writer-test PRIVATE src)
 target_compile_options(mep-pdf-writer-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pdf-writer-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4167,7 +4936,7 @@ add_dependencies(tests mep-pdf-writer-test)
 # glyph-rendering screenshots, since glyph rendering itself only
 # exercises the nonzero rule + quadratic flattening). Pure computational
 # module, no other dependencies.
-add_executable(mep-rasterizer-test EXCLUDE_FROM_ALL src/gfx/rasterizer_test.cpp)
+add_executable(mep-rasterizer-test EXCLUDE_FROM_ALL src/gfx/rasterizer_test.c)
 target_include_directories(mep-rasterizer-test PRIVATE src)
 target_compile_options(mep-rasterizer-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-rasterizer-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4181,7 +4950,7 @@ add_dependencies(tests mep-rasterizer-test)
 # covered by mep-pdf-font-test, doesn't prove it draws in the right
 # place). Needs the full pdf_* + gfx/cff.c + gfx/truetype.c +
 # gfx/rasterizer.c + deflate.c/jpeg_codec.c stack.
-add_executable(mep-pdf-content-test EXCLUDE_FROM_ALL src/pdf_content_test.cpp)
+add_executable(mep-pdf-content-test EXCLUDE_FROM_ALL src/pdf_content_test.c)
 target_include_directories(mep-pdf-content-test PRIVATE src)
 target_compile_options(mep-pdf-content-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pdf-content-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4191,7 +4960,7 @@ add_dependencies(tests mep-pdf-content-test)
 # Search/MatchRectsForPage, built on pdf_content.cpp's
 # ExtractContentStreamText -- same "standalone test target only" pattern,
 # not yet wired into mep_core/the live app (Phase 13's job).
-add_executable(mep-pdf-text-test EXCLUDE_FROM_ALL src/pdf_text_test.cpp)
+add_executable(mep-pdf-text-test EXCLUDE_FROM_ALL src/pdf_text_test.c)
 target_include_directories(mep-pdf-text-test PRIVATE src)
 target_compile_options(mep-pdf-text-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pdf-text-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4215,16 +4984,19 @@ add_dependencies(tests mep-pdf-probe)
 # rasterization and per-page text extraction. Nothing timed the PDF
 # stack before; MEP_PDF_PROF=1 only reports frames already over 100ms.
 # Appends to bench_results/history.jsonl like every other bench here.
-add_executable(mep-pdf-bench EXCLUDE_FROM_ALL src/pdf_bench_main.cpp)
+add_executable(mep-pdf-bench EXCLUDE_FROM_ALL src/pdf_bench_main.c)
 target_include_directories(mep-pdf-bench PRIVATE src)
 target_compile_options(mep-pdf-bench PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pdf-bench PRIVATE ${MEP_SANITIZE_FLAGS})
+if(NOT WIN32)
+    target_link_libraries(mep-pdf-bench PRIVATE m)
+endif()
 add_dependencies(tests mep-pdf-bench)
 
 # mep-theme-recolor-test: the night-mode recolour's numeric invariants
 # (a light theme is a no-op; a dark theme preserves perceived ink).
 # Header-only, so it links nothing.
-add_executable(mep-theme-recolor-test EXCLUDE_FROM_ALL src/theme_recolor_test.cpp)
+add_executable(mep-theme-recolor-test EXCLUDE_FROM_ALL src/theme_recolor_test.c)
 target_include_directories(mep-theme-recolor-test PRIVATE src)
 target_compile_options(mep-theme-recolor-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-theme-recolor-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4233,7 +5005,7 @@ add_dependencies(tests mep-theme-recolor-test)
 # mep-text-quality-test: the threshold that decides whether asking a
 # model about a PDF page quotes its text or sends the page as an image.
 # Header-only, so it links nothing.
-add_executable(mep-text-quality-test EXCLUDE_FROM_ALL src/text_quality_test.cpp)
+add_executable(mep-text-quality-test EXCLUDE_FROM_ALL src/text_quality_test.c)
 target_include_directories(mep-text-quality-test PRIVATE src)
 target_compile_options(mep-text-quality-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-text-quality-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4244,7 +5016,7 @@ add_dependencies(tests mep-text-quality-test)
 # Phase 13's swap-in job), same "standalone test target only" pattern
 # every other pdf_*.cpp module has followed throughout this plan. Needs
 # rasterizer.c for the shared scanline fill.
-add_executable(mep-cff-test EXCLUDE_FROM_ALL src/gfx/cff_test.cpp)
+add_executable(mep-cff-test EXCLUDE_FROM_ALL src/gfx/cff_test.c)
 target_include_directories(mep-cff-test PRIVATE src)
 target_compile_options(mep-cff-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-cff-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4255,7 +5027,7 @@ add_dependencies(tests mep-cff-test)
 # embeds for every Computer Modern font). Builds its own synthetic,
 # eexec-encrypted fonts in the test, so it needs only the shared
 # rasterizer.
-add_executable(mep-type1-test EXCLUDE_FROM_ALL src/gfx/type1_test.cpp)
+add_executable(mep-type1-test EXCLUDE_FROM_ALL src/gfx/type1_test.c)
 target_include_directories(mep-type1-test PRIVATE src)
 target_compile_options(mep-type1-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-type1-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4265,7 +5037,7 @@ add_dependencies(tests mep-type1-test)
 # WinAnsi/MacRoman encoding tables, AGL-subset name->Unicode resolver,
 # and CFF standard-strings table. Pure static-data module, no other
 # dependencies.
-add_executable(mep-pdf-encodings-test EXCLUDE_FROM_ALL src/pdf_encodings_test.cpp)
+add_executable(mep-pdf-encodings-test EXCLUDE_FROM_ALL src/pdf_encodings_test.c)
 target_include_directories(mep-pdf-encodings-test PRIVATE src)
 target_compile_options(mep-pdf-encodings-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pdf-encodings-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4277,7 +5049,7 @@ add_dependencies(tests mep-pdf-encodings-test)
 # jpeg_codec.c stack (font-dict resolution walks Resources/Font,
 # decodes embedded FontFile2/3 streams, and falls back to mep's own
 # vendored Liberation fonts via office_font_data*.h).
-add_executable(mep-pdf-font-test EXCLUDE_FROM_ALL src/pdf_font_test.cpp)
+add_executable(mep-pdf-font-test EXCLUDE_FROM_ALL src/pdf_font_test.c)
 target_include_directories(mep-pdf-font-test PRIVATE src)
 target_compile_options(mep-pdf-font-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-pdf-font-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4287,7 +5059,7 @@ add_dependencies(tests mep-pdf-font-test)
 # OpenMovFile/ReadMovFrameJpeg, round-tripped against jpeg_codec.h-
 # encoded synthetic frames. Same windowless, pure-file-I/O shape as
 # mep-jpeg-codec-test above.
-add_executable(mep-mov-container-test EXCLUDE_FROM_ALL src/mov_container_test.cpp)
+add_executable(mep-mov-container-test EXCLUDE_FROM_ALL src/mov_container_test.c)
 target_include_directories(mep-mov-container-test PRIVATE src)
 target_compile_options(mep-mov-container-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-mov-container-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4297,7 +5069,7 @@ add_dependencies(tests mep-mov-container-test)
 # -- InnerTube request bodies, player/search response parsing, format
 # choice, the curl command lines -- with no network or display, same shape
 # as mep-mov-container-test above.
-add_executable(mep-youtube-player-test EXCLUDE_FROM_ALL src/youtube_player_test.cpp)
+add_executable(mep-youtube-player-test EXCLUDE_FROM_ALL src/youtube_player_test.c)
 target_include_directories(mep-youtube-player-test PRIVATE src)
 target_compile_options(mep-youtube-player-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-youtube-player-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4307,7 +5079,7 @@ add_dependencies(tests mep-youtube-player-test)
 # dates, drafts, the outgoing message, IMAP responses and curl traces,
 # accounts, and the vault's crypto against its RFC test vectors -- no
 # network, no display.
-add_executable(mep-mail-test EXCLUDE_FROM_ALL src/mail_test.cpp)
+add_executable(mep-mail-test EXCLUDE_FROM_ALL src/mail_test.c)
 target_include_directories(mep-mail-test PRIVATE src)
 target_compile_options(mep-mail-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-mail-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4318,9 +5090,9 @@ add_dependencies(tests mep-mail-test)
 # AAC-LC decoder and the H.264 decoder (Baseline/Main/High, CAVLC and
 # CABAC). Each test is self-contained -- synthetic or embedded streams --
 # and optionally takes real files as arguments.
-add_executable(mep-mp4-demux-test EXCLUDE_FROM_ALL src/mp4_demux_test.cpp)
-add_executable(mep-aac-decoder-test EXCLUDE_FROM_ALL src/aac_decoder_test.cpp)
-add_executable(mep-h264-decoder-test EXCLUDE_FROM_ALL src/h264_decoder_test.cpp)
+add_executable(mep-mp4-demux-test EXCLUDE_FROM_ALL src/mp4_demux_test.c)
+add_executable(mep-aac-decoder-test EXCLUDE_FROM_ALL src/aac_decoder_test.c)
+add_executable(mep-h264-decoder-test EXCLUDE_FROM_ALL src/h264_decoder_test.c)
 foreach(t mep-mp4-demux-test mep-aac-decoder-test mep-h264-decoder-test)
     target_include_directories(${t} PRIVATE src)
     target_compile_options(${t} PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -4333,88 +5105,41 @@ endforeach()
 # never crossing) whose violation is what "the fold broke and I can't open
 # it" actually is. Header-only and std-only, so this links nothing at all:
 # the same windowless model as mep-html-doc-test above.
-add_executable(mep-fold-test EXCLUDE_FROM_ALL src/fold_test.cpp)
+add_executable(mep-fold-test EXCLUDE_FROM_ALL src/fold_test.c)
 target_include_directories(mep-fold-test PRIVATE src)
 target_compile_options(mep-fold-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-fold-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-fold-test)
 
-# Folding regression test: drives a real Editor (windowless -- the
-# constructor only bootstraps a project and a theme, and nothing on the
-# fold path touches the renderer) through `:normal` keystrokes and the
-# public fold API, covering the drift/duplication/restore bugs folding has
-# been reported for. Links mep_core, so it sees Editor itself rather than a
-# re-extracted copy of the logic.
 if(NOT EMSCRIPTEN)
-    add_executable(mep-editor-fold-test EXCLUDE_FROM_ALL src/editor_fold_test.cpp
+    add_executable(mep-pure-c-editor-test EXCLUDE_FROM_ALL src/pure_c/tests/editor_test.c src/bench/editor_ui_stubs.c
         src/collab_session.c ${MEP_COLLAB_WEBSOCKET_SOURCE})
-    target_link_libraries(mep-editor-fold-test PRIVATE mep_core)
-    target_include_directories(mep-editor-fold-test PRIVATE src)
-    target_compile_options(mep-editor-fold-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
-    target_link_options(mep-editor-fold-test PRIVATE ${MEP_SANITIZE_FLAGS})
-    # Same PCH as `mep` itself, for build speed.
-    target_precompile_headers(mep-editor-fold-test PRIVATE ${MEP_PCH_HEADERS})
+    mep_link_editor(mep-pure-c-editor-test)
+    target_include_directories(mep-pure-c-editor-test PRIVATE src)
+    target_compile_options(mep-pure-c-editor-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+    target_link_options(mep-pure-c-editor-test PRIVATE ${MEP_SANITIZE_FLAGS})
     if(OpenSSL_FOUND)
-        target_link_libraries(mep-editor-fold-test PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+        target_link_libraries(mep-pure-c-editor-test PRIVATE OpenSSL::SSL OpenSSL::Crypto)
     endif()
-    if(NOT WIN32)
-        target_link_libraries(mep-editor-fold-test PRIVATE Threads::Threads)
+    if(WIN32)
+        target_link_libraries(mep-pure-c-editor-test PRIVATE ws2_32)
     else()
-        target_link_libraries(mep-editor-fold-test PRIVATE ws2_32)
+        target_link_libraries(mep-pure-c-editor-test PRIVATE Threads::Threads)
     endif()
-    add_dependencies(tests mep-editor-fold-test)
-endif()
-
-# Paragraph/text-object regression tests use the real input dispatcher with
-# a queued keyboard backend; no display is needed.
-if(NOT EMSCRIPTEN)
-    add_executable(mep-editor-text-object-test EXCLUDE_FROM_ALL src/editor_text_object_test.cpp
-        src/collab_session.c ${MEP_COLLAB_WEBSOCKET_SOURCE})
-    target_link_libraries(mep-editor-text-object-test PRIVATE mep_core)
-    target_include_directories(mep-editor-text-object-test PRIVATE src)
-    target_compile_options(mep-editor-text-object-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
-    target_link_options(mep-editor-text-object-test PRIVATE ${MEP_SANITIZE_FLAGS})
-    target_precompile_headers(mep-editor-text-object-test PRIVATE ${MEP_PCH_HEADERS})
-    if(OpenSSL_FOUND)
-        target_link_libraries(mep-editor-text-object-test PRIVATE OpenSSL::SSL OpenSSL::Crypto)
-    endif()
-    if(NOT WIN32)
-        target_link_libraries(mep-editor-text-object-test PRIVATE Threads::Threads)
-    else()
-        target_link_libraries(mep-editor-text-object-test PRIVATE ws2_32)
-    endif()
-    add_dependencies(tests mep-editor-text-object-test)
-endif()
-
-if(NOT EMSCRIPTEN)
-    add_executable(mep-editor-block-settings-test EXCLUDE_FROM_ALL src/editor_block_settings_test.cpp
-        src/collab_session.c ${MEP_COLLAB_WEBSOCKET_SOURCE})
-    target_link_libraries(mep-editor-block-settings-test PRIVATE mep_core)
-    target_include_directories(mep-editor-block-settings-test PRIVATE src)
-    target_compile_options(mep-editor-block-settings-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
-    target_link_options(mep-editor-block-settings-test PRIVATE ${MEP_SANITIZE_FLAGS})
-    target_precompile_headers(mep-editor-block-settings-test PRIVATE ${MEP_PCH_HEADERS})
-    if(OpenSSL_FOUND)
-        target_link_libraries(mep-editor-block-settings-test PRIVATE OpenSSL::SSL OpenSSL::Crypto)
-    endif()
-    if(NOT WIN32)
-        target_link_libraries(mep-editor-block-settings-test PRIVATE Threads::Threads)
-    else()
-        target_link_libraries(mep-editor-block-settings-test PRIVATE ws2_32)
-    endif()
-    add_dependencies(tests mep-editor-block-settings-test)
+    add_dependencies(tests mep-pure-c-editor-test)
 endif()
 
 # mep-bench (plans/PERFORMANCE_PLAN.md): the headless benchmark suite for
 # mep's own libraries -- editor core, syntax, codecs, regex, search, git,
-# documents. Each src/bench/*.cpp registers its benchmarks with MEP_BENCH;
-# links mep_core like mep-editor-fold-test, since the editor benchmarks
+# documents. The suites register their workloads with the C harness.
+# Links mep_core like mep-pure-c-editor-test, since the editor benchmarks
 # drive a real windowless Editor. Run through tools/bench.py / `just bench`.
 if(NOT EMSCRIPTEN AND NOT WIN32)
-    add_executable(mep-bench EXCLUDE_FROM_ALL src/bench/mep_bench_main.cpp src/bench/bench_core.cpp
-        src/bench/bench_syntax.cpp src/bench/bench_editor.cpp src/bench/bench_project.cpp src/bench/bench_docs.cpp
+    add_executable(mep-bench EXCLUDE_FROM_ALL src/bench/mep_bench_main.c src/bench/bench_core.c
+        src/bench/bench_syntax.c src/bench/bench_editor.c src/bench/editor_ui_stubs.c src/bench/bench_project.c src/bench/bench_docs.c src/bench/fixtures.c
         src/collab_session.c ${MEP_COLLAB_WEBSOCKET_SOURCE})
-    target_link_libraries(mep-bench PRIVATE mep_core Threads::Threads)
+    mep_link_editor(mep-bench)
+    target_link_libraries(mep-bench PRIVATE Threads::Threads)
     target_include_directories(mep-bench PRIVATE src)
     target_compile_definitions(mep-bench PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     target_compile_options(mep-bench PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -4426,68 +5151,19 @@ if(NOT EMSCRIPTEN AND NOT WIN32)
     add_dependencies(tests mep-bench)
 endif()
 
-# "I pulled and my changes vanished": the regression test for a save
-# overwriting a file that a `git pull` (or a rebase, a checkout, another
-# editor) had rewritten under an open buffer, and for the buffer never
-# being re-read afterwards. Drives a real Editor against real files and
-# rewrites those files behind its back the way git does, so it links
-# mep_core for the same reason mep-editor-fold-test above does -- the bug
-# lived in the interaction between Buffer, SaveBuffer and the git panel,
-# not in anything that could be re-extracted and tested in isolation.
-if(NOT EMSCRIPTEN)
-    # Annotate mode's keyboard caret on real PDFs: in view on entry, on
-    # screen after every key, every row visited in reading order, plus a
-    # printed smoothness report. Takes PDF paths; defaults to the local
-    # twocolumn_header.pdf fixture (`just pdf-fixtures`), skipped if absent.
-    add_executable(mep-pdf-caret-test EXCLUDE_FROM_ALL src/pdf_caret_test.cpp
-        src/collab_crdt.cpp src/collab_session.cpp ${MEP_COLLAB_WEBSOCKET_SOURCE})
-    target_link_libraries(mep-pdf-caret-test PRIVATE mep_core)
-    target_include_directories(mep-pdf-caret-test PRIVATE src)
-    target_compile_options(mep-pdf-caret-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
-    target_link_options(mep-pdf-caret-test PRIVATE ${MEP_SANITIZE_FLAGS})
-    target_precompile_headers(mep-pdf-caret-test PRIVATE ${MEP_PCH_HEADERS})
-    if(OpenSSL_FOUND)
-        target_link_libraries(mep-pdf-caret-test PRIVATE OpenSSL::SSL OpenSSL::Crypto)
-    endif()
-    if(NOT WIN32)
-        target_link_libraries(mep-pdf-caret-test PRIVATE Threads::Threads)
-    else()
-        target_link_libraries(mep-pdf-caret-test PRIVATE ws2_32)
-    endif()
-    add_dependencies(tests mep-pdf-caret-test)
-
-    add_executable(mep-editor-reload-test EXCLUDE_FROM_ALL src/editor_reload_test.cpp
-        src/collab_session.c ${MEP_COLLAB_WEBSOCKET_SOURCE})
-    target_link_libraries(mep-editor-reload-test PRIVATE mep_core)
-    target_include_directories(mep-editor-reload-test PRIVATE src)
-    target_compile_options(mep-editor-reload-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
-    target_link_options(mep-editor-reload-test PRIVATE ${MEP_SANITIZE_FLAGS})
-    # Same PCH as `mep` itself, same reason as mep-editor-fold-test.
-    target_precompile_headers(mep-editor-reload-test PRIVATE ${MEP_PCH_HEADERS})
-    if(OpenSSL_FOUND)
-        target_link_libraries(mep-editor-reload-test PRIVATE OpenSSL::SSL OpenSSL::Crypto)
-    endif()
-    if(NOT WIN32)
-        target_link_libraries(mep-editor-reload-test PRIVATE Threads::Threads)
-    else()
-        target_link_libraries(mep-editor-reload-test PRIVATE ws2_32)
-    endif()
-    add_dependencies(tests mep-editor-reload-test)
-endif()
-
 # WORKSPACES_PLAN.md Phase 12: pure-helper test (worktree dir derivation,
 # porcelain parsing, name validation, session JSON round trip). Links only
 # workspace_git.c, same windowless model as mep-html-doc-test above.
 if(NOT EMSCRIPTEN)
     # Job teardown: every shape of child that used to leave a Job's
-    # destructor blocked (see src/job_test.cpp's header). Windowless, so it
+    # destructor blocked (see src/job_test.c's header). Windowless, so it
     # runs with the rest of `just test` rather than in test-gui.
     if(WIN32)
-        add_executable(mep-job-test EXCLUDE_FROM_ALL src/job_win_test.cpp)
+        add_executable(mep-job-test EXCLUDE_FROM_ALL src/job_win_test.c src/job_win_test_child.c)
         target_compile_definitions(mep-job-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
         add_dependencies(mep-job-test mep-c-lsp)
     else()
-        add_executable(mep-job-test EXCLUDE_FROM_ALL src/job_test.cpp)
+        add_executable(mep-job-test EXCLUDE_FROM_ALL src/job_test.c)
     endif()
     target_include_directories(mep-job-test PRIVATE src)
     target_compile_options(mep-job-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -4496,7 +5172,7 @@ if(NOT EMSCRIPTEN)
     add_dependencies(tests mep-job-test)
 
     # The builtin ripgrep (project_search.h) and the in-process Job it runs as.
-    add_executable(mep-project-search-test EXCLUDE_FROM_ALL src/project_search_test.cpp
+    add_executable(mep-project-search-test EXCLUDE_FROM_ALL src/project_search_test.c
                   )
     target_include_directories(mep-project-search-test PRIVATE src)
     target_compile_options(mep-project-search-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -4504,7 +5180,7 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(mep-project-search-test PRIVATE Threads::Threads)
     add_dependencies(tests mep-project-search-test)
 
-    add_executable(mep-workspace-test EXCLUDE_FROM_ALL src/workspace_test.cpp)
+    add_executable(mep-workspace-test EXCLUDE_FROM_ALL src/workspace_test.c)
     target_include_directories(mep-workspace-test PRIVATE src)
     target_compile_options(mep-workspace-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-workspace-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4514,7 +5190,7 @@ if(NOT EMSCRIPTEN)
     # cross-checked against the real git CLI -- a *test* dependency only:
     # it builds the scratch repositories and is the oracle. Also runs
     # status/log against this source tree (MEP_SOURCE_DIR) as a perf check.
-    add_executable(mep-git-test EXCLUDE_FROM_ALL src/git/git_test.cpp)
+    add_executable(mep-git-test EXCLUDE_FROM_ALL src/git/git_test.c)
     target_include_directories(mep-git-test PRIVATE src)
     target_compile_definitions(mep-git-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     target_compile_options(mep-git-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
@@ -4535,10 +5211,11 @@ endif()
 # matching mep-workspace-test's own gating above (the feature itself is
 # native-only regardless, see MODEL3D_PLAN.md).
 if(NOT EMSCRIPTEN)
-    add_executable(mep-model3d-doc-test EXCLUDE_FROM_ALL src/model3d_doc_test.cpp src/model3d_doc.cpp
-        src/model3d_blend_import.cpp
-        ${MEP_GFX_NATIVE_SOURCES})
+    set(MEP_MODEL3D_TEST_GFX_SOURCES ${MEP_GFX_NATIVE_SOURCES})
+    add_executable(mep-model3d-doc-test EXCLUDE_FROM_ALL src/model3d_doc_test.c
+        ${MEP_MODEL3D_TEST_GFX_SOURCES})
     target_include_directories(mep-model3d-doc-test PRIVATE src)
+    target_link_libraries(mep-model3d-doc-test PRIVATE mep_c mep_base)
     target_compile_definitions(mep-model3d-doc-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(APPLE)
         target_link_libraries(mep-model3d-doc-test PRIVATE OpenGL::GL "-framework Cocoa" "-framework AudioToolbox" Threads::Threads)
@@ -4559,11 +5236,14 @@ endif()
 # blend_scene.c: meshes/materials/transforms) and the zstd decoder
 # compressed .blend files need. Pure CPU, links nothing but its own
 # sources; reads the committed fixtures under test/fixtures/.
-add_executable(mep-blend-import-test EXCLUDE_FROM_ALL src/blend_import_test.cpp)
+add_executable(mep-blend-import-test EXCLUDE_FROM_ALL src/blend_import_test.c)
 target_include_directories(mep-blend-import-test PRIVATE src)
 target_compile_definitions(mep-blend-import-test PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(mep-blend-import-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-blend-import-test PRIVATE ${MEP_SANITIZE_FLAGS})
+if(NOT WIN32)
+    target_link_libraries(mep-blend-import-test PRIVATE m)
+endif()
 add_dependencies(tests mep-blend-import-test)
 
 # Collaboration's WebSocket handshake needs SHA-1.  OpenSSL is the one
@@ -4600,7 +5280,7 @@ if(NOT EMSCRIPTEN AND OpenSSL_FOUND)
     else()
         target_link_libraries(mep-collabd PRIVATE ws2_32)
     endif()
-    add_executable(mep-collab-crdt-test EXCLUDE_FROM_ALL src/collab_crdt_test.cpp)
+    add_executable(mep-collab-crdt-test EXCLUDE_FROM_ALL src/collab_crdt_test.c)
     target_include_directories(mep-collab-crdt-test PRIVATE src)
     target_compile_options(mep-collab-crdt-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-collab-crdt-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4608,21 +5288,21 @@ if(NOT EMSCRIPTEN AND OpenSSL_FOUND)
     # CRDT_PERFORMANCE_PLAN.md Phase 1: persistent benchmarks (`just
     # bench`), not part of `just test` -- these write timed results to
     # bench_results/history.jsonl rather than asserting pass/fail.
-    add_executable(mep-crdt-bench EXCLUDE_FROM_ALL src/text_crdt_bench.cpp)
+    add_executable(mep-crdt-bench EXCLUDE_FROM_ALL src/text_crdt_bench.c)
     target_include_directories(mep-crdt-bench PRIVATE src)
     target_compile_options(mep-crdt-bench PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-crdt-bench PRIVATE ${MEP_SANITIZE_FLAGS})
     add_dependencies(tests mep-crdt-bench)
-    # How fast a :terminal pane swallows child output (src/vterm_bench.cpp
+    # How fast a :terminal pane swallows child output (src/vterm_bench.c
     # -- the scrolling path is what a chatty child spends mep's main
     # thread on).
-    add_executable(mep-vterm-bench EXCLUDE_FROM_ALL src/vterm_bench.cpp)
+    add_executable(mep-vterm-bench EXCLUDE_FROM_ALL src/vterm_bench.c)
     target_include_directories(mep-vterm-bench PRIVATE src)
     target_compile_options(mep-vterm-bench PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-vterm-bench PRIVATE ${MEP_SANITIZE_FLAGS})
     add_dependencies(tests mep-vterm-bench)
 
-    add_executable(mep-buffer-bench EXCLUDE_FROM_ALL src/text_buffer_bench.cpp)
+    add_executable(mep-buffer-bench EXCLUDE_FROM_ALL src/text_buffer_bench.c)
     target_include_directories(mep-buffer-bench PRIVATE src)
     target_compile_options(mep-buffer-bench PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-buffer-bench PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4630,13 +5310,16 @@ if(NOT EMSCRIPTEN AND OpenSSL_FOUND)
     # Links only against `lua` (not mep_core/editor.cpp) -- see the bench
     # file's own top comment for why a bare lua_State is enough to measure
     # the mep.on_frame dispatch cost this guards (FIX_PERFORMANCE_ISSUES).
-    add_executable(mep-lua-frame-hook-bench EXCLUDE_FROM_ALL src/lua_frame_hook_bench.cpp)
+    add_executable(mep-lua-frame-hook-bench EXCLUDE_FROM_ALL src/lua_frame_hook_bench.c)
     target_include_directories(mep-lua-frame-hook-bench PRIVATE src)
     target_compile_options(mep-lua-frame-hook-bench PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-lua-frame-hook-bench PRIVATE ${MEP_SANITIZE_FLAGS})
     target_link_libraries(mep-lua-frame-hook-bench PRIVATE lua)
+    if(NOT WIN32)
+        target_link_libraries(mep-lua-frame-hook-bench PRIVATE m)
+    endif()
     add_dependencies(tests mep-lua-frame-hook-bench)
-    add_executable(mep-collab-session-test EXCLUDE_FROM_ALL src/collab_session_test.cpp src/collab_session.c src/collab_websocket.c)
+    add_executable(mep-collab-session-test EXCLUDE_FROM_ALL src/collab_session_test.c src/collab_session.c src/collab_websocket.c)
     target_include_directories(mep-collab-session-test PRIVATE src)
     target_compile_options(mep-collab-session-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-collab-session-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4652,7 +5335,7 @@ if(NOT EMSCRIPTEN AND OpenSSL_FOUND)
         # binary (path given as argv[1]) and needs a live display -- run by
         # hand (`./mep-agent-rpc-test ./mep`), not wired into an automated
         # ctest suite, matching how the collab tests here aren't either.
-        add_executable(mep-agent-rpc-test EXCLUDE_FROM_ALL src/agent_rpc_test.cpp)
+        add_executable(mep-agent-rpc-test EXCLUDE_FROM_ALL src/agent_rpc_test.cpp src/agent_rpc_test_harness.c)
         target_include_directories(mep-agent-rpc-test PRIVATE src)
         target_compile_options(mep-agent-rpc-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
         target_link_options(mep-agent-rpc-test PRIVATE ${MEP_SANITIZE_FLAGS})
@@ -4667,11 +5350,11 @@ if(NOT EMSCRIPTEN AND OpenSSL_FOUND)
         # workspace_git.c for WorkspaceStatePath, so the test looks for the
         # session file where mep actually writes it instead of rebuilding
         # that slug-and-hash convention by hand.
-        add_executable(mep-session-restore-test EXCLUDE_FROM_ALL src/session_restore_test.cpp)
+        add_executable(mep-session-restore-test EXCLUDE_FROM_ALL src/session_restore_test.c src/agent_rpc_test_harness.c)
         target_include_directories(mep-session-restore-test PRIVATE src)
         target_compile_options(mep-session-restore-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
         target_link_options(mep-session-restore-test PRIVATE ${MEP_SANITIZE_FLAGS})
-        target_link_libraries(mep-session-restore-test PRIVATE Threads::Threads)
+        target_link_libraries(mep-session-restore-test PRIVATE Threads::Threads m)
         add_dependencies(tests mep-session-restore-test)
 
         # Part D.5: the same "spawn a real mep and drive its socket" shape,
@@ -4679,110 +5362,77 @@ if(NOT EMSCRIPTEN AND OpenSSL_FOUND)
         # methods the keyboard also calls, the solver, and back out as
         # JSON. Run by hand the same way:
         # `./mep-cad-sketch-live-test ./mep`.
-        add_executable(mep-cad-sketch-live-test EXCLUDE_FROM_ALL src/cad_sketch_live_test.cpp)
+        add_executable(mep-cad-sketch-live-test EXCLUDE_FROM_ALL src/cad_sketch_live_test.c src/agent_rpc_test_harness.c)
         target_include_directories(mep-cad-sketch-live-test PRIVATE src)
         target_compile_options(mep-cad-sketch-live-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
         target_link_options(mep-cad-sketch-live-test PRIVATE ${MEP_SANITIZE_FLAGS})
-        target_link_libraries(mep-cad-sketch-live-test PRIVATE Threads::Threads)
+        # A C executable: the C driver does not link libm by itself.
+        target_link_libraries(mep-cad-sketch-live-test PRIVATE Threads::Threads m)
         add_dependencies(tests mep-cad-sketch-live-test)
 
         # Part F.5: the CAD part pane, driven through a live mep's agent
         # socket. Same shape and same requirement as the sketcher's live
         # test above: `./mep-cad-live-test ./mep`.
-        add_executable(mep-viewer-live-test EXCLUDE_FROM_ALL src/viewer_live_test.cpp)
+        add_executable(mep-viewer-live-test EXCLUDE_FROM_ALL src/viewer_live_test.c src/agent_rpc_test_harness.c)
         target_include_directories(mep-viewer-live-test PRIVATE src)
         target_compile_options(mep-viewer-live-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
         target_link_options(mep-viewer-live-test PRIVATE ${MEP_SANITIZE_FLAGS})
-        target_link_libraries(mep-viewer-live-test PRIVATE Threads::Threads)
+        # A C executable: the C driver does not link libm by itself.
+        target_link_libraries(mep-viewer-live-test PRIVATE Threads::Threads m)
         add_dependencies(tests mep-viewer-live-test)
 
         # :qa! really ends the process -- the shutdown-hang regression
         # test (see the file's own header). Same shape and requirement as
         # the live tests above: `./mep-quit-live-test ./mep`.
-        add_executable(mep-quit-live-test EXCLUDE_FROM_ALL src/quit_live_test.cpp)
+        add_executable(mep-quit-live-test EXCLUDE_FROM_ALL src/quit_live_test.c src/agent_rpc_test_harness.c)
         target_include_directories(mep-quit-live-test PRIVATE src)
         target_compile_options(mep-quit-live-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
         target_link_options(mep-quit-live-test PRIVATE ${MEP_SANITIZE_FLAGS})
-        target_link_libraries(mep-quit-live-test PRIVATE Threads::Threads)
+        # A C executable: the C driver does not link libm by itself.
+        target_link_libraries(mep-quit-live-test PRIVATE Threads::Threads m)
         add_dependencies(tests mep-quit-live-test)
 
         # The MCP bridge end to end: spawns a real mep and a real mep-mcp
         # wrapping it, and drives the bridge over its stdio transport the
         # way an MCP client does. `./mep-mcp-live-test ./mep` (finds
         # ./mep-mcp beside it, so build that target too).
-        add_executable(mep-mcp-live-test EXCLUDE_FROM_ALL src/mcp_live_test.cpp)
+        add_executable(mep-mcp-live-test EXCLUDE_FROM_ALL src/mcp_live_test.c src/agent_rpc_test_harness.c)
         target_include_directories(mep-mcp-live-test PRIVATE src)
         target_compile_options(mep-mcp-live-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
         target_link_options(mep-mcp-live-test PRIVATE ${MEP_SANITIZE_FLAGS})
-        target_link_libraries(mep-mcp-live-test PRIVATE Threads::Threads)
+        target_link_libraries(mep-mcp-live-test PRIVATE Threads::Threads m)
         add_dependencies(mep-mcp-live-test mep-mcp)
         add_dependencies(tests mep-mcp-live-test)
 
-add_executable(mep-cad-live-test EXCLUDE_FROM_ALL src/cad_live_test.cpp)
+add_executable(mep-cad-live-test EXCLUDE_FROM_ALL src/cad_live_test.c src/agent_rpc_test_harness.c)
         target_include_directories(mep-cad-live-test PRIVATE src)
         target_compile_options(mep-cad-live-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
         target_link_options(mep-cad-live-test PRIVATE ${MEP_SANITIZE_FLAGS})
-        target_link_libraries(mep-cad-live-test PRIVATE Threads::Threads)
+        # A C executable: the C driver does not link libm by itself.
+        target_link_libraries(mep-cad-live-test PRIVATE Threads::Threads m)
         add_dependencies(tests mep-cad-live-test)
 
-add_executable(mep-cad-fem-api-live-test EXCLUDE_FROM_ALL src/cad_fem_api_live_test.cpp)
+add_executable(mep-cad-fem-api-live-test EXCLUDE_FROM_ALL src/cad_fem_api_live_test.c src/agent_rpc_test_harness.c)
         target_include_directories(mep-cad-fem-api-live-test PRIVATE src)
         target_compile_options(mep-cad-fem-api-live-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
         target_link_options(mep-cad-fem-api-live-test PRIVATE ${MEP_SANITIZE_FLAGS})
-        target_link_libraries(mep-cad-fem-api-live-test PRIVATE Threads::Threads)
+        # A C executable: the C driver does not link libm by itself.
+        target_link_libraries(mep-cad-fem-api-live-test PRIVATE Threads::Threads m)
         add_dependencies(tests mep-cad-fem-api-live-test)
 
     endif()
 endif()
 
-# `mep-amalgam`: the exact same application as `mep`, but built from one
-# generated translation unit (tools/amalgamate.cpp, built as the
-# mep-amalgamate host tool, concatenates every
-# module + the collaboration subsystem + the embedded font/query data,
-# in dependency order, with a handful of same-named-but-unrelated symbols
-# disambiguated -- see that tool's own comment) instead of mep_core +
-# main.cpp as separate translation units. Not part of the default `all`
-# target -- opt in with `cmake --build . --target mep-amalgam` when the
-# single-file build is actually wanted; every other target already gets
-# mep_core's fast incremental-compile benefit. Not defined on Windows:
-# the generated file embeds the X11 backend (backend_native.cpp), which
-# has no Windows counterpart in the amalgamation.
-if(NOT EMSCRIPTEN AND NOT WIN32)
-    set(MEP_AMALGAM_SRC "${CMAKE_BINARY_DIR}/generated/mep_amalgam.cpp")
-    file(GLOB MEP_AMALGAM_DEPS "${CMAKE_SOURCE_DIR}/src/*.h" "${CMAKE_SOURCE_DIR}/src/*.cpp")
-    add_custom_command(
-        OUTPUT "${MEP_AMALGAM_SRC}"
-        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/generated"
-        COMMAND mep-amalgamate "${CMAKE_SOURCE_DIR}/src" "${MEP_AMALGAM_SRC}"
-        DEPENDS mep-amalgamate ${MEP_AMALGAM_DEPS}
-        COMMENT "Generating single-file amalgamated build (tools/amalgamate.cpp)"
-        VERBATIM
-    )
-    # A plain source file (not mep_core, which would duplicate-define every
-    # symbol the generated file already embeds): the same external
-    # libraries mep_core links against, plus OpenSSL for the collaboration
-    # subsystem's SHA-1, since that's folded into the generated file too.
-    add_executable(mep-amalgam EXCLUDE_FROM_ALL "${MEP_AMALGAM_SRC}")
-    target_include_directories(mep-amalgam PRIVATE src)
-    if(APPLE)
-        # Note: the amalgamated source embeds the X11 backend_native.cpp
-        # (tools/amalgamate.cpp folds in src/*.cpp, not the .mm), so this
-        # target isn't actually buildable on macOS -- linked against the
-        # mac frameworks anyway so configuring doesn't trip over the
-        # Linux-only X11::X11 target. It's EXCLUDE_FROM_ALL either way.
-        target_link_libraries(mep-amalgam PRIVATE OpenGL::GL "-framework Cocoa" "-framework AudioToolbox" lua tree_sitter ${TS_GRAMMAR_LIBS} OpenSSL::SSL OpenSSL::Crypto)
-    else()
-        target_link_libraries(mep-amalgam PRIVATE X11::X11 lua tree_sitter ${TS_GRAMMAR_LIBS} OpenSSL::SSL OpenSSL::Crypto)
-    endif()
-    target_link_libraries(mep-amalgam PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
-    if(NOT APPLE)
-        target_link_libraries(mep-amalgam PRIVATE ALSA::ALSA)
-    endif()
-endif()
-
 if(EMSCRIPTEN)
     set(CMAKE_EXECUTABLE_SUFFIX ".html")
+    # Keep room for the formatter's bounded recursive parser and printer.
+    target_link_options(mep-nix-format-test PRIVATE "-sSTACK_SIZE=2097152")
+    target_link_options(mep-go-format-test PRIVATE "-sSTACK_SIZE=2097152")
+    # Exercise the bounded language-server parser with the editor's stack budget.
+    target_link_options(mep-cpp-lsp-test PRIVATE "-sSTACK_SIZE=2097152")
+    target_link_options(mep-c-lsp-test PRIVATE "-sSTACK_SIZE=2097152")
     target_link_options(mep PRIVATE
+        "-sSTACK_SIZE=2097152"
         # WebGL 2 (GLES 3): gl_shader.c's shaders are "#version 300 es"
         # and backend_native_emscripten.cpp asks for a version-2 context,
         # which Emscripten's GL library only supports when linked for it.
@@ -4791,7 +5441,7 @@ if(EMSCRIPTEN)
         "-sMAX_WEBGL_VERSION=2"
         "-sMIN_WEBGL_VERSION=2"
         "-sFULL_ES3=1"
-        # No -sASYNCIFY: src/editor.cpp's file-bridge calls use synchronous
+        # No -sASYNCIFY: the editor's file-bridge calls use synchronous
         # XHR (blocking the JS main thread directly) rather than an
         # awaited fetch(), specifically to avoid linking Asyncify at all --
         # see the comment above mep_js_read_file in editor.cpp for the
@@ -4829,6 +5479,8 @@ endif()
 if(NOT EMSCRIPTEN)
     enable_testing()
     set(MEP_CTEST_TARGETS
+        mep-pure-c-editor-test mep-clojure-lsp-test mep-clojure-format-test
+        mep-csharp-lsp-test mep-csharp-format-test
         mep-base-test mep-base-cxx-test
         mep-test-runner-test
         mep-job-test mep-project-search-test mep-cad-math-test mep-cad-predicates-test mep-cad-nurbs-test
@@ -4841,7 +5493,7 @@ if(NOT EMSCRIPTEN)
         mep-cpp-lsp-test mep-r-lsp-test mep-c-lsp-test mep-maxima-lsp-test mep-lisp-lsp-test mep-bash-lsp-test mep-sql-lsp-test mep-sql-format-test mep-nix-format-test mep-nix-lsp-test mep-ocaml-lsp-test mep-ocaml-format-test mep-apl-lsp-test mep-apl-format-test mep-ruby-lsp-test mep-ruby-format-test mep-vb-lsp-test mep-vb-format-test mep-php-lsp-test mep-php-format-test mep-perl-lsp-test mep-perl-format-test mep-swift-lsp-test mep-swift-format-test mep-pascal-lsp-test mep-pascal-format-test mep-haskell-lsp-test mep-dart-lsp-test mep-ada-lsp-test mep-objc-lsp-test mep-prolog-lsp-test mep-cobol-lsp-test mep-cobol-format-test mep-nim-lsp-test mep-nim-format-test mep-java-lsp-test mep-java-format-test mep-kotlin-lsp-test mep-kotlin-format-test mep-zig-lsp-test mep-zig-format-test mep-rust-lsp-test mep-rust-vocab-test mep-rust-format-test mep-rust-parse-test mep-go-lsp-test mep-go-format-test mep-gap-lsp-test mep-gap-format-test mep-julia-parse-test mep-julia-lsp-test mep-julia-format-test mep-tcl-lsp-test mep-tcl-format-test mep-octave-lsp-test mep-octave-format-test mep-fish-lsp-test mep-fish-format-test mep-fortran-lsp-test mep-fortran-format-test mep-scheme-lsp-test mep-scheme-format-test mep-lua-lsp-test mep-lua-format-test mep-js-parse-test mep-js-format-test mep-js-lsp-test mep-vterm-test mep-term-run-timer-test mep-spell-test
         mep-indent-test mep-treesitter-test mep-python-format-test mep-python-doc-format-test mep-r-format-test mep-cpp-format-test
         mep-maxima-format-test mep-notebook-doc-test mep-sheet-view-test mep-office-rtf-test mep-workspace-test mep-git-test mep-fold-test
-        mep-editor-fold-test mep-editor-reload-test mep-editor-text-object-test mep-editor-block-settings-test mep-model3d-doc-test mep-blend-import-test mep-image-procgen-test
+        mep-model3d-doc-test mep-blend-import-test mep-image-procgen-test
         mep-jpeg-codec-test mep-ccitt-codec-test mep-text-diff-test mep-pdf-object-test mep-pdf-xref-test
         mep-pdf-crypt-test mep-pdf-filters-test mep-pdf-document-test mep-pdf-outline-test mep-pdf-links-test
         mep-pdf-annots-test mep-pdf-writer-test mep-rasterizer-test mep-pdf-content-test mep-cff-test
@@ -4873,14 +5525,26 @@ if(NOT EMSCRIPTEN)
         endif()
         set(${out} ${area} PARENT_SCOPE)
     endfunction()
+    # Pure-C configuration keeps placeholder targets for downstream target_*
+    # calls. They have no test implementation and must not enter CTest.
+    add_custom_target(mep-unit-tests)
+    get_property(skipped_tests GLOBAL PROPERTY MEP_PURE_C_SKIPPED_TARGETS)
     foreach(t IN LISTS MEP_CTEST_TARGETS)
+        if(t IN_LIST skipped_tests)
+            continue()
+        endif()
         # if(TARGET): a few of these are platform-gated above.
         if(TARGET ${t})
+            add_dependencies(mep-unit-tests ${t})
             mep_test_area(${t} area)
             add_test(NAME ${t} COMMAND ${t})
             set_tests_properties(${t} PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" LABELS "unit;${area}")
         endif()
     endforeach()
+    # The Git suite measures wall time for status on the source tree.
+    if(TEST mep-git-test)
+        set_tests_properties(mep-git-test PROPERTIES RUN_SERIAL TRUE)
+    endif()
 endif()
 
 # Stateful C++ UI: test the actual crepl process and embedded Lua panel bridge.
@@ -4899,7 +5563,7 @@ if(NOT EMSCRIPTEN)
         install(PROGRAMS ${MEP_CREPL_EXECUTABLE} DESTINATION ${CMAKE_INSTALL_BINDIR}
                 RENAME crepl COMPONENT cpp-repl)
     endif()
-    if(Python3_Interpreter_FOUND AND MEP_CREPL_EXECUTABLE)
+    if(MEP_CXX AND Python3_Interpreter_FOUND AND MEP_CREPL_EXECUTABLE)
         set(MEP_CPP_UI_LUA_ARGS "")
         if(MEP_LUA_EXECUTABLE)
             list(APPEND MEP_CPP_UI_LUA_ARGS --lua ${MEP_LUA_EXECUTABLE})
@@ -4909,4 +5573,30 @@ if(NOT EMSCRIPTEN)
                     --crepl ${MEP_CREPL_EXECUTABLE} ${MEP_CPP_UI_LUA_ARGS})
         set_tests_properties(mep-cpp-ui-test PROPERTIES LABELS "integration;languages" TIMEOUT 90)
     endif()
+endif()
+
+# Exercise all C translation units, including those from optional tools.
+if(NOT MEP_CXX AND NOT EMSCRIPTEN)
+    if(CMAKE_C_COMPILER_ID STREQUAL "TinyCC")
+        # Cover portable C implementations that have not replaced the C++
+        # ones yet, plus alternative backends that must not be linked together.
+        add_library(mep-alternate-objects OBJECT EXCLUDE_FROM_ALL
+            src/editor_html.c src/lua_bind_html.c src/objc_lsp_run_key.c src/objc_lsp_libcpp_key.c
+            src/csharp_lsp_bcl.c src/csharp_lsp_server.c src/csharp_lsp_server_responses.c
+            src/csharp_format_test.c src/csharp_format_test_scramble_edit.c
+            src/clojure_lsp_analysis.c src/ui_popups.c src/collab_websocket_stub.c
+            src/fem_adapt_test.c src/fem_mesh_test.c src/fem_modal_test.c
+            src/fem_nonlinear_test.c src/fem_thermal_test.c)
+        target_link_libraries(mep-alternate-objects PRIVATE mep_core)
+    endif()
+    get_property(c_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    get_property(skipped GLOBAL PROPERTY MEP_PURE_C_SKIPPED_TARGETS)
+    set(c_objects "")
+    foreach(t IN LISTS c_targets)
+        get_target_property(kind ${t} TYPE)
+        if(kind STREQUAL "OBJECT_LIBRARY" OR (NOT t IN_LIST skipped AND kind MATCHES "^(EXECUTABLE|STATIC_LIBRARY|SHARED_LIBRARY)$"))
+            list(APPEND c_objects "$<TARGET_OBJECTS:${t}>")
+        endif()
+    endforeach()
+    add_custom_target(mep-c-objects DEPENDS ${c_objects})
 endif()

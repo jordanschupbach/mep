@@ -5,15 +5,18 @@
 // the parsed document, the binding of names to the locals, parameters,
 // labels and members they mean, the types the file declares, and a small
 // type model over the file, the workspace (CsProject) and the BCL table
-// (csharp_lsp_bcl.cpp) -- enough to say what `x.` offers and what a name
+// (csharp_lsp_bcl.c) -- enough to say what `x.` offers and what a name
 // under the cursor is, without a compiler.
 
+#include "csharp_lsp_symbols.h"
+#include "csharp_lsp_scope.h"
 #include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
+#include "csharp_lsp_source_tables.h"
 #include "csharp_lsp.h"
 #include "csharp_lsp_bcl.h"
 #include "csharp_parser.h"
@@ -29,10 +32,10 @@ using csharp::TextSpan;
 // --- The document ------------------------------------------------------------------
 
 struct Doc {
-    std::vector<std::string> lines;
     std::unique_ptr<SyntaxTree> tree;
 
     explicit Doc(const std::vector<std::string> &lines);
+    explicit Doc(const StrList* lines);
     CsRange RangeOf(TextSpan span) const;
     CsRange RangeOf(const SyntaxNode *n) const { return RangeOf(n->Span()); }
     int OffsetAt(int line, int col) const { return tree->OffsetOf(line, col); }
@@ -42,10 +45,12 @@ struct Doc {
     static std::string TokenValue(const SyntaxNode *token);
     /** @brief The identifier-ish token at a cursor: the one under it, else the one just left of it. */
     const SyntaxNode *TokenAt(int line, int col) const;
+
+private:
+    Doc(const void* context, size_t count, StrView (*line)(const void*, size_t));
 };
 
 /** @brief The nearest ancestor (or the node itself) whose kind is one of `kinds`. */
-const SyntaxNode *Ancestor(const SyntaxNode *n, std::initializer_list<SyntaxKind> kinds);
 /** @brief Whether `kind` is a type declaration (class, struct, interface, record, record struct, enum, delegate,
  *         extension block). */
 bool IsTypeDeclKind(SyntaxKind kind);
@@ -57,30 +62,40 @@ std::string DeclHeader(const Doc &doc, const SyntaxNode *decl);
 /** @brief Whether a member declaration's modifiers include `kind` (StaticKeyword, PrivateKeyword...). */
 bool HasModifier(const SyntaxNode *decl, SyntaxKind kind);
 /** @brief The name token of a type or member declaration (nullptr for ones without a name). */
+
 const SyntaxNode *DeclNameToken(const SyntaxNode *decl);
 
 // --- Binding: locals, parameters, labels, local functions --------------------------------
 
-enum class SymKind { Local, Parameter, RangeVariable, LocalFunction, Label, TypeParameter, PatternVariable,
-                     OutVariable, ForEachVariable, CatchVariable, UsingVariable };
+enum class SymKind {
+    Local = CS_LSP_LOCAL_LOCAL,
+    Parameter = CS_LSP_LOCAL_PARAMETER,
+    RangeVariable = CS_LSP_LOCAL_RANGE_VARIABLE,
+    LocalFunction = CS_LSP_LOCAL_LOCAL_FUNCTION,
+    Label = CS_LSP_LOCAL_LABEL,
+    TypeParameter = CS_LSP_LOCAL_TYPE_PARAMETER,
+    PatternVariable = CS_LSP_LOCAL_PATTERN_VARIABLE,
+    OutVariable = CS_LSP_LOCAL_OUT_VARIABLE,
+    ForEachVariable = CS_LSP_LOCAL_FOR_EACH_VARIABLE,
+    CatchVariable = CS_LSP_LOCAL_CATCH_VARIABLE,
+    UsingVariable = CS_LSP_LOCAL_USING_VARIABLE,
+};
 
-struct LocalSymbol {
-    SymKind kind = SymKind::Local;
-    std::string name;
-    const SyntaxNode *name_token = nullptr;  // where it is declared
-    const SyntaxNode *decl = nullptr;        // the declarator / parameter / designation / statement
-    const SyntaxNode *type = nullptr;        // its type as written (nullptr if none; may be `var`)
-    const SyntaxNode *init = nullptr;        // a local's initializer expression, a foreach's collection
-    const SyntaxNode *scope = nullptr;       // the node it is visible in
-    std::vector<const SyntaxNode *> refs;    // identifier tokens referring to it (not the declaration)
-    std::vector<bool> ref_is_write;          // a pure write (x = ..., out x)
-    std::vector<const SyntaxNode *> writes;  // assigned expressions (for x = <expr>), the initializer first
-    bool in_macro_scope = false;
+struct LocalSymbolView {
+    SymKind kind;
+    std::string_view name;
+    const SyntaxNode *name_token;
+    const SyntaxNode *decl;
+    const SyntaxNode *type;
+    const SyntaxNode *init;
+    const SyntaxNode *scope;
 };
 
 struct Binding {
-    std::vector<LocalSymbol> symbols;
-    std::unordered_map<const SyntaxNode *, int> by_token;  // a name token (declaration or reference) -> symbol
+    std::unique_ptr<CsLspBindings, decltype(&cs_lsp_bindings_free)> records{nullptr, cs_lsp_bindings_free};
+    size_t Count() const { return cs_lsp_binding_count(records.get()); }
+    CsLspLocalBindingView Row(size_t index) const { return cs_lsp_binding_at(records.get(), index); }
+    LocalSymbolView Symbol(size_t index) const;
 };
 
 Binding Bind(const Doc &doc);
@@ -126,7 +141,8 @@ struct SourceIndex {
 };
 
 /** @brief Collects the types and members a parsed file declares. */
-void IndexDeclarations(const Doc &doc, const std::string &path, SourceIndex *out);
+void ProjectDeclarations(const CsLspSourceRows& rows, const std::string& path, SourceIndex* out);
+Binding BindAndIndex(const Doc &doc, SourceIndex *out);
 
 // --- Type names --------------------------------------------------------------------------
 
@@ -187,9 +203,8 @@ struct MemberInfo {
 struct SourceTables {
     std::vector<SourceType> types;
     std::vector<SourceMember> members;
-    std::multimap<std::string, size_t> by_name;   // simple name (with `n for generics) -> types
-    std::multimap<std::string, size_t> by_owner;  // owner full name -> members
-    std::vector<std::string> namespaces;
+    std::unique_ptr<CsLspSourceTables, decltype(&cs_lsp_source_tables_free)> index{
+        cs_lsp_source_tables_create(), cs_lsp_source_tables_free};
     void Load(const SourceIndex &idx);
 };
 
@@ -229,11 +244,6 @@ struct BclIndex {
     size_t type_count = 0;
     const CsBclMember *members = nullptr;
     size_t member_count = 0;
-    std::multimap<std::string, size_t> by_simple;          // "List" -> types
-    std::unordered_map<std::string, size_t> by_full;       // "System.Collections.Generic.List`1" -> type
-    std::unordered_map<std::string, std::pair<size_t, size_t>> member_range;  // owner name -> [begin, end)
-    std::multimap<std::string, size_t> extensions;         // method name -> members (extension methods)
-    std::vector<std::string> namespaces;
 };
 const BclIndex &Bcl();
 /** @brief "System.Collections.Generic.List<T>" -> "System.Collections.Generic.List`1". */

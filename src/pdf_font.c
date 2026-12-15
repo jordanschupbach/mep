@@ -7,12 +7,10 @@
 #include "base/array.h"
 #include "base/map.h"
 #include "base/mem.h"
+#include "embedded_fonts.h"
 #include "gfx/cff.h"
 #include "gfx/truetype.h"
 #include "gfx/type1.h"
-#include "office_font_data.h"
-#include "office_font_data_mono.h"
-#include "office_font_data_serif.h"
 #include "pdf_encodings.h"
 #include "pdf_filters.h"
 
@@ -35,11 +33,6 @@ typedef enum Engine { ENGINE_NONE, ENGINE_TRUETYPE, ENGINE_CFF, ENGINE_TYPE1 } E
 // "Arial Bold"/"Arial,Bold"/"Arial-BoldMT"/etc. too many different ways
 // to enumerate, and this heuristic covers all of them uniformly.
 
-typedef struct SubstituteFont {
-    const unsigned char *data;
-    unsigned int len;
-} SubstituteFont;
-
 static bool contains(StrView haystack_lower, const char *needle) {
     return sv_find(haystack_lower, sv_from_cstr(needle), 0) != SV_NPOS;
 }
@@ -52,12 +45,7 @@ static bool is_symbol_font(StrView lower) {
     return contains(lower, "symbol") || contains(lower, "dingbat") || contains(lower, "wingding");
 }
 
-static SubstituteFont make_sub(const unsigned char *data, unsigned int len) {
-    SubstituteFont s = {data, len};
-    return s;
-}
-
-static SubstituteFont pick_standard14_substitute(StrView base_font) {
+static EmbeddedFont pick_standard14_substitute(StrView base_font) {
     Str lower_s = str_from(base_font);
     for (size_t i = 0; i < lower_s.len; ++i) lower_s.ptr[i] = (char)tolower((unsigned char)lower_s.ptr[i]);
     StrView lower = str_view(&lower_s);
@@ -71,23 +59,23 @@ static SubstituteFont pick_standard14_substitute(StrView base_font) {
     str_free(&lower_s);
 
     if (mono) {
-        if (bold && italic) return make_sub(kLiberationMonoBoldItalicTtf, kLiberationMonoBoldItalicTtfLen);
-        if (bold) return make_sub(kLiberationMonoBoldTtf, kLiberationMonoBoldTtfLen);
-        if (italic) return make_sub(kLiberationMonoItalicTtf, kLiberationMonoItalicTtfLen);
-        return make_sub(kLiberationMonoRegularTtf, kLiberationMonoRegularTtfLen);
+        if (bold && italic) return kLiberationMonoBoldItalicBytes;
+        if (bold) return kLiberationMonoBoldBytes;
+        if (italic) return kLiberationMonoItalicBytes;
+        return kLiberationMonoRegularBytes;
     }
     if (serif) {
-        if (bold && italic) return make_sub(kLiberationSerifBoldItalicTtf, kLiberationSerifBoldItalicTtfLen);
-        if (bold) return make_sub(kLiberationSerifBoldTtf, kLiberationSerifBoldTtfLen);
-        if (italic) return make_sub(kLiberationSerifItalicTtf, kLiberationSerifItalicTtfLen);
-        return make_sub(kLiberationSerifRegularTtf, kLiberationSerifRegularTtfLen);
+        if (bold && italic) return kLiberationSerifBoldItalicBytes;
+        if (bold) return kLiberationSerifBoldBytes;
+        if (italic) return kLiberationSerifItalicBytes;
+        return kLiberationSerifRegularBytes;
     }
     // Default: Sans (covers Helvetica/Arial and any unrecognized name --
     // the most common real-world fallback choice).
-    if (bold && italic) return make_sub(kLiberationSansBoldItalicTtf, kLiberationSansBoldItalicTtfLen);
-    if (bold) return make_sub(kLiberationSansBoldTtf, kLiberationSansBoldTtfLen);
-    if (italic) return make_sub(kLiberationSansItalicTtf, kLiberationSansItalicTtfLen);
-    return make_sub(kLiberationSansRegularTtf, kLiberationSansRegularTtfLen);
+    if (bold && italic) return kLiberationSansBoldItalicBytes;
+    if (bold) return kLiberationSansBoldBytes;
+    if (italic) return kLiberationSansItalicBytes;
+    return kLiberationSansRegularBytes;
 }
 
 static StrView strip_subset_tag(StrView name) {
@@ -591,10 +579,10 @@ static void load_simple_font_engine(PdfFont *f, const unsigned char *doc_data, s
         f->skip_glyphs = is_symbol_font(str_view(&lower));
         str_free(&lower);
         if (!f->skip_glyphs) {
-            SubstituteFont sub = pick_standard14_substitute(base_font);
+            EmbeddedFont sub = pick_standard14_substitute(base_font);
             str_free(&f->font_bytes);
             f->font_data = sub.data;
-            f->font_len = sub.len;
+            f->font_len = sub.size;
             init_truetype(f, f->font_data, f->font_len);
         }
     }

@@ -103,21 +103,21 @@ always there.
 - =src/cpp_ast.{h,cpp}= -- tokenizer (line splices, raw strings, every
   literal form) and preprocessor (directives, conditional groups, macro
   expansion with =#= and =##=).
-- =src/cpp_parse.cpp= -- the parser: declarations, statements and
+- =src/cpp_parse_tree.c= -- the parser: declarations, statements and
   expressions, with documented heuristics for the three things C++ cannot
   decide without a symbol table (declaration versus expression, template
   argument list versus less-than, and what an unknown SHOUTED identifier
   in declaration position means).
-- =src/cpp_lsp.cpp= -- the scope model, plus the one place the server
-  reads another file: a quoted =#include= that resolves is parsed too, so
+- =src/cpp_lsp_lookup.c= builds the scope model. A quoted =#include=
+  that resolves is parsed too, so
   a name from your own header resolves and go to definition lands in it.
-- =src/cpp_lsp_diagnostics.cpp= and =src/cpp_lsp_features.cpp= -- the
-  checks, and everything that is not a check.
-- =src/cpp_lsp_vocab.cpp= and =src/cpp_lsp_std_names.cpp= -- the curated
+- =src/cpp_lsp_file_diagnostics.c= and =src/cpp_lsp_completion.c=
+  implement diagnostics and completion.
+- =src/cpp_lsp_vocab.c= and =src/cpp_lsp_std_names.c= -- the curated
   vocabulary and the generated name list. Regenerate the latter from the
   standard headers on your machine with
   =scripts/gen_cpp_std_names.sh=; it is committed, so building mep never
   needs them.
-- =src/cpp_lsp_test.cpp= -- the windowless test suite
+- =src/cpp_lsp_test.c= -- the windowless test suite
   (=mep-cpp-lsp-test=), which asserts as carefully that ordinary code
   produces *no* diagnostics as it does that broken code produces them.

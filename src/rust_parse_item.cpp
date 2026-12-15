@@ -12,6 +12,7 @@
 #include <cctype>
 
 #include "rust_parse_internal.h"
+#include "rust_parse_item.h"
 
 namespace rust {
 namespace detail {
@@ -109,26 +110,11 @@ bool Parser::tok_is_keyword_case(const Token& t, Kw k, Case c) const {
 // current token. Returns false (None) past the end of the enclosing
 // delimited group; otherwise sets `out`.
 bool Parser::tree_look_ahead(size_t dist, TreeAhead& out) const {
-    uint32_t idx = st_.pos;  // the token after the current one
-    for (size_t k = 1; k < dist; ++k) {
-        if (idx >= tok_hi_) return false;
-        Tok kind = toks_[idx].kind;
-        if (kind == Tok::CloseParen || kind == Tok::CloseBrace || kind == Tok::CloseBracket || kind == Tok::Eof)
-            return false;
-        if (kind == Tok::OpenParen || kind == Tok::OpenBrace || kind == Tok::OpenBracket) {
-            uint32_t p = partner_[idx];
-            if (p == UINT32_MAX || p >= tok_hi_) return false;
-            idx = p + 1;
-        } else {
-            ++idx;
-        }
-    }
-    if (idx >= tok_hi_) return false;
-    const Token& t = toks_[idx];
-    if (t.kind == Tok::CloseParen || t.kind == Tok::CloseBrace || t.kind == Tok::CloseBracket || t.kind == Tok::Eof)
-        return false;
-    out.delimited = t.kind == Tok::OpenParen || t.kind == Tok::OpenBrace || t.kind == Tok::OpenBracket;
-    out.tok = t;
+    uint32_t index;
+    if (!rust_parse_tree_lookahead([](const void* opaque, uint32_t idx) {
+            return static_cast<RustLexTokenKind>(static_cast<const Parser*>(opaque)->toks_[idx].kind);
+        }, this, partner_, st_.cursor.pos, tok_hi_, dist, &index, &out.delimited)) return false;
+    out.tok = toks_[index];
     return true;
 }
 
@@ -310,13 +296,24 @@ Parser::ModParse Parser::parse_mod(ExpTok term) {
     ModParse m;
     m.attrs = parse_inner_attributes();
 
-    for (;;) {
-        while (maybe_consume_incorrect_semicolon(m.items.empty() ? nullptr : m.items.back())) {
-        }  // Eat all bad semicolons
-        Item* item = parse_item(ForceCollect::No, AllowConstBlockItems::Yes);
-        if (item == nullptr) break;
-        m.items.push_back(item);
-    }
+    struct Context {
+        Parser* parser;
+        std::vector<Item*>& items;
+    } context{this, m.items};
+    static const RustParseModuleOps ops{
+        [](void* opaque) {
+            auto& ctx = *static_cast<Context*>(opaque);
+            return ctx.parser->maybe_consume_incorrect_semicolon(ctx.items.empty() ? nullptr : ctx.items.back());
+        },
+        [](void* opaque) {
+            auto& ctx = *static_cast<Context*>(opaque);
+            Item* item = ctx.parser->parse_item(ForceCollect::No, AllowConstBlockItems::Yes);
+            if (!item) return false;
+            ctx.items.push_back(item);
+            return true;
+        },
+    };
+    rust_parse_module_items(&ops, &context);
 
     if (!eat(term)) {
         std::string token_str = token_descr(token);
@@ -850,29 +847,41 @@ std::vector<Item*> Parser::parse_item_list(AttrVec& attrs, ItemContext which) {
     AttrVec inner = parse_inner_attributes();
     for (Attribute& a : inner) attrs.push_back(a);
 
-    while (!eat(EXP(CloseBrace))) {
-        if (recover_doc_comment_before_brace()) continue;
-        recover_vcs_conflict_marker();
-        std::pair<bool, Item*> r;
-        try {
-            switch (which) {
-            case ItemContext::Impl: r = parse_impl_item(ForceCollect::No); break;
-            case ItemContext::Trait: r = parse_trait_item(ForceCollect::No); break;
-            default: r = parse_foreign_item(ForceCollect::No); break;
+    struct Context {
+        Parser* parser;
+        ItemContext which;
+        std::vector<Item*>& items;
+    } context{this, which, items};
+    static const RustParseItemListOps ops{
+        [](void* opaque) { return static_cast<Context*>(opaque)->parser->eat(EXP(CloseBrace)); },
+        [](void* opaque) { return static_cast<Context*>(opaque)->parser->recover_doc_comment_before_brace(); },
+        [](void* opaque) {
+            auto& ctx = *static_cast<Context*>(opaque);
+            Parser* p = ctx.parser;
+            p->recover_vcs_conflict_marker();
+            std::pair<bool, Item*> result;
+            try {
+                switch (ctx.which) {
+                case ItemContext::Impl: result = p->parse_impl_item(ForceCollect::No); break;
+                case ItemContext::Trait: result = p->parse_trait_item(ForceCollect::No); break;
+                default: result = p->parse_foreign_item(ForceCollect::No); break;
+                }
+            } catch (PErr& err) {
+                p->consume_block(EXP(OpenBrace), EXP(CloseBrace), true);
+                p->emit(err);
+                return false;
             }
-        } catch (PErr& err) {
-            consume_block(EXP(OpenBrace), EXP(CloseBrace), true);
-            emit(err);
-            break;
-        }
-        if (!r.first) {
-            Span non_item_span = token.span;
-            consume_block(EXP(OpenBrace), EXP(CloseBrace), true);
-            emit("non-item in item list", non_item_span);
-            break;
-        }
-        if (r.second != nullptr) items.push_back(r.second);
-    }
+            if (!result.first) {
+                Span span = p->token.span;
+                p->consume_block(EXP(OpenBrace), EXP(CloseBrace), true);
+                p->emit("non-item in item list", span);
+                return false;
+            }
+            if (result.second) ctx.items.push_back(result.second);
+            return true;
+        },
+    };
+    rust_parse_associated_items(&ops, &context);
     return items;
 }
 

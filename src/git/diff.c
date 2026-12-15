@@ -149,8 +149,30 @@ static bool is_binary_data(StrView s) {
     return n && memchr(s.ptr, 0, n) != NULL;
 }
 
+// Each source is reused across destinations. Store only its nonempty
+// buckets. One dense table for the current destination lets the inner
+// loop look up matching byte counts directly by the bounded span hash.
+typedef struct RenameSpan {
+    unsigned hash, bytes;
+} RenameSpan;
+
+typedef struct RenameSpans {
+    size_t total;  // hashed bytes, excluding CR in text CRLF pairs
+    RenameSpan *items;
+    size_t len, cap;
+} RenameSpans;
+
+static void add_span(RenameSpans *cache, unsigned *counts, unsigned hash, unsigned bytes) {
+    if (!counts[hash]) {
+        const RenameSpan span = {hash, 0};
+        array_push(cache, span);
+    }
+    counts[hash] += bytes;
+    cache->total += bytes;
+}
+
 // git's diffcore-delta hash_chars: (hash -> byte count) of each span.
-static void span_hash(StrView s, IntMap *h) {
+static void span_hash(StrView s, RenameSpans *cache, unsigned *counts) {
     const bool is_text = !is_binary_data(s);
     unsigned accum1 = 0, accum2 = 0;
     unsigned n = 0;
@@ -166,36 +188,47 @@ static void span_hash(StrView s, IntMap *h) {
         accum1 += c;
         if (++n < 64 && c != '\n') continue;
         const unsigned hashval = (accum1 + accum2 * 0x61) % HASH_BASE;
-        *(unsigned *)intmap_put(h, hashval, NULL) += n;
+        add_span(cache, counts, hashval, n);
         n = 0;
         accum1 = accum2 = 0;
     }
     if (n > 0) {
         const unsigned hashval = (accum1 + accum2 * 0x61) % HASH_BASE;
-        *(unsigned *)intmap_put(h, hashval, NULL) += n;
+        add_span(cache, counts, hashval, n);
     }
 }
 
-static int similarity(StrView src, StrView dst, int min_score) {
+static int similarity(StrView src, StrView dst, int min_score, RenameSpans *src_cache, RenameSpans *dst_cache,
+                      unsigned *counts, unsigned *scratch) {
     const size_t max_size = src.len > dst.len ? src.len : dst.len;
     const size_t base_size = src.len < dst.len ? src.len : dst.len;
     const size_t delta_size = max_size - base_size;
     if ((uint64_t)max_size * (uint64_t)(kMaxScore - min_score) < (uint64_t)delta_size * kMaxScore) return 0;
     if (dst.len == 0) return 0;
-    IntMap hs, hd;
-    intmap_init(&hs, sizeof(unsigned));
-    intmap_init(&hd, sizeof(unsigned));
-    span_hash(src, &hs);
-    span_hash(dst, &hd);
-    uint64_t copied = 0;
-    for (size_t i = 0; i < intmap_len(&hs); i++) {
-        const unsigned *other = (const unsigned *)intmap_get(&hd, intmap_key_at(&hs, i));
-        if (!other) continue;
-        const unsigned sc = *(const unsigned *)intmap_value_at(&hs, i);
-        copied += sc < *other ? sc : *other;
+    if (!src_cache->items) {
+        span_hash(src, src_cache, scratch);
+        for (size_t i = 0; i < src_cache->len; i++) {
+            RenameSpan *span = &src_cache->items[i];
+            span->bytes = scratch[span->hash];
+            scratch[span->hash] = 0;
+        }
     }
-    intmap_free(&hs);
-    intmap_free(&hd);
+    if (!src_cache->len) return 0;
+    if (!dst_cache->items) span_hash(dst, dst_cache, counts);
+    // Each unmatched byte permanently lowers the best possible score.
+    // Stop as soon as even matching every remaining byte would fall short.
+    const uint64_t required = ((uint64_t)min_score * max_size + kMaxScore - 1) / kMaxScore;
+    if (src_cache->total < required) return 0;
+    uint64_t lost = 0;
+    const RenameSpan *end = src_cache->items + src_cache->len;
+    for (const RenameSpan *span = src_cache->items; span != end; ++span) {
+        const unsigned other = counts[span->hash];
+        if (span->bytes > other) {
+            lost += span->bytes - other;
+            if (lost > src_cache->total - required) return 0;
+        }
+    }
+    uint64_t copied = src_cache->total - lost;
     return (int)(copied * kMaxScore / max_size);
 }
 
@@ -269,23 +302,34 @@ void git_detect_renames(GitRepo *repo, GitDiffPairs *pairs, int min_score_percen
         if (dst_src[dsts[di]] < 0) ndst++;
     const int64_t limit = git_config_get_int(&repo->config, SV_LIT("diff.renamelimit"), 1000);
     if (nsrc && ndst && (int64_t)(nsrc * ndst) <= limit * limit) {
+        unsigned *scratch = xcalloc(HASH_BASE, sizeof *scratch);
+        unsigned *counts = xcalloc(HASH_BASE, sizeof *counts);
+        RenameSpans *source_hashes = xcalloc(nsrcs, sizeof *source_hashes);
         for (size_t di = 0; di < ndsts; di++) {
             const size_t d = dsts[di];
             if (dst_src[d] >= 0) continue;
             if ((P[d].b.mode & 0170000) != 0100000) continue;
             if (!git_load_side(repo, &P[d].b)) continue;
+            RenameSpans destination_hash = {0};
             for (size_t si = 0; si < nsrcs; si++) {
                 const size_t s = srcs[si];
                 if (src_used[s]) continue;
                 if ((P[s].a.mode & 0170000) != 0100000) continue;
                 if (!git_load_side(repo, &P[s].a)) continue;
-                const int sc = similarity(str_view(&P[s].a.data), str_view(&P[d].b.data), min_score);
+                const int sc = similarity(str_view(&P[s].a.data), str_view(&P[d].b.data), min_score,
+                                          &source_hashes[si], &destination_hash, counts, scratch);
                 if (sc >= min_score) {
                     const RenameCand c = {sc, d, s};
                     array_push(&cands, c);
                 }
             }
+            for (size_t i = 0; i < destination_hash.len; i++) counts[destination_hash.items[i].hash] = 0;
+            free(destination_hash.items);
         }
+        free(scratch);
+        free(counts);
+        for (size_t si = 0; si < nsrcs; si++) free(source_hashes[si].items);
+        free(source_hashes);
         sort_stable(cands.items, cands.len, sizeof *cands.items, cand_cmp, NULL);
         for (size_t k = 0; k < cands.len; k++) {
             const RenameCand *c = &cands.items[k];

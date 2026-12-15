@@ -264,7 +264,7 @@ Run, grammar, LSP and UI predate this plan (help/c-lsp.org, help/language-ui.org
   (corpus + damaged copies; `tools/clojure_reader_check.clj` is the oracle).
   clojure.core and the shipped namespaces come from a table generated from
   Clojure itself (`tools/gen_clojure_vocab.clj` ->
-  `src/clojure_lsp_core_names.cpp`: arglists, docs, added, deprecated,
+  `src/clojure_lsp_core_names.c`: arglists, docs, added, deprecated,
   private). Analysis: the `ns` form, refers/aliases, scopes and
   destructuring, core macros form by form, `#?` per platform, unknown
   macros soft-bind their vector symbols. 30-odd codes: reader errors,
@@ -404,7 +404,7 @@ Run, grammar, LSP and UI predate this plan (help/lisp-lsp.org, help/language-ui.
   `mep-csharp-lsp-test`); ASan + UBSan clean on those 41,828 files and with
   every feature exercised on 3,000 of them. BCL table generated from the
   reference assemblies and XML docs with the SDK's own Roslyn (`just
-  csharp-vocab` -> `src/csharp_lsp_bcl.cpp`: 1,874 types, 21,895 members).
+  csharp-vocab` -> `src/csharp_lsp_bcl.c`: 1,874 types, 21,895 members).
   Lints, each Roslyn's own warning with its rules (constant-write CS0219, `out`
   as a use, no unreachable `throw`, `#pragma warning`): unused locals / labels /
   local functions / private fields, unreachable code, mistaken empty
@@ -580,7 +580,7 @@ Each language below lists its references:
 #### lua
 - [x] Grammar  - [x] LSP  - [x] Format
 - LSP `[x]` (2026-11-07): `mep-lua-lsp` (help/lua-lsp.org). Its parser
-  (`src/lua_parse.cpp`) ports `llex.c`/`lparser.c`: `just lua-parse-check
+  (`src/lua_parse.c`) ports `llex.c`/`lparser.c`: `just lua-parse-check
   --mutants 1` -- 6,428 of 6,428 (corpus + a damaged copy each) get luac's
   verdict, message and line. Vocab (`tools/gen_lua_vocab.py` ->
   `src/lua_lsp_vocab.cpp`): 1,611 names -- the 5.4 stdlib with the manual's

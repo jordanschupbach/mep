@@ -121,7 +121,7 @@ void str_append(Str *s, StrView v);
 void str_append_cstr(Str *s, const char *c);
 void str_append_n(Str *s, const char *p, size_t n);
 void str_appendf(Str *s, const char *fmt, ...) MEP_PRINTF(2, 3);
-void str_vappendf(Str *s, const char *fmt, va_list ap);
+void str_vappendf(Str *s, const char *fmt, va_list ap) MEP_PRINTF(2, 0);
 /** @brief A fresh Str of the printf-formatted text. */
 Str str_printf(const char *fmt, ...) MEP_PRINTF(1, 2);
 

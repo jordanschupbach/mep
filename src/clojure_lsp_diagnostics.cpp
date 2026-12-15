@@ -3,8 +3,8 @@
 #include <set>
 #include <string>
 
-#include "clojure_lsp.h"
-#include "clojure_lsp_analysis.h"
+#include "clojure_lsp_cxx.h"
+#include "clojure_lsp_analysis_cxx.h"
 
 // The lints. Each one is calibrated on the corpus of real Clojure in
 // build/grammar-corpus/clojure (what clojure-lsp, babashka, clj-kondo,

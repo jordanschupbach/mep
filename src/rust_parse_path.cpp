@@ -12,10 +12,10 @@ namespace detail {
 
 namespace {
 
-bool path_style_has_generic_ambiguity(PathStyle s) { return s == PathStyle::Expr || s == PathStyle::Pat; }
-
 /// TokenKind::should_end_const_arg
-bool should_end_const_arg(Tok k) { return k == Tok::Gt || k == Tok::Ge || k == Tok::Shr || k == Tok::ShrEq; }
+bool should_end_const_arg(Tok kind) {
+    return rust_parse_path_const_arg_end(static_cast<RustLexTokenKind>(kind));
+}
 
 }  // namespace
 
@@ -99,28 +99,35 @@ Path* Parser::parse_path_inner(PathStyle style, const Generics* ty_generics) {
 }
 
 void Parser::parse_path_segments(std::vector<PathSegment>& segments, PathStyle style, const Generics* ty_generics) {
-    for (;;) {
-        PathSegment segment = parse_path_segment(style, ty_generics);
-        if (path_style_has_generic_ambiguity(style)) {
-            // Detect and recover from `Foo::<Bar>>::baz` (extra `>`).
-            check_trailing_angle_brackets(segment, {EXP(PathSep)});
-        }
-        segments.push_back(segment);
-
-        if (is_import_coupler() || !eat_path_sep()) {
-            if (may_recover() && style == PathStyle::Expr && token.kind == Tok::Colon &&
-                look_ahead(1, [this](const Token& t) { return tok_is_non_reserved_ident(t); })) {
-                // Emit a special error for `a::b:c` instead of `a::b::c`.
-                if (token.span.lo == prev_token.span.hi &&
-                    look_ahead(1, [this](const Token& t) { return token.span.hi == t.span.lo; })) {
-                    bump();  // bump past the colon
-                    emit("path separator must be a double colon", prev_token.span);
-                }
-                continue;
+    struct Context {
+        Parser* parser;
+        std::vector<PathSegment>& segments;
+        const Generics* generics;
+    } context{this, segments, ty_generics};
+    static const RustParsePathOps ops{
+        [](void* opaque, RustParsePathStyle path_style, bool recover_extra_angles) {
+            auto& ctx = *static_cast<Context*>(opaque);
+            PathSegment segment = ctx.parser->parse_path_segment(static_cast<PathStyle>(path_style), ctx.generics);
+            if (recover_extra_angles) ctx.parser->check_trailing_angle_brackets(segment, {EXP(PathSep)});
+            ctx.segments.push_back(std::move(segment));
+        },
+        [](void* opaque) { return static_cast<Context*>(opaque)->parser->is_import_coupler(); },
+        [](void* opaque) { return static_cast<Context*>(opaque)->parser->eat_path_sep(); },
+        [](void* opaque) {
+            Parser* p = static_cast<Context*>(opaque)->parser;
+            return p->may_recover() && p->token.kind == Tok::Colon &&
+                   p->look_ahead(1, [p](const Token& t) { return p->tok_is_non_reserved_ident(t); });
+        },
+        [](void* opaque) {
+            Parser* p = static_cast<Context*>(opaque)->parser;
+            if (p->token.span.lo == p->prev_token.span.hi &&
+                p->look_ahead(1, [p](const Token& t) { return p->token.span.hi == t.span.lo; })) {
+                p->bump();
+                p->emit("path separator must be a double colon", p->prev_token.span);
             }
-            return;
-        }
-    }
+        },
+    };
+    rust_parse_path_segments(&ops, &context, static_cast<RustParsePathStyle>(style));
 }
 
 bool Parser::eat_path_sep() {
@@ -134,7 +141,7 @@ bool Parser::eat_path_sep() {
 PathSegment Parser::parse_path_segment(PathStyle style, const Generics* ty_generics) {
     Ident ident = parse_path_segment_ident();
     auto is_args_start = [](const Token& t) {
-        return t.kind == Tok::Lt || t.kind == Tok::Shl || t.kind == Tok::OpenParen || t.kind == Tok::LArrow;
+        return rust_parse_path_args_start(static_cast<RustLexTokenKind>(t.kind));
     };
     auto check_args_start = [&]() {
         st_.expected_token_types.insert(TokenType::Lt);
@@ -701,15 +708,8 @@ std::optional<GenericArg> Parser::recover_const_param_declaration(const Generics
 }
 
 bool Parser::assoc_op_from_token_is_op(const Token& t) {
-    // AssocOp::from_token, minus Gt / Lt / Shr / Ge and the assignments.
-    switch (t.kind) {
-    case Tok::Plus: case Tok::Minus: case Tok::Star: case Tok::Slash: case Tok::Percent: case Tok::Caret:
-    case Tok::And: case Tok::Or: case Tok::Shl: case Tok::Le: case Tok::EqEq: case Tok::Ne: case Tok::AndAnd:
-    case Tok::OrOr: case Tok::DotDot: case Tok::DotDotEq:
-        return true;
-    case Tok::Ident: return tok_is_keyword(t, Kw::As);
-    default: return false;
-    }
+    return rust_parse_path_const_arg_operator(static_cast<RustLexTokenKind>(t.kind),
+                                              static_cast<RustLexKeyword>(t.kw), t.raw);
 }
 
 GenericArg Parser::recover_const_arg(Span start, PErr err) {

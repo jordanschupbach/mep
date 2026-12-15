@@ -9,7 +9,10 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <utility>
 
+#include "crystal_lsp_references.h"
+#include "crystal_lsp_bindings.h"
 #include "crystal_ast.h"
 #include "crystal_lsp.h"
 
@@ -25,22 +28,27 @@ struct Scope {
     int parent = -1;
     CrRange range;              // where it is (for the cursor)
     std::string owner;          // enclosing type path ("" at the top level)
-    std::map<std::string, int> vars;  // name -> local id
-    bool has_macro = false;           // macro code inside: names may be used there unseen
-};
+    StrMap vars;  // name -> local id
 
-struct Occurrence {
-    CrRange range;
-    bool write = false;
-    bool def = false;  // the binding occurrence
+    Scope() { strmap_init(&vars, sizeof(int)); }
+    Scope(const Scope&) = delete;
+    Scope& operator=(const Scope&) = delete;
+    Scope(Scope&& other) noexcept
+        : kind(other.kind), parent(other.parent), range(other.range), owner(std::move(other.owner)),
+          vars(std::exchange(other.vars, {})), has_macro(other.has_macro) {}
+    ~Scope() { strmap_free(&vars); }
+
+    CrystalBindingScope Bindings() const {
+        return {&vars, parent, kind == ScopeKind::Block || kind == ScopeKind::Proc};
+    }
+    bool has_macro = false;           // macro code inside: names may be used there unseen
 };
 
 struct Local {
     std::string name;
     int scope = 0;
     CrRange def_range;
-    std::vector<Occurrence> occs;
-    int reads = 0;
+    CrystalLocalOccurrenceChain occs{};
     bool is_param = false;        // a def's (or proc's) parameter
     bool is_block_param = false;  // a block's
     bool abstract_owner = false;  // a parameter of an abstract def or one with an empty body
@@ -49,18 +57,9 @@ struct Local {
     int bind_kind = 0;  // first bound by: 0 an assignment, 1 a multiple assignment, 2 `rescue x`, 3 `out x`
 };
 
-enum class NameKind { Call, DefName, Path, InstanceVar, ClassVar };
-
-/** @brief A named occurrence other than a local: a call, a def's name, a type path, an @ivar. */
-struct NameOcc {
-    NameKind kind = NameKind::Call;
-    std::string name;   // method name, "Foo::Bar", "@x"
-    std::string owner;  // enclosing type path
-    CrRange range;
-    Node *node = nullptr;
-    bool is_def = false;
-    bool write = false;  // an @ivar assignment
-    int scope = 0;
+enum class NameKind {
+    Call = CRYSTAL_NAME_CALL, DefName = CRYSTAL_NAME_DEFINITION, Path = CRYSTAL_NAME_PATH,
+    InstanceVar = CRYSTAL_NAME_INSTANCE_VAR, ClassVar = CRYSTAL_NAME_CLASS_VAR,
 };
 
 /** @brief A definition the file makes (or one in the workspace: see CrProjectDef). */
@@ -82,8 +81,15 @@ struct Def {
 };
 
 struct Analysis {
+    Analysis() = default;
+    Analysis(const Analysis&) = delete;
+    Analysis& operator=(const Analysis&) = delete;
+    ~Analysis() {
+        crystal_lsp_free_local_occurrences(&local_occs);
+        crystal_lsp_free_name_occurrences(&names);
+    }
+
     std::vector<std::string> lines;
-    std::string text;
     crystal::Ast ast;
     Node *root = nullptr;
     bool ok = false;        // the file as it stands parses
@@ -95,16 +101,13 @@ struct Analysis {
 
     std::vector<Scope> scopes;
     std::vector<Local> locals;
-    std::vector<std::pair<CrRange, int>> local_occs;  // occurrence -> local id
-    std::vector<NameOcc> names;
+    CrystalLocalOccurrences local_occs{};
+    CrystalNameOccurrences names{};
     std::vector<Def> defs;
-    std::vector<std::pair<int, int>> unreachable;  // (line, byte col) of code after a jump: filled by Analyze
     std::vector<CrRange> unreachable_ranges;
     std::vector<std::pair<CrRange, std::string>> shadows;  // a block parameter hiding an outer local
     std::vector<Node *> require_nodes;
 
-    /** @brief 0-based byte column of a 1-based character column on a 1-based line. */
-    int ByteCol(int line1, int col1) const;
     /** @brief The range [loc, end] of 1-based character positions (end inclusive), as a byte range. */
     CrRange RangeOf(crystal::Location loc, crystal::Location end) const;
     /** @brief A range starting at loc spanning `chars` characters. */

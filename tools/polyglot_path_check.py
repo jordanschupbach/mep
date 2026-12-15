@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parent.parent
-chunk = (root / 'src/main.cpp').read_text(encoding='utf-8').split('const char *kBuiltinOrgPolyglot =', 1)[1]
+chunk = (root / 'src/builtin_lua.c').read_text(encoding='utf-8').split('const char *kBuiltinOrgPolyglot =', 1)[1]
 parts = []
 for line in chunk.splitlines():
     match = re.fullmatch(r'\s*("(?:[^"\\]|\\.)*")(;?)\s*', line)

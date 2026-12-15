@@ -187,6 +187,14 @@ static UMapNode *find_before(const UMap *m, size_t bkt, StrView key, size_t hash
 
 UMapNode *umap_find(const UMap *m, StrView key) {
     if (m->size == 0) return NULL;
+    // libstdc++'s small-size path (__small_size_threshold, 20 for a hash
+    // that isn't "fast"): a plain scan, no hashing. Same answer either way;
+    // element attribute maps are almost always this small.
+    if (m->size <= 20) {
+        for (UMapNode *n = umap_first(m); n; n = n->next)
+            if (n->key.len == key.len && (key.len == 0 || memcmp(n->key.ptr, key.ptr, key.len) == 0)) return n;
+        return NULL;
+    }
     const size_t hash = umap_hash_bytes(key.ptr, key.len);
     UMapNode *prev = find_before(m, hash % bucket_count(m), key, hash);
     return prev ? prev->next : NULL;

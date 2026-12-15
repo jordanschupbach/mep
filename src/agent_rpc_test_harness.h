@@ -6,14 +6,138 @@
 // trip, and a CHECK that survives a Release build.
 //
 // Extracted from agent_rpc_test.cpp when the sketcher (plans/
-// CAD_FEM_PLAN.md Part D.5) needed the same harness. Kept as a header
+// CAD_FEM_PLAN.md Part D.5) needed the same harness. Kept as one unit
 // rather than copied, so that the NDEBUG trap documented below is fixed
-// in one place if it is ever got wrong again.
+// in one place if it is ever got wrong again: plain assert() compiles to
+// nothing under NDEBUG, and a live test that silently checks nothing in a
+// Release build is worse than none.
+//
+// C (C_MIGRATION_PLAN.md Stage 10): the bodies live in
+// agent_rpc_test_harness.c, which each live-test executable compiles in.
+// Besides the transport, it carries the few JSON helpers the tests share
+// (tjson_*): lenient getters with the C++ Json's fallbacks (a missing key
+// or a wrong type reads as the fallback, never as an error) and builders
+// for request parameters.
 
+#include <stdbool.h>
+#include <stddef.h>
+#include <sys/types.h>
+
+#include "base/str.h"
 #include "json.h"
-#include "persist.h"
-#include "rpc_framing.h"
 
+#ifdef __cplusplus
+#define MEP_AGENT_TEST_NORETURN [[noreturn]]
+extern "C" {
+#else
+#define MEP_AGENT_TEST_NORETURN _Noreturn
+#endif
+
+/**
+ * @brief Prints "CHECK FAILED: <expr> at <file>:<line>" (and, when the
+ * formatted context is not empty, a "  context: ..." line) to stderr and
+ * aborts. Always active regardless of NDEBUG.
+ */
+MEP_AGENT_TEST_NORETURN void agent_test_check_failed(const char *expr, const char *file, int line, const char *fmt,
+                                                     ...) MEP_PRINTF(4, 5);
+
+/** @brief Connects one Unix-domain stream socket to `path`: its fd, or -1. */
+int agent_test_connect_once(const char *path);
+
+/**
+ * @brief Sends one framed JSON-RPC request ({"jsonrpc","id","method","params"})
+ * on `fd` and blocks for the response with the same id, skipping any
+ * event.* notifications (no "id") that arrive first -- each is appended to
+ * the `events_out` array when that is not NULL. A response with another id,
+ * a parse failure, EOF or a framing violation fails a CHECK. `read_buf` is
+ * the connection's not-yet-framed bytes, kept across calls. `*response` is
+ * replaced (it must be initialised).
+ */
+void agent_test_call(int fd, int id, const char *method, const JsonValue *params, Str *read_buf, JsonValue *events_out,
+                     JsonValue *response);
+
+/**
+ * @brief Collects every notification that arrives within `timeout_ms` of
+ * the previous one into the `events_out` array (see agent_rpc_test.cpp for
+ * why responses and their events need not share a read). A message with an
+ * "id" here fails a CHECK.
+ */
+void agent_test_drain_events(int fd, Str *read_buf, JsonValue *events_out, int timeout_ms);
+
+/** @brief persist_agent_socket_dir()/<pid>.sock: where a mep spawned with this process's environment listens. */
+Str agent_test_socket_path(pid_t pid);
+
+/**
+ * @brief Up to `attempts` tries, 100 ms apart, to connect to `path` once it
+ * exists: the fd, or -1.
+ */
+int agent_test_wait_connect(const char *path, int attempts);
+
+void agent_test_sleep_ms(int ms);
+/** @brief A monotonic clock, in seconds. */
+double agent_test_now(void);
+/** @brief Writes `text` to `path` (binary). False if it cannot be opened. */
+bool agent_test_write_file(const char *path, const char *text);
+
+// --- JSON helpers -----------------------------------------------------------
+
+/** @brief The member `key` of an object, or a shared null when absent / not an object. Never NULL. */
+const JsonValue *tjson_get(const JsonValue *v, const char *key);
+/** @brief Element `i` of an array, or a shared null. Never NULL. */
+const JsonValue *tjson_at(const JsonValue *v, size_t i);
+bool tjson_has(const JsonValue *v, const char *key);
+/** @brief Elements of an array (0 for anything else, objects included). */
+size_t tjson_len(const JsonValue *v);
+/** @brief The number truncated to int, or `fallback` if not a number. */
+int tjson_int(const JsonValue *v, int fallback);
+double tjson_num(const JsonValue *v, double fallback);
+bool tjson_bool(const JsonValue *v, bool fallback);
+/** @brief The string's text, or `fallback` if not a string. */
+const char *tjson_str(const JsonValue *v, const char *fallback);
+/** @brief A malloc'd copy of `v` as compact JSON text. */
+char *tjson_dump(const JsonValue *v);
+/** @brief Moves member `key` out of `obj` (leaving null behind): a null value when absent. */
+JsonValue tjson_take(JsonValue *obj, const char *key);
+/** @brief tjson_int / num / bool / str of member `key`, with the same fallbacks. */
+int tjson_get_int(const JsonValue *v, const char *key, int fallback);
+double tjson_get_num(const JsonValue *v, const char *key, double fallback);
+bool tjson_get_bool(const JsonValue *v, const char *key, bool fallback);
+const char *tjson_get_str(const JsonValue *v, const char *key, const char *fallback);
+/** @brief Parses `text`; false (with `*out` untouched) when it is not JSON. */
+bool tjson_parse(const char *text, JsonValue *out);
+
+JsonValue tjson_object(void);
+JsonValue tjson_array(void);
+JsonValue tjson_string(const char *s);
+JsonValue tjson_number(double n);
+JsonValue tjson_boolean(bool b);
+/** @brief Sets member `key` (replacing an existing one), moving `*value` in. */
+void tjson_set(JsonValue *obj, const char *key, JsonValue value);
+void tjson_set_int(JsonValue *obj, const char *key, int n);
+void tjson_set_num(JsonValue *obj, const char *key, double n);
+void tjson_set_str(JsonValue *obj, const char *key, const char *s);
+void tjson_set_bool(JsonValue *obj, const char *key, bool b);
+/** @brief Appends `value` to an array, moving it in. */
+void tjson_push(JsonValue *arr, JsonValue value);
+void tjson_push_int(JsonValue *arr, int n);
+void tjson_push_str(JsonValue *arr, const char *s);
+
+#ifdef __cplusplus
+}
+#endif
+
+#ifndef __cplusplus
+// The context is a printf format plus its arguments, evaluated only when the
+// check fails.
+#define CHECK(cond) ((cond) ? (void)0 : agent_test_check_failed(#cond, __FILE__, __LINE__, "%s", ""))
+#define CHECK_CTX(cond, ...) ((cond) ? (void)0 : agent_test_check_failed(#cond, __FILE__, __LINE__, __VA_ARGS__))
+#endif
+
+#ifdef __cplusplus
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller
+// (agent_rpc_test.cpp) does. The old names and std::string/Json
+// signatures over the C bodies above. The standard headers are the ones
+// the C++ header pulled in, which agent_rpc_test.cpp relies on.
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/types.h>
@@ -33,157 +157,52 @@
 #include <thread>
 #include <vector>
 
+#include "base/cxx_shim.h"
+#include "persist.h"
+#include "rpc_framing.h"
+
 namespace {
 
-// Always active regardless of NDEBUG -- see the file-level comment above
-// for why plain assert() is the wrong tool here.
-/**
- * @brief Prints a CHECK-failure message (with file/line and optional context) to stderr and aborts the process.
- * @param expr The source text of the failed condition.
- * @param file The source file the check ran in.
- * @param line The source line the check ran on.
- * @param context Extra diagnostic text to print, or "" to omit it.
- */
-inline void CheckFailed(const char *expr, const char *file, int line, const std::string &context) {
-    std::fprintf(stderr, "CHECK FAILED: %s at %s:%d\n", expr, file, line);
-    if (!context.empty()) std::fprintf(stderr, "  context: %s\n", context.c_str());
-    std::fflush(stderr);
-    std::abort();
+[[noreturn]] inline void CheckFailed(const char *expr, const char *file, int line, const std::string &context) {
+    agent_test_check_failed(expr, file, line, "%s", context.c_str());
 }
 #define CHECK(cond) ((cond) ? (void)0 : CheckFailed(#cond, __FILE__, __LINE__, ""))
 #define CHECK_CTX(cond, context) ((cond) ? (void)0 : CheckFailed(#cond, __FILE__, __LINE__, (context)))
 
-/**
- * @brief Opens a single Unix-domain stream socket and connects it to the given path.
- * @param path The Unix socket path to connect to.
- * @return The connected socket's file descriptor, or -1 on failure (socket creation or connect).
- */
-inline int ConnectOnce(const std::string &path) {
-    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (fd < 0) return -1;
-    sockaddr_un addr{};
-    addr.sun_family = AF_UNIX;
-    std::strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
-    if (connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0) return fd;
-    close(fd);
-    return -1;
+inline int ConnectOnce(const std::string &path) { return agent_test_connect_once(path.c_str()); }
+
+inline Json Call(int fd, int id, const std::string &method, const Json &params, std::string *read_buf,
+                 std::vector<Json> *events_out = nullptr) {
+    JsonValue c_params = params.ToC();
+    JsonValue events;
+    json_init(&events);
+    json_set_array(&events);
+    JsonValue response;
+    json_init(&response);
+    Str buf = str_from(mepc::sv(*read_buf));
+    agent_test_call(fd, id, method.c_str(), &c_params, &buf, events_out ? &events : nullptr, &response);
+    *read_buf = mepc::take_std(buf);
+    if (events_out)
+        for (size_t i = 0; i < events.len; i++) events_out->push_back(Json::FromC(events.items[i]));
+    Json out = Json::FromC(response);
+    json_free(&response);
+    json_free(&events);
+    json_free(&c_params);
+    return out;
 }
 
-// Issues one JSON-RPC request and blocks for its response, framing/
-// parsing exactly as a real client (the future MCP server, `socat`, ...)
-// would -- reusing the same rpc_framing.h the client side of that traffic
-// is expected to share, same as agent_rpc.cpp's server side does.
-//
-// Since M3, the connection also carries unsolicited server-initiated
-// event.* notifications (no "id" field) interleaved with request/response
-// traffic -- Call() skips over those while waiting (appending each to
-// `*events_out` if non-null, so a caller that cares which events arrived
-// around a given request can inspect them) rather than assuming the very
-// next complete message must be its response. Once a message *with* an
-// "id" does arrive, it's required to match this call's id -- this is a
-// strictly synchronous, one-outstanding-request-at-a-time protocol, so an
-// id mismatch on an actual response means something is genuinely wrong
-// with the connection state, not something to silently paper over.
-/**
- * @brief Sends one framed JSON-RPC request over `fd` and blocks until its matching response arrives, skipping over any interleaved event.* notifications along the way.
- * @param fd The connected socket to send the request on and read the response from.
- * @param id The request id; the eventual response must echo this id.
- * @param method The JSON-RPC method name to call.
- * @param params The method's parameters.
- * @param read_buf This connection's accumulated-but-not-yet-framed read buffer, reused/extended across calls.
- * @param events_out If non-null, every event.* notification seen while waiting is appended here.
- * @return The parsed JSON-RPC response matching `id`.
- */
-inline Json Call(int fd, int id, const std::string &method, const Json &params, std::string *read_buf, std::vector<Json> *events_out = nullptr) {
-    Json req = Json::Object();
-    req["jsonrpc"] = Json("2.0");
-    req["id"] = id;
-    req["method"] = method;
-    req["params"] = params;
-    const std::string framed = FrameRpcMessage(req.dump());
-    size_t offset = 0;
-    while (offset < framed.size()) {
-        ssize_t n = send(fd, framed.data() + offset, framed.size() - offset, 0);
-        CHECK_CTX(n > 0, "send() failed sending request id=" + std::to_string(id));
-        offset += static_cast<size_t>(n);
-    }
-    Json response;
-    bool got_one = false;
-    while (!got_one) {
-        char chunk[4096];
-        ssize_t n = recv(fd, chunk, sizeof(chunk), 0);
-        CHECK_CTX(n > 0, "recv() failed/EOF waiting on response to id=" + std::to_string(id));
-        read_buf->append(chunk, static_cast<size_t>(n));
-        bool ok = PumpRpcFrames(*read_buf, [&](const std::string &body) {
-            Json msg;
-            const bool parsed = Json::Parse(body, &msg);
-            CHECK_CTX(parsed, "Json::Parse failed for a message while waiting on response to id=" + std::to_string(id) + ", raw body=[" + body + "]");
-            if (!msg.contains("id")) {
-                if (events_out) events_out->push_back(msg);  // a pushed event.* notification, not our response -- keep waiting
-                return;
-            }
-            CHECK_CTX(msg.get("id").as_int(-1) == id,
-                      "response id mismatch: expected " + std::to_string(id) + ", got body=[" + body + "]");
-            response = msg;
-            got_one = true;
-        });
-        CHECK_CTX(ok, "fatal framing violation waiting on response to id=" + std::to_string(id));
-    }
-    return response;
-}
-
-// Server-pushed event.* notifications resulting from a request aren't
-// guaranteed to arrive bundled in the same read as that request's
-// response -- PollOnce sends the response and computes/sends events in
-// the same server-side call, but those are separate socket writes, and
-// nothing guarantees the client's kernel receive buffer coalesces them
-// into one readable chunk. Call()'s own event capture only catches
-// events that happen to already be sitting in `*read_buf` (or arrive in
-// the same recv() as the response); this fills the real gap -- a bounded
-// wait (poll() with a timeout, not a blocking recv()) for whatever
-// shows up shortly after, appending every notification found to
-// `*events_out`. Confirmed this gap is real, not hypothetical: an
-// earlier version of the M3 test section below relied solely on Call()'s
-// bundled capture and failed close to 100% of the time waiting on
-// event.paneFocusChanged from `:terminal`, with a clear CHECK failure
-// (not a crash -- exactly what CHECK/CHECK_CTX are for) rather than a
-// silent pass.
-/**
- * @brief Polls `fd` with a timeout, collecting every server-pushed event.* notification that arrives shortly after, until nothing more shows up within `timeout_ms`.
- * @param fd The connected socket to read from.
- * @param read_buf This connection's accumulated-but-not-yet-framed read buffer, reused/extended across calls.
- * @param events_out Every notification found is appended here.
- * @param timeout_ms How long to wait (in milliseconds) for each next message before giving up.
- */
-// `inline` rather than static: this is a header now, and a test that
-// only needs Call() should not have to pay for an unused-function error.
 inline void DrainEvents(int fd, std::string *read_buf, std::vector<Json> *events_out, int timeout_ms = 500) {
-    pollfd pfd{fd, POLLIN, 0};
-    for (;;) {
-        pfd.revents = 0;
-        const int ready = poll(&pfd, 1, timeout_ms);
-        if (ready <= 0) return;  // timed out (or a poll() error): nothing more arriving
-        char chunk[4096];
-        const ssize_t n = recv(fd, chunk, sizeof(chunk), 0);
-        CHECK(n > 0);
-        read_buf->append(chunk, static_cast<size_t>(n));
-        const bool ok = PumpRpcFrames(*read_buf, [&](const std::string &body) {
-            Json msg;
-            CHECK_CTX(Json::Parse(body, &msg), "Json::Parse failed while draining events, raw body=[" + body + "]");
-            CHECK_CTX(!msg.contains("id"), "DrainEvents saw a response-shaped message (has \"id\"), not a notification: [" + body + "]");
-            events_out->push_back(msg);
-        });
-        CHECK(ok);
-    }
+    JsonValue events;
+    json_init(&events);
+    json_set_array(&events);
+    Str buf = str_from(mepc::sv(*read_buf));
+    agent_test_drain_events(fd, &buf, &events, timeout_ms);
+    *read_buf = mepc::take_std(buf);
+    for (size_t i = 0; i < events.len; i++) events_out->push_back(Json::FromC(events.items[i]));
+    json_free(&events);
 }
 
 }  // namespace
-
-/**
- * @brief End-to-end test entry point: spawns a real mep instance, drives its agent-control socket through cursor/buffer/pane/state/participant-cursor/status RPCs plus the M3 event stream, then asks it to quit and verifies clean exit and socket cleanup.
- * @param argc Argument count; must be 2.
- * @param argv Argument vector; argv[1] is the path to the mep binary to spawn.
- * @return 2 on bad usage; otherwise the process aborts via CHECK on any failure, or prints a success message and returns 0 (falls off the end of main).
- */
-
 #endif
+
+#endif  // MEP_AGENT_RPC_TEST_HARNESS_H

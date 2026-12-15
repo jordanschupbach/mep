@@ -1,8 +1,8 @@
 // Generated from Python unicodedata 16.0.0: (first, last, width) for non-ASCII
 // code points whose width is not 1 (unicode-width 0.1 rules: Mn/Me/Cf/Cc 0,
 // East Asian Wide/Fullwidth 2, U+00AD 1).
-struct WidthRange { uint32_t lo, hi; uint8_t w; };
-const WidthRange kWidthRanges[] = {
+typedef struct { uint32_t lo, hi; uint8_t w; } WidthRange;
+static const WidthRange kWidthRanges[] = {
     {0x80, 0x9F, 0}, {0x300, 0x36F, 0}, {0x483, 0x489, 0}, {0x591, 0x5BD, 0}, {0x5BF, 0x5BF, 0},
     {0x5C1, 0x5C2, 0}, {0x5C4, 0x5C5, 0}, {0x5C7, 0x5C7, 0}, {0x600, 0x605, 0}, {0x610, 0x61A, 0},
     {0x61C, 0x61C, 0}, {0x64B, 0x65F, 0}, {0x670, 0x670, 0}, {0x6D6, 0x6DD, 0}, {0x6DF, 0x6E4, 0},

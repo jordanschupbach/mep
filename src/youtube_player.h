@@ -39,6 +39,9 @@ typedef struct YtResults {
 } YtResults;
 
 void yt_results_free(YtResults *r);
+void yt_results_limit(YtResults *r, size_t count);
+void yt_results_prefer_unplayed(YtResults *r, const StrList *played);
+void yt_remember_played(StrList *played, StrView id, size_t limit);
 
 // Everything the decoder needs for one video. `video_user_agent` /
 // `audio_user_agent` are what the stream URLs must be fetched with:

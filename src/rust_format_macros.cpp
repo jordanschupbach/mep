@@ -11,6 +11,7 @@
 //  - parse/macros/cfg_if.rs, cfg_match.rs: used only by modules.rs to find
 //    out-of-line modules, never for formatting. asm.rs is dead code upstream.
 #include "rust_format_internal.h"
+#include "rust_format_macro_core.h"
 
 #include <map>
 #include <memory>
@@ -24,7 +25,18 @@ namespace {
 using rust::Tok;
 using rust::Token;
 
-constexpr const char* FORCED_BRACKET_MACROS[] = {"vec!"};
+StrView macro_text(std::string_view text) { return sv_make(text.data(), text.size()); }
+
+std::string take_macro_text(Str& out) {
+    std::string result(out.ptr ? out.ptr : "", out.len);
+    str_free(&out);
+    return result;
+}
+
+static_assert(static_cast<uint8_t>(Delimiter::Parenthesis) == RUST_MACRO_PAREN);
+static_assert(static_cast<uint8_t>(Delimiter::Brace) == RUST_MACRO_BRACE);
+static_assert(static_cast<uint8_t>(Delimiter::Bracket) == RUST_MACRO_BRACKET);
+static_assert(static_cast<uint8_t>(Delimiter::Invisible) == RUST_MACRO_INVISIBLE);
 
 // MacCall::span(): path.span.to(args.dspan.entire()).
 Span mac_span(const rust::MacCall* mac) {
@@ -32,18 +44,6 @@ Span mac_span(const rust::MacCall* mac) {
     if (mac->path) s = mac->path->span.to(s);
     return s;
 }
-
-Delimiter delim_of_tok(Tok k) {
-    switch (k) {
-    case Tok::OpenParen: return Delimiter::Parenthesis;
-    case Tok::OpenBracket: return Delimiter::Bracket;
-    case Tok::OpenBrace: return Delimiter::Brace;
-    default: break;
-    }
-    return Delimiter::Invisible;
-}
-
-bool is_open_delim(Tok k) { return k == Tok::OpenParen || k == Tok::OpenBracket || k == Tok::OpenBrace; }
 
 RewriteResult macro_error(Opt o, MacroErrorKind kind, Span span) {
     if (o) return RewriteResult(std::move(*o));
@@ -68,98 +68,13 @@ std::unique_ptr<RParser> build_parser(const RewriteContext& ctx, uint32_t tok_lo
     return p;
 }
 
-bool tok_is_reserved_ident(const Token* t, rust::Edition e) {
-    return t && t->kind == Tok::Ident && !t->raw && rust::kw_is_reserved(t->kw, e);
+RustFormatMacroToken macro_token(const Token& token) {
+    return {static_cast<uint8_t>(token.kind), static_cast<RustLexKeyword>(token.kw), token.raw};
 }
 
-bool tok_is_path_segment_keyword(const Token* t) {
-    return t && t->kind == Tok::Ident && !t->raw && rust::kw_is_path_segment_keyword(t->kw);
-}
-
-bool tok_is_keyword(const Token* t, rust::Kw k) { return t && t->kind == Tok::Ident && !t->raw && t->kw == k; }
-
-// token.rs: ident_can_begin_expr
-bool ident_can_begin_expr(const Token* t, rust::Edition e) {
-    using rust::Kw;
-    if (!tok_is_reserved_ident(t, e) || tok_is_path_segment_keyword(t)) return true;
-    switch (t->kw) {
-    case Kw::Async: case Kw::Do: case Kw::Box: case Kw::Break: case Kw::Const: case Kw::Continue:
-    case Kw::False: case Kw::For: case Kw::Gen: case Kw::If: case Kw::Let: case Kw::Loop: case Kw::Match:
-    case Kw::Move: case Kw::Return: case Kw::True: case Kw::Try: case Kw::Unsafe: case Kw::While:
-    case Kw::Yield: case Kw::Safe: case Kw::Static:
-        return true;
-    default: return false;
-    }
-}
-
-// token.rs: ident_can_begin_type
-bool ident_can_begin_type(const Token* t, rust::Edition e) {
-    using rust::Kw;
-    if (!tok_is_reserved_ident(t, e) || tok_is_path_segment_keyword(t)) return true;
-    switch (t->kw) {
-    case Kw::Underscore: case Kw::For: case Kw::Impl: case Kw::Fn: case Kw::Unsafe: case Kw::Extern:
-    case Kw::Typeof: case Kw::Dyn:
-        return true;
-    default: return false;
-    }
-}
-
-// token.rs: Token::can_begin_expr
-bool can_begin_expr(const Token* t, rust::Edition e) {
-    if (!t) return false;
-    switch (t->kind) {
-    case Tok::Ident: return ident_can_begin_expr(t, e);
-    case Tok::OpenParen: case Tok::OpenBrace: case Tok::OpenBracket: case Tok::Literal: case Tok::Bang:
-    case Tok::Minus: case Tok::Star: case Tok::Or: case Tok::OrOr: case Tok::And: case Tok::AndAnd:
-    case Tok::DotDot: case Tok::DotDotDot: case Tok::DotDotEq: case Tok::Lt: case Tok::Shl: case Tok::PathSep:
-    case Tok::Lifetime: case Tok::Pound:
-        return true;
-    default: return false;
-    }
-}
-
-// token.rs: Token::can_begin_type
-bool can_begin_type(const Token* t, rust::Edition e) {
-    if (!t) return false;
-    switch (t->kind) {
-    case Tok::Ident: return ident_can_begin_type(t, e);
-    case Tok::OpenParen: case Tok::OpenBracket: case Tok::Bang: case Tok::Star: case Tok::And: case Tok::AndAnd:
-    case Tok::Question: case Tok::Lifetime: case Tok::Lt: case Tok::Shl: case Tok::PathSep:
-        return true;
-    default: return false;
-    }
-}
-
-// token.rs: Token::can_begin_pattern(PatParam { inferred: false })
-bool can_begin_pattern_param(const Token* t) {
-    if (!t) return false;
-    switch (t->kind) {
-    case Tok::Ident: case Tok::OpenParen: case Tok::OpenBracket: case Tok::And: case Tok::Minus:
-    case Tok::AndAnd: case Tok::Literal: case Tok::DotDot: case Tok::DotDotDot: case Tok::PathSep:
-    case Tok::Lt: case Tok::Shl:
-        return true;
-    default: return false;  // `|` only for PatWithOr
-    }
-}
-
-enum class NtKind : uint8_t { Expr, Ty, Pat, Item };
-
-// Parser::nonterminal_may_begin_with for the kinds parse_macro_arg tries.
-bool nonterminal_may_begin_with(NtKind kind, const Token* t, rust::Edition e) {
-    switch (kind) {
-    case NtKind::Expr:
-        // NonterminalKind::Expr(Expr): `_` allowed, `let` not.
-        return (can_begin_expr(t, e) || tok_is_keyword(t, rust::Kw::Underscore)) && !tok_is_keyword(t, rust::Kw::Let);
-    case NtKind::Ty: return can_begin_type(t, e);
-    case NtKind::Pat: return can_begin_pattern_param(t);
-    case NtKind::Item: {
-        // close_delim().is_none()
-        Tok k = t ? t->kind : Tok::Eof;
-        return k != Tok::CloseParen && k != Tok::CloseBrace && k != Tok::CloseBracket;
-    }
-    }
-    return false;
-}
+enum class NtKind : uint8_t {
+    Expr = RUST_MACRO_NT_EXPR, Ty = RUST_MACRO_NT_TYPE, Pat = RUST_MACRO_NT_PATTERN, Item = RUST_MACRO_NT_ITEM,
+};
 
 // parse_macro_arg: try Expr, Ty, Pat, Item in order on a cloned parser; the
 // first that parses without errors wins and the parser moves past it.
@@ -168,7 +83,8 @@ MacroArg* parse_macro_arg(const RewriteContext& ctx, RParser& parser) {
     for (NtKind kind : {NtKind::Expr, NtKind::Ty, NtKind::Pat, NtKind::Item}) {
         rust::detail::ParserState snapshot = parser.create_snapshot_for_diagnostic();
         size_t n_diags = parser.diags.size();
-        if (!nonterminal_may_begin_with(kind, &parser.token, ed)) continue;
+        if (!rust_format_macro_nt_start(static_cast<uint8_t>(kind), macro_token(parser.token),
+                                        static_cast<RustLexEdition>(ed))) continue;
         MacroArg* arg = ctx.arena().make<MacroArg>();
         bool none = false;
         try {
@@ -220,7 +136,8 @@ struct ParsedMacroArgs {
 
 MacroArg* check_keyword(const RewriteContext& ctx, RParser& parser) {
     Tok next = parser.look_ahead_tok(1).kind;
-    if (tok_is_reserved_ident(&parser.token, parser.edition_) && (next == Tok::Eof || next == Tok::Comma)) {
+    if ((next == Tok::Eof || next == Tok::Comma) &&
+        rust_format_macro_reserved_ident(macro_token(parser.token), static_cast<RustLexEdition>(parser.edition_))) {
         MacroArg* a = ctx.arena().make<MacroArg>();
         a->kind = MacroArg::Keyword;
         a->keyword.name = parser.token.sym;
@@ -233,53 +150,30 @@ MacroArg* check_keyword(const RewriteContext& ctx, RParser& parser) {
 
 std::optional<ParsedMacroArgs> parse_macro_args_inner(const RewriteContext& ctx, RParser& parser, Delimiter style,
                                                       bool forced_bracket) {
-    ParsedMacroArgs out;
-
-    if (style != Delimiter::Brace) {
-        for (;;) {
-            if (MacroArg* arg = check_keyword(ctx, parser)) {
-                out.args.push_back(arg);
-            } else if (MacroArg* arg2 = parse_macro_arg(ctx, parser)) {
-                out.args.push_back(arg2);
-            } else {
-                return std::nullopt;
-            }
-
-            Tok k = parser.token.kind;
-            if (k == Tok::Eof) break;
-            if (k == Tok::Comma) {
-                // bumped below
-            } else if (k == Tok::Semi) {
-                // Try to parse `vec![expr; expr]`
-                if (forced_bracket) {
-                    parser.bump();
-                    if (parser.token.kind != Tok::Eof) {
-                        MacroArg* arg = parse_macro_arg(ctx, parser);
-                        if (!arg) return std::nullopt;
-                        out.args.push_back(arg);
-                        parser.bump();
-                        if (parser.token.kind == Tok::Eof && out.args.size() == 2) {
-                            out.vec_with_semi = true;
-                            break;
-                        }
-                    }
-                }
-                return std::nullopt;
-            } else if (!out.args.empty() && out.args.back()->is_item()) {
-                continue;
-            } else {
-                return std::nullopt;
-            }
-
-            parser.bump();
-
-            if (parser.token.kind == Tok::Eof) {
-                out.trailing_comma = true;
-                break;
-            }
-        }
-    }
-    return out;
+    struct Context {
+        const RewriteContext& rewrite;
+        RParser& parser;
+        ParsedMacroArgs parsed;
+    } state{ctx, parser, {}};
+    static constexpr RustFormatMacroArgOps ops{
+        [](const void* data) { return static_cast<uint8_t>(static_cast<const Context*>(data)->parser.token.kind); },
+        [](void* data, bool allow_keyword, bool* item) {
+            auto& c = *static_cast<Context*>(data);
+            MacroArg* arg = allow_keyword ? check_keyword(c.rewrite, c.parser) : nullptr;
+            if (!arg) arg = parse_macro_arg(c.rewrite, c.parser);
+            if (!arg) return false;
+            c.parsed.args.push_back(arg);
+            *item = arg->is_item();
+            return true;
+        },
+        [](void* data) { static_cast<Context*>(data)->parser.bump(); },
+    };
+    RustFormatMacroArgs flags;
+    if (!rust_format_macro_parse_args(static_cast<uint8_t>(style), forced_bracket, &ops, &state, &flags))
+        return std::nullopt;
+    state.parsed.vec_with_semi = flags.vec_semicolon;
+    state.parsed.trailing_comma = flags.trailing_comma;
+    return std::move(state.parsed);
 }
 
 std::optional<ParsedMacroArgs> parse_macro_args(const RewriteContext& ctx, uint32_t tok_lo, uint32_t tok_hi,
@@ -387,35 +281,18 @@ RewriteResult return_macro_parse_failure_fallback(const RewriteContext& ctx, Ind
     // Mark this as a failure however we format it
     ctx.macro_rewrite_failure = true;
 
-    // Heuristically determine whether the last line of the macro uses "Block" style
-    // rather than using "Visual" style, or another indentation style.
-    bool is_like_block_indent_style = false;
-    {
-        std::vector<std::string_view> ls = lines(ctx.snippet(span));
-        if (!ls.empty()) {
-            std::string_view closing_line = trim(ls.back());
-            is_like_block_indent_style = true;
-            for (char c : closing_line) {
-                // chars().all(..): any non-ASCII char is not one of the three.
-                if (c != '}' && c != ')' && c != ']') {
-                    is_like_block_indent_style = false;
-                    break;
-                }
-            }
-        }
-    }
-    if (is_like_block_indent_style) {
-        return macro_error(trim_left_preserve_layout(ctx.snippet(span), indent, *ctx.config), MacroErrorKind::Unknown,
+    std::string_view source = ctx.snippet(span);
+    if (rust_format_macro_fallback_block(macro_text(source))) {
+        return macro_error(trim_left_preserve_layout(source, indent, *ctx.config), MacroErrorKind::Unknown,
                            span);
     }
 
     ctx.skipped_range->emplace_back(static_cast<size_t>(ctx.pr->line_col(span.lo).line),
                                     static_cast<size_t>(ctx.pr->line_col(span.hi).line));
 
-    // Return the snippet unmodified if the macro is not block-like
-    std::string snippet(ctx.snippet(span));
-    if (position == MacroPosition::Item) snippet.push_back(';');
-    return snippet;
+    Str out = STR_INIT;
+    rust_format_macro_verbatim(&out, macro_text(source), position == MacroPosition::Item);
+    return take_macro_text(out);
 }
 
 std::vector<OverflowableItem> to_items(const std::vector<MacroArg*>& args) {
@@ -546,26 +423,18 @@ RewriteResult rewrite_macro_inner(const rust::MacCall* mac, const RewriteContext
     Delimiter original_style = macro_style(mac, ctx);
 
     std::string macro_name = rewrite_macro_name(ctx, mac->path);
-    bool is_forced_bracket = false;
-    for (const char* m : FORCED_BRACKET_MACROS)
-        if (macro_name == m) is_forced_bracket = true;
-
+    bool is_forced_bracket = rust_format_macro_force_brackets(macro_text(macro_name));
     Delimiter style = (is_forced_bracket && !is_nested_macro) ? Delimiter::Bracket : original_style;
 
     uint32_t ts_lo = mac->args.tok_lo;
     uint32_t ts_hi = mac->args.tok_hi;
     bool has_comment = contains_comment(ctx.snippet(mspan));
     if (ts_lo >= ts_hi && !has_comment) {
-        switch (style) {
-        case Delimiter::Parenthesis:
-            if (position == MacroPosition::Item) return macro_name + "();";
-            return macro_name + "()";
-        case Delimiter::Bracket:
-            if (position == MacroPosition::Item) return macro_name + "[];";
-            return macro_name + "[]";
-        case Delimiter::Brace: return macro_name + " {}";
-        default: panic("unreachable: macro delimiter", mspan.lo);
-        }
+        Str out = STR_INIT;
+        if (!rust_format_macro_empty(&out, macro_text(macro_name), static_cast<uint8_t>(style),
+                                     position == MacroPosition::Item))
+            panic("unreachable: macro delimiter", mspan.lo);
+        return take_macro_text(out);
     }
     // Format well-known macros which cannot be parsed as a valid AST.
     // (style_edition 2027 also accepts `lazy_static::lazy_static!`: never taken.)
@@ -630,12 +499,12 @@ RewriteResult rewrite_macro_inner(const rust::MacCall* mac, const RewriteContext
         // For macro invocations with braces, always put a space between
         // the `macro_name!` and `{ /* macro_body */ }` but skip modifying
         // anything in between the braces (for now).
-        std::string_view snippet = ctx.snippet(mspan);
-        size_t b = snippet.find('{');
-        snippet = b == std::string_view::npos ? std::string_view() : snippet.substr(b);
+        StrView body = rust_format_macro_brace_body(macro_text(ctx.snippet(mspan)));
+        std::string_view snippet(body.ptr ? body.ptr : "", body.len);
         Opt macro_body = trim_left_preserve_layout(snippet, shape.indent, *ctx.config);
-        if (macro_body) return macro_name + " " + *macro_body;
-        return macro_name + " " + std::string(snippet);
+        Str out = STR_INIT;
+        rust_format_macro_spell_brace(&out, macro_text(macro_name), macro_body ? macro_text(*macro_body) : body);
+        return take_macro_text(out);
     }
     default: panic("unreachable: macro style", mspan.lo);
     }
@@ -649,129 +518,28 @@ RewriteResult rewrite_empty_macro_def_body(const RewriteContext& ctx, Span span,
     return rewrite_result(ctx, block, shape);
 }
 
-void register_metavariable(std::map<std::string, std::string>& map, std::string& result, const std::string& name,
-                           size_t dollar_count) {
-    std::string new_name = repeat("$", dollar_count - 1);
-    std::string old_name = repeat("$", dollar_count);
-
-    new_name.push_back('z');
-    new_name += name;
-    old_name += name;
-
-    result += new_name;
-    map[old_name] = new_name;
-}
-
-// char::is_alphanumeric (approximated outside ASCII by XID_Continue minus `_`).
-bool char_is_alphanumeric(uint32_t c) {
-    if (c < 0x80) return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
-    return rust::is_id_continue(c);
-}
-
-// Replaces `$foo` with `zfoo`. We must check for name overlap to ensure we
-// aren't causing problems.
-// This should also work for escaped `$` variables, where we leave earlier `$`s.
+// Reparse macro bodies with temporary identifiers for metavariables.
 std::optional<std::pair<std::string, std::map<std::string, std::string>>> replace_names(std::string_view input) {
-    // Each substitution will require five or six extra bytes.
-    std::string result;
-    result.reserve(input.size() + 64);
-    std::map<std::string, std::string> substs;
-    size_t dollar_count = 0;
-    std::string cur_name;
-
-    for (const ClassifiedChar& cc : char_classes(input)) {
-        std::string_view ch = input.substr(cc.pos, cc.len);
-        uint32_t c = cc.ch;
-        if (cc.kind != FullCodeCharKind::Normal) {
-            result += ch;
-        } else if (c == '$') {
-            dollar_count += 1;
-        } else if (dollar_count == 0) {
-            result += ch;
-        } else if (!char_is_alphanumeric(c) && !cur_name.empty()) {
-            // Terminates a name following one or more dollars.
-            register_metavariable(substs, result, cur_name, dollar_count);
-
-            result += ch;
-            dollar_count = 0;
-            cur_name.clear();
-        } else if (c == '(' && cur_name.empty()) {
-            // FIXME: Support macro def with repeat.
-            return std::nullopt;
-        } else if (char_is_alphanumeric(c) || c == '_') {
-            cur_name += ch;
-        }
+    using Replacements = std::map<std::string, std::string>;
+    Replacements substs;
+    Str out = STR_INIT;
+    uint8_t status = rust_format_macro_mask(&out, macro_text(input), [](void* data, StrView old, StrView masked) {
+        auto& replacements = *static_cast<Replacements*>(data);
+        replacements[std::string(old.ptr, old.len)] = std::string(masked.ptr, masked.len);
+    }, &substs);
+    std::string text = take_macro_text(out);
+    switch (status) {
+    case RUST_SCAN_DONE: return std::make_pair(std::move(text), std::move(substs));
+    case RUST_MACRO_MASK_REPEAT: return std::nullopt;
+    case RUST_SCAN_BAD_DEPTH: panic("comment.rs: CharClasses BlockComment(0)");
+    case RUST_SCAN_BAD_OPEN: panic("comment.rs: CharClasses BlockCommentOpening");
+    default: panic("comment.rs: CharClasses BlockCommentClosing");
     }
-
-    if (!cur_name.empty()) register_metavariable(substs, result, cur_name, dollar_count);
-
-    return std::make_pair(std::move(result), std::move(substs));
 }
 
 // A token tree of a macro body (rustc's TokenTree): one token, or a
 // delimited group [open, close]. `fat_arrow` is the synthetic `=>` rustc puts
 // between `macro m(..)`'s params and body.
-struct TT {
-    bool delimited = false;
-    bool fat_arrow = false;
-    uint32_t open = 0;   // token index (Token: the token)
-    uint32_t close = 0;  // Delimited: the closing delimiter's index
-    Span entire;         // Delimited: open.lo .. close.hi; Token: its span
-};
-
-std::vector<TT> token_trees(const rust::ParseResult& pr, uint32_t lo, uint32_t hi) {
-    std::vector<TT> out;
-    uint32_t i = lo;
-    while (i < hi) {
-        const Token& t = pr.tokens[i];
-        TT tt;
-        if (is_open_delim(t.kind) && pr.partner[i] != UINT32_MAX && pr.partner[i] < hi) {
-            tt.delimited = true;
-            tt.open = i;
-            tt.close = pr.partner[i];
-            tt.entire = Span(t.span.lo, pr.tokens[tt.close].span.hi);
-            i = tt.close + 1;
-        } else {
-            tt.open = i;
-            tt.entire = t.span;
-            i++;
-        }
-        out.push_back(tt);
-    }
-    return out;
-}
-
-/// The body token trees of a macro definition.
-std::vector<TT> macro_def_body_trees(const rust::ParseResult& pr, const rust::Item* def) {
-    const rust::DelimArgs& body = def->macro_body;
-    // `macro m(params) {body}`: rustc builds `(params) => {body}`; mep keeps
-    // the token range from inside `(` to before the final `}`.
-    if (!def->macro_rules && body.open.is_empty() && body.tok_lo > 0 &&
-        pr.tokens[body.tok_lo - 1].kind == Tok::OpenParen) {
-        uint32_t p_open = body.tok_lo - 1;
-        uint32_t p_close = pr.partner[p_open];
-        if (p_close != UINT32_MAX && p_close + 1 < pr.tokens.size()) {
-            uint32_t b_open = p_close + 1;
-            uint32_t b_close = pr.partner[b_open];
-            if (b_close != UINT32_MAX) {
-                std::vector<TT> out(3);
-                out[0].delimited = true;
-                out[0].open = p_open;
-                out[0].close = p_close;
-                out[0].entire = Span(pr.tokens[p_open].span.lo, pr.tokens[p_close].span.hi);
-                out[1].fat_arrow = true;
-                out[1].entire = Span(pr.tokens[p_close].span.hi, pr.tokens[b_open].span.lo);
-                out[2].delimited = true;
-                out[2].open = b_open;
-                out[2].close = b_close;
-                out[2].entire = Span(pr.tokens[b_open].span.lo, pr.tokens[b_close].span.hi);
-                return out;
-            }
-        }
-    }
-    return token_trees(pr, body.tok_lo, body.tok_hi);
-}
-
 struct MacroBranch {
     Span span;
     Delimiter args_paren_kind = Delimiter::Parenthesis;
@@ -780,59 +548,31 @@ struct MacroBranch {
     Span whole_body;
 };
 
-// MacroParser::parse: (`(` ... `)` `=>` `{` ... `}`)*
-std::optional<std::vector<MacroBranch>> macro_parser_parse(const rust::ParseResult& pr, const std::vector<TT>& tts) {
+std::optional<std::vector<MacroBranch>> parse_macro_branches(const rust::ParseResult& pr, const rust::Item* def) {
+    struct Context {
+        const rust::ParseResult& parse;
+        std::vector<RustFormatMacroTree> trees;
+    } state{pr, {}};
+    const auto& body = def->macro_body;
+    rust_format_macro_trees(body.tok_lo, body.tok_hi, pr.tokens.size(), !def->macro_rules && body.open.is_empty(),
+        [](const void* data, uint32_t index) {
+            const auto& parsed = static_cast<const Context*>(data)->parse;
+            const auto& token = parsed.tokens[index];
+            return RustFormatMacroDefToken{{token.span.lo, token.span.hi}, parsed.partner[index],
+                                           static_cast<uint8_t>(token.kind)};
+        },
+        [](void* data, RustFormatMacroTree tree) { static_cast<Context*>(data)->trees.push_back(tree); }, &state);
+
     std::vector<MacroBranch> branches;
-    size_t i = 0;
-    while (i < tts.size()) {
-        // parse_branch: `(` ... `)` `=>` `{` ... `}`
-        const TT& tok = tts[i++];
-        if (!tok.delimited) return std::nullopt;
-        MacroBranch br;
-        uint32_t lo = tok.entire.lo;
-        br.args_paren_kind = delim_of_tok(pr.tokens[tok.open].kind);
-        br.args = tok.entire;
-        if (i >= tts.size()) return std::nullopt;
-        const TT& arrow = tts[i++];
-        if (!(arrow.fat_arrow || (!arrow.delimited && pr.tokens[arrow.open].kind == Tok::FatArrow)))
-            return std::nullopt;
-        if (i >= tts.size()) return std::nullopt;
-        const TT& b = tts[i++];
-        if (!b.delimited) return std::nullopt;
-        uint32_t hi = b.entire.hi;
-        br.body = Span(b.entire.lo + 1, b.entire.hi - 1);
-        br.whole_body = b.entire;
-        if (i < tts.size() && !tts[i].delimited && !tts[i].fat_arrow && pr.tokens[tts[i].open].kind == Tok::Semi) {
-            hi = tts[i].entire.hi;
-            i++;
-        }
-        br.span = mk_sp(lo, hi);
-        branches.push_back(br);
-    }
+    bool valid = rust_format_macro_branches(state.trees.data(), state.trees.size(),
+        [](void* data, RustFormatMacroBranch branch) {
+            auto span = [](RustFormatMacroSpan range) { return Span(range.lo, range.hi); };
+            static_cast<std::vector<MacroBranch>*>(data)->push_back({
+                span(branch.span), static_cast<Delimiter>(branch.delimiter), span(branch.args),
+                span(branch.body), span(branch.whole_body)});
+        }, &branches);
+    if (!valid) return std::nullopt;
     return branches;
-}
-
-// FormattedSnippet::is_line_non_formatted. non_formatted_ranges holds the
-// (low, high) pairs flattened: [lo0, hi0, lo1, hi1, ...].
-bool is_line_non_formatted(const FormattedSnippet& fs, size_t n) {
-    const std::vector<size_t>& r = fs.non_formatted_ranges;
-    for (size_t i = 0; i + 1 < r.size(); i += 2)
-        if (r[i] <= n && n <= r[i + 1]) return true;
-    return false;
-}
-
-// utils.rs indent_next_line
-bool indent_next_line(FullCodeCharKind kind, std::string_view line, const Config& config) {
-    if (fcck_is_string(kind)) {
-        // If the string ends with '\', the string has been wrapped over
-        // multiple lines. If `format_strings = true`, then the indentation of
-        // strings wrapped over multiple lines will have been adjusted while
-        // formatting the code block, therefore the string's indentation needs
-        // to be adjusted for the code surrounding the code block.
-        return config.format_strings() && ends_with(line, "\\");
-    }
-    if (config.style_edition() >= StyleEdition::E2024) return !fcck_is_commented_string(kind);
-    return true;
 }
 
 // format_macro_args with format_macro_matchers = false (the default): the
@@ -840,23 +580,6 @@ bool indent_next_line(FullCodeCharKind kind, std::string_view line, const Config
 RewriteResult format_macro_args(const RewriteContext& ctx, Span args_span, Shape /*shape*/) {
     // non-default config: format_macro_matchers
     return std::string(ctx.snippet(args_span));
-}
-
-std::string replace_all(std::string_view s, std::string_view from, std::string_view to) {
-    std::string out;
-    if (from.empty()) return std::string(s);
-    size_t i = 0;
-    for (;;) {
-        size_t j = s.find(from, i);
-        if (j == std::string_view::npos) {
-            out += s.substr(i);
-            break;
-        }
-        out += s.substr(i, j - i);
-        out += to;
-        i = j + from.size();
-    }
-    return out;
 }
 
 RewriteResult macro_branch_rewrite(const MacroBranch& br, const RewriteContext& ctx, Shape shape,
@@ -877,12 +600,6 @@ RewriteResult macro_branch_rewrite(const MacroBranch& br, const RewriteContext& 
     if (!args_shape) return Err(RewriteError::exceeds(shape.width, br.span));
     RewriteResult args = format_macro_args(ctx, br.args, *args_shape);
     if (!args) return args;
-    std::string result = std::move(*args);
-
-    if (multi_branch_style) result += " =>";
-
-    // non-default config: format_macro_bodies = false (append the whole body as written)
-
     // The macro body is the most interesting part. It might end up as various
     // AST nodes, but also has special variables (e.g, `$foo`) which can't be
     // parsed as regular Rust code (and note that these can be escaped using
@@ -895,8 +612,6 @@ RewriteResult macro_branch_rewrite(const MacroBranch& br, const RewriteContext& 
 
     Config config = *ctx.config;
     // config.set().show_parse_errors(false): mep's format_snippet reports nothing.
-
-    result += " {";
 
     Indent body_indent = has_block_body ? shape.indent : shape.indent.block_indent_(config);
     size_t new_width = config.max_width() - body_indent.width();
@@ -914,45 +629,29 @@ RewriteResult macro_branch_rewrite(const MacroBranch& br, const RewriteContext& 
     if (!filtered_str_fits(new_body_snippet->snippet, config.max_width(), shape))
         return Err(RewriteError::exceeds(shape.width, br.span));
 
-    // Indent the body since it is in a block.
     std::string indent_str = body_indent.to_string(config);
-    std::string new_body;
-    {
-        bool need_indent = true;
-        size_t i = 0;
-        for (const auto& kl : line_classes(trim_end(new_body_snippet->snippet))) {
-            const std::string& l = kl.second;
-            if (!is_empty_line(l) && need_indent && !is_line_non_formatted(*new_body_snippet, i + 1))
-                new_body += indent_str;
-            new_body += l;
-            new_body += "\n";
-            need_indent = indent_next_line(kl.first, l, config);
-            i++;
-        }
+    const auto& skipped = new_body_snippet->non_formatted_ranges;
+    Str restored = STR_INIT;
+    uint8_t status = rust_format_macro_indent_body(
+        &restored, macro_text(new_body_snippet->snippet), macro_text(indent_str), skipped.data(), skipped.size(),
+        config.format_strings(), config.style_edition() >= StyleEdition::E2024);
+    if (status != RUST_SCAN_DONE) {
+        str_free(&restored);
+        return Err(RewriteError::macro_failure(MacroErrorKind::Unknown, br.span));
     }
-
-    // Undo our replacement of macro variables.
-    // FIXME: this could be *much* more efficient.
-    for (const auto& on : substs) {
-        const std::string& old_ = on.first;
-        const std::string& new_ = on.second;
-        if (contains(old_body, new_)) {
+    // Restore metavariables in the same ordered sequence used for collision checks.
+    for (const auto& [original, masked] : substs) {
+        if (!rust_format_macro_unmask(&restored, macro_text(old_body), macro_text(original), macro_text(masked))) {
+            str_free(&restored);
             return Err(RewriteError::macro_failure(MacroErrorKind::ReplaceMacroVariable, br.span));
         }
-        new_body = replace_all(new_body, new_, old_);
     }
-
-    if (has_block_body) {
-        result += trim(new_body);
-    } else if (!new_body.empty()) {
-        result += "\n";
-        result += new_body;
-        result += shape.indent.to_string(config);
-    }
-
-    result += "}";
-
-    return result;
+    std::string outer = shape.indent.to_string(config);
+    Str result = STR_INIT;
+    rust_format_macro_spell_branch(&result, macro_text(*args), str_view(&restored), macro_text(outer),
+                                   multi_branch_style, has_block_body);
+    str_free(&restored);
+    return take_macro_text(result);
 }
 
 }  // namespace
@@ -1020,28 +719,32 @@ RewriteResult rewrite_macro_def(const RewriteContext& ctx, Shape shape, Indent i
     RewriteResult snippet = remove_trailing_white_spaces(ctx.snippet(span));
     if (ends_with(*snippet, ";")) return snippet;
 
-    std::vector<TT> tts = macro_def_body_trees(*ctx.pr, def);
-    std::optional<std::vector<MacroBranch>> parsed_def = macro_parser_parse(*ctx.pr, tts);
+    std::optional<std::vector<MacroBranch>> parsed_def = parse_macro_branches(*ctx.pr, def);
     if (!parsed_def) return snippet;
     const std::vector<MacroBranch>& branches = *parsed_def;
 
-    std::string result = def->macro_rules ? std::string("macro_rules!") : format_visibility(ctx, def->vis) + "macro";
-
-    result += " ";
-    result += rewrite_ident(ctx, def->ident);
+    std::string visibility = def->macro_rules ? std::string() : format_visibility(ctx, def->vis);
+    std::string_view name = rewrite_ident(ctx, def->ident);
 
     bool multi_branch_style = def->macro_rules || branches.size() != 1;
 
     Shape arm_shape =
         multi_branch_style ? shape.block_indent(ctx.config->tab_spaces()).with_max_width(*ctx.config) : shape;
 
+    auto spell = [&](std::string_view body, bool empty) -> RewriteResult {
+        std::string inner = arm_shape.indent.to_string_with_newline(*ctx.config);
+        std::string outer = indent.to_string_with_newline(*ctx.config);
+        Str out = STR_INIT;
+        rust_format_macro_spell_definition(&out, macro_text(visibility), macro_text(name), macro_text(body),
+                                            macro_text(inner), macro_text(outer), def->macro_rules, empty,
+                                            multi_branch_style);
+        return take_macro_text(out);
+    };
     if (branches.empty()) {
         uint32_t lo = ctx.snippet_provider->span_before(span, "{");
-        result += " ";
         RewriteResult body = rewrite_empty_macro_def_body(ctx, span.with_lo(lo), shape);
         if (!body) return body;
-        result += *body;
-        return result;
+        return spell(*body, true);
     }
 
     std::vector<ListItem> branch_items = itemize_list(
@@ -1060,21 +763,9 @@ RewriteResult rewrite_macro_def(const RewriteContext& ctx, Shape shape, Indent i
     ListFormatting fmt(arm_shape, *ctx.config);
     fmt.separator(def->macro_rules ? ";" : "").trailing_separator(SeparatorTactic::Always).preserve_newline(true);
 
-    if (multi_branch_style) {
-        result += " {";
-        result += arm_shape.indent.to_string_with_newline(*ctx.config);
-    }
-
     RewriteResult list = write_list(branch_items, fmt);
     if (!list) return snippet;
-    result += *list;
-
-    if (multi_branch_style) {
-        result += indent.to_string_with_newline(*ctx.config);
-        result += "}";
-    }
-
-    return result;
+    return spell(*list, false);
 }
 
 /// Tries to convert a macro use into a short hand try expression. Returns null
@@ -1100,9 +791,7 @@ Delimiter macro_style(const rust::MacCall* mac, const RewriteContext& ctx) {
     size_t bracket_pos = find_uncommented(snippet, "[").value_or(SIZE_MAX);
     size_t brace_pos = find_uncommented(snippet, "{").value_or(SIZE_MAX);
 
-    if (paren_pos < bracket_pos && paren_pos < brace_pos) return Delimiter::Parenthesis;
-    if (bracket_pos < brace_pos) return Delimiter::Bracket;
-    return Delimiter::Brace;
+    return static_cast<Delimiter>(rust_format_macro_delimiter(paren_pos, bracket_pos, brace_pos));
 }
 
 }  // namespace rustfmt

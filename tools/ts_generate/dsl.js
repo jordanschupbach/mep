@@ -4,7 +4,7 @@
 // 0.25.10's CLI writes to src/grammar.json, key for key: the generator's
 // byte-identical check covers this file too (`just grammar-generate-check`).
 //
-// grammar_js.cpp prepends this to the grammar's modules, each wrapped as
+// grammar_js.c prepends this to the grammar's modules, each wrapped as
 //   __mepDefine(path, {"./dep.js": path, ...}, function (module, exports, require) {...})
 // (a JSON module passes its value instead of a function), then calls
 // __mepGrammarJson(path) and prints what it returns.

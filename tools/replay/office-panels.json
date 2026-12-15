@@ -1,0 +1,159 @@
+{
+ "steps": [
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "lua assert(mep.doc_export_html_to_odt(\"<h1>Office title</h1><p>Body <b>bold</b> <i>italic</i> <u>under</u> and $\\\\frac{a}{b}$ inline.</p><h2>Section 1 heading that is fairly long to trim in the outline panel</h2><p>Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. </p><h3>Sub 1</h3><p>Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. </p><ul><li>alpha</li><li>beta</li></ul><h2>Section 2 heading that is fairly long to trim in the outline panel</h2><p>Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. </p><h3>Sub 2</h3><p>Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. </p><ul><li>alpha</li><li>beta</li></ul><h2>Section 3 heading that is fairly long to trim in the outline panel</h2><p>Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. </p><h3>Sub 3</h3><p>Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. </p><ul><li>alpha</li><li>beta</li></ul><h2>Section 4 heading that is fairly long to trim in the outline panel</h2><p>Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. </p><h3>Sub 4</h3><p>Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. </p><ul><li>alpha</li><li>beta</li></ul><h2>Section 5 heading that is fairly long to trim in the outline panel</h2><p>Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. </p><h3>Sub 5</h3><p>Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. </p><ul><li>alpha</li><li>beta</li></ul><h2>Section 6 heading that is fairly long to trim in the outline panel</h2><p>Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. </p><h3>Sub 6</h3><p>Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. Paragraph words go here with $x^2+y_1$ math and $$ literal. </p><ul><li>alpha</li><li>beta</li></ul><table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table><p>End.</p>\", \"office.odt\", \"Office\", \"\", \".\")); mep.open(\"office.odt\")"
+   },
+   "settle_ms": 2000
+  },
+  {
+   "checkpoint": "open",
+   "settle_ms": 500,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 20,
+    "y": 150
+   },
+   "settle_ms": 300
+  },
+  {
+   "checkpoint": "rail-hover",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 20,
+    "y": 110,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "outline",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 150,
+    "y": 330,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "outline-jump-s2",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_down",
+   "params": {
+    "x": 727,
+    "y": 160
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 727,
+    "y": 280
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 727,
+    "y": 400
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_up",
+   "params": {
+    "x": 727,
+    "y": 400
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "thumb-drag",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 727,
+    "y": 500,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "track-click",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 262,
+    "y": 98,
+    "clicks": 1
+   },
+   "settle_ms": 400
+  },
+  {
+   "checkpoint": "outline-closed",
+   "settle_ms": 400,
+   "screenshot": true
+  },
+  {
+   "method": "ui.mouse_down",
+   "params": {
+    "x": 985,
+    "y": 160
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 985,
+    "y": 305
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_move",
+   "params": {
+    "x": 985,
+    "y": 450
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_up",
+   "params": {
+    "x": 985,
+    "y": 450
+   },
+   "settle_ms": 500
+  },
+  {
+   "checkpoint": "thumb-drag-full",
+   "settle_ms": 400,
+   "screenshot": true
+  }
+ ]
+}

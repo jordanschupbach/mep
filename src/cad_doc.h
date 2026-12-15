@@ -41,16 +41,24 @@ extern "C" {
 #define CAD_DOCUMENT_VERSION 1
 
 // Owns its strings and tree: cad_doc_free.
+// C++ (cad::CadDocument) sees the same struct: title and notes read like
+// std::string, the tree is a cad::FeatureTree; value semantics through
+// cad_doc_init/_copy/_free.
 typedef struct CadDoc {
     // Free-form, for the application: a part number, a title block, a
     // note. Stored verbatim and never interpreted here.
-    Str title;
-    Str notes;
+    CAD_FEATURE_FIELD(mep_cxx::StrField, Str) title;
+    CAD_FEATURE_FIELD(mep_cxx::StrField, Str) notes;
     CadFeatureTree tree;
+#ifdef __cplusplus
+    CAD_VALUE_MEMBERS(CadDoc)
+#endif
 } CadDoc;
 
 void cad_doc_init(CadDoc *doc);
 void cad_doc_free(CadDoc *doc);
+/** @brief A deep copy of `src` into `dst` (which is initialised here). */
+void cad_doc_copy(CadDoc *dst, const CadDoc *src);
 
 // Serialises to text, appended to `out`. Never fails: a document is a
 // value, and everything in it is representable. Only the tree's features
@@ -79,63 +87,43 @@ bool cad_doc_read_sketch(StrView text, CadSketch *out, Str *error);
 }
 
 // --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// CadDocument keeps HEAD's members (the editor edits its FeatureTree in
-// place). Writing hands the C writer the tree's features converted from
-// FeatureTree::Features(); reading reads a CadDoc and replays its features
-// into the FeatureTree the way HEAD did (AddSketch / AddFeature, a sketch's
-// suppression through GetMutable).
+// CadDocument is the C struct (the editor edits its tree in place).
+// Writing runs the C writer on it; reading reads a CadDoc and replays its
+// features into the document's tree the way HEAD did (AddSketch /
+// AddFeature, a sketch's suppression through GetMutable).
 #include <string>
 
 #include "base/cxx_shim.h"
+
+CAD_VALUE_DEFS(CadDoc, cad_doc)
 
 namespace cad {
 
 inline constexpr int kCadDocumentVersion = CAD_DOCUMENT_VERSION;
 
-struct CadDocument {
-    std::string title;
-    std::string notes;
-    FeatureTree tree;
-};
+using CadDocument = ::CadDoc;
 
 inline std::string WriteCadDocument(const CadDocument &document) {
-    CadDoc c;
-    cad_doc_init(&c);
-    str_set(&c.title, mepc::sv(document.title));
-    str_set(&c.notes, mepc::sv(document.notes));
-    const std::vector<Feature> &features = document.tree.Features();
-    if (!features.empty()) {
-        c.tree.features.items = static_cast<CadFeature *>(xmalloc(features.size() * sizeof(CadFeature)));
-        for (std::size_t i = 0; i < features.size(); ++i) {
-            cad_feature_init(&c.tree.features.items[i]);
-            cad_feature_free(&c.tree.features.items[i]);
-            feature_detail::FeatureToC(features[i], &c.tree.features.items[i]);
-        }
-        c.tree.features.len = c.tree.features.cap = features.size();
-    }
     Str out = STR_INIT;
-    cad_doc_write(&c, &out);
-    cad_doc_free(&c);
+    cad_doc_write(&document, &out);
     return mepc::take_std(out);
 }
 
 inline bool ReadCadDocument(const std::string &text, CadDocument *out, std::string *error) {
     CadDoc c;
-    cad_doc_init(&c);
     const bool ok = feature_detail::WithError(error, [&](Str *e) { return cad_doc_read(mepc::sv(text), &c, e); });
-    *out = CadDocument{};
-    out->title = mepc::to_std(c.title);
-    out->notes = mepc::to_std(c.notes);
-    for (std::size_t i = 0; i < c.tree.features.len; ++i) {
-        const CadFeature &f = c.tree.features.items[i];
-        if (f.kind == CAD_FEATURE_SKETCH) {
-            const int id = out->tree.AddSketch(feature_detail::SketchFromC(f.sketch_geometry), mepc::to_std(f.name));
+    *out = CadDocument();
+    out->title = c.title;
+    out->notes = c.notes;
+    for (std::size_t i = 0; i < c.tree.features.size(); ++i) {
+        const CadFeature &f = c.tree.features[i];
+        if (f.kind == FeatureKind::Sketch) {
+            const int id = out->tree.AddSketch(f.sketch_geometry, f.name);
             out->tree.GetMutable(id)->suppressed = f.suppressed;
         } else {
-            out->tree.AddFeature(feature_detail::FeatureFromC(f));
+            out->tree.AddFeature(f);
         }
     }
-    cad_doc_free(&c);
     return ok;
 }
 
@@ -151,11 +139,9 @@ inline std::string WriteSketch(const Sketch &sketch) {
 }
 
 inline bool ReadSketch(const std::string &text, Sketch *out, std::string *error) {
-    CadSketch c;
-    cad_sketch_init(&c);
+    Sketch c;
     const bool ok = feature_detail::WithError(error, [&](Str *e) { return cad_doc_read_sketch(mepc::sv(text), &c, e); });
-    if (ok) *out = feature_detail::SketchFromC(c);
-    cad_sketch_free(&c);
+    if (ok) *out = std::move(c);
     return ok;
 }
 

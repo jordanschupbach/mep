@@ -7,7 +7,7 @@ and `.max` files are highlighted, folded and outlined without a grammar
 the grammar mep loaded before (it has no license, so nothing of it is copied
 here) -- queries written for that one carry over -- but its shapes are
 Maxima's: it was written from Maxima's own reader (`src/nparse.lisp`), whose
-Pratt binding powers mep's Maxima reader (`src/maxima_ast.cpp`) already
+Pratt binding powers mep's Maxima reader (`src/maxima_parser.c`) already
 reads out of a live image. `-x^2` is `-(x^2)`, `a+b:c+d` is `a+(b:(c+d))`,
 `if a then if b then c else d` gives the `else` to the inner `if`.
 
@@ -27,7 +27,7 @@ The grammar the old one would be compared with gets Maxima's precedences
 wrong, so the oracle is Maxima's reader instead:
 `just maxima-grammar-check` (`tools/ts_grammar_diff/maxima_check.py`) parses
 each of the 799 `.mac` files of Maxima's source tree with this grammar and
-with `src/maxima_ast.cpp` -- which agrees with Maxima's own `mread-raw` on all
+with `src/maxima_parser.c` -- which agrees with Maxima's own `mread-raw` on all
 of them -- and compares the trees statement by statement, every leaf with its
 byte range.
 

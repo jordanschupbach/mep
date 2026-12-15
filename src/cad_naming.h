@@ -41,46 +41,65 @@
 // weighs them so that agreement on several outvotes disagreement on one.
 
 #ifdef __cplusplus
+#include "base/cxx_fields.h"
+#define CAD_NAMING_FIELD(cxx, c) cxx
+#else
+#define CAD_NAMING_FIELD(cxx, c) c
+#endif
+
+#ifdef __cplusplus
 extern "C" {
 #endif
 
 // What a name records. Built by cad_capture_*_name at the moment an
 // entity is created (or selected), and used later against a rebuilt
 // model. Owns its role and neighbour list: cad_entity_name_free.
+//
+// One struct for both languages (the shared-struct pattern): C++ callers
+// (the C++ name is cad::EntityName) fill and read its fields in place,
+// spelled per language by CAD_NAMING_FIELD -- a StrField role, a ListField
+// neighbour list, HEAD's enum classes and Vec3d -- and get value semantics
+// through the C init/copy/free.
 typedef struct CadEntityName {
     // The feature that produced this entity, and its role within that
     // feature. Together these are the strongest signal -- a box's "top"
     // face is the top face after any dimension change.
     int generating_feature;
-    Str role;
+    CAD_NAMING_FIELD(mep_cxx::StrField, Str) role;
 
     // What kind of geometry underlies it. A face that was a cylinder and
     // is now a plane is almost certainly not the same face.
-    CadSurfaceKind surface_kind;
-    CadCurveKind curve_kind;
+    CAD_NAMING_FIELD(cad::SurfaceKind, CadSurfaceKind) surface_kind;
+    CAD_NAMING_FIELD(cad::CurveKind, CadCurveKind) curve_kind;
     bool is_face;
 
     // A point on the entity, in model space. Weak on its own -- the whole
     // point of a parametric change is that geometry moves -- but a strong
     // tiebreaker between candidates that are otherwise equal.
-    CadVec3 sample_point;
+    CAD_NAMING_FIELD(cad::Vec3d, CadVec3) sample_point;
     // The entity's outward direction where that is meaningful (a face's
     // normal at the sample point). Survives scaling, which the point does
     // not.
-    CadVec3 sample_direction;
+    CAD_NAMING_FIELD(cad::Vec3d, CadVec3) sample_direction;
 
     // Generating features of the entities adjacent to this one, sorted.
     // This is what distinguishes two faces that are alike in every other
     // respect: they have different neighbours.
-    CadInts neighbour_features;
+    CAD_NAMING_FIELD(mep_cxx::ListField<int>, CadInts) neighbour_features;
     // Counts, as a cheap structural fingerprint.
     int loop_count;
     int edge_count;
+#ifdef __cplusplus
+    CAD_VALUE_MEMBERS(CadEntityName)
+#endif
 } CadEntityName;
 
 // The C++ defaults: feature -1, a plane face, everything else empty.
-CadEntityName cad_entity_name_init(void);
+void cad_entity_name_init(CadEntityName *name);
+/** @brief Frees what `name` owns and leaves it empty (as cad_entity_name_init). */
 void cad_entity_name_free(CadEntityName *name);
+/** @brief A deep copy of `src` into `dst` (which is initialised here). */
+void cad_entity_name_copy(CadEntityName *dst, const CadEntityName *src);
 
 typedef enum CadResolveStatus {
     // Exactly one candidate scored well and clearly better than the rest.
@@ -124,9 +143,12 @@ typedef struct CadNamingOptions {
 
 #define CAD_NAMING_OPTIONS_INIT {0.45, 0.15, CAD_TOLERANCE_INIT}
 
-// Records a name for a face or an edge of the given model.
-CadEntityName cad_capture_face_name(const CadModel *model, CadEntityId face, int generating_feature, StrView role);
-CadEntityName cad_capture_edge_name(const CadModel *model, CadEntityId edge, int generating_feature, StrView role);
+// Records a name for a face or an edge of the given model into `out`,
+// which is overwritten (initialised here, not freed first).
+void cad_capture_face_name(const CadModel *model, CadEntityId face, int generating_feature, StrView role,
+                           CadEntityName *out);
+void cad_capture_edge_name(const CadModel *model, CadEntityId edge, int generating_feature, StrView role,
+                           CadEntityName *out);
 
 // Finds the entity in `model` that the name refers to. `out` is
 // overwritten (not freed first).
@@ -144,28 +166,23 @@ int cad_naming_name_hash(StrView name);
 }
 
 // --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The C++ structs keep HEAD's members (callers fill and read them, and
-// cad_doc.cpp saves them); each call converts them to the C structs and
-// runs on one ModelCView of the model.
+// EntityName is the C struct above; ResolveResult/NamingOptions keep
+// HEAD's members, and each call runs on one ModelCView of the model.
 #include <string>
 #include <vector>
 
 #include "base/cxx_shim.h"
 
+CAD_VALUE_DEFS(CadEntityName, cad_entity_name)
+
+static_assert(sizeof(mep_cxx::StrField) == sizeof(Str), "StrField must match Str");
+static_assert(sizeof(mep_cxx::ListField<int>) == sizeof(CadInts), "ListField must match CadInts");
+static_assert(sizeof(cad::SurfaceKind) == sizeof(CadSurfaceKind), "SurfaceKind must match");
+static_assert(sizeof(cad::CurveKind) == sizeof(CadCurveKind), "CurveKind must match");
+
 namespace cad {
 
-struct EntityName {
-    int generating_feature = -1;
-    std::string role;
-    SurfaceKind surface_kind = SurfaceKind::Plane;
-    CurveKind curve_kind = CurveKind::Line;
-    bool is_face = true;
-    Vec3d sample_point;
-    Vec3d sample_direction;
-    std::vector<int> neighbour_features;
-    int loop_count = 0;
-    int edge_count = 0;
-};
+using EntityName = ::CadEntityName;
 
 enum class ResolveStatus { Resolved, Ambiguous, Lost };
 
@@ -185,52 +202,12 @@ struct NamingOptions {
 };
 
 namespace naming_detail {
-// An owned C copy: free with cad_entity_name_free.
-inline CadEntityName ToC(const EntityName &n) {
-    CadEntityName c = cad_entity_name_init();
-    c.generating_feature = n.generating_feature;
-    str_set(&c.role, mepc::sv(n.role));
-    c.surface_kind = static_cast<CadSurfaceKind>(n.surface_kind);
-    c.curve_kind = static_cast<CadCurveKind>(n.curve_kind);
-    c.is_face = n.is_face;
-    c.sample_point = cad::ToC(n.sample_point);
-    c.sample_direction = cad::ToC(n.sample_direction);
-    if (!n.neighbour_features.empty()) {
-        c.neighbour_features.items = static_cast<int *>(std::malloc(n.neighbour_features.size() * sizeof(int)));
-        for (std::size_t i = 0; i < n.neighbour_features.size(); ++i)
-            c.neighbour_features.items[i] = n.neighbour_features[i];
-        c.neighbour_features.len = c.neighbour_features.cap = n.neighbour_features.size();
-    }
-    c.loop_count = n.loop_count;
-    c.edge_count = n.edge_count;
-    return c;
-}
-inline EntityName FromC(const CadEntityName &c) {
-    EntityName n;
-    n.generating_feature = c.generating_feature;
-    n.role = mepc::to_std(c.role);
-    n.surface_kind = static_cast<SurfaceKind>(c.surface_kind);
-    n.curve_kind = static_cast<CurveKind>(c.curve_kind);
-    n.is_face = c.is_face;
-    n.sample_point = cad::FromC(c.sample_point);
-    n.sample_direction = cad::FromC(c.sample_direction);
-    n.neighbour_features.assign(c.neighbour_features.items, c.neighbour_features.items + c.neighbour_features.len);
-    n.loop_count = c.loop_count;
-    n.edge_count = c.edge_count;
-    return n;
-}
-inline EntityName Take(CadEntityName c) {
-    EntityName n = FromC(c);
-    cad_entity_name_free(&c);
-    return n;
-}
 template <class F>
 ResolveResult Resolve(const Model &model, const EntityName &name, const NamingOptions &options, F resolve) {
     const ModelCView view(model);
-    CadEntityName c = ToC(name);
     const CadNamingOptions o{options.accept_threshold, options.dominance_margin, cad::ToC(options.tolerance)};
     CadResolveResult r;
-    resolve(view.get(), &c, &o, &r);
+    resolve(view.get(), &name, &o, &r);
     ResolveResult out;
     out.status = static_cast<ResolveStatus>(r.status);
     out.entity = r.entity;
@@ -239,18 +216,21 @@ ResolveResult Resolve(const Model &model, const EntityName &name, const NamingOp
     out.scores.assign(r.scores.items, r.scores.items + r.scores.len);
     out.explanation = mepc::to_std(r.explanation);
     cad_resolve_result_free(&r);
-    cad_entity_name_free(&c);
     return out;
 }
 }  // namespace naming_detail
 
 inline EntityName CaptureFaceName(const Model &model, EntityId face, int generating_feature, const std::string &role) {
     const ModelCView view(model);
-    return naming_detail::Take(cad_capture_face_name(view.get(), face, generating_feature, mepc::sv(role)));
+    EntityName out;
+    cad_capture_face_name(view.get(), face, generating_feature, mepc::sv(role), &out);
+    return out;
 }
 inline EntityName CaptureEdgeName(const Model &model, EntityId edge, int generating_feature, const std::string &role) {
     const ModelCView view(model);
-    return naming_detail::Take(cad_capture_edge_name(view.get(), edge, generating_feature, mepc::sv(role)));
+    EntityName out;
+    cad_capture_edge_name(view.get(), edge, generating_feature, mepc::sv(role), &out);
+    return out;
 }
 inline ResolveResult ResolveFace(const Model &model, const EntityName &name, const NamingOptions &options = {}) {
     return naming_detail::Resolve(model, name, options, cad_resolve_face);

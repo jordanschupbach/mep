@@ -21,8 +21,7 @@ void EnsureSufficientExecutionStack(int recursionDepth) {
     // Roslyn checks the real stack once recursion passes a small depth and throws
     // InsufficientExecutionStackException when little is left. The parser runs on a thread with a large
     // stack (csharp_parser.cpp); this bound keeps it well inside it.
-    constexpr int kMaxDepth = 4000;
-    if (recursionDepth > kMaxDepth) throw InsufficientExecutionStack();
+    if (cs_parser_stack_limit(recursionDepth)) throw InsufficientExecutionStack();
 }
 
 // --- Construction ------------------------------------------------------------------------------
@@ -36,11 +35,7 @@ SyntaxParser::SyntaxParser(Lexer *lexer_, LexerMode mode, bool allowModeReset)
 SyntaxParser::~SyntaxParser() = default;
 
 void SyntaxParser::ReInitialize() {
-    _firstToken = 0;
-    _tokenOffset = 0;
-    _tokenCount = 0;
-    _resetCount = 0;
-    _resetStart = 0;
+    _cursor = {};
     _currentToken = nullptr;
     _prevTokenTrailingTrivia = nullptr;
     _lexedTokens.clear();
@@ -51,32 +46,24 @@ void SyntaxParser::ReInitialize() {
 // --- Reset points ----------------------------------------------------------------------------------
 
 SyntaxParser::ResetPoint SyntaxParser::GetResetPoint() {
-    int pos = CurrentTokenPosition();
-    if (_resetCount == 0) _resetStart = pos;  // low water mark
-    _resetCount++;
-    return ResetPoint{_resetCount, _mode, pos, _prevTokenTrailingTrivia};
+    const int count = cs_parser_save(&_cursor);
+    return ResetPoint{count, _mode, CurrentTokenPosition(), _prevTokenTrailingTrivia};
 }
 
 void SyntaxParser::Reset(ResetPoint &point) {
-    int offset = point.Position - _firstToken;
-    CS_ASSERT(offset >= 0);
-    if (offset >= _tokenCount) {
-        // Re-fetch tokens to the position in the reset point.
-        PeekToken(offset - _tokenOffset);
-        offset = point.Position - _firstToken;
-    }
+    CS_ASSERT(point.Position >= _cursor.first);
+    cs_parser_restore(&_cursor, point.Position,
+                      [](void *context) { static_cast<SyntaxParser *>(context)->AddNewToken(); }, this);
     _mode = point.Mode;
-    _tokenOffset = offset;
     _currentToken = nullptr;
     _prevTokenTrailingTrivia = point.PrevTokenTrailingTrivia;
     // (Roslyn then drops blended slots holding nodes rather than tokens; without an old tree there are none.)
 }
 
 void SyntaxParser::Release(ResetPoint &point) {
-    CS_ASSERT(_resetCount == point.ResetCount);
+    CS_ASSERT(_cursor.checkpoint_count == point.ResetCount);
     (void)point;
-    _resetCount--;
-    if (_resetCount == 0) _resetStart = -1;
+    cs_parser_release(&_cursor);
 }
 
 void SyntaxParser::SetMode(LexerMode value) {
@@ -84,7 +71,7 @@ void SyntaxParser::SetMode(LexerMode value) {
         CS_ASSERT(_allowModeReset);
         _mode = value;
         _currentToken = nullptr;
-        _tokenCount = _tokenOffset;
+        cs_parser_invalidate_lookahead(&_cursor);
     }
 }
 
@@ -96,9 +83,7 @@ GreenNode *SyntaxParser::CurrentToken() {
 }
 
 GreenNode *SyntaxParser::FetchCurrentToken() {
-    if (_tokenOffset >= _tokenCount) AddNewToken();
-    if (_allowModeReset) return _blendedTokens[static_cast<size_t>(_tokenOffset)].Token;
-    return _lexedTokens[static_cast<size_t>(_tokenOffset)];
+    return PeekToken(0);
 }
 
 SyntaxParser::BlendedToken SyntaxParser::ReadBlendedToken(const BlenderState &from, LexerMode mode) {
@@ -115,38 +100,39 @@ SyntaxParser::BlendedToken SyntaxParser::ReadBlendedToken(const BlenderState &fr
 }
 
 void SyntaxParser::AddNewToken() {
-    if (_allowModeReset) {
-        BlenderState from;
-        if (_tokenCount > 0) {
-            const BlendedToken &prev = _blendedTokens[static_cast<size_t>(_tokenCount - 1)];
-            from = BlenderState{prev.NewPosition, prev.NewDirectives, prev.NewLexerDrivenMode};
-        } else {
-            from = _firstBlender;
-        }
-        BlendedToken t = ReadBlendedToken(from, _mode);
-        if (static_cast<size_t>(_tokenCount) >= _blendedTokens.size()) {
-            _blendedTokens.resize(static_cast<size_t>(_tokenCount) + 1);
-        }
-        _blendedTokens[static_cast<size_t>(_tokenCount)] = t;
-        _tokenCount++;
-    } else {
-        AddLexedToken(lexer->Lex(_mode));
-    }
-}
-
-void SyntaxParser::AddLexedToken(GreenNode *token) {
-    if (static_cast<size_t>(_tokenCount) >= _lexedTokens.size()) {
-        _lexedTokens.resize(static_cast<size_t>(_tokenCount) + 1);
-    }
-    _lexedTokens[static_cast<size_t>(_tokenCount)] = token;
-    _tokenCount++;
+    static const CsParserBufferOps ops{
+        [](void *context, int index) {
+            auto *parser = static_cast<SyntaxParser *>(context);
+            GreenNode *token = parser->lexer->Lex(parser->_mode);
+            auto &tokens = parser->_lexedTokens;
+            const auto slot = static_cast<size_t>(index);
+            if (slot >= tokens.size()) tokens.resize(slot + 1);
+            tokens[slot] = token;
+        },
+        [](void *context, int index, int previous) {
+            auto *parser = static_cast<SyntaxParser *>(context);
+            auto &tokens = parser->_blendedTokens;
+            BlenderState from;
+            if (previous < 0) {
+                from = parser->_firstBlender;
+            } else {
+                const BlendedToken &token = tokens[static_cast<size_t>(previous)];
+                from = BlenderState{token.NewPosition, token.NewDirectives, token.NewLexerDrivenMode};
+            }
+            BlendedToken token = parser->ReadBlendedToken(from, parser->_mode);
+            const auto slot = static_cast<size_t>(index);
+            if (slot >= tokens.size()) tokens.resize(slot + 1);
+            tokens[slot] = token;
+        },
+    };
+    cs_parser_buffer_token(&_cursor, _allowModeReset, &ops, this);
 }
 
 GreenNode *SyntaxParser::PeekToken(int n) {
     CS_ASSERT(n >= 0);
-    while (_tokenOffset + n >= _tokenCount) AddNewToken();
-    if (_allowModeReset) return _blendedTokens[static_cast<size_t>(_tokenOffset + n)].Token;
-    return _lexedTokens[static_cast<size_t>(_tokenOffset + n)];
+    const size_t index = static_cast<size_t>(cs_parser_lookahead(
+        &_cursor, n, [](void *context) { static_cast<SyntaxParser *>(context)->AddNewToken(); }, this));
+    return _allowModeReset ? _blendedTokens[index].Token : _lexedTokens[index];
 }
 
 GreenNode *SyntaxParser::EatToken() {
@@ -155,33 +141,63 @@ GreenNode *SyntaxParser::EatToken() {
     return ct;
 }
 
-GreenNode *SyntaxParser::TryEatToken(SyntaxKind kind) { return CurrentToken()->kind == kind ? EatToken() : nullptr; }
+GreenNode *SyntaxParser::TryEatToken(SyntaxKind kind) {
+    return EatTokenWithPolicy(kind, CS_PARSER_EAT_TRY);
+}
 
 void SyntaxParser::MoveToNextToken() {
     _prevTokenTrailingTrivia = _currentToken->GetTrailingTrivia();
     _currentToken = nullptr;
-    _tokenOffset++;
+    cs_parser_advance(&_cursor);
 }
 
 void SyntaxParser::ForceEndOfFile() { _currentToken = SyntaxFactory::Token(SyntaxKind::EndOfFileToken); }
 
+GreenNode *SyntaxParser::EatTokenWithPolicy(SyntaxKind kind, CsParserEatPolicy policy, bool contextual, ErrorCode code) {
+    struct State {
+        SyntaxParser *parser;
+        ErrorCode code;
+    } frame{this, code};
+    static const CsParserEatOps ops{
+        [](void *context) -> void * { return static_cast<State *>(context)->parser->CurrentToken(); },
+        [](void *token, bool contextualKind) {
+            auto *node = static_cast<GreenNode *>(token);
+            return static_cast<CsSyntaxKind>(contextualKind ? node->contextual_kind : node->kind);
+        },
+        [](void *context) { static_cast<State *>(context)->parser->MoveToNextToken(); },
+        [](void *context, CsSyntaxKind expected, CsSyntaxKind actual, CsParserEatPolicy action) -> void * {
+            auto &state = *static_cast<State *>(context);
+            const auto wanted = static_cast<SyntaxKind>(expected);
+            if (action == CS_PARSER_EAT_QUIET) return SyntaxFactory::MissingToken(wanted);
+            if (action == CS_PARSER_EAT_EXPLICIT) return state.parser->CreateMissingToken(wanted, state.code, true);
+            return state.parser->CreateMissingToken(wanted, static_cast<SyntaxKind>(actual));
+        },
+        [](void *context, void *replacement, void *token) -> void * {
+            return static_cast<State *>(context)->parser->AddTrailingSkippedSyntax(
+                static_cast<GreenNode *>(replacement), static_cast<GreenNode *>(token));
+        },
+        [](void *context, void *token, CsSyntaxKind expected) -> void * {
+            auto *parser = static_cast<State *>(context)->parser;
+            auto *node = static_cast<GreenNode *>(token);
+            auto *previous = parser->_prevTokenTrailingTrivia;
+            const bool previousEndsLine = SyntaxList(previous).Any(SyntaxKind::EndOfLineTrivia);
+            const CsParserSpan span = cs_parser_missing_span(
+                node->GetLeadingTriviaWidth(), 0, 0, previousEndsLine, previous ? previous->full_width : 0,
+                0, node->Width());
+            return parser->WithAdditionalDiagnostics(node, parser->GetExpectedTokenError(
+                static_cast<SyntaxKind>(expected), node->kind, span.offset, span.width));
+        },
+        [](void *token) -> void * { return ConvertToKeyword(static_cast<GreenNode *>(token)); },
+    };
+    return static_cast<GreenNode *>(cs_parser_eat(&ops, &frame, static_cast<CsSyntaxKind>(kind), policy, contextual));
+}
+
 GreenNode *SyntaxParser::EatToken(SyntaxKind kind) {
-    GreenNode *ct = CurrentToken();
-    if (ct->kind == kind) {
-        MoveToNextToken();
-        return ct;
-    }
-    return CreateMissingToken(kind, CurrentToken()->kind);
+    return EatTokenWithPolicy(kind, CS_PARSER_EAT_EXPECTED);
 }
 
 GreenNode *SyntaxParser::EatTokenAsKind(SyntaxKind expected) {
-    GreenNode *ct = CurrentToken();
-    if (ct->kind == expected) {
-        MoveToNextToken();
-        return ct;
-    }
-    GreenNode *replacement = CreateMissingToken(expected, CurrentToken()->kind);
-    return AddTrailingSkippedSyntax(replacement, EatToken());
+    return EatTokenWithPolicy(expected, CS_PARSER_EAT_AS_KIND);
 }
 
 GreenNode *SyntaxParser::CreateMissingToken(SyntaxKind expected, SyntaxKind actual) {
@@ -196,31 +212,15 @@ GreenNode *SyntaxParser::CreateMissingToken(SyntaxKind expected, ErrorCode code,
 }
 
 GreenNode *SyntaxParser::EatToken(SyntaxKind kind, bool reportError) {
-    if (reportError) return EatToken(kind);
-    if (CurrentToken()->kind != kind) return SyntaxFactory::MissingToken(kind);
-    return EatToken();
+    return EatTokenWithPolicy(kind, reportError ? CS_PARSER_EAT_EXPECTED : CS_PARSER_EAT_QUIET);
 }
 
 GreenNode *SyntaxParser::EatToken(SyntaxKind kind, ErrorCode code, bool reportError) {
-    if (CurrentToken()->kind != kind) return CreateMissingToken(kind, code, reportError);
-    return EatToken();
+    return EatTokenWithPolicy(kind, reportError ? CS_PARSER_EAT_EXPLICIT : CS_PARSER_EAT_QUIET, false, code);
 }
 
 GreenNode *SyntaxParser::EatTokenEvenWithIncorrectKind(SyntaxKind kind) {
-    GreenNode *token = CurrentToken();
-    if (token->kind != kind) {
-        // Same line as the last token: squiggle this one as the wrong kind. Next line: a zero-width squiggle at
-        // the end of the previous token.
-        int offset = 0;
-        int width = token->Width();
-        if (SyntaxList(_prevTokenTrailingTrivia).Any(SyntaxKind::EndOfLineTrivia)) {
-            offset = -(_prevTokenTrailingTrivia->full_width + token->GetLeadingTriviaWidth());
-            width = 0;
-        }
-        token = WithAdditionalDiagnostics(token, GetExpectedTokenError(kind, token->kind, offset, width));
-    }
-    MoveToNextToken();
-    return token;
+    return EatTokenWithPolicy(kind, CS_PARSER_EAT_INCORRECT);
 }
 
 GreenNode *SyntaxParser::EatTokenWithPrejudice(ErrorCode errorCode, std::initializer_list<Text> args) {
@@ -229,14 +229,11 @@ GreenNode *SyntaxParser::EatTokenWithPrejudice(ErrorCode errorCode, std::initial
 }
 
 GreenNode *SyntaxParser::EatContextualToken(SyntaxKind kind, ErrorCode code) {
-    if (CurrentToken()->contextual_kind != kind) return CreateMissingToken(kind, code, true);
-    return ConvertToKeyword(EatToken());
+    return EatTokenWithPolicy(kind, CS_PARSER_EAT_EXPLICIT, true, code);
 }
 
 GreenNode *SyntaxParser::EatContextualToken(SyntaxKind kind) {
-    SyntaxKind contextualKind = CurrentToken()->contextual_kind;
-    if (contextualKind != kind) return CreateMissingToken(kind, contextualKind);
-    return ConvertToKeyword(EatToken());
+    return EatTokenWithPolicy(kind, CS_PARSER_EAT_EXPECTED, true);
 }
 
 SyntaxDiagnosticInfo SyntaxParser::GetExpectedTokenError(SyntaxKind expected, SyntaxKind actual, int offset, int width) {
@@ -255,21 +252,8 @@ SyntaxDiagnosticInfo SyntaxParser::GetExpectedMissingNodeOrTokenError(GreenNode 
 }
 
 ErrorCode SyntaxParser::GetExpectedTokenErrorCode(SyntaxKind expected, SyntaxKind actual) {
-    switch (expected) {
-    case SyntaxKind::IdentifierToken:
-        return SyntaxFacts::IsReservedKeyword(actual) ? ErrorCode::ERR_IdentifierExpectedKW
-                                                      : ErrorCode::ERR_IdentifierExpected;
-    case SyntaxKind::SemicolonToken:
-        return ErrorCode::ERR_SemicolonExpected;
-    case SyntaxKind::CloseParenToken:
-        return ErrorCode::ERR_CloseParenExpected;
-    case SyntaxKind::OpenBraceToken:
-        return ErrorCode::ERR_LbraceExpected;
-    case SyntaxKind::CloseBraceToken:
-        return ErrorCode::ERR_RbraceExpected;
-    default:
-        return ErrorCode::ERR_SyntaxError;
-    }
+    return static_cast<ErrorCode>(cs_parser_expected_error(static_cast<CsSyntaxKind>(expected),
+                                                          static_cast<CsSyntaxKind>(actual)));
 }
 
 // --- Diagnostics ------------------------------------------------------------------------------------
@@ -303,36 +287,43 @@ std::pair<int, int> SyntaxParser::GetDiagnosticSpanForMissingNodeOrToken(GreenNo
         // No skipped text: on the token that follows, or, when the previous token ends its line, a zero-width
         // diagnostic at the end of that line.
         GreenNode *trivia = _prevTokenTrailingTrivia;
-        if (SyntaxList(trivia).Any(SyntaxKind::EndOfLineTrivia)) {
-            return {-missingNodeOrToken->GetLeadingTriviaWidth() - trivia->full_width, 0};
-        }
-        GreenNode *token = CurrentToken();
-        return {missingNodeOrToken->Width() + missingNodeOrToken->GetTrailingTriviaWidth() +
-                    token->GetLeadingTriviaWidth(),
-                token->Width()};
+        const bool previousEndsLine = SyntaxList(trivia).Any(SyntaxKind::EndOfLineTrivia);
+        GreenNode *next = previousEndsLine ? nullptr : CurrentToken();
+        const CsParserSpan span = cs_parser_missing_span(
+            missingNodeOrToken->GetLeadingTriviaWidth(), missingNodeOrToken->Width(),
+            missingNodeOrToken->GetTrailingTriviaWidth(), previousEndsLine, trivia ? trivia->full_width : 0,
+            next ? next->GetLeadingTriviaWidth() : 0, next ? next->Width() : 0);
+        return {span.offset, span.width};
     }
-    // Skipped text inside: on the first skipped token.
-    int offset = 0;
-    for (GreenNode *child : EnumerateNodes(missingNodeOrToken)) {
-        if (!child->IsToken()) continue;
-        if (!child->ContainsSkippedText()) {
-            offset += child->full_width;
-            continue;
-        }
-        std::vector<GreenNode *> all;
-        SyntaxList leading(child->GetLeadingTrivia()), trailing(child->GetTrailingTrivia());
-        for (int i = 0; i < leading.Count(); i++) all.push_back(leading[i]);
-        for (int i = 0; i < trailing.Count(); i++) all.push_back(trailing[i]);
-        for (GreenNode *trivia : all) {
-            if (!trivia->IsSkippedTokensTrivia()) {
-                offset += trivia->full_width;
-                continue;
+    struct State {
+        std::vector<GreenNode *> nodes;
+        size_t index;
+    } frame{EnumerateNodes(missingNodeOrToken), 0};
+    static const CsParserDiagnosticOps ops{
+        [](void *context) -> const void * {
+            auto &state = *static_cast<State *>(context);
+            if (state.index == state.nodes.size()) return nullptr;
+            return state.nodes[state.index++];
+        },
+        [](const void *data) {
+            auto *node = static_cast<const GreenNode *>(data);
+            if (!node->IsToken()) {
+                const bool skipped = node->IsSkippedTokensTrivia();
+                return CsParserDiagnosticNode{false, skipped, node->full_width,
+                                              skipped ? node->Width() : 0, nullptr, nullptr};
             }
-            return {offset, trivia->Width()};
-        }
-        return {0, 0};  // unreachable in Roslyn
-    }
-    return {0, 0};  // unreachable in Roslyn
+            const bool skipped = node->ContainsSkippedText();
+            return CsParserDiagnosticNode{true, skipped, node->full_width, 0,
+                                          skipped ? node->GetLeadingTrivia() : nullptr,
+                                          skipped ? node->GetTrailingTrivia() : nullptr};
+        },
+        [](const void *list) { return SyntaxList(const_cast<GreenNode *>(static_cast<const GreenNode *>(list))).Count(); },
+        [](const void *list, int index) -> const void * {
+            return SyntaxList(const_cast<GreenNode *>(static_cast<const GreenNode *>(list)))[index];
+        },
+    };
+    const CsParserSpan span = cs_parser_skipped_span(&ops, &frame);
+    return {span.offset, span.width};
 }
 
 GreenNode *SyntaxParser::AddError(GreenNode *node, int offset, int length, ErrorCode code,
@@ -353,13 +344,11 @@ GreenNode *SyntaxParser::AddErrorToLastToken(GreenNode *node, ErrorCode code) {
 
 void SyntaxParser::GetOffsetAndWidthForLastToken(GreenNode *node, int &offset, int &width) {
     GreenNode *lastToken = node->GetLastNonmissingToken();
-    offset = node->Width() + node->GetTrailingTriviaWidth();  // the end of the node
-    width = 0;
-    if (lastToken != nullptr) {
-        offset -= lastToken->full_width;
-        offset += lastToken->GetLeadingTriviaWidth();
-        width = lastToken->Width();
-    }
+    const CsParserSpan span = cs_parser_last_span(
+        node->Width(), node->GetTrailingTriviaWidth(), lastToken != nullptr, lastToken ? lastToken->full_width : 0,
+        lastToken ? lastToken->GetLeadingTriviaWidth() : 0, lastToken ? lastToken->Width() : 0);
+    offset = span.offset;
+    width = span.width;
 }
 
 SyntaxDiagnosticInfo SyntaxParser::MakeError(int offset, int width, ErrorCode code, std::initializer_list<Text> args) {
@@ -368,7 +357,7 @@ SyntaxDiagnosticInfo SyntaxParser::MakeError(int offset, int width, ErrorCode co
     d.width = width;
     d.code = code;
     for (Text a : args) {
-        if (d.arg_count < 4) d.args[d.arg_count++] = a;
+        if (d.arg_count < 4) d.SetArg(d.arg_count++, a);
     }
     return d;
 }
@@ -389,73 +378,22 @@ Text SyntaxParser::ArgKind(SyntaxKind kind) { return CurrentArena()->CopyText(To
 
 namespace {
 
-/** @brief The rewriter Roslyn's SyntaxFirstTokenReplacer is: swaps the first token, shifting diagnostics on the
- *         nodes it rebuilds by `delta`. */
-GreenNode *ReplaceFirstToken(GreenNode *node, GreenNode *newToken, int delta, bool &found) {
-    if (node == nullptr || found) return node;
-    if (node->IsToken()) {
-        found = true;
-        return newToken;
-    }
-    // Visit the slots in order until the token is found; rebuild this node if a child changed.
-    GreenNode *result = node;
-    for (int i = 0; i < node->slot_count && !found; i++) {
-        GreenNode *child = node->slots[i];
-        if (child == nullptr) continue;
-        GreenNode *replaced = ReplaceFirstToken(child, newToken, delta, found);
-        if (replaced != child) result = WithSlot(result, i, replaced);
-    }
-    // UpdateDiagnosticOffset(base.Visit(node), delta)
-    if (result->diag_count > 0) {
-        std::vector<SyntaxDiagnosticInfo> diags(result->diags, result->diags + result->diag_count);
-        for (SyntaxDiagnosticInfo &d : diags) d.offset += delta;
-        result = WithDiagnosticsGreen(result, diags.data(), static_cast<int>(diags.size()));
-    }
-    return result;
-}
-
-int CountChildNodesAndTokens(const GreenNode *node) {
-    // ChildNodesAndTokens().Count: slots, with lists counted by their items.
-    int count = 0;
-    for (int i = 0; i < node->slot_count; i++) {
-        const GreenNode *c = node->slots[i];
-        if (!c) continue;
-        count += c->IsList() ? c->slot_count : 1;
-    }
-    return count;
-}
-
-/** @brief Roslyn's SyntaxLastTokenReplacer: visits nodes counting down to the last token. */
-GreenNode *ReplaceLastTokenVisit(GreenNode *node, GreenNode *newToken, int &count, bool &found) {
-    if (node == nullptr || found) return node;
-    count--;
-    if (count != 0) return node;
-    if (node->IsToken()) {
-        found = true;
-        return newToken;
-    }
-    count += CountChildNodesAndTokens(node);
-    // base.Visit(node): visit every slot (lists visit their items), rebuild when changed.
-    GreenNode *result = node;
-    for (int i = 0; i < node->slot_count; i++) {
-        GreenNode *child = node->slots[i];
-        if (child == nullptr) continue;
-        GreenNode *replaced;
-        if (child->IsList()) {
-            GreenNode *list = child;
-            for (int j = 0; j < child->slot_count; j++) {
-                GreenNode *item = child->slots[j];
-                GreenNode *r = ReplaceLastTokenVisit(item, newToken, count, found);
-                if (r != item) list = WithSlot(list, j, r);
-            }
-            replaced = list;
-        } else {
-            replaced = ReplaceLastTokenVisit(child, newToken, count, found);
-        }
-        if (replaced != child) result = WithSlot(result, i, replaced);
-    }
-    return result;
-}
+const CsParserReplaceOps tokenReplacer{
+    [](const void *node) { return static_cast<const GreenNode *>(node)->IsToken(); },
+    [](const void *node) { return static_cast<const GreenNode *>(node)->IsList(); },
+    [](const void *node) -> int { return static_cast<const GreenNode *>(node)->slot_count; },
+    [](const void *node, int slot) -> void * { return static_cast<const GreenNode *>(node)->slots[slot]; },
+    [](void *node, int slot, void *child) -> void * {
+        return WithSlot(static_cast<GreenNode *>(node), slot, static_cast<GreenNode *>(child));
+    },
+    [](void *node, int delta) -> void * {
+        auto *syntax = static_cast<GreenNode *>(node);
+        if (syntax->diag_count == 0) return syntax;
+        std::vector<SyntaxDiagnosticInfo> diagnostics(syntax->diags, syntax->diags + syntax->diag_count);
+        for (auto &diagnostic : diagnostics) diagnostic.offset += delta;
+        return WithDiagnosticsGreen(syntax, diagnostics.data(), static_cast<int>(diagnostics.size()));
+    },
+};
 
 }  // namespace
 
@@ -463,8 +401,7 @@ GreenNode *SyntaxParser::AddLeadingSkippedSyntax(GreenNode *node, GreenNode *ski
     if (skippedSyntax == nullptr) return node;
     GreenNode *oldToken = node->IsToken() ? node : node->GetFirstToken();
     GreenNode *newToken = AddSkippedSyntax(oldToken, skippedSyntax, false);
-    bool found = false;
-    return ReplaceFirstToken(node, newToken, skippedSyntax->full_width, found);
+    return static_cast<GreenNode *>(cs_parser_replace_first(&tokenReplacer, node, newToken, skippedSyntax->full_width));
 }
 
 void SyntaxParser::AddTrailingSkippedSyntax(SyntaxListBuilder list, GreenNode *skippedSyntax) {
@@ -475,57 +412,63 @@ GreenNode *SyntaxParser::AddTrailingSkippedSyntax(GreenNode *node, GreenNode *sk
     if (node->IsToken()) return AddSkippedSyntax(node, skippedSyntax, true);
     GreenNode *lastToken = node->GetLastToken();
     GreenNode *newToken = AddSkippedSyntax(lastToken, skippedSyntax, true);
-    int count = 1;
-    bool found = false;
-    return ReplaceLastTokenVisit(node, newToken, count, found);
+    return static_cast<GreenNode *>(cs_parser_replace_last(&tokenReplacer, node, newToken));
 }
 
 GreenNode *SyntaxParser::AddSkippedSyntax(GreenNode *target, GreenNode *skippedSyntax, bool trailing) {
-    SyntaxListBuilder builder = SyntaxListBuilder::Create();
-    int currentOffset;
-    if (trailing) {
-        currentOffset = target->Width() + target->GetTrailingTriviaWidth();
-        builder.Add(target->GetTrailingTrivia());
-    } else {
-        currentOffset = -target->GetLeadingTriviaWidth() - skippedSyntax->full_width;
-    }
-
-    std::optional<SyntaxDiagnosticInfo> diagnostic;
-    int finalDiagnosticOffset = 0;
-
-    for (GreenNode *node : EnumerateNodes(skippedSyntax)) {
-        if (node->IsToken()) {
-            GreenNode *token = node;
-            builder.Add(token->GetLeadingTrivia());
-            if (token->Width() > 0) {
-                GreenNode *bare = TokenWithTrailingTrivia(TokenWithLeadingTrivia(token, nullptr), nullptr);
-                builder.Add(SyntaxFactory::SkippedTokensTrivia(bare));
-            } else if (token->diag_count > 0) {
-                // A zero-width token is not kept, but its first diagnostic moves to the target.
-                const SyntaxDiagnosticInfo &existing = token->diags[0];
-                diagnostic = existing;
-                finalDiagnosticOffset = currentOffset + token->GetLeadingTriviaWidth() + existing.offset;
+    struct State {
+        SyntaxParser *parser;
+        std::vector<GreenNode *> nodes;
+        size_t index;
+        SyntaxListBuilder builder;
+    } frame{this, EnumerateNodes(skippedSyntax), 0, SyntaxListBuilder::Create()};
+    static const CsParserSkippedOps ops{
+        [](void *context) -> const void * {
+            auto &state = *static_cast<State *>(context);
+            return state.index < state.nodes.size() ? state.nodes[state.index++] : nullptr;
+        },
+        [](const void *data) {
+            auto *node = static_cast<const GreenNode *>(data);
+            CsParserSkippedNode result{};
+            const bool token = node->IsToken();
+            result.token = token;
+            if (token) {
+                result.leading = node->GetLeadingTrivia();
+                result.trailing = node->GetTrailingTrivia();
+                result.leading_width = node->GetLeadingTriviaWidth();
+                result.trailing_width = node->GetTrailingTriviaWidth();
+                result.width = node->Width();
+                result.full_width = node->full_width;
             }
-            builder.Add(token->GetTrailingTrivia());
-            currentOffset += token->full_width;
-        } else if (node->ContainsDiagnostics() && !diagnostic) {
-            if (node->diag_count > 0) {
-                const SyntaxDiagnosticInfo &existing = node->diags[0];
-                diagnostic = existing;
-                finalDiagnosticOffset = currentOffset + node->GetLeadingTriviaWidth() + existing.offset;
+            if (node->diag_count > 0 && (token || node->ContainsDiagnostics())) {
+                result.diagnostic = &node->diags[0];
+                result.diagnostic_offset = node->diags[0].offset;
+                if (!token) result.leading_width = node->GetLeadingTriviaWidth();
             }
-        }
-    }
-
-    if (diagnostic) {
-        SyntaxDiagnosticInfo moved = *diagnostic;
-        moved.offset = finalDiagnosticOffset;
-        target = WithAdditionalDiagnostics(target, moved);
-    }
-
-    if (trailing) return TokenWithTrailingTrivia(target, builder.ToListNode());
-    builder.AddRange(SyntaxList(target->GetLeadingTrivia()));
-    return TokenWithLeadingTrivia(target, builder.ToListNode());
+            return result;
+        },
+        [](void *context, const void *trivia) {
+            static_cast<State *>(context)->builder.Add(const_cast<GreenNode *>(static_cast<const GreenNode *>(trivia)));
+        },
+        [](void *context, const void *token) {
+            auto *node = const_cast<GreenNode *>(static_cast<const GreenNode *>(token));
+            GreenNode *bare = TokenWithTrailingTrivia(TokenWithLeadingTrivia(node, nullptr), nullptr);
+            static_cast<State *>(context)->builder.Add(SyntaxFactory::SkippedTokensTrivia(bare));
+        },
+        [](void *context, void *targetNode, bool trailingTrivia, const void *diagnostic, int offset) -> void * {
+            auto &state = *static_cast<State *>(context);
+            auto *node = static_cast<GreenNode *>(targetNode);
+            if (diagnostic) {
+                auto moved = *static_cast<const SyntaxDiagnosticInfo *>(diagnostic);
+                moved.offset = offset;
+                node = state.parser->WithAdditionalDiagnostics(node, moved);
+            }
+            if (trailingTrivia) return TokenWithTrailingTrivia(node, state.builder.ToListNode());
+            state.builder.AddRange(SyntaxList(node->GetLeadingTrivia()));
+            return TokenWithLeadingTrivia(node, state.builder.ToListNode());
+        },
+    };
+    return static_cast<GreenNode *>(cs_parser_add_skipped(&ops, &frame, target, skippedSyntax->full_width, trailing));
 }
 
 GreenNode *SyntaxParser::ConvertToKeyword(GreenNode *token) {
@@ -542,19 +485,14 @@ GreenNode *SyntaxParser::ConvertToKeyword(GreenNode *token) {
 GreenNode *SyntaxParser::ConvertToIdentifier(GreenNode *token) {
     CS_ASSERT(!token->IsMissing());
     GreenNode *identifier =
-        SyntaxFactory::Identifier(token->kind, token->leading, token->text, token->value_text, token->trailing);
+        SyntaxFactory::Identifier(token->kind, token->leading, token->Text_(), token->ValueText_(), token->trailing);
     if (token->ContainsDiagnostics()) identifier = WithDiagnosticsGreen(identifier, token->diags, token->diag_count);
     return identifier;
 }
 
 bool SyntaxParser::IsMakingProgress(int &lastTokenPosition, bool assertIfFalse) {
     (void)assertIfFalse;
-    int pos = CurrentTokenPosition();
-    if (pos > lastTokenPosition) {
-        lastTokenPosition = pos;
-        return true;
-    }
-    return false;
+    return cs_parser_making_progress(&_cursor, &lastTokenPosition);
 }
 
 }  // namespace csharp

@@ -10,6 +10,7 @@
 // Foundation and Contributors).
 
 #include "csharp_format_internal.h"
+#include "csharp_format_rule_facts.h"
 
 namespace csfmt {
 
@@ -53,99 +54,49 @@ struct Pair {
     Token close = nullptr;
 };
 
-bool IsValidPair(Pair p) {
-    if (!p.open || IsMissing(p.open) || !p.close) return false;
-    if (Kind(p.open) == K::OpenBraceToken) return Kind(p.close) == K::CloseBraceToken;
-    if (Kind(p.open) == K::OpenBracketToken) return Kind(p.close) == K::CloseBracketToken;
-    return false;
+bool IsValidPair(Pair pair) {
+    return !IsMissing(pair.open) && cs_format_delimiters_match(
+        static_cast<CsSyntaxKind>(Kind(pair.open)), static_cast<CsSyntaxKind>(Kind(pair.close)));
 }
 
-Pair Braces(const Node *n, Field open = Field::OpenBraceToken, Field close = Field::CloseBraceToken) {
-    return {F(n, open), F(n, close)};
+Pair GetBracePair(const Node *node) {
+    switch (cs_format_delimiter_source(static_cast<CsSyntaxKind>(KindOf(node)))) {
+    case CS_FORMAT_INITIALIZER_BRACES:
+        node = F(node, Field::Initializer);
+        break;
+    case CS_FORMAT_BRACES:
+        break;
+    default:
+        return {};
+    }
+    return {F(node, Field::OpenBraceToken), F(node, Field::CloseBraceToken)};
 }
 
-/** @brief SyntaxNodeExtensions.GetBraces. */
-Pair GetBracePair(const Node *n) {
-    if (!n) return {};
-    K k = n->Kind();
-    if (k == K::NamespaceDeclaration || Is(n, kBaseTypeDeclaration) || k == K::AccessorList || k == K::Block ||
-        k == K::SwitchStatement || k == K::AnonymousObjectCreationExpression || Is(n, kInitializerExpression) ||
-        k == K::SwitchExpression || k == K::PropertyPatternClause) {
-        return Braces(n);
-    }
-    if (k == K::WithExpression) return Braces(F(n, Field::Initializer));
-    if (k == K::ImplicitObjectCreationExpression) {
-        const Node *init = F(n, Field::Initializer);
-        if (init) return Braces(init);
-    }
-    return {};
-}
-
-/** @brief SyntaxNodeExtensions.GetBrackets. */
-Pair GetBracketPair(const Node *n) {
-    if (!n) return {};
-    switch (n->Kind()) {
-    case K::ArrayRankSpecifier:
-    case K::BracketedArgumentList:
-    case K::ImplicitArrayCreationExpression:
-    case K::AttributeList:
-    case K::BracketedParameterList:
-    case K::ListPattern:
-    case K::CollectionExpression: return Braces(n, Field::OpenBracketToken, Field::CloseBracketToken);
-    default: return {};
-    }
+Pair GetBracketPair(const Node *node) {
+    if (cs_format_delimiter_source(static_cast<CsSyntaxKind>(KindOf(node))) != CS_FORMAT_BRACKETS) return {};
+    return {F(node, Field::OpenBracketToken), F(node, Field::CloseBracketToken)};
 }
 
 bool IsEmbeddedStatementOwner(const Node *n) {
-    if (!n) return false;
-    switch (n->Kind()) {
-    case K::DoStatement:
-    case K::ElseClause:
-    case K::FixedStatement:
-    case K::ForEachStatement:
-    case K::ForEachVariableStatement:
-    case K::ForStatement:
-    case K::IfStatement:
-    case K::LabeledStatement:
-    case K::LockStatement:
-    case K::UsingStatement:
-    case K::WhileStatement: return true;
-    default: return false;
-    }
+    return cs_format_embedded_statement_owner(static_cast<CsSyntaxKind>(KindOf(n)));
 }
 
 const Node *GetEmbeddedStatement(const Node *n) {
     return IsEmbeddedStatementOwner(n) ? F(n, Field::Statement) : nullptr;
 }
 
-bool IsEmbeddedStatementOwnerWithCloseParen(const Node *n) {
-    if (!n) return false;
-    switch (n->Kind()) {
-    case K::IfStatement:
-    case K::WhileStatement:
-    case K::ForStatement:
-    case K::ForEachStatement:
-    case K::ForEachVariableStatement:
-    case K::UsingStatement:
-    case K::FixedStatement:
-    case K::LockStatement: return true;
-    default: return false;
-    }
-}
-
 bool IsLambdaBodyBlock(const Node *n) {
-    return n && n->Kind() == K::Block &&
-           (IsParentKind(n, K::SimpleLambdaExpression) || IsParentKind(n, K::ParenthesizedLambdaExpression));
+    return cs_format_lambda_body(static_cast<CsSyntaxKind>(KindOf(n)),
+                                 static_cast<CsSyntaxKind>(KindOf(Parent(n))));
 }
 
 bool IsAnonymousMethodBlock(const Node *n) {
-    return n && n->Kind() == K::Block && IsParentKind(n, K::AnonymousMethodExpression);
+    return cs_format_anonymous_method_body(static_cast<CsSyntaxKind>(KindOf(n)),
+                                           static_cast<CsSyntaxKind>(KindOf(Parent(n))));
 }
 
 bool IsAnyArgumentList(const Node *n) {
-    K k = KindOf(n);
-    return k == K::ArgumentList || k == K::AttributeArgumentList || k == K::BracketedArgumentList ||
-           k == K::TypeArgumentList;
+    return cs_format_argument_list(static_cast<CsSyntaxKind>(KindOf(n)));
 }
 
 bool AreOnSameLine(Token prev, Token cur) {
@@ -205,13 +156,9 @@ bool IsCloseBraceOfExpression(Token t) {
     return Is(Parent(t), kExpression) || IsKind(Parent(t), K::PropertyPatternClause);
 }
 
-bool IsCommaInEnumDeclaration(Token t) { return Kind(t) == K::CommaToken && IsKind(Parent(t), K::EnumDeclaration); }
 bool IsCommaInAnyArgumentsList(Token t) { return Kind(t) == K::CommaToken && IsAnyArgumentList(Parent(t)); }
 bool IsCommaInVariableDeclaration(Token t) {
     return Kind(t) == K::CommaToken && IsKind(Parent(t), K::VariableDeclaration);
-}
-bool IsOpenParenOfParenthesizedExpression(Token t) {
-    return IsKind(Parent(t), K::ParenthesizedExpression) && F(Parent(t), Field::OpenParenToken) == t;
 }
 bool IsCloseParenOfParenthesizedExpression(Token t) {
     return IsKind(Parent(t), K::ParenthesizedExpression) && F(Parent(t), Field::CloseParenToken) == t;
@@ -269,12 +216,6 @@ bool IsDotInMemberAccessOrQualifiedName(Token t) {
     return IsDotInMemberAccess(t) || (Kind(t) == K::DotToken && IsKind(Parent(t), K::QualifiedName));
 }
 
-bool IsGenericGreaterThanToken(Token t) {
-    if (Kind(t) != K::GreaterThanToken) return false;
-    K pk = KindOf(Parent(t));
-    return pk == K::TypeParameterList || pk == K::TypeArgumentList;
-}
-
 bool IsCommaInInitializerExpression(Token t) {
     return Kind(t) == K::CommaToken &&
            (Is(Parent(t), kInitializerExpression) || IsKind(Parent(t), K::AnonymousObjectCreationExpression));
@@ -284,16 +225,6 @@ bool IsColonInCasePatternSwitchLabel(Token t) {
 }
 bool IsColonInSwitchExpressionArm(Token t) {
     return Kind(t) == K::ColonToken && IsKind(Parent(t), K::SwitchExpressionArm);
-}
-bool IsCommaInSwitchExpression(Token t) { return Kind(t) == K::CommaToken && IsKind(Parent(t), K::SwitchExpression); }
-bool IsCommaInPropertyPatternClause(Token t) {
-    return Kind(t) == K::CommaToken && IsKind(Parent(t), K::PropertyPatternClause);
-}
-bool IsColonInSwitchLabel(Token t) {
-    return Kind(t) == K::ColonToken && Is(Parent(t), kSwitchLabel) && F(Parent(t), Field::ColonToken) == t;
-}
-bool IsColonInLabeledStatement(Token t) {
-    return Kind(t) == K::ColonToken && IsKind(Parent(t), K::LabeledStatement) && F(Parent(t), Field::ColonToken) == t;
 }
 bool IsNestedQueryExpression(Token t) {
     return Kind(t) == K::InKeyword && IsKind(Parent(t), K::FromClause) &&
@@ -342,11 +273,6 @@ bool IsInitializerForArrayOrCollectionCreationExpression(const Node *n) {
     return false;
 }
 
-bool ParenOrBracketContainsNothing(Token t1, Token t2) {
-    return (Kind(t1) == K::OpenParenToken && Kind(t2) == K::CloseParenToken) ||
-           (Kind(t1) == K::OpenBracketToken && Kind(t2) == K::CloseBracketToken);
-}
-
 std::vector<const Node *> GetAttributes(const Node *member) { return Items(member, Field::AttributeLists); }
 
 /** @brief GetFirstAndLastMemberDeclarationTokensAfterAttributes. */
@@ -358,13 +284,6 @@ Pair FirstAndLastMemberTokensAfterAttributes(const Tree &tree, const Node *membe
     if (last_attr == last) return {};
     return {tree.NextToken(last_attr, true), last};
 }
-
-bool IsPlusOrMinusExpression(Token t) {
-    if (Kind(t) != K::PlusToken && Kind(t) != K::MinusToken) return false;
-    return Is(Parent(t), kPrefixUnaryExpression);
-}
-
-bool IsInterpolation(Token t) { return IsKind(Parent(t), K::Interpolation); }
 
 bool IsOpenParenInVarDeconstructionDeclaration(Token t) {
     return Kind(t) == K::OpenParenToken && IsKind(Parent(t), K::ParenthesizedVariableDesignation) &&
@@ -538,7 +457,7 @@ bool IsFormatDirective(const Tree &tree, const Node *d, K disable_or_restore) {
     for (const Node *code : Items(d, Field::ErrorCodes)) {
         if (code->Kind() != K::IdentifierName) continue;
         Token id = F(code, Field::Identifier);
-        U16View v = id ? U16View(id->green->value_text) : U16View();
+        U16View v = id ? U16View(id->green->ValueText_()) : U16View();
         (void)tree;
         if (v == u"format" || v == u"IDE0055") return true;
     }
@@ -549,7 +468,7 @@ void AddFormatSuppressOperations(const Tree &tree, std::vector<SuppressOperation
     if (!node->green->ContainsDirectives()) return;
     for (const Node *child : node->children) {
         if (!child->IsToken()) continue;
-        auto process = [&](const std::vector<csharp::SyntaxTrivia> &trivia) {
+        auto process = [&](const CsPositionedTriviaRange& trivia) {
             for (const csharp::SyntaxTrivia &t : trivia) {
                 if (!t.structure || !IsFormatDirective(tree, t.structure, K::DisableKeyword)) continue;
                 Token start = LastToken(t.structure, true);
@@ -962,185 +881,53 @@ void AddTypeParameterConstraintClauseOperation(const Tree &tree, std::vector<Ind
 
 /** @brief TokenBasedFormattingRule.GetAdjustNewLinesOperation (its `next` is the default: none). */
 NewLinesOp TokenBasedNewLines(const Tree &tree, Token prev, Token cur) {
-    using O = NewLinesOption;
-    K ck = Kind(cur);
-    K pk = Kind(prev);
-    if (ck == K::OpenBraceToken) {
-        if (IsInterpolation(cur)) return {};
-        if (!IsOpenParenOfParenthesizedExpression(prev)) return Lines(1, O::PreserveLines);
-    } else if (ck == K::CloseBraceToken) {
-        if (IsInterpolation(cur)) return {};
-        return Lines(1, O::PreserveLines);
-    }
-    if (pk == K::CloseBraceToken && ck == K::WhileKeyword) return Lines(0, O::PreserveLines);
-    if (pk == K::CloseBraceToken) {
-        if (IsInterpolation(prev)) return {};
-        if (!IsCloseBraceOfExpression(prev)) {
-            if (ck != K::SemicolonToken && !IsCloseParenOfParenthesizedExpression(cur) &&
-                !IsCommaInInitializerExpression(cur) && !IsCommaInAnyArgumentsList(cur) &&
-                !IsCommaInVariableDeclaration(cur) && !IsCommaInTupleExpression(cur) &&
-                !IsCommaInCollectionExpression(cur) && !IsParenInArgumentList(cur) && !IsDotInMemberAccess(cur) &&
-                !IsCloseParenInStatement(cur) && !IsEqualsTokenInAutoPropertyInitializers(cur) &&
-                !IsColonInCasePatternSwitchLabel(cur) && !IsColonInSwitchExpressionArm(cur)) {
-                return Lines(1, O::PreserveLines);
-            }
+    const K previous = Kind(prev);
+    const K current = Kind(cur);
+    const Node *previous_parent = Parent(prev);
+    const K current_parent = KindOf(Parent(cur));
+    CsFormatNewlineHints hints{};
+    hints.open_paren_of_expression = current == K::OpenBraceToken &&
+        IsKind(previous_parent, K::ParenthesizedExpression) && F(previous_parent, Field::OpenParenToken) == prev;
+    if (previous == K::CloseBraceToken && current != K::WhileKeyword) {
+        hints.close_brace_expression = IsCloseBraceOfExpression(prev);
+        if (!hints.close_brace_expression && current != K::SemicolonToken) {
+            hints.after_brace_continuation = IsCloseParenOfParenthesizedExpression(cur) ||
+                IsCommaInInitializerExpression(cur) || IsCommaInAnyArgumentsList(cur) ||
+                IsCommaInVariableDeclaration(cur) || IsCommaInTupleExpression(cur) ||
+                IsCommaInCollectionExpression(cur) || IsParenInArgumentList(cur) || IsDotInMemberAccess(cur) ||
+                IsCloseParenInStatement(cur) || IsEqualsTokenInAutoPropertyInitializers(cur) ||
+                IsColonInCasePatternSwitchLabel(cur) || IsColonInSwitchExpressionArm(cur);
         }
-    } else if (pk == K::OpenBraceToken) {
-        if (IsInterpolation(prev)) return {};
-        return Lines(1, O::PreserveLines);
     }
-    if (IsCommaInInitializerExpression(prev)) return Lines(1, O::PreserveLines);
-    if (IsCommaInCollectionExpression(prev)) return Lines(1, O::PreserveLines);
-    if (IsCommaInSwitchExpression(prev)) return Lines(1, O::PreserveLines);
-    if (IsCommaInPropertyPatternClause(prev)) return Lines(0, O::PreserveLines);
-    if (pk == K::ElseKeyword) {
-        bool else_if_same_line = ck == K::IfKeyword && AreOnSameLine(prev, cur);
-        if (!else_if_same_line) return Lines(1, O::PreserveLines);
-    }
-    if (IsCommaInEnumDeclaration(prev)) return Lines(0, O::PreserveLines);
-    if (IsColonInSwitchLabel(prev) || IsColonInLabeledStatement(prev)) return Lines(1, O::PreserveLines);
-    if (pk == K::CloseParenToken && IsEmbeddedStatementOwnerWithCloseParen(Parent(prev))) {
-        return Lines(1, O::PreserveLines);
-    }
-    if (pk == K::DoKeyword && IsKind(Parent(prev), K::DoStatement)) return Lines(1, O::PreserveLines);
-    if (IsSemicolonInForStatement(prev)) return {};
-    if (pk == K::SemicolonToken && (ck == K::CaseKeyword || ck == K::DefaultKeyword || ck == K::ElseKeyword)) {
-        return Lines(1, O::PreserveLines);
-    }
-    if (pk == K::SemicolonToken) {
-        if (IsKind(Parent(prev), K::UsingDirective)) return Lines(1, O::PreserveLines);
-        if (IsKind(Parent(prev), K::FileScopedNamespaceDeclaration)) return Lines(2, O::PreserveLines);
-        return Lines(0, O::PreserveLines);
-    }
-    if (ck == K::SemicolonToken && IsKind(Parent(cur), K::EmptyStatement) &&
-        IsLastTokenOfNode(tree.PreviousToken(cur, false), kStatement)) {
-        return Lines(1, O::ForceLinesIfOnSingleLine);
-    }
-    if (pk == K::CloseBracketToken && Is(Parent(prev), kAttributeList)) {
-        const Node *owner = Parent(Parent(prev));
-        if (IsKind(owner, K::CompilationUnit) || Is(owner, kMemberDeclaration) || Is(owner, kAccessorDeclaration)) {
-            return Lines(1, O::PreserveLines);
-        }
-        return Lines(0, O::PreserveLines);
-    }
-    return {};
+    hints.else_if_same_line = previous == K::ElseKeyword && current == K::IfKeyword && AreOnSameLine(prev, cur);
+    hints.label_colon = previous == K::ColonToken &&
+        (Is(previous_parent, kSwitchLabel) || IsKind(previous_parent, K::LabeledStatement)) &&
+        F(previous_parent, Field::ColonToken) == prev;
+    hints.for_semicolon = previous == K::SemicolonToken && IsSemicolonInForStatement(prev);
+    hints.empty_statement_at_boundary = current == K::SemicolonToken && current_parent == K::EmptyStatement &&
+        IsLastTokenOfNode(tree.PreviousToken(cur, false), kStatement);
+    NewLinesOp result{};
+    cs_format_token_based_newlines(static_cast<CsSyntaxKind>(previous), static_cast<CsSyntaxKind>(current),
+                                    static_cast<CsSyntaxKind>(KindOf(previous_parent)), static_cast<CsSyntaxKind>(current_parent),
+                                    static_cast<CsSyntaxKind>(KindOf(Parent(previous_parent))), hints, &result);
+    return result;
 }
 
 /** @brief TokenBasedFormattingRule.GetAdjustSpacesOperation, then DefaultOperationProvider. */
 SpacesOp TokenBasedSpaces(Token prev, Token cur) {
-    using O = SpacesOption;
-    K ck = Kind(cur);
-    K pk = Kind(prev);
-    const Node *pp = Parent(prev);
-    const Node *cp = Parent(cur);
-    if (ck == K::SemicolonToken) {
-        if (pk == K::SemicolonToken) return Spaces(1, O::ForceSpacesIfOnSingleLine);
-        if (pk == K::CloseParenToken && IsEmbeddedStatementOwnerWithCloseParen(pp)) {
-            return Spaces(1, O::ForceSpacesIfOnSingleLine);
-        }
-        return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    }
-    if (pk == K::OmittedArraySizeExpressionToken || pk == K::OmittedTypeArgumentToken ||
-        ck == K::OmittedArraySizeExpressionToken || ck == K::OmittedTypeArgumentToken) {
-        return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    }
-    if (pk == K::CloseBracketToken && IsKind(pp, K::AttributeList) && IsParentKind(pp, K::Parameter)) {
-        return Spaces(ck == K::OpenBracketToken ? 0 : 1, O::ForceSpacesIfOnSingleLine);
-    }
-    if (ck == K::OpenParenToken && pk == K::ThisKeyword) return Spaces(1, O::ForceSpacesIfOnSingleLine);
-    if (pk == K::NewKeyword) {
-        K ppk = KindOf(pp);
-        int s = (ppk == K::ConstructorConstraint || ppk == K::ImplicitObjectCreationExpression ||
-                 ppk == K::ImplicitArrayCreationExpression)
-                    ? 0
-                    : 1;
-        return Spaces(s, O::ForceSpacesIfOnSingleLine);
-    }
-    if (ck == K::OpenParenToken) {
-        if (pk == K::IdentifierToken || pk == K::DefaultKeyword || pk == K::BaseKeyword || pk == K::ThisKeyword ||
-            pk == K::ExtensionKeyword || IsGenericGreaterThanToken(prev) || IsParenInArgumentList(cur)) {
-            return Spaces(0, O::ForceSpacesIfOnSingleLine);
-        }
-    }
-    if (ParenOrBracketContainsNothing(prev, cur)) return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    if (pk == K::CommaToken && ck == K::OpenBracketToken && Is(cp, kAttributeList)) {
-        return Spaces(1, O::ForceSpacesIfOnSingleLine);
-    }
-    if (pk == K::CloseBracketToken && Is(pp, kAttributeList)) return Spaces(0, O::PreserveSpaces);
-    switch (ck) {
-    case K::CloseParenToken:
-    case K::CloseBracketToken:
-    case K::CommaToken:
-    case K::DotToken:
-    case K::MinusGreaterThanToken: return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    default: break;
-    }
-    if (ck == K::OpenBracketToken && KindOf(cp) != K::CollectionExpression && KindOf(cp) != K::AttributeList &&
-        !IsOpenBraceOrCommaOfObjectInitializer(prev)) {
-        if (IsOpenBraceOfAccessorList(prev) || IsLastTokenOfNode(prev, kAccessorDeclaration)) {
-            return Spaces(1, O::ForceSpacesIfOnSingleLine);
-        }
-        return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    }
-    if (ck == K::ColonToken) {
-        K cpk = KindOf(cp);
-        if (cpk == K::AttributeTargetSpecifier || cpk == K::CaseSwitchLabel || cpk == K::CasePatternSwitchLabel ||
-            cpk == K::DefaultSwitchLabel || cpk == K::ExpressionColon || cpk == K::LabeledStatement ||
-            cpk == K::NameColon || cpk == K::SwitchExpressionArm) {
-            return Spaces(0, O::ForceSpacesIfOnSingleLine);
-        }
-    }
-    if (IsKind(pp, K::CastExpression) && pk == K::CloseParenToken) return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    {
-        K ppk = KindOf(pp);
-        if (ppk == K::TypeArgumentList || ppk == K::TypeParameterList || ppk == K::FunctionPointerType) {
-            if (pk == K::LessThanToken) return Spaces(0, O::ForceSpacesIfOnSingleLine);
-            if (pk == K::GreaterThanToken && ck == K::GreaterThanToken) return Spaces(0, O::ForceSpacesIfOnSingleLine);
-        }
-    }
-    if ((ck == K::LessThanToken || ck == K::GreaterThanToken) &&
-        (KindOf(cp) == K::TypeArgumentList || KindOf(cp) == K::TypeParameterList)) {
-        return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    }
-    if ((pk == K::PlusPlusToken || pk == K::MinusMinusToken) && Is(pp, kPrefixUnaryExpression)) {
-        return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    }
-    if ((ck == K::PlusPlusToken || ck == K::MinusMinusToken) && Is(cp, kPostfixUnaryExpression)) {
-        return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    }
-    if (ck == K::QuestionToken && IsKind(cp, K::ConditionalAccessExpression)) return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    if (ck == K::QuestionToken && (KindOf(cp) == K::NullableType || KindOf(cp) == K::ClassConstraint)) {
-        return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    }
-    if (ck == K::QuestionToken && pp && IsParentKind(pp, K::ArrayType)) return Spaces(0, O::ForceSpaces);
-    if (ck == K::ExclamationToken && IsKind(cp, K::SuppressNullableWarningExpression)) {
-        return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    }
-    if (ck == K::AsteriskToken && Is(cp, kPointerType)) return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    if (pk == K::AsteriskToken && Is(pp, kPrefixUnaryExpression)) return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    switch (pk) {
-    case K::OpenParenToken:
-    case K::OpenBracketToken:
-    case K::DotToken:
-    case K::MinusGreaterThanToken: return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    case K::CloseParenToken:
-    case K::CloseBracketToken: return Spaces(pk == ck ? 0 : 1, O::ForceSpacesIfOnSingleLine);
-    default: break;
-    }
-    if (IsPlusOrMinusExpression(prev) && !IsPlusOrMinusExpression(cur)) return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    if (IsPlusOrMinusExpression(prev) && IsPlusOrMinusExpression(cur) && pk != ck) {
-        return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    }
-    if (pk == K::ExclamationToken && !IsKind(pp, K::SuppressNullableWarningExpression)) {
-        return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    }
-    if (pk == K::TildeToken && (Is(pp, kPrefixUnaryExpression) || Is(pp, kDestructorDeclaration))) {
-        return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    }
-    if (pk == K::AmpersandToken && Is(pp, kPrefixUnaryExpression)) return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    if (pk == K::ColonColonToken || ck == K::ColonColonToken) return Spaces(0, O::ForceSpacesIfOnSingleLine);
-    // DefaultOperationProvider.
-    return Spaces(ck == K::EndOfFileToken ? 0 : 1, O::DefaultSpacesIfOnSingleLine);
+    const K previous = Kind(prev);
+    const K current = Kind(cur);
+    const Node *parent = Parent(prev);
+    const K current_parent = KindOf(Parent(cur));
+    const bool accessor_boundary = current == K::OpenBracketToken && current_parent != K::CollectionExpression &&
+        current_parent != K::AttributeList && !IsOpenBraceOrCommaOfObjectInitializer(prev) &&
+        !IsOpenBraceOfAccessorList(prev) && IsLastTokenOfNode(prev, kAccessorDeclaration);
+    SpacesOp result{};
+    cs_format_token_based_spaces(static_cast<CsSyntaxKind>(previous), static_cast<CsSyntaxKind>(current),
+                                  static_cast<CsSyntaxKind>(KindOf(parent)), static_cast<CsSyntaxKind>(current_parent),
+                                  static_cast<CsSyntaxKind>(KindOf(Parent(parent))),
+                                  current == K::OpenParenToken && IsParenInArgumentList(cur), accessor_boundary, &result);
+    return result;
 }
 
 bool IsFunctionLikeKeywordExpressionKind(K k) {
@@ -1300,63 +1087,14 @@ SpacesOp SpacingRule(Token prev, Token cur) {
         ppk == K::AndPattern || ppk == K::OrPattern || ppk == K::RelationalPattern) {
         return one;
     }
-    if (ppk == K::FunctionPointerType) {
-        if (ck == K::AsteriskToken && pk == K::DelegateKeyword) return zero;
-        if (pk == K::AsteriskToken && cpk == K::FunctionPointerCallingConvention) {
-            if (ck == K::IdentifierToken || ck == K::ManagedKeyword || ck == K::UnmanagedKeyword) return one;
-        }
-    }
-    if (cpk == K::FunctionPointerParameterList && ck == K::LessThanToken) {
-        if (pk == K::AsteriskToken || pk == K::ManagedKeyword || pk == K::UnmanagedKeyword ||
-            (pk == K::CloseBracketToken && ppk == K::FunctionPointerUnmanagedCallingConventionList)) {
-            return zero;
-        }
-    }
-    if (ppk == K::FunctionPointerCallingConvention && cpk == K::FunctionPointerUnmanagedCallingConventionList &&
-        ck == K::OpenBracketToken) {
-        return zero;
-    }
-    if (cpk == K::FunctionPointerUnmanagedCallingConventionList && ppk == K::FunctionPointerUnmanagedCallingConventionList) {
-        if (ck == K::IdentifierToken) {
-            if (pk == K::OpenBracketToken) return zero;
-            if (pk == K::CommaToken) return one;
-        }
-        if (ck == K::CommaToken) return zero;
-        if (ck == K::CloseBracketToken) return zero;
-    }
-    if (pk == K::LessThanToken && ppk == K::FunctionPointerParameterList) return zero;
-    if (ck == K::GreaterThanToken && cpk == K::FunctionPointerParameterList) return zero;
-    if (ppk == K::NotPattern) return one;
-    if (pk == K::DotDotToken && ppk == K::SlicePattern) return one;
-    if (pk == K::InterpolatedStringStartToken || pk == K::InterpolatedVerbatimStringStartToken ||
-        pk == K::InterpolatedSingleLineRawStringStartToken || pk == K::InterpolatedMultiLineRawStringStartToken) {
-        return Spaces(0, O::ForceSpaces);
-    }
-    if (ck == K::InterpolatedStringEndToken || ck == K::InterpolatedRawStringEndToken) return Spaces(0, O::ForceSpaces);
-    if ((ck == K::OpenBraceToken && cpk == K::Interpolation) || (pk == K::CloseBraceToken && ppk == K::Interpolation)) {
-        return Spaces(0, O::ForceSpaces);
-    }
-    if (pk == K::OpenBraceToken && ppk == K::Interpolation) return Spaces(0, O::ForceSpaces);
-    if (ck == K::CloseBraceToken && cpk == K::Interpolation) {
-        if (!F(cp, Field::FormatClause)) return Spaces(0, O::ForceSpaces);
-        return Spaces(0, O::PreserveSpaces);
-    }
-    if ((pk == K::CommaToken && ppk == K::InterpolationAlignmentClause) ||
-        (ck == K::CommaToken && cpk == K::InterpolationAlignmentClause)) {
-        return Spaces(0, O::ForceSpaces);
-    }
-    if ((pk == K::ColonToken && ppk == K::InterpolationFormatClause) ||
-        (ck == K::ColonToken && cpk == K::InterpolationFormatClause)) {
-        return Spaces(0, O::ForceSpaces);
-    }
-    if (IsOpenParenInVarDeconstructionDeclaration(cur)) return Spaces(1, O::ForceSpaces);
-    if (pk == K::CaretToken && ppk == K::IndexExpression) return Spaces(0, O::ForceSpaces);
-    if (pk == K::DotDotToken && ppk == K::RangeExpression) {
-        if (F(pp, Field::RightOperand)) return Spaces(0, O::ForceSpaces);
-    }
-    if (ck == K::DotDotToken && cpk == K::RangeExpression) {
-        if (F(cp, Field::LeftOperand)) return Spaces(0, O::ForceSpaces);
-    }
+    SpacesOp trailing{};
+    if (cs_format_special_spaces(static_cast<CsSyntaxKind>(pk), static_cast<CsSyntaxKind>(ck),
+                                 static_cast<CsSyntaxKind>(ppk), static_cast<CsSyntaxKind>(cpk),
+                                 ck == K::CloseBraceToken && cpk == K::Interpolation && F(cp, Field::FormatClause),
+                                 IsOpenParenInVarDeconstructionDeclaration(cur),
+                                 pk == K::DotDotToken && ppk == K::RangeExpression && F(pp, Field::RightOperand),
+                                 ck == K::DotDotToken && cpk == K::RangeExpression && F(cp, Field::LeftOperand),
+                                 &trailing)) return trailing;
     return SpacesAfterSpacingRule(prev, cur);
 }
 
@@ -1384,29 +1122,6 @@ NewLinesOp NewLinesBelowUserSettings(const Tree &tree, Token prev, Token cur) {
     return TokenBasedNewLines(tree, prev, cur);
 }
 
-bool IsControlBlock(const Node *n) {
-    if (IsKind(n, K::SwitchStatement)) return true;
-    switch (KindOf(Parent(n))) {
-    case K::IfStatement:
-    case K::ElseClause:
-    case K::WhileStatement:
-    case K::DoStatement:
-    case K::ForEachStatement:
-    case K::ForEachVariableStatement:
-    case K::UsingStatement:
-    case K::ForStatement:
-    case K::TryStatement:
-    case K::CatchClause:
-    case K::FinallyClause:
-    case K::LockStatement:
-    case K::CheckedStatement:
-    case K::UncheckedStatement:
-    case K::SwitchSection:
-    case K::FixedStatement:
-    case K::UnsafeStatement: return true;
-    default: return false;
-    }
-}
 
 }  // namespace
 
@@ -1437,37 +1152,12 @@ void Rules::AddIndentBlockOperations(std::vector<IndentBlockOperation> &list, co
 }
 
 NewLinesOp Rules::GetAdjustNewLinesOperation(Token prev, Token cur) const {
-    using O = NewLinesOption;
-    // NewLineUserSettingFormattingRule (default options).
+    // NewLineUserSettingFormattingRule overrides the lower-priority rules.
     NewLinesOp op = NewLinesBelowUserSettings(tree_, prev, cur);
-    const Node *cp = Parent(cur);
-    K ck = Kind(cur);
-    if (Kind(prev) == K::CommaToken && IsKind(Parent(prev), K::ObjectInitializerExpression)) return Lines(1, O::PreserveLines);
-    if (Kind(prev) == K::CommaToken && IsKind(Parent(prev), K::AnonymousObjectCreationExpression)) {
-        return Lines(1, O::PreserveLines);
-    }
-    if (Kind(prev) == K::CloseBraceToken && ck == K::ElseKeyword) return Lines(1, O::PreserveLines);
-    if (ck == K::CatchKeyword || ck == K::FinallyKeyword) return Lines(1, O::PreserveLines);
-    if (ck == K::OpenBraceToken) {
-        K cpk = KindOf(cp);
-        if (Is(cp, kBaseTypeDeclaration) || cpk == K::NamespaceDeclaration) return Lines(1, O::PreserveLines);
-        if (cpk == K::AnonymousObjectCreationExpression) return Lines(1, O::PreserveLines);
-        if (cpk == K::ObjectInitializerExpression || cpk == K::CollectionInitializerExpression ||
-            cpk == K::WithInitializerExpression || cpk == K::PropertyPatternClause) {
-            return Lines(1, O::PreserveLines);
-        }
-        if (cpk == K::ArrayInitializerExpression || cpk == K::ImplicitArrayCreationExpression) return {};
-        const Node *cpp = Parent(cp);
-        if (Is(cpp, kMemberDeclaration)) return Lines(1, O::PreserveLines);
-        if (Is(cpp, kAccessorDeclaration)) return Lines(1, O::PreserveLines);
-        if (IsKind(cpp, K::AnonymousMethodExpression)) return Lines(1, O::ForceLinesIfOnSingleLine);
-        if (IsKind(cpp, K::LocalFunctionStatement)) return Lines(1, O::PreserveLines);
-        if (IsKind(cpp, K::SimpleLambdaExpression) || IsKind(cpp, K::ParenthesizedLambdaExpression)) {
-            return Lines(1, O::ForceLinesIfOnSingleLine);
-        }
-        if (cpk == K::SwitchExpression) return Lines(1, O::PreserveLines);
-        if (IsControlBlock(cp)) return Lines(1, O::PreserveLines);
-    }
+    const Node *parent = Parent(cur);
+    cs_format_newline_override(static_cast<CsSyntaxKind>(Kind(prev)), static_cast<CsSyntaxKind>(Kind(cur)),
+                               static_cast<CsSyntaxKind>(KindOf(Parent(prev))), static_cast<CsSyntaxKind>(KindOf(parent)),
+                               static_cast<CsSyntaxKind>(KindOf(Parent(parent))), &op);
     return op;
 }
 

@@ -307,19 +307,14 @@ inline FemMovieReport ReportIn(const MovieReport *r) {
     }
     return c;
 }
-// A C view of the meshes, in place, null entries kept null.
+// The meshes are C structs already: the pointers are what the C takes.
 class MeshViews {
 public:
-    explicit MeshViews(const std::vector<const RenderMesh *> &meshes) {
-        views_.reserve(meshes.size());
-        for (const RenderMesh *m : meshes) views_.push_back(m != nullptr ? render_detail::View(*m) : FemRenderMesh{});
-        for (size_t i = 0; i < meshes.size(); ++i) pointers_.push_back(meshes[i] != nullptr ? &views_[i] : nullptr);
-    }
+    explicit MeshViews(const std::vector<const RenderMesh *> &meshes) : pointers_(meshes.begin(), meshes.end()) {}
     const FemRenderMesh *const *get() const { return pointers_.data(); }
     size_t size() const { return pointers_.size(); }
 
 private:
-    std::vector<FemRenderMesh> views_;
     std::vector<const FemRenderMesh *> pointers_;
 };
 inline bool Pixels(bool ok, FemBytes &c, std::vector<unsigned char> *out) {
@@ -364,14 +359,11 @@ inline bool RenderScene(const std::vector<const RenderMesh *> &meshes, const std
 inline bool RenderFrame(const RenderMesh &mesh, const RenderMesh *ghost, const MovieView &view,
                         const MovieOptions &options, double turn, double frame_min, double frame_max,
                         std::vector<unsigned char> *out, std::string *error) {
-    const FemRenderMesh m = render_detail::View(mesh);
-    FemRenderMesh g;
-    if (ghost != nullptr) g = render_detail::View(*ghost);
     const FemMovieView v = movie_detail::ToC(view);
     const FemMovieOptions o = movie_detail::ToC(options);
     FemBytes c = {nullptr, 0, 0};
     model_detail::ErrorIO e(error);
-    const bool ok = fem_render_frame(&m, ghost != nullptr ? &g : nullptr, &v, &o, turn, frame_min, frame_max,
+    const bool ok = fem_render_frame(&mesh, ghost, &v, &o, turn, frame_min, frame_max,
                                      out != nullptr ? &c : nullptr, e.get());
     return out != nullptr ? movie_detail::Pixels(ok, c, out) : ok;
 }

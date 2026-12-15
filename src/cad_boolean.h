@@ -138,10 +138,10 @@ bool cad_boolean_operation(const CadModel *a_model, CadEntityId a_body, const Ca
 }
 
 // --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The inputs are read through ModelCViews. CopyBodyInto only appends, so
-// it builds into an owned model padded to `out`'s sizes (Model::BuildInC);
-// BooleanOperation also builds p-curves over the whole of `out`, so it
-// runs on an owned copy of it (Model::EditInC). The report goes in and
+// The inputs are read as they are (a copy when one is `out` itself).
+// CopyBodyInto only appends, so a failure drops what it appended
+// (Model::BuildInC); BooleanOperation also builds p-curves over the
+// whole of `out` (Model::EditInC). The report goes in and
 // comes back out, since the C leaves what it does not set as it was.
 #include <string>
 #include <vector>
@@ -178,7 +178,7 @@ struct BooleanReport {
 
 inline bool CopyBodyInto(const Model &source, EntityId body, Model *out, EntityId *out_body, bool reverse,
                          bool as_void, const std::string &name, std::string *error) {
-    const ModelCView view(source);
+    const ModelInput view(source, out);
     Str e = STR_INIT;
     EntityId copied = kNoEntity;
     const bool ok = out->BuildInC([&](CadModel *m) {
@@ -195,8 +195,8 @@ inline bool CopyBodyInto(const Model &source, EntityId body, Model *out, EntityI
 
 inline bool BooleanOperation(const Model &a_model, EntityId a_body, const Model &b_model, EntityId b_body,
                              BooleanOp op, Model *out, BooleanReport *report, const BooleanOptions &options = {}) {
-    const ModelCView a(a_model);
-    const ModelCView b(b_model);
+    const ModelInput a(a_model, out);
+    const ModelInput b(b_model, out);
     const CadBooleanOptions o{intersect_detail::ToC(options.intersect), classify_detail::ToC(options.classify),
                               ToC(options.tolerance), options.curve_samples, options.validate_result};
     CadBooleanReport r;

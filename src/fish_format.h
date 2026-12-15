@@ -8,6 +8,25 @@
 // fish_indent itself gets wrong in a few broken files. Like fish_indent it
 // never breaks long lines, so `width` is accepted and ignored.
 
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct FishFormatResult {
+    bool ok;
+    Str text, error;
+    int error_line;
+} FishFormatResult;
+
+FishFormatResult fish_format(StrView input, int indent_width);
+void fish_format_result_free(FishFormatResult *result);
+
+#ifdef __cplusplus
+}  // extern "C"
+
+// --- C++ shim
 #include <string>
 #include <string_view>
 
@@ -26,6 +45,16 @@ struct Result {
 };
 
 /** @brief Formats Fish source; on failure `ok` is false and `text` is the input unchanged. */
-Result Format(std::string_view src, const Options &opts = {});
+inline Result Format(std::string_view src, const Options &opts = {}) {
+    struct Owner {
+        FishFormatResult result;
+        ~Owner() { fish_format_result_free(&result); }
+    } owner{fish_format(sv_make(src.data(), src.size()), opts.indent)};
+    const auto &result = owner.result;
+    return {result.ok, std::string(str_cstr(&result.text), result.text.len),
+            std::string(str_cstr(&result.error), result.error.len), result.error_line};
+}
 
 }  // namespace fishfmt
+
+#endif

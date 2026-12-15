@@ -229,6 +229,10 @@ struct StyleRef {
     int line = -1;     // the header line (the import's line, for an imported file's)
 };
 
+namespace shim_detail {
+struct COrigin;
+}
+
 struct Document {
     std::string title;
     std::vector<std::pair<std::string, std::string>> meta;  // every //? Key: value, in order
@@ -242,6 +246,12 @@ struct Document {
     std::vector<std::string> export_tags;
     int footnote_count = 0;
     std::vector<Diagnostic> diagnostics;
+    // The shim's: the C document a parse converted this one from, which
+    // the calls given this document use instead of converting it back
+    // while it still has the shape it had (shim_detail::OriginOf). A
+    // Document is a parse's result, read, not edited: one changed in place
+    // must drop it (`c_origin.reset()`) to be converted again.
+    std::shared_ptr<const shim_detail::COrigin> c_origin;
 
     const Option *FindOption(const std::string &name) const;
     // Index into blocks of the block covering `line`, or -1.
@@ -427,25 +437,34 @@ inline void InlineToC(const Inline &in, MepmlInline *out) {
 inline void InlinesToC(const std::vector<Inline> &in, MepmlInlines *out) {
     for (const Inline &x : in) InlineToC(x, PushZeroed(out));
 }
-inline std::vector<Inline> InlinesFromC(const MepmlInlines &in);
-inline Inline InlineFromC(const MepmlInline &in) {
-    Inline x;
+// (The FromC conversions fill their values in place: a parse's document
+// has thousands of them, and moving each into place costs.)
+inline void InlinesFromC(const MepmlInlines &in, std::vector<Inline> *out);
+// *out is empty here.
+inline void StrFromC(const Str &in, std::string *out) {
+    if (in.len) out->assign(in.ptr, in.len);
+}
+inline void InlineFromC(const MepmlInline &in, Inline &x) {
     x.kind = static_cast<InlineKind>(in.kind);
-    x.text = mepc::to_std(in.text);
-    x.arg = mepc::to_std(in.arg);
-    x.alt = mepc::to_std(in.alt);
+    StrFromC(in.text, &x.text);
+    StrFromC(in.arg, &x.arg);
+    StrFromC(in.alt, &x.alt);
     x.number = in.number;
-    x.children = InlinesFromC(in.children);
+    InlinesFromC(in.children, &x.children);
     x.start = in.start;
     x.end = in.end;
     x.inner_start = in.inner_start;
     x.inner_end = in.inner_end;
-    return x;
+}
+// *out is empty here.
+inline void InlinesFromC(const MepmlInlines &in, std::vector<Inline> *out) {
+    if (!in.len) return;
+    out->resize(in.len);
+    for (size_t i = 0; i < in.len; i++) InlineFromC(in.items[i], (*out)[i]);
 }
 inline std::vector<Inline> InlinesFromC(const MepmlInlines &in) {
     std::vector<Inline> out;
-    out.reserve(in.len);
-    for (size_t i = 0; i < in.len; i++) out.push_back(InlineFromC(in.items[i]));
+    InlinesFromC(in, &out);
     return out;
 }
 
@@ -569,65 +588,65 @@ inline void BlockToC(const Block &in, MepmlBlock *out, bool deep = true) {
         InlinesToC(it.content, &o->content);
     }
 }
-inline Block BlockFromC(const MepmlBlock &in) {
-    Block b;
+// b is a new Block here.
+inline void BlockFromC(const MepmlBlock &in, Block &b) {
     b.kind = static_cast<BlockKind>(in.kind);
     b.line_start = in.line_start;
     b.line_end = in.line_end;
-    b.origin = mepc::to_std(in.origin);
-    b.text = mepc::to_std(in.text);
-    b.inlines = InlinesFromC(in.inlines);
+    StrFromC(in.origin, &b.origin);
+    StrFromC(in.text, &b.text);
+    InlinesFromC(in.inlines, &b.inlines);
     b.level = in.level;
-    b.keyword = mepc::to_std(in.keyword);
-    b.value = mepc::to_std(in.value);
+    StrFromC(in.keyword, &b.keyword);
+    StrFromC(in.value, &b.value);
     b.options = OptionsFromC(in.options);
-    b.lang = mepc::to_std(in.lang);
-    b.code = mepc::to_std(in.code);
+    StrFromC(in.lang, &b.lang);
+    StrFromC(in.code, &b.code);
     b.code_line_start = in.code_line_start;
     b.code_line_end = in.code_line_end;
-    b.include = mepc::to_std(in.include);
+    StrFromC(in.include, &b.include);
     b.include_first = in.include_first;
     b.include_last = in.include_last;
-    b.include_code = mepc::to_std(in.include_code);
-    b.include_indent = mepc::to_std(in.include_indent);
+    StrFromC(in.include_code, &b.include_code);
+    StrFromC(in.include_indent, &b.include_indent);
     b.result_line_start = in.result_line_start;
     b.result_line_end = in.result_line_end;
     b.result_lines = mepc::to_std(in.result_lines);
     for (size_t i = 0; i < in.result_images.len; i++)
         b.result_images.emplace_back(in.result_images.items[i].line, mepc::to_std(in.result_images.items[i].text));
-    b.result_format = mepc::to_std(in.result_format);
+    StrFromC(in.result_format, &b.result_format);
     b.fields = FieldsFromC(in.fields);
     b.field_order = mepc::to_std(in.field_order);
-    b.caption = mepc::to_std(in.caption);
-    b.alt = mepc::to_std(in.alt);
-    b.caption_inlines = InlinesFromC(in.caption_inlines);
+    StrFromC(in.caption, &b.caption);
+    StrFromC(in.alt, &b.alt);
+    InlinesFromC(in.caption_inlines, &b.caption_inlines);
     b.caption_line = in.caption_line;
     b.alt_line = in.alt_line;
     b.caption_line_end = in.caption_line_end;
     b.alt_line_end = in.alt_line_end;
     b.caption_close_col = in.caption_close_col;
     b.alt_close_col = in.alt_close_col;
+    b.rows.resize(in.rows.len);
     for (size_t i = 0; i < in.rows.len; i++) {
         const MepmlTableRow &r = in.rows.items[i];
-        std::vector<TableCell> row;
-        row.reserve(r.len);
+        std::vector<TableCell> &row = b.rows[i];
+        row.resize(r.len);
         for (size_t k = 0; k < r.len; k++) {
-            TableCell c;
-            c.content = InlinesFromC(r.items[k].content);
+            TableCell &c = row[k];
+            InlinesFromC(r.items[k].content, &c.content);
             c.start = r.items[k].start;
             c.end = r.items[k].end;
-            c.image = mepc::to_std(r.items[k].image);
-            row.push_back(std::move(c));
+            StrFromC(r.items[k].image, &c.image);
         }
-        b.rows.push_back(std::move(row));
     }
     for (size_t i = 0; i < in.aligns.len; i++) b.aligns.push_back(static_cast<Align>(in.aligns.items[i]));
     b.header_rows = in.header_rows;
     b.separator_line = in.separator_line;
     b.rows_end = in.rows_end;
+    b.items.resize(in.items.len);
     for (size_t i = 0; i < in.items.len; i++) {
         const MepmlListItem &it = in.items.items[i];
-        ListItem o;
+        ListItem &o = b.items[i];
         o.line = it.line;
         o.indent = it.indent;
         o.ordered = it.ordered;
@@ -635,13 +654,11 @@ inline Block BlockFromC(const MepmlBlock &in) {
         o.checkbox = it.checkbox;
         o.content_start = it.content_start;
         o.content_end = it.content_end;
-        o.content = InlinesFromC(it.content);
-        b.items.push_back(std::move(o));
+        InlinesFromC(it.content, &o.content);
     }
     b.paragraph_starts.assign(in.paragraph_starts.items, in.paragraph_starts.items + in.paragraph_starts.len);
     b.box_closed = in.box_closed;
     b.line_offsets.assign(in.line_offsets.items, in.line_offsets.items + in.line_offsets.len);
-    return b;
 }
 
 // A C block for the length of a call.
@@ -710,6 +727,7 @@ enum DocParts : unsigned {
     kSheets = 8,    // style sheets (their C sheets are shared, not copied)
     kBlocks = 16,   // blocks and diagnostics
     kAll = 31,
+    kOwn = 32,      // a copy of its own even inside a ConvertedDocScope (the call changes it)
 };
 
 // *out is initialized here, with the `parts` of `in`.
@@ -760,8 +778,8 @@ inline Document DocFromC(const MepmlDocument &in) {
     d.title = mepc::to_std(in.title);
     d.meta = AttrsFromC(in.meta);
     d.options = OptionsFromC(in.options);
-    d.blocks.reserve(in.blocks.len);
-    for (size_t i = 0; i < in.blocks.len; i++) d.blocks.push_back(BlockFromC(in.blocks.items[i]));
+    d.blocks.resize(in.blocks.len);
+    for (size_t i = 0; i < in.blocks.len; i++) BlockFromC(in.blocks.items[i], d.blocks[i]);
     for (size_t i = 0; i < in.citations.len; i++)
         d.citations.emplace_hint(d.citations.end(), mepc::to_std(in.citations.items[i].key), CitationFromC(in.citations.items[i]));
     d.cite_order = mepc::to_std(in.cite_order);
@@ -785,21 +803,136 @@ inline Document DocFromC(const MepmlDocument &in) {
     }
     return d;
 }
-// Takes a C document's contents: converts and frees it.
+// A C document kept with the C++ one converted from it (Document::c_origin),
+// with the shape the C++ one had then.
+constexpr size_t kOriginShape = 11;
+struct COrigin {
+    MepmlDocument c;
+    const Block *blocks = nullptr;
+    size_t sizes[kOriginShape] = {};
+    bool owned = true;  // false: `c` is borrowed (BorrowDoc), its owner frees it
+    COrigin() { mepml_document_init(&c); }
+    ~COrigin() {
+        if (owned) mepml_document_free(&c);
+    }
+    COrigin(const COrigin &) = delete;
+    COrigin &operator=(const COrigin &) = delete;
+};
+inline void OriginShape(const Document &d, size_t out[kOriginShape]) {
+    const size_t s[kOriginShape] = {d.title.size(), d.meta.size(), d.options.size(), d.citations.size(), d.cite_order.size(),
+                          d.commands.size(), d.styles.size(), d.sheets.size(), d.export_tags.size(),
+                          static_cast<size_t>(d.footnote_count), d.diagnostics.size()};
+    std::memcpy(out, s, sizeof s);
+}
+// `d`'s C document, when it has one and still has the shape it was
+// converted with (the same blocks array, the same counts): else null.
+inline const MepmlDocument *OriginOf(const Document &d) {
+    const COrigin *o = d.c_origin.get();
+    if (!o || o->blocks != d.blocks.data() || o->c.blocks.len != d.blocks.size()) return nullptr;
+    size_t s[kOriginShape];
+    OriginShape(d, s);
+    return std::memcmp(s, o->sizes, sizeof s) == 0 ? &o->c : nullptr;
+}
+// Takes a C document's contents: converts it, and keeps it as the C++
+// one's c_origin.
 inline Document TakeDoc(MepmlDocument &in) {
     Document d = DocFromC(in);
-    mepml_document_free(&in);
+    auto o = std::make_shared<COrigin>();
+    mepml_document_free(&o->c);
+    o->c = in;
+    mepml_document_init(&in);
+    o->blocks = d.blocks.data();
+    OriginShape(d, o->sizes);
+    d.c_origin = std::move(o);
+    return d;
+}
+
+// A C document's contents converted, the C++ one borrowing it as its
+// c_origin (not copied, not freed): `in` must stay unchanged and alive
+// while the result is passed to the calls here.
+inline Document BorrowDoc(const MepmlDocument &in) {
+    Document d = DocFromC(in);
+    auto o = std::make_shared<COrigin>();
+    mepml_document_free(&o->c);
+    o->c = in;
+    o->owned = false;
+    o->blocks = d.blocks.data();
+    OriginShape(d, o->sizes);
+    d.c_origin = std::move(o);
     return d;
 }
 
 // A C document for the length of a call.
+// The document a ConvertedDocScope has converted, on this thread.
+struct ScopedDoc {
+    const Document *doc = nullptr;
+    MepmlDocument c;
+};
+inline ScopedDoc &CurrentScopedDoc() {
+    thread_local ScopedDoc s;
+    return s;
+}
+
+// A C document for the length of a call: `in` converted, or -- the C
+// document it was converted from (OriginOf), or inside a ConvertedDocScope
+// for `in` the scope's conversion -- borrowed.
 struct CDoc {
     MepmlDocument d;
-    explicit CDoc(const Document &in, unsigned parts = kAll) { DocToC(in, &d, parts); }
-    ~CDoc() { mepml_document_free(&d); }
+    bool borrowed = false;
+    explicit CDoc(const Document &in, unsigned parts = kAll) {
+        if (parts & kOwn) {
+            DocToC(in, &d, parts);
+            return;
+        }
+        if (const MepmlDocument *o = OriginOf(in)) {
+            d = *o;
+            borrowed = true;
+            return;
+        }
+        const ScopedDoc &s = CurrentScopedDoc();
+        if (s.doc == &in) {
+            d = s.c;
+            borrowed = true;
+            return;
+        }
+        DocToC(in, &d, parts);
+    }
+    ~CDoc() {
+        if (!borrowed) mepml_document_free(&d);
+    }
     CDoc(const CDoc &) = delete;
     CDoc &operator=(const CDoc &) = delete;
 };
+
+}  // namespace shim_detail
+
+// While one is alive, every call given `doc` (which must not change
+// meanwhile) uses one conversion of it instead of converting it again:
+// for an exporter, which asks many questions of one document. Scopes for
+// the document already converted, or while another is open, do nothing.
+class ConvertedDocScope {
+  public:
+    explicit ConvertedDocScope(const Document &doc) {
+        shim_detail::ScopedDoc &s = shim_detail::CurrentScopedDoc();
+        if (s.doc || shim_detail::OriginOf(doc)) return;  // (a parse's document needs no conversion)
+        shim_detail::DocToC(doc, &s.c);
+        s.doc = &doc;
+        active_ = true;
+    }
+    ~ConvertedDocScope() {
+        if (!active_) return;
+        shim_detail::ScopedDoc &s = shim_detail::CurrentScopedDoc();
+        mepml_document_free(&s.c);
+        s.doc = nullptr;
+    }
+    ConvertedDocScope(const ConvertedDocScope &) = delete;
+    ConvertedDocScope &operator=(const ConvertedDocScope &) = delete;
+
+  private:
+    bool active_ = false;
+};
+
+namespace shim_detail {
 
 // The citations `doc` has for the keys cited in `ins` (and their children),
 // in the C document's sorted order: all that a call reading only the
@@ -841,6 +974,7 @@ inline void BlockElementToC(const Block &in, MepmlBlock *out) {
 struct Views {
     std::vector<StrView> v;
     explicit Views(const std::vector<std::string> &lines) : v(mepc::views(lines)) {}
+    explicit Views(const StrList &lines) : v(mepc::views(lines)) {}
     const StrView *data() const { return v.data(); }
     size_t size() const { return v.size(); }
 };
@@ -1117,7 +1251,8 @@ inline std::string BoxHeading(const Document &doc, const Block &b) {
     return shim_detail::Take(out);
 }
 
-inline Document Parse(const std::vector<std::string> &lines, bool preserve_citation_fields = false) {
+template <class Lines = std::vector<std::string>>
+inline Document Parse(const Lines &lines, bool preserve_citation_fields = false) {
     const shim_detail::Views v(lines);
     MepmlDocument d;
     mepml_document_init(&d);
@@ -1139,7 +1274,8 @@ inline std::string ResolvePath(const std::string &base_file, const std::string &
     mepml_resolve_path(mepc::sv(base_file), mepc::sv(path), &out);
     return shim_detail::Take(out);
 }
-inline Document ParseWithImports(const std::string &file, const std::vector<std::string> &lines, const ReadFileFn &read) {
+template <class Lines = std::vector<std::string>>
+inline Document ParseWithImports(const std::string &file, const Lines &lines, const ReadFileFn &read) {
     const shim_detail::Views v(lines);
     const MepmlReader r = shim_detail::Reader(read);
     MepmlDocument d;
@@ -1196,14 +1332,16 @@ inline std::string IncludeKeyAt(const Document &doc, size_t block) {
     mepml_include_key_at(&d.d, block, &out);
     return shim_detail::Take(out);
 }
-inline std::vector<std::string> IncludeOwnLines(const Block &b, const std::vector<std::string> &lines) {
+template <class Lines = std::vector<std::string>>
+inline std::vector<std::string> IncludeOwnLines(const Block &b, const Lines &lines) {
     shim_detail::CBlock c(b, false);
     const shim_detail::Views v(lines);
     StrList out = STRLIST_INIT;
     mepml_include_own_lines(&c.b, v.data(), v.size(), &out);
     return shim_detail::TakeStrs(out);
 }
-inline std::vector<LineEdit> IncludeSyncEdits(const Document &doc, const std::vector<std::string> &lines,
+template <class Lines = std::vector<std::string>>
+inline std::vector<LineEdit> IncludeSyncEdits(const Document &doc, const Lines &lines,
                                               std::map<std::string, std::vector<std::string>> *synced,
                                               std::vector<std::string> *notes) {
     shim_detail::CDoc d(doc);
@@ -1287,7 +1425,8 @@ inline std::vector<std::string> ExpandCommands(const std::vector<std::string> &l
     mepml_commands_free(&c);
     return shim_detail::TakeStrs(out);
 }
-inline Document ParseForExport(const std::string &file, const std::vector<std::string> &lines, const ReadFileFn &read,
+template <class Lines = std::vector<std::string>>
+inline Document ParseForExport(const std::string &file, const Lines &lines, const ReadFileFn &read,
                                const std::vector<std::string> &tags) {
     const shim_detail::Views v(lines), t(tags);
     const MepmlReader r = shim_detail::Reader(read);
@@ -1296,6 +1435,33 @@ inline Document ParseForExport(const std::string &file, const std::vector<std::s
     mepml_parse_for_export(mepc::sv(file), v.data(), v.size(), &r, t.data(), t.size(), &d);
     return shim_detail::TakeDoc(d);
 }
+
+namespace shim_detail {
+inline std::vector<Span> SpansFromC(const MepmlSpans &spans) {
+    std::vector<Span> out(spans.len);
+    for (size_t i = 0; i < spans.len; i++) {
+        const MepmlSpan &c = spans.items[i];
+        Span &s = out[i];
+        s.line = c.line;
+        s.col_start = c.col_start;
+        s.col_end = c.col_end;
+        s.style = c.style;
+        s.markup = c.markup;
+        shim_detail::StrFromC(c.replace, &s.replace);
+        s.heading_level = c.heading_level;
+        shim_detail::StrFromC(c.color, &s.color);
+        shim_detail::StrFromC(c.font, &s.font);
+        s.font_size = c.font_size;
+        shim_detail::StrFromC(c.callout, &s.callout);
+        shim_detail::StrFromC(c.target, &s.target);
+        s.path = c.path;
+        s.source_path = c.source_path;
+        s.number = c.number;
+        s.block_end = c.block_end;
+    }
+    return out;
+}
+}  // namespace shim_detail
 
 inline std::vector<Span> Highlight(const Document &doc, ElementPaths *paths = nullptr, std::vector<int> *block_nodes = nullptr,
                                    const HighlightContext *context = nullptr) {
@@ -1316,29 +1482,7 @@ inline std::vector<Span> Highlight(const Document &doc, ElementPaths *paths = nu
     mepml_highlight(&d.d, paths ? &p : nullptr, block_nodes ? &nodes : nullptr, context ? &ctx : nullptr, &spans);
     if (paths) shim_detail::PathsFromC(p, paths);
     if (block_nodes) block_nodes->assign(nodes.items, nodes.items + nodes.len);
-    std::vector<Span> out;
-    out.reserve(spans.len);
-    for (size_t i = 0; i < spans.len; i++) {
-        const MepmlSpan &c = spans.items[i];
-        Span s;
-        s.line = c.line;
-        s.col_start = c.col_start;
-        s.col_end = c.col_end;
-        s.style = c.style;
-        s.markup = c.markup;
-        s.replace = mepc::to_std(c.replace);
-        s.heading_level = c.heading_level;
-        s.color = mepc::to_std(c.color);
-        s.font = mepc::to_std(c.font);
-        s.font_size = c.font_size;
-        s.callout = mepc::to_std(c.callout);
-        s.target = mepc::to_std(c.target);
-        s.path = c.path;
-        s.source_path = c.source_path;
-        s.number = c.number;
-        s.block_end = c.block_end;
-        out.push_back(std::move(s));
-    }
+    std::vector<Span> out = shim_detail::SpansFromC(spans);
     mepml_spans_free(&spans);
     std::free(nodes.items);
     mepml_element_free(&ctx.container);
@@ -1512,9 +1656,10 @@ inline std::string UserStyleSheetPath() {
     return shim_detail::Take(out);
 }
 inline void LoadStyleSheets(Document *doc, const std::string &file, const ReadFileFn &read) {
-    shim_detail::CDoc d(*doc, shim_detail::kHeader);  // (its styles)
+    shim_detail::CDoc d(*doc, shim_detail::kHeader | shim_detail::kOwn);  // (its styles)
     const MepmlReader r = shim_detail::Reader(read);
     mepml_load_style_sheets(&d.d, mepc::sv(file), &r);
+    doc->c_origin.reset();  // (its sheets change)
     doc->sheets.clear();
     for (size_t i = 0; i < d.d.sheets.len; i++)
         doc->sheets.push_back(d.d.sheets.items[i] ? std::make_shared<style::Sheet>(style::shim_detail::SheetFromC(d.d.sheets.items[i]))
@@ -1693,7 +1838,8 @@ inline void ResultsReplaceRange(const Block &b, int *first, int *last) {
     mepml_results_replace_range(&c.b, first, last);
 }
 
-inline std::vector<PresentationPage> PresentationPages(const std::string &file, const std::vector<std::string> &lines,
+template <class Lines = std::vector<std::string>>
+inline std::vector<PresentationPage> PresentationPages(const std::string &file, const Lines &lines,
                                                        const ReadFileFn &read, int wrap_cols = 0) {
     const shim_detail::Views v(lines);
     const MepmlReader r = shim_detail::Reader(read);

@@ -12,113 +12,94 @@
 // why `SELECT raise FROM t` is an error near "FROM" while `SELECT key
 // FROM t` is fine.
 #include <cstring>
+#include <exception>
 #include <stdexcept>
 #include <utility>
 
 #include "sql_ast.h"
 
+#include "base/cxx_shim.h"
+#include "sql_parse_core.h"
+
 namespace {
 
 struct ParseFail {};
 
-// Binding powers, parse.y's %left/%right lines from loosest to tightest.
-enum Prec {
-    kOr = 1,
-    kAnd = 2,
-    kNot = 3,
-    kEq = 4,  // IS MATCH LIKE_KW BETWEEN IN ISNULL NOTNULL NE EQ
-    kCmp = 5,  // GT LE LT GE
-    kEscape = 6,
-    kBit = 7,
-    kAdd = 8,
-    kMul = 9,
-    kConcat = 10,
-    kCollate = 11,
-    kUnary = 12,
-};
-
 class Parser {
 public:
     Parser(SqlParse *p, const SqlChunk &chunk, int index) : p_(p), chunk_index_(index) {
-        for (int i = chunk.first_tok; i < chunk.end_tok; i++) {
-            if (p_->tokens[static_cast<size_t>(i)].type != SqlTok::Comment &&
-                p_->tokens[static_cast<size_t>(i)].type != SqlTok::Eof) {
-                sig_.push_back(i);
-            }
+        for (int i = chunk.first_tok; i < chunk.end_tok; ++i) {
+            sql_cursor_add(&cursor_, i, static_cast<SqlTokenKind>(p_->tokens[static_cast<size_t>(i)].type));
         }
-        eof_tok_ = chunk.end_tok < static_cast<int>(p_->tokens.size()) ? chunk.end_tok : chunk.end_tok - 1;
+        cursor_.eof_index = chunk.end_tok < static_cast<int>(p_->tokens.size()) ? chunk.end_tok : chunk.end_tok - 1;
     }
+    ~Parser() { sql_cursor_free(&cursor_); }
+    Parser(const Parser &) = delete;
+    Parser &operator=(const Parser &) = delete;
 
     /** @brief Parses every statement in the chunk; on a syntax error records it and stops. */
     void Run() {
-        try {
-            while (Cur() != SqlTok::Eof) {
-                if (Cur() == SqlTok::Semi) {
-                    pos_++;
-                    continue;
+        struct ChunkAdapter {
+            Parser *parser;
+            std::exception_ptr failure;
+        } adapter{this, {}};
+        const auto statement = [](void *context) {
+            auto &state = *static_cast<ChunkAdapter *>(context);
+            Parser &p = *state.parser;
+            try {
+                p.partial_ = std::make_unique<SqlStmt>();
+                p.ParseEcmd(p.partial_.get());
+                p.p_->stmts.push_back(std::move(*p.partial_));
+                p.partial_.reset();
+                return SQL_STATEMENT_OK;
+            } catch (const ParseFail &) {
+                return SQL_STATEMENT_SYNTAX;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return SQL_STATEMENT_FATAL;
+            }
+        };
+        const auto recover = [](void *context, int last) {
+            auto &state = *static_cast<ChunkAdapter *>(context);
+            Parser &p = *state.parser;
+            try {
+                p.error_.chunk = p.chunk_index_;
+                p.p_->errors.push_back(p.error_);
+                if (p.partial_) {
+                    p.partial_->last = last;
+                    p.partial_->broken = true;
+                    p.p_->stmts.push_back(std::move(*p.partial_));
                 }
-                partial_ = std::make_unique<SqlStmt>();
-                ParseEcmd(partial_.get());
-                p_->stmts.push_back(std::move(*partial_));
-                partial_.reset();
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
             }
-        } catch (const ParseFail &) {
-            error_.chunk = chunk_index_;
-            p_->errors.push_back(error_);
-            if (partial_) {
-                partial_->last = LastTok();
-                partial_->broken = true;
-                p_->stmts.push_back(std::move(*partial_));
-            }
-        }
+        };
+        if (!sql_parse_chunk(&cursor_, &adapter, statement, recover)) std::rethrow_exception(adapter.failure);
     }
 
 private:
     SqlParse *p_;
     int chunk_index_;
-    std::vector<int> sig_;
-    size_t pos_ = 0;
-    int eof_tok_ = 0;
+    SqlParseCursor cursor_{};
     SqlSyntaxError error_;
     std::unique_ptr<SqlStmt> partial_;
 
     // --- token access ---------------------------------------------------
 
-    SqlTok TypeAt(size_t i) const {
-        if (i >= sig_.size()) return SqlTok::Eof;
-        return p_->tokens[static_cast<size_t>(sig_[i])].type;
-    }
-    SqlTok Cur() const { return TypeAt(pos_); }
-    SqlTok Peek(size_t n = 1) const { return TypeAt(pos_ + n); }
-    int Tok() const { return pos_ < sig_.size() ? sig_[pos_] : eof_tok_; }
-    int LastTok() const { return pos_ > 0 ? sig_[pos_ - 1] : (sig_.empty() ? eof_tok_ : sig_[0]); }
-    int Advance() {
-        const int t = Tok();
-        pos_++;
-        return t;
-    }
-    bool Accept(SqlTok t) {
-        if (Cur() != t) return false;
-        pos_++;
-        return true;
-    }
+    SqlTok Cur() const { return static_cast<SqlTok>(sql_cursor_peek(&cursor_, 0).type); }
+    int Tok() const { return sql_cursor_peek(&cursor_, 0).index; }
+    int LastTok() const { return sql_cursor_last(&cursor_); }
+    int Advance() { return sql_cursor_advance(&cursor_); }
 
     [[noreturn]] void Fail() {
+        const SqlParseTokenRef token = sql_cursor_peek(&cursor_, 0);
         error_ = SqlSyntaxError();
-        if (pos_ >= sig_.size()) {
-            error_.message = "incomplete input";
-            error_.tok = eof_tok_;
-            error_.offset = -1;
-        } else {
-            const int t = sig_[pos_];
-            const std::string text(p_->Text(t));
-            error_.tok = t;
-            error_.offset = p_->tokens[static_cast<size_t>(t)].start;
-            if (p_->tokens[static_cast<size_t>(t)].type == SqlTok::Illegal) {
-                error_.message = "unrecognized token: \"" + text + "\"";
-            } else {
-                error_.message = "near \"" + text + "\": syntax error";
-            }
+        sql_parse_syntax_message(error_.message.c(), token.type, mepc::sv(p_->Text(token.index)));
+        error_.tok = token.index;
+        if (token.type != SQL_TOK_EOF) {
+            error_.offset = p_->tokens[static_cast<size_t>(token.index)].start;
         }
         throw ParseFail();
     }
@@ -127,54 +108,24 @@ private:
         error_.tok = tok;
         error_.offset = tok >= 0 ? p_->tokens[static_cast<size_t>(tok)].start : -1;
         error_.message = message;
-        // sqlite3DequoteNumber's complaint is one of the three syntax messages, raised from an action.
-        error_.syntax = message.rfind("unrecognized token", 0) == 0;
+        error_.syntax = sql_parse_action_is_syntax(mepc::sv(message));
         if (error_.syntax) error_.offset = -1;
         throw ParseFail();
     }
-    int Expect(SqlTok t) {
-        if (Cur() != t) Fail();
-        return Advance();
+    static StrView TokenText(void *context, int token) {
+        return mepc::sv(static_cast<SqlParse *>(context)->Text(token));
     }
-
-    // --- token classes (parse.y's %token_class, plus %fallback) ---------
-
-    static bool IsIdOrFallback(SqlTok t) { return t == SqlTok::Id || SqlIsFallback(t); }
-    // id: ID|INDEXED
-    bool AtId() const { return IsIdOrFallback(Cur()) || Cur() == SqlTok::Indexed; }
-    // ids: ID|STRING
-    bool AtIds() const { return IsIdOrFallback(Cur()) || Cur() == SqlTok::String; }
-    // idj: ID|INDEXED|JOIN_KW
-    static bool IsIdj(SqlTok t) { return IsIdOrFallback(t) || t == SqlTok::Indexed || t == SqlTok::JoinKw; }
-    bool AtIdj() const { return IsIdj(Cur()); }
-    // nm: idj|STRING
-    static bool IsNm(SqlTok t) { return IsIdj(t) || t == SqlTok::String; }
-    bool AtNm() const { return IsNm(Cur()); }
 
     SqlName NameAt(int tok) const {
         SqlName n;
         n.tok = tok;
-        n.text = SqlDequote(p_->Text(tok));
+        sql_dequote(n.text.c(), mepc::sv(p_->Text(tok)));
         return n;
     }
-    SqlName Nm() {
-        if (!AtNm()) Fail();
-        return NameAt(Advance());
-    }
-    SqlName Ids() {
-        if (!AtIds()) Fail();
-        return NameAt(Advance());
-    }
-
-    /** @brief dbnm after a nm: `nm [. nm]`, returning (db, name). */
-    void FullName(SqlName *db, SqlName *name) {
-        SqlName a = Nm();
-        if (Accept(SqlTok::Dot)) {
-            *db = std::move(a);
-            *name = Nm();
-        } else {
-            *name = std::move(a);
-        }
+    SqlName ParseName(bool ids = false) {
+        int token;
+        if (!sql_parse_name(&cursor_, ids, &token)) Fail();
+        return NameAt(token);
     }
 
     // --- statements -------------------------------------------------------
@@ -182,89 +133,29 @@ private:
     /** @brief ecmd ::= [explain] cmdx SEMI. */
     void ParseEcmd(SqlStmt *st) {
         st->first = Tok();
-        if (Cur() == SqlTok::Explain) {
-            Advance();
-            st->explain = 1;
-            if (Cur() == SqlTok::Query) {
-                Advance();
-                Expect(SqlTok::Plan);
-                st->explain = 2;
-            }
-        }
+        if (!sql_parse_explain(&cursor_, &st->explain)) Fail();
         ParseCmd(st);
-        st->last = LastTok();
-        if (Cur() == SqlTok::Semi) {
-            st->last = Advance();
-        } else if (Cur() != SqlTok::Eof) {
-            Fail();
-        }
+        if (!sql_parse_statement_end(&cursor_, &st->last)) Fail();
     }
 
     void ParseCmd(SqlStmt *st) {
-        switch (Cur()) {
-            case SqlTok::Begin: {
-                Advance();
-                st->kind = SqlStmt::Begin;
-                if (Cur() == SqlTok::Deferred || Cur() == SqlTok::Immediate || Cur() == SqlTok::Exclusive) Advance();
-                TransOpt();
+        switch (sql_parse_command(&cursor_)) {
+            case SQL_COMMAND_TRANSACTION:
+                ParseTransaction(st);
                 return;
-            }
-            case SqlTok::Commit:
-            case SqlTok::End:
-                Advance();
-                st->kind = SqlStmt::Commit;
-                TransOpt();
-                return;
-            case SqlTok::Rollback:
-                Advance();
-                st->kind = SqlStmt::Rollback;
-                TransOpt();
-                if (Accept(SqlTok::To)) {
-                    Accept(SqlTok::Savepoint);
-                    st->name = Nm();
-                }
-                return;
-            case SqlTok::Savepoint:
-                Advance();
-                st->kind = SqlStmt::Savepoint;
-                st->name = Nm();
-                return;
-            case SqlTok::Release:
-                Advance();
-                st->kind = SqlStmt::Release;
-                Accept(SqlTok::Savepoint);
-                st->name = Nm();
-                return;
-            case SqlTok::Create:
-                Advance();
+            case SQL_COMMAND_CREATE:
                 ParseCreate(st);
                 return;
-            case SqlTok::Drop: {
-                Advance();
-                switch (Cur()) {
-                    case SqlTok::Table: st->kind = SqlStmt::DropTable; break;
-                    case SqlTok::View: st->kind = SqlStmt::DropView; break;
-                    case SqlTok::Index: st->kind = SqlStmt::DropIndex; break;
-                    case SqlTok::Trigger: st->kind = SqlStmt::DropTrigger; break;
-                    default: Fail();
-                }
-                Advance();
-                if (Cur() == SqlTok::If) {
-                    Advance();
-                    Expect(SqlTok::Exists);
-                    st->if_exists = true;
-                }
-                FullName(&st->db, &st->name);
+            case SQL_COMMAND_DROP:
+                ParseDrop(st);
                 return;
-            }
-            case SqlTok::Select:
-            case SqlTok::Values:
+            case SQL_COMMAND_QUERY:
                 st->kind = SqlStmt::Select;
                 st->select = ParseSelect();
                 return;
-            case SqlTok::With: {
+            case SQL_COMMAND_WITH: {
                 std::unique_ptr<SqlWith> with = ParseWith();
-                if (Cur() == SqlTok::Select || Cur() == SqlTok::Values) {
+                if (sql_parse_query_core_ahead(&cursor_)) {
                     st->kind = SqlStmt::Select;
                     st->select = ParseSelectNoWith();
                     st->select->with = std::move(with);
@@ -275,53 +166,22 @@ private:
                 ParseDml(st, false);
                 return;
             }
-            case SqlTok::Delete:
-            case SqlTok::Update:
-            case SqlTok::Insert:
-            case SqlTok::Replace:
+            case SQL_COMMAND_DML:
                 ParseDml(st, false);
                 return;
-            case SqlTok::Vacuum:
-                Advance();
-                st->kind = SqlStmt::Vacuum;
-                if (Cur() != SqlTok::Into && AtNm()) st->name = Nm();
-                if (Accept(SqlTok::Into)) st->exprs.push_back(ParseExpr(kOr));
+            case SQL_COMMAND_DATABASE:
+                ParseDatabaseCommand(st);
                 return;
-            case SqlTok::Pragma: {
-                Advance();
+            case SQL_COMMAND_PRAGMA: {
                 st->kind = SqlStmt::Pragma;
-                FullName(&st->db, &st->name);
-                if (Accept(SqlTok::Eq)) {
-                    PragmaValue(st);
-                } else if (Accept(SqlTok::LP)) {
-                    PragmaValue(st);
-                    Expect(SqlTok::RP);
-                }
+                int db, name;
+                const bool ok = sql_parse_pragma(&cursor_, &db, &name, &st->value_first, &st->value_last);
+                if (db >= 0) st->db = NameAt(db);
+                if (name >= 0) st->name = NameAt(name);
+                if (!ok) Fail();
                 return;
             }
-            case SqlTok::Reindex:
-            case SqlTok::Analyze:
-                st->kind = Cur() == SqlTok::Reindex ? SqlStmt::Reindex : SqlStmt::Analyze;
-                Advance();
-                if (AtNm()) FullName(&st->db, &st->name);
-                return;
-            case SqlTok::Attach:
-                Advance();
-                st->kind = SqlStmt::Attach;
-                Accept(SqlTok::Database);
-                st->exprs.push_back(ParseExpr(kOr));
-                Expect(SqlTok::As);
-                st->exprs.push_back(ParseExpr(kOr));
-                if (Accept(SqlTok::Key)) st->exprs.push_back(ParseExpr(kOr));
-                return;
-            case SqlTok::Detach:
-                Advance();
-                st->kind = SqlStmt::Detach;
-                Accept(SqlTok::Database);
-                st->exprs.push_back(ParseExpr(kOr));
-                return;
-            case SqlTok::Alter:
-                Advance();
+            case SQL_COMMAND_ALTER:
                 ParseAlter(st);
                 return;
             default:
@@ -329,775 +189,548 @@ private:
         }
     }
 
-    /** @brief trans_opt ::= [TRANSACTION [nm]]. */
-    void TransOpt() {
-        if (Accept(SqlTok::Transaction)) {
-            if (AtNm()) Advance();
+    void ParseDatabaseCommand(SqlStmt *st) {
+        switch (Cur()) {
+            case SqlTok::Vacuum: st->kind = SqlStmt::Vacuum; break;
+            case SqlTok::Reindex: st->kind = SqlStmt::Reindex; break;
+            case SqlTok::Analyze: st->kind = SqlStmt::Analyze; break;
+            case SqlTok::Attach: st->kind = SqlStmt::Attach; break;
+            case SqlTok::Detach: st->kind = SqlStmt::Detach; break;
+            default: Fail();
+        }
+        struct DatabaseAdapter {
+            Parser *parser;
+            SqlStmt *statement;
+            std::exception_ptr failure;
+        } adapter{this, st, {}};
+        const auto expression = [](void *context) {
+            auto &state = *static_cast<DatabaseAdapter *>(context);
+            try {
+                state.statement->exprs.push_back(state.parser->ParseExpr(kOr));
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        int db, name;
+        const bool ok = sql_parse_database_command(&cursor_, &db, &name, &adapter, expression);
+        if (db >= 0) st->db = NameAt(db);
+        if (name >= 0) st->name = NameAt(name);
+        if (!ok) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
         }
     }
 
-    /** @brief nmnum | minus_num, a PRAGMA's value. */
-    void PragmaValue(SqlStmt *st) {
-        st->value_first = Tok();
-        if (Cur() == SqlTok::Minus || Cur() == SqlTok::Plus) {
-            Advance();
-            if (Cur() != SqlTok::Integer && Cur() != SqlTok::Float) Fail();
-            st->value_last = Advance();
-            return;
+    void ParseTransaction(SqlStmt *st) {
+        switch (Cur()) {
+            case SqlTok::Begin: st->kind = SqlStmt::Begin; break;
+            case SqlTok::Commit: case SqlTok::End: st->kind = SqlStmt::Commit; break;
+            case SqlTok::Rollback: st->kind = SqlStmt::Rollback; break;
+            case SqlTok::Savepoint: st->kind = SqlStmt::Savepoint; break;
+            case SqlTok::Release: st->kind = SqlStmt::Release; break;
+            default: Fail();
         }
-        if (Cur() == SqlTok::Integer || Cur() == SqlTok::Float || Cur() == SqlTok::On || Cur() == SqlTok::Delete ||
-            Cur() == SqlTok::Default || AtNm()) {
-            st->value_last = Advance();
-            return;
-        }
-        Fail();
+        int name;
+        if (!sql_parse_transaction_statement(&cursor_, &name)) Fail();
+        if (name >= 0) st->name = NameAt(name);
     }
 
-    void IfNotExists(SqlStmt *st) {
-        if (Cur() == SqlTok::If) {
-            Advance();
-            Expect(SqlTok::Not);
-            Expect(SqlTok::Exists);
-            st->if_not_exists = true;
+    void ParseDrop(SqlStmt *st) {
+        SqlTokenKind kind;
+        int db, name;
+        const bool ok = sql_parse_drop_header(&cursor_, &kind, &db, &name, &st->if_exists);
+        switch (kind) {
+            case SQL_TOK_TABLE: st->kind = SqlStmt::DropTable; break;
+            case SQL_TOK_VIEW: st->kind = SqlStmt::DropView; break;
+            case SQL_TOK_INDEX: st->kind = SqlStmt::DropIndex; break;
+            case SQL_TOK_TRIGGER: st->kind = SqlStmt::DropTrigger; break;
+            default: break;
         }
+        if (db >= 0) st->db = NameAt(db);
+        if (!ok) Fail();
+        st->name = NameAt(name);
     }
 
     void ParseCreate(SqlStmt *st) {
-        if (Cur() == SqlTok::Temp) {
-            Advance();
-            st->temp = true;
-            if (Cur() == SqlTok::Table) return CreateTable(st);
-            if (Cur() == SqlTok::View) return CreateView(st);
-            if (Cur() == SqlTok::Trigger) return CreateTrigger(st);
+        SqlCreateHeader header;
+        const bool ok = sql_parse_create_header(&cursor_, &header);
+        st->temp = header.temp;
+        st->unique = header.unique;
+        st->if_not_exists = header.if_not_exists;
+        if (header.db >= 0) st->db = NameAt(header.db);
+        if (header.name >= 0) st->name = NameAt(header.name);
+        switch (header.kind) {
+            case SQL_TOK_TABLE:
+                st->kind = header.virtual_table ? SqlStmt::CreateVirtualTable : SqlStmt::CreateTable;
+                break;
+            case SQL_TOK_VIEW: st->kind = SqlStmt::CreateView; break;
+            case SQL_TOK_INDEX: st->kind = SqlStmt::CreateIndex; break;
+            case SQL_TOK_TRIGGER: st->kind = SqlStmt::CreateTrigger; break;
+            default: break;
+        }
+        if (!ok) Fail();
+        switch (st->kind) {
+            case SqlStmt::CreateTable: case SqlStmt::CreateView: case SqlStmt::CreateIndex:
+                CreateBody(st, header.kind);
+                return;
+            case SqlStmt::CreateTrigger: CreateTrigger(st); return;
+            case SqlStmt::CreateVirtualTable: CreateVirtualTable(st); return;
+            default: Fail();
+        }
+    }
+
+    void CreateVirtualTable(SqlStmt *st) {
+        struct ModuleAdapter {
+            SqlStmt *statement;
+            std::exception_ptr failure;
+        } adapter{st, {}};
+        const auto argument = [](void *context, int first, int last) {
+            auto &state = *static_cast<ModuleAdapter *>(context);
+            try {
+                state.statement->module_args.push_back({first, last});
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        int module;
+        const bool ok = sql_parse_virtual_body(&cursor_, &module, &adapter, argument);
+        if (module >= 0) st->module = NameAt(module);
+        if (!ok) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
             Fail();
         }
-        switch (Cur()) {
-            case SqlTok::Table: return CreateTable(st);
-            case SqlTok::View: return CreateView(st);
-            case SqlTok::Trigger: return CreateTrigger(st);
-            case SqlTok::Unique:
-                Advance();
-                st->unique = true;
-                if (Cur() != SqlTok::Index) Fail();
-                return CreateIndex(st);
-            case SqlTok::Index: return CreateIndex(st);
-            case SqlTok::Virtual: {
-                Advance();
-                Expect(SqlTok::Table);
-                st->kind = SqlStmt::CreateVirtualTable;
-                IfNotExists(st);
-                FullName(&st->db, &st->name);
-                Expect(SqlTok::Using);
-                st->module = Nm();
-                if (Accept(SqlTok::LP)) {
-                    // vtabarglist: any tokens, parentheses balanced, split at top-level commas.
-                    int depth = 0;
-                    int arg_first = -1;
-                    int arg_last = -1;
-                    while (true) {
-                        const SqlTok t = Cur();
-                        if (t == SqlTok::Eof || t == SqlTok::Illegal) Fail();
-                        if (depth == 0 && (t == SqlTok::RP || t == SqlTok::Comma)) {
-                            st->module_args.emplace_back(arg_first, arg_last);
-                            arg_first = arg_last = -1;
-                            Advance();
-                            if (t == SqlTok::RP) break;
-                            continue;
-                        }
-                        if (t == SqlTok::LP) depth++;
-                        if (t == SqlTok::RP) depth--;
-                        const int tok = Advance();
-                        if (arg_first < 0) arg_first = tok;
-                        arg_last = tok;
-                    }
-                }
-                return;
-            }
-            default:
-                Fail();
-        }
     }
 
-    void CreateTable(SqlStmt *st) {
-        Advance();  // TABLE
-        st->kind = SqlStmt::CreateTable;
-        IfNotExists(st);
-        FullName(&st->db, &st->name);
-        if (Accept(SqlTok::As)) {
-            st->select = ParseSelect();
-            return;
-        }
-        Expect(SqlTok::LP);
-        // columnlist
-        while (true) {
-            SqlColumnDef col;
-            ColumnName(&col);
-            CargList(&col);
-            col.last = LastTok();
-            st->coldefs.push_back(std::move(col));
-            if (Cur() != SqlTok::Comma) break;
-            const SqlTok next = Peek();
-            if (next == SqlTok::Constraint || next == SqlTok::Primary || next == SqlTok::Unique ||
-                next == SqlTok::Check || next == SqlTok::Foreign) {
-                Advance();  // the COMMA of conslist_opt
-                ConsList(st);
-                break;
-            }
-            Advance();
-        }
-        Expect(SqlTok::RP);
-        // table_option_set
-        if (Cur() == SqlTok::Without || AtNm()) {
-            while (true) {
-                // The action's "unknown table option" runs when the next token arrives; when that token is
-                // itself a syntax error, Lemon reports the syntax error instead.
-                auto unknown = [this](int tok, const SqlName &n) {
-                    if (Cur() != SqlTok::Comma && Cur() != SqlTok::Semi && Cur() != SqlTok::Eof) Fail();
-                    FailAction(tok, "unknown table option: " + std::string(p_->Text(n.tok)));
-                };
-                if (Cur() == SqlTok::Without) {
-                    const int kw = Advance();
-                    SqlName n = Nm();
-                    if (Lower(n.text) == "rowid") {
-                        st->without_rowid = true;
-                    } else {
-                        unknown(kw, n);
+    void CreateBody(SqlStmt *st, SqlTokenKind kind) {
+        struct CreateAdapter {
+            Parser *parser;
+            SqlStmt *statement;
+            std::exception_ptr failure;
+            bool as_query;
+        } adapter{this, st, {}, false};
+        const auto apply = [](void *context, SqlCreatePart part, int token) {
+            auto &state = *static_cast<CreateAdapter *>(context);
+            Parser &parser = *state.parser;
+            SqlStmt &st = *state.statement;
+            try {
+                switch (part) {
+                    case SQL_CREATE_QUERY:
+                        state.as_query = true;
+                        st.select = parser.ParseSelect();
+                        break;
+                    case SQL_CREATE_COLUMN: {
+                        SqlColumnDef col;
+                        parser.ColumnName(&col);
+                        parser.CargList(&col);
+                        col.last = parser.LastTok();
+                        st.coldefs.push_back(std::move(col));
+                        break;
                     }
-                } else {
-                    SqlName n = Nm();
-                    if (Lower(n.text) == "strict") {
-                        st->strict = true;
-                    } else {
-                        unknown(n.tok, n);
-                    }
+                    case SQL_CREATE_CONSTRAINTS: parser.ConsList(&st); break;
+                    case SQL_CREATE_VIEW_COLUMNS: parser.EidList(&st.columns); break;
+                    case SQL_CREATE_INDEX_TARGET: st.on_table = parser.NameAt(token); break;
+                    case SQL_CREATE_INDEX_TERMS: parser.SortList(&st.index_terms); break;
+                    case SQL_CREATE_INDEX_WHERE: st.where = parser.ParseExpr(kOr); break;
                 }
-                if (!Accept(SqlTok::Comma)) break;
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
             }
+        };
+        if (!sql_parse_create_body(&cursor_, kind, &adapter, apply)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
         }
+        if (kind == SQL_TOK_TABLE && !adapter.as_query) TableOptions(st);
     }
 
-    static std::string Lower(std::string s) {
-        for (char &c : s) {
-            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    void TableOptions(SqlStmt *st) {
+        int action_token = -1, bad_name = -1;
+        if (!sql_parse_table_options(&cursor_, p_, TokenText, &st->without_rowid, &st->strict,
+                                     &action_token, &bad_name)) {
+            if (action_token >= 0) FailAction(action_token, "unknown table option: " + std::string(p_->Text(bad_name)));
+            Fail();
         }
-        return s;
     }
 
     /** @brief columnname ::= nm typetoken. */
     void ColumnName(SqlColumnDef *col) {
         col->first = Tok();
-        col->name = Nm();
-        TypeToken(&col->type, &col->type_first, &col->type_last);
-        // sqlite3AddColumn: a type ending in GENERATED ALWAYS (the fallback read those words as type words)
-        // is a generated column's.
-        const std::string lower = Lower(col->type);
-        const std::string suffix = "generated always";
-        if (lower.size() >= suffix.size() && lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0) {
-            col->type.resize(lower.size() - suffix.size());
-            while (!col->type.empty() && col->type.back() == ' ') col->type.pop_back();
-        }
+        col->name = ParseName();
+        TypeToken(&col->type, &col->type_first, &col->type_last, true);
     }
 
     /** @brief typetoken ::= [typename [LP signed RP | LP signed COMMA signed RP]]. */
-    void TypeToken(std::string *type, int *first, int *last) {
-        if (!AtIds()) return;
-        *first = Tok();
-        while (AtIds()) {
-            if (!type->empty()) *type += ' ';
-            *type += p_->Text(Advance());
-        }
-        if (Accept(SqlTok::LP)) {
-            Signed();
-            if (Accept(SqlTok::Comma)) Signed();
-            Expect(SqlTok::RP);
-        }
-        *last = LastTok();
-        p_->type_spans.emplace_back(*first, *last);
-    }
-
-    /** @brief signed ::= plus_num | minus_num. */
-    void Signed() {
-        if (Cur() == SqlTok::Plus || Cur() == SqlTok::Minus) Advance();
-        if (Cur() != SqlTok::Integer && Cur() != SqlTok::Float) Fail();
-        Advance();
-    }
-
-    void OnConf() {
-        if (Cur() == SqlTok::On) {
-            Advance();
-            Expect(SqlTok::Conflict);
-            ResolveType();
-        }
-    }
-    void ResolveType() {
-        switch (Cur()) {
-            case SqlTok::Rollback: case SqlTok::Abort: case SqlTok::Fail: case SqlTok::Ignore: case SqlTok::Replace:
-                Advance();
-                return;
-            default:
-                Fail();
-        }
-    }
-    void SortOrder() {
-        if (Cur() == SqlTok::Asc || Cur() == SqlTok::Desc) Advance();
+    void TypeToken(SqlAstString *type, int *first, int *last, bool column = false) {
+        if (!sql_parse_type(&cursor_, column, p_, TokenText, type->c(), first, last)) Fail();
+        if (*first < 0) return;
+        sql_parse_type_span(&p_->type_spans, *first, *last);
     }
 
     /** @brief carglist ::= ccons*. */
     void CargList(SqlColumnDef *col) {
-        while (true) {
-            switch (Cur()) {
-                case SqlTok::Constraint:
-                    Advance();
-                    Nm();
-                    break;
-                case SqlTok::Default:
-                    Advance();
-                    if (Cur() == SqlTok::LP) {
-                        Advance();
-                        col->exprs.push_back(ParseExpr(kOr));
-                        Expect(SqlTok::RP);
-                    } else if (Cur() == SqlTok::Plus || Cur() == SqlTok::Minus) {
-                        Advance();
-                        Term();
-                    } else if (IsTerm(Cur())) {
-                        Term();
-                    } else if (AtId()) {
-                        Advance();
-                    } else {
-                        Fail();
-                    }
-                    break;
-                case SqlTok::Null:
-                    Advance();
-                    OnConf();
-                    break;
-                case SqlTok::Not:
-                    Advance();
-                    if (Cur() == SqlTok::Null) {
-                        Advance();
-                        col->not_null = true;
-                        OnConf();
-                    } else if (Cur() == SqlTok::Deferrable) {
-                        Advance();
-                        InitDeferred();
-                    } else {
-                        Fail();
-                    }
-                    break;
-                case SqlTok::Primary:
-                    Advance();
-                    Expect(SqlTok::Key);
-                    col->primary_key = true;
-                    SortOrder();
-                    OnConf();
-                    if (Accept(SqlTok::Autoincr)) col->autoincrement = true;
-                    break;
-                case SqlTok::Unique:
-                    Advance();
-                    col->unique = true;
-                    OnConf();
-                    break;
-                case SqlTok::Check:
-                    Advance();
-                    Expect(SqlTok::LP);
-                    col->exprs.push_back(ParseExpr(kOr));
-                    Expect(SqlTok::RP);
-                    break;
-                case SqlTok::References:
-                    Advance();
-                    col->ref_table = Nm();
-                    if (Cur() == SqlTok::LP) EidList(&col->ref_cols);
-                    RefArgs();
-                    break;
-                case SqlTok::Deferrable:
-                    Advance();
-                    InitDeferred();
-                    break;
-                case SqlTok::Collate:
-                    Advance();
-                    col->collation = Ids();
-                    break;
-                case SqlTok::Generated:
-                    Advance();
-                    Expect(SqlTok::Always);
-                    Expect(SqlTok::As);
-                    Generated(col);
-                    break;
-                case SqlTok::As:
-                    Advance();
-                    Generated(col);
-                    break;
-                default:
-                    return;
-            }
-        }
-    }
-
-    void Generated(SqlColumnDef *col) {
-        Expect(SqlTok::LP);
-        col->exprs.push_back(ParseExpr(kOr));
-        Expect(SqlTok::RP);
-        col->generated = true;
-        if (IsIdOrFallback(Cur())) Advance();  // STORED / VIRTUAL
-    }
-
-    void InitDeferred() {
-        if (Accept(SqlTok::Initially)) {
-            if (Cur() != SqlTok::Deferred && Cur() != SqlTok::Immediate) Fail();
-            Advance();
-        }
-    }
-
-    /** @brief refargs ::= (MATCH nm | ON INSERT|DELETE|UPDATE refact)*. */
-    void RefArgs() {
-        while (true) {
-            if (Cur() == SqlTok::Match) {
-                Advance();
-                Nm();
-            } else if (Cur() == SqlTok::On) {
-                Advance();
-                if (Cur() != SqlTok::Insert && Cur() != SqlTok::Delete && Cur() != SqlTok::Update) Fail();
-                Advance();
-                // refact
-                if (Cur() == SqlTok::Set) {
-                    Advance();
-                    if (Cur() != SqlTok::Null && Cur() != SqlTok::Default) Fail();
-                    Advance();
-                } else if (Cur() == SqlTok::Cascade || Cur() == SqlTok::Restrict) {
-                    Advance();
-                } else if (Cur() == SqlTok::No) {
-                    Advance();
-                    Expect(SqlTok::Action);
-                } else {
-                    Fail();
+        struct ColumnAdapter {
+            Parser *parser;
+            SqlColumnDef *column;
+            std::exception_ptr failure;
+        } adapter{this, col, {}};
+        const auto apply = [](void *context, SqlColumnPart part, int token) {
+            auto &state = *static_cast<ColumnAdapter *>(context);
+            Parser &parser = *state.parser;
+            SqlColumnDef &column = *state.column;
+            try {
+                switch (part) {
+                    case SQL_COLUMN_EXPRESSION: column.exprs.push_back(parser.ParseExpr(kOr)); break;
+                    case SQL_COLUMN_TERM: parser.Term(); break;
+                    case SQL_COLUMN_REFERENCE_COLUMNS: parser.EidList(&column.ref_cols); break;
+                    case SQL_COLUMN_REFERENCE_TABLE: column.ref_table = parser.NameAt(token); break;
+                    case SQL_COLUMN_COLLATION: column.collation = parser.NameAt(token); break;
                 }
-            } else {
-                return;
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
             }
+        };
+        SqlColumnFlags flags{};
+        const bool ok = sql_parse_column_constraints(&cursor_, &flags, &adapter, apply);
+        col->not_null = flags.not_null;
+        col->primary_key = flags.primary_key;
+        col->autoincrement = flags.autoincrement;
+        col->unique = flags.unique;
+        col->generated = flags.generated;
+        if (!ok) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
         }
     }
 
     /** @brief conslist ::= tcons (tconscomma tcons)*. */
     void ConsList(SqlStmt *st) {
-        while (true) {
+        struct ConstraintAdapter {
+            Parser *parser;
+            SqlTableConstraint *constraint;
+            std::exception_ptr failure;
+        };
+        const auto apply = [](void *context, SqlTableConstraintPart part) {
+            auto &state = *static_cast<ConstraintAdapter *>(context);
+            Parser &parser = *state.parser;
+            SqlTableConstraint &tc = *state.constraint;
+            try {
+                switch (part) {
+                    case SQL_TABLE_CONSTRAINT_TERMS: parser.SortList(&tc.terms); break;
+                    case SQL_TABLE_CONSTRAINT_CHECK: tc.check = parser.ParseExpr(kOr); break;
+                    case SQL_TABLE_CONSTRAINT_COLUMNS: parser.EidList(&tc.cols); break;
+                    case SQL_TABLE_CONSTRAINT_REFERENCE_COLUMNS: parser.EidList(&tc.ref_cols); break;
+                }
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        do {
             SqlTableConstraint tc;
-            tc.first = Tok();
-            switch (Cur()) {
-                case SqlTok::Constraint:
-                    Advance();
-                    tc.kind = SqlTableConstraint::Name;
-                    tc.name = Nm();
-                    break;
-                case SqlTok::Primary:
-                    Advance();
-                    Expect(SqlTok::Key);
-                    Expect(SqlTok::LP);
-                    tc.kind = SqlTableConstraint::PrimaryKey;
-                    SortList(&tc.terms);
-                    Accept(SqlTok::Autoincr);
-                    Expect(SqlTok::RP);
-                    OnConf();
-                    break;
-                case SqlTok::Unique:
-                    Advance();
-                    Expect(SqlTok::LP);
-                    tc.kind = SqlTableConstraint::Unique;
-                    SortList(&tc.terms);
-                    Expect(SqlTok::RP);
-                    OnConf();
-                    break;
-                case SqlTok::Check:
-                    Advance();
-                    Expect(SqlTok::LP);
-                    tc.kind = SqlTableConstraint::Check;
-                    tc.check = ParseExpr(kOr);
-                    Expect(SqlTok::RP);
-                    OnConf();
-                    break;
-                case SqlTok::Foreign:
-                    Advance();
-                    Expect(SqlTok::Key);
-                    tc.kind = SqlTableConstraint::ForeignKey;
-                    if (Cur() != SqlTok::LP) Fail();
-                    EidList(&tc.cols);
-                    Expect(SqlTok::References);
-                    tc.ref_table = Nm();
-                    if (Cur() == SqlTok::LP) EidList(&tc.ref_cols);
-                    RefArgs();
-                    // defer_subclause_opt
-                    if (Cur() == SqlTok::Not) {
-                        Advance();
-                        Expect(SqlTok::Deferrable);
-                        InitDeferred();
-                    } else if (Cur() == SqlTok::Deferrable) {
-                        Advance();
-                        InitDeferred();
-                    }
-                    break;
-                default:
-                    Fail();
+            ConstraintAdapter adapter{this, &tc, {}};
+            SqlTableConstraintSyntax syntax;
+            if (!sql_parse_table_constraint(&cursor_, &syntax, &adapter, apply)) {
+                if (adapter.failure) std::rethrow_exception(adapter.failure);
+                Fail();
             }
-            tc.last = LastTok();
+            switch (syntax.kind) {
+                case SQL_TOK_CONSTRAINT: tc.kind = SqlTableConstraint::Name; break;
+                case SQL_TOK_PRIMARY: tc.kind = SqlTableConstraint::PrimaryKey; break;
+                case SQL_TOK_UNIQUE: tc.kind = SqlTableConstraint::Unique; break;
+                case SQL_TOK_CHECK: tc.kind = SqlTableConstraint::Check; break;
+                case SQL_TOK_FOREIGN: tc.kind = SqlTableConstraint::ForeignKey; break;
+                default: break;
+            }
+            if (syntax.name >= 0) tc.name = NameAt(syntax.name);
+            if (syntax.ref_table >= 0) tc.ref_table = NameAt(syntax.ref_table);
+            tc.first = syntax.first;
+            tc.last = syntax.last;
             st->constraints.push_back(std::move(tc));
-            if (Cur() == SqlTok::Comma) {
-                Advance();
-                continue;
+        } while (sql_parse_constraint_next(&cursor_));
+    }
+
+    void NameList(SqlNames *out, bool decorated) {
+        struct NameListAdapter {
+            Parser *parser;
+            SqlNames *names;
+            std::exception_ptr failure;
+        } adapter{this, out, {}};
+        const auto name = [](void *context, int token) {
+            auto &state = *static_cast<NameListAdapter *>(context);
+            try {
+                state.names->push_back(state.parser->NameAt(token));
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
             }
-            const SqlTok t = Cur();
-            if (t == SqlTok::Constraint || t == SqlTok::Primary || t == SqlTok::Unique || t == SqlTok::Check ||
-                t == SqlTok::Foreign) {
-                continue;
-            }
-            return;
-        }
-    }
-
-    /** @brief eidlist_opt's LP eidlist RP: nm [COLLATE ids] [ASC|DESC], comma separated. */
-    void EidList(std::vector<SqlName> *out) {
-        Expect(SqlTok::LP);
-        while (true) {
-            out->push_back(Nm());
-            if (Accept(SqlTok::Collate)) Ids();
-            SortOrder();
-            if (!Accept(SqlTok::Comma)) break;
-        }
-        Expect(SqlTok::RP);
-    }
-
-    /** @brief idlist ::= nm (COMMA nm)*. */
-    void IdList(std::vector<SqlName> *out) {
-        while (true) {
-            out->push_back(Nm());
-            if (!Accept(SqlTok::Comma)) break;
-        }
-    }
-
-    void CreateView(SqlStmt *st) {
-        Advance();
-        st->kind = SqlStmt::CreateView;
-        IfNotExists(st);
-        FullName(&st->db, &st->name);
-        if (Cur() == SqlTok::LP) EidList(&st->columns);
-        Expect(SqlTok::As);
-        st->select = ParseSelect();
-    }
-
-    void CreateIndex(SqlStmt *st) {
-        Advance();  // INDEX
-        st->kind = SqlStmt::CreateIndex;
-        IfNotExists(st);
-        FullName(&st->db, &st->name);
-        Expect(SqlTok::On);
-        st->on_table = Nm();
-        Expect(SqlTok::LP);
-        SortList(&st->index_terms);
-        Expect(SqlTok::RP);
-        if (Accept(SqlTok::Where)) st->where = ParseExpr(kOr);
-    }
-
-    void CreateTrigger(SqlStmt *st) {
-        Advance();  // TRIGGER
-        st->kind = SqlStmt::CreateTrigger;
-        IfNotExists(st);
-        FullName(&st->db, &st->name);
-        // trigger_time
-        if (Cur() == SqlTok::Before || Cur() == SqlTok::After) {
-            st->trigger_time = Advance();
-        } else if (Cur() == SqlTok::Instead) {
-            st->trigger_time = Advance();
-            Expect(SqlTok::Of);
-        }
-        // trigger_event
-        if (Cur() == SqlTok::Delete || Cur() == SqlTok::Insert) {
-            st->trigger_event = Advance();
-        } else if (Cur() == SqlTok::Update) {
-            st->trigger_event = Advance();
-            if (Accept(SqlTok::Of)) IdList(&st->columns);
-        } else {
+        };
+        if (!sql_parse_name_list(&cursor_, decorated, &adapter, name)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
             Fail();
         }
-        Expect(SqlTok::On);
-        FullName(&st->on_db, &st->on_table);
-        if (Cur() == SqlTok::For) {
-            Advance();
-            Expect(SqlTok::Each);
-            Expect(SqlTok::Row);
-        }
-        if (Accept(SqlTok::When)) st->when = ParseExpr(kOr);
-        st->begin_tok = Expect(SqlTok::Begin);
-        // trigger_cmd_list ::= (trigger_cmd SEMI)+
-        do {
-            SqlStmt cmd;
-            cmd.first = Tok();
-            TriggerCmd(&cmd);
-            cmd.last = Expect(SqlTok::Semi);
-            st->body.push_back(std::move(cmd));
-        } while (Cur() != SqlTok::End);
-        Advance();  // END
     }
 
-    void TriggerCmd(SqlStmt *st) {
-        switch (Cur()) {
-            case SqlTok::Update:
-            case SqlTok::Delete:
-            case SqlTok::Insert:
-            case SqlTok::Replace:
-                ParseDml(st, true);
-                return;
-            case SqlTok::Select:
-            case SqlTok::Values:
-            case SqlTok::With:
-                st->kind = SqlStmt::Select;
-                st->select = ParseSelect();
-                return;
-            default:
-                Fail();
+    void EidList(SqlNames *out) { NameList(out, true); }
+    void IdList(SqlNames *out) { NameList(out, false); }
+
+    void CreateTrigger(SqlStmt *st) {
+        bool column_list;
+        if (!sql_parse_trigger_event(&cursor_, &st->trigger_time, &st->trigger_event, &column_list)) Fail();
+        if (column_list) IdList(&st->columns);
+        int db, table;
+        const bool target = sql_parse_trigger_target(&cursor_, &db, &table);
+        if (db >= 0) st->on_db = NameAt(db);
+        if (table >= 0) st->on_table = NameAt(table);
+        if (!target) Fail();
+        struct TriggerAdapter {
+            Parser *parser;
+            SqlStmt *trigger;
+            SqlStmt command;
+            std::exception_ptr failure;
+        } adapter{this, st, {}, {}};
+        const auto apply = [](void *context, SqlTriggerPart part, int token) {
+            auto &state = *static_cast<TriggerAdapter *>(context);
+            Parser &parser = *state.parser;
+            try {
+                switch (part) {
+                    case SQL_TRIGGER_WHEN:
+                        state.trigger->when = parser.ParseExpr(kOr);
+                        break;
+                    case SQL_TRIGGER_QUERY:
+                        state.command.first = token;
+                        state.command.kind = SqlStmt::Select;
+                        state.command.select = parser.ParseSelect();
+                        break;
+                    case SQL_TRIGGER_DML:
+                        state.command.first = token;
+                        parser.ParseDml(&state.command, true);
+                        break;
+                    case SQL_TRIGGER_COMPLETE:
+                        state.command.last = token;
+                        state.trigger->body.push_back(std::move(state.command));
+                        state.command = SqlStmt{};
+                        break;
+                }
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        if (!sql_parse_trigger_body(&cursor_, &st->begin_tok, &adapter, apply)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
         }
     }
 
     void ParseAlter(SqlStmt *st) {
-        Expect(SqlTok::Table);
-        st->kind = SqlStmt::AlterTable;
-        FullName(&st->db, &st->name);
-        switch (Cur()) {
-            case SqlTok::Rename:
-                Advance();
-                if (Accept(SqlTok::To)) {
-                    st->alter = SqlStmt::RenameTable;
-                    st->new_name = Nm();
-                    return;
-                }
-                Accept(SqlTok::ColumnKw);
-                st->alter = SqlStmt::RenameColumn;
-                st->column = Nm();
-                Expect(SqlTok::To);
-                st->new_name = Nm();
-                return;
-            case SqlTok::Add:
-                Advance();
-                if (Cur() == SqlTok::Constraint) {
-                    Advance();
-                    Nm();
-                    Expect(SqlTok::Check);
-                    AlterCheck(st);
-                    return;
-                }
-                if (Cur() == SqlTok::Check) {
-                    Advance();
-                    AlterCheck(st);
-                    return;
-                }
-                Accept(SqlTok::ColumnKw);
-                st->alter = SqlStmt::AddColumn;
-                st->add_column = std::make_unique<SqlColumnDef>();
-                ColumnName(st->add_column.get());
-                CargList(st->add_column.get());
-                st->add_column->last = LastTok();
-                st->column = st->add_column->name;
-                return;
-            case SqlTok::Drop:
-                Advance();
-                if (Cur() == SqlTok::Constraint) {
-                    Advance();
-                    st->alter = SqlStmt::OtherAlter;
-                    Nm();
-                    return;
-                }
-                Accept(SqlTok::ColumnKw);
-                st->alter = SqlStmt::DropColumn;
-                st->column = Nm();
-                return;
-            case SqlTok::Alter:
-                Advance();
-                Accept(SqlTok::ColumnKw);
-                st->alter = SqlStmt::OtherAlter;
-                st->column = Nm();
-                if (Accept(SqlTok::Drop)) {
-                    Expect(SqlTok::Not);
-                    Expect(SqlTok::Null);
-                    return;
-                }
-                Expect(SqlTok::Set);
-                Expect(SqlTok::Not);
-                Expect(SqlTok::Null);
-                OnConf();
-                return;
-            default:
-                Fail();
+        bool table;
+        int db, name;
+        const bool header = sql_parse_alter_header(&cursor_, &table, &db, &name);
+        if (table) st->kind = SqlStmt::AlterTable;
+        if (db >= 0) st->db = NameAt(db);
+        if (!header) Fail();
+        st->name = NameAt(name);
+        SqlAlterClause clause;
+        const bool ok = sql_parse_alter_clause(&cursor_, &clause);
+        switch (clause.action) {
+            case SQL_ALTER_RENAME_TABLE: st->alter = SqlStmt::RenameTable; break;
+            case SQL_ALTER_RENAME_COLUMN: st->alter = SqlStmt::RenameColumn; break;
+            case SQL_ALTER_ADD_COLUMN: st->alter = SqlStmt::AddColumn; break;
+            case SQL_ALTER_DROP_COLUMN: st->alter = SqlStmt::DropColumn; break;
+            case SQL_ALTER_OTHER: case SQL_ALTER_CHECK: st->alter = SqlStmt::OtherAlter; break;
+            case SQL_ALTER_NONE: break;
         }
-    }
-
-    void AlterCheck(SqlStmt *st) {
-        st->alter = SqlStmt::OtherAlter;
-        Expect(SqlTok::LP);
-        st->exprs.push_back(ParseExpr(kOr));
-        Expect(SqlTok::RP);
-        OnConf();
+        if (clause.column >= 0) st->column = NameAt(clause.column);
+        if (!ok) Fail();
+        if (clause.new_name >= 0) st->new_name = NameAt(clause.new_name);
+        if (clause.action == SQL_ALTER_ADD_COLUMN) {
+            st->add_column = std::make_unique<SqlColumnDef>();
+            ColumnName(st->add_column.get());
+            CargList(st->add_column.get());
+            st->add_column->last = LastTok();
+            st->column = st->add_column->name;
+        } else if (clause.action == SQL_ALTER_CHECK) {
+            st->exprs.push_back(ParseExpr(kOr));
+            if (!sql_parse_alter_check_end(&cursor_)) Fail();
+        }
     }
 
     /** @brief xfullname ::= nm [DOT nm] [AS nm]. */
     void XFullName(SqlStmt *st) {
-        FullName(&st->db, &st->name);
-        if (Accept(SqlTok::As)) st->alias = Nm();
-    }
-
-    /** @brief indexed_opt / tridxby. */
-    void IndexedOpt() {
-        if (Cur() == SqlTok::Indexed) {
-            Advance();
-            Expect(SqlTok::By);
-            Nm();
-        } else if (Cur() == SqlTok::Not) {
-            Advance();
-            Expect(SqlTok::Indexed);
-        }
+        int db, name, alias;
+        const bool ok = sql_parse_assignment_target(&cursor_, &db, &name, &alias);
+        if (db >= 0) st->db = NameAt(db);
+        if (name >= 0) st->name = NameAt(name);
+        if (alias >= 0) st->alias = NameAt(alias);
+        if (!ok) Fail();
     }
 
     /** @brief The DELETE / UPDATE / INSERT commands, at top level (`with` prefix allowed) or in a trigger body. */
     void ParseDml(SqlStmt *st, bool in_trigger) {
         // Mark the statement as partial so a later error still leaves its name for the outline.
         switch (Cur()) {
-            case SqlTok::Delete: {
-                Advance();
-                st->kind = SqlStmt::Delete;
-                Expect(SqlTok::From);
-                XFullName(st);
-                IndexedOpt();
-                if (in_trigger) {
-                    if (Accept(SqlTok::Where)) st->where = ParseExpr(kOr);
-                } else {
-                    WhereOptRet(st);
-                    OrderLimit(st);
-                }
+            case SqlTok::Delete:
+            case SqlTok::Update:
+                ParseUpdateDelete(st, Cur() == SqlTok::Update, in_trigger);
                 return;
-            }
-            case SqlTok::Update: {
-                Advance();
-                st->kind = SqlStmt::Update;
-                if (Cur() == SqlTok::Or) {
-                    Advance();
-                    st->insert_or = Tok();
-                    ResolveType();
-                }
-                XFullName(st);
-                IndexedOpt();
-                Expect(SqlTok::Set);
-                SetList(&st->set);
-                if (Accept(SqlTok::From)) SelTabList(&st->from);
-                if (in_trigger) {
-                    if (Accept(SqlTok::Where)) st->where = ParseExpr(kOr);
-                } else {
-                    WhereOptRet(st);
-                    OrderLimit(st);
-                }
-                return;
-            }
             case SqlTok::Insert:
-            case SqlTok::Replace: {
-                st->kind = SqlStmt::Insert;
-                if (Cur() == SqlTok::Replace) {
-                    Advance();
-                    st->replace = true;
-                } else {
-                    Advance();
-                    if (Cur() == SqlTok::Or) {
-                        Advance();
-                        st->insert_or = Tok();
-                        ResolveType();
-                    }
-                }
-                Expect(SqlTok::Into);
-                XFullName(st);
-                if (Cur() == SqlTok::LP) {
-                    Advance();
-                    IdList(&st->columns);
-                    Expect(SqlTok::RP);
-                }
-                if (!in_trigger && Cur() == SqlTok::Default) {
-                    Advance();
-                    Expect(SqlTok::Values);
-                    st->default_values = true;
-                    if (Accept(SqlTok::Returning)) SelColList(&st->returning);
-                    return;
-                }
-                if (Cur() != SqlTok::Select && Cur() != SqlTok::Values && Cur() != SqlTok::With) Fail();
-                st->select = ParseSelect();
-                Upsert(st);
+            case SqlTok::Replace:
+                ParseInsert(st, in_trigger);
                 return;
-            }
             default:
                 Fail();
         }
     }
 
-    void WhereOptRet(SqlStmt *st) {
-        if (Accept(SqlTok::Where)) st->where = ParseExpr(kOr);
-        if (Accept(SqlTok::Returning)) SelColList(&st->returning);
+    void ParseInsert(SqlStmt *st, bool in_trigger) {
+        st->kind = SqlStmt::Insert;
+        struct InsertAdapter {
+            Parser *parser;
+            SqlStmt *statement;
+            std::exception_ptr failure;
+        } adapter{this, st, {}};
+        const auto apply = [](void *context, SqlInsertPart part) {
+            auto &state = *static_cast<InsertAdapter *>(context);
+            Parser &parser = *state.parser;
+            SqlStmt &statement = *state.statement;
+            try {
+                switch (part) {
+                    case SQL_INSERT_TARGET: parser.XFullName(&statement); break;
+                    case SQL_INSERT_COLUMNS: parser.IdList(&statement.columns); break;
+                    case SQL_INSERT_SELECT: statement.select = parser.ParseSelect(); break;
+                    case SQL_INSERT_UPSERT: parser.Upsert(&statement); break;
+                    case SQL_INSERT_RETURNING: parser.SelColList(&statement.returning); break;
+                }
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        if (!sql_parse_insert(&cursor_, in_trigger, &st->replace, &st->insert_or, &st->default_values,
+                              &adapter, apply)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
+        }
     }
 
-    void OrderLimit(SqlStmt *st) {
-        if (Cur() == SqlTok::Order) {
-            Advance();
-            Expect(SqlTok::By);
-            SortList(&st->order);
-        }
-        if (Accept(SqlTok::Limit)) {
-            st->limit = ParseExpr(kOr);
-            if (Accept(SqlTok::Offset) || Accept(SqlTok::Comma)) st->offset = ParseExpr(kOr);
+    void ParseUpdateDelete(SqlStmt *st, bool update, bool in_trigger) {
+        st->kind = update ? SqlStmt::Update : SqlStmt::Delete;
+        struct DmlAdapter {
+            Parser *parser;
+            SqlStmt *statement;
+            std::exception_ptr failure;
+        } adapter{this, st, {}};
+        const auto apply = [](void *context, SqlDmlClause clause) {
+            auto &state = *static_cast<DmlAdapter *>(context);
+            Parser &p = *state.parser;
+            SqlStmt &statement = *state.statement;
+            try {
+                switch (clause) {
+                    case SQL_DML_TARGET: p.XFullName(&statement); break;
+                    case SQL_DML_SET: p.SetList(&statement.set); break;
+                    case SQL_DML_FROM: p.SelTabList(&statement.from); break;
+                    case SQL_DML_WHERE: statement.where = p.ParseExpr(kOr); break;
+                    case SQL_DML_RETURNING: p.SelColList(&statement.returning); break;
+                    case SQL_DML_ORDER: p.SortList(&statement.order); break;
+                    case SQL_DML_LIMIT: statement.limit = p.ParseExpr(kOr); break;
+                    case SQL_DML_OFFSET: statement.offset = p.ParseExpr(kOr); break;
+                }
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        if (!sql_parse_update_delete(&cursor_, update, in_trigger, &st->insert_or, &adapter, apply)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
         }
     }
 
     /** @brief setlist ::= (nm | LP idlist RP) EQ expr, comma separated. */
-    void SetList(std::vector<SqlSetItem> *out) {
-        while (true) {
-            SqlSetItem item;
-            if (Accept(SqlTok::LP)) {
-                IdList(&item.cols);
-                Expect(SqlTok::RP);
-            } else {
-                item.cols.push_back(Nm());
+    void SetList(SqlAstList<SqlSetItem> *out) {
+        struct SetAdapter {
+            Parser *parser;
+            SqlAstList<SqlSetItem> *items;
+            SqlSetItem current;
+            std::exception_ptr failure;
+        } adapter{this, out, {}, {}};
+        const auto column = [](void *context, int token) {
+            auto &state = *static_cast<SetAdapter *>(context);
+            try {
+                state.current.cols.push_back(state.parser->NameAt(token));
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
             }
-            Expect(SqlTok::Eq);
-            item.value = ParseExpr(kOr);
-            out->push_back(std::move(item));
-            if (!Accept(SqlTok::Comma)) break;
+        };
+        const auto value = [](void *context) {
+            auto &state = *static_cast<SetAdapter *>(context);
+            try {
+                state.current.value = state.parser->ParseExpr(kOr);
+                state.items->push_back(std::move(state.current));
+                state.current = SqlSetItem{};
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        if (!sql_parse_set_list(&cursor_, &adapter, column, value)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
         }
     }
 
     /** @brief upsert, after INSERT's select. */
     void Upsert(SqlStmt *st) {
-        while (true) {
-            if (Accept(SqlTok::Returning)) {
-                SelColList(&st->returning);
-                return;
+        struct UpsertAdapter {
+            Parser *parser;
+            SqlStmt *statement;
+            SqlUpsert current;
+            std::exception_ptr failure;
+        } adapter{this, st, {}, {}};
+        const auto apply = [](void *context, SqlUpsertPart part, SqlUpsertSpan span) {
+            auto &state = *static_cast<UpsertAdapter *>(context);
+            Parser &parser = *state.parser;
+            SqlUpsert &up = state.current;
+            try {
+                switch (part) {
+                    case SQL_UPSERT_TARGET: parser.SortList(&up.target); break;
+                    case SQL_UPSERT_TARGET_WHERE: up.target_where = parser.ParseExpr(kOr); break;
+                    case SQL_UPSERT_SET: parser.SetList(&up.set); break;
+                    case SQL_UPSERT_WHERE: up.where = parser.ParseExpr(kOr); break;
+                    case SQL_UPSERT_COMPLETE:
+                        up.first = span.first;
+                        up.last = span.last;
+                        up.do_update = span.update;
+                        state.statement->upserts.push_back(std::move(up));
+                        up = SqlUpsert{};
+                        break;
+                    case SQL_UPSERT_RETURNING: parser.SelColList(&state.statement->returning); break;
+                }
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
             }
-            if (Cur() != SqlTok::On) return;
-            SqlUpsert up;
-            up.first = Advance();
-            Expect(SqlTok::Conflict);
-            bool targeted = false;
-            if (Accept(SqlTok::LP)) {
-                targeted = true;
-                SortList(&up.target);
-                Expect(SqlTok::RP);
-                if (Accept(SqlTok::Where)) up.target_where = ParseExpr(kOr);
-            }
-            Expect(SqlTok::Do);
-            if (Accept(SqlTok::Nothing)) {
-            } else {
-                Expect(SqlTok::Update);
-                Expect(SqlTok::Set);
-                up.do_update = true;
-                SetList(&up.set);
-                if (Accept(SqlTok::Where)) up.where = ParseExpr(kOr);
-            }
-            up.last = LastTok();
-            st->upserts.push_back(std::move(up));
-            if (!targeted) {
-                // The last ON CONFLICT clause: only RETURNING may follow.
-                if (Accept(SqlTok::Returning)) SelColList(&st->returning);
-                return;
-            }
+        };
+        if (!sql_parse_upsert(&cursor_, &adapter, apply)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
         }
     }
 
@@ -1105,28 +738,38 @@ private:
 
     std::unique_ptr<SqlWith> ParseWith() {
         auto with = std::make_unique<SqlWith>();
-        with->first = Expect(SqlTok::With);
-        if (Accept(SqlTok::Recursive)) with->recursive = true;
-        while (true) {
-            SqlCte cte;
-            cte.first = Tok();
-            cte.name = Nm();
-            if (Cur() == SqlTok::LP) EidList(&cte.columns);
-            Expect(SqlTok::As);
-            if (Cur() == SqlTok::Materialized) {
-                Advance();
-            } else if (Cur() == SqlTok::Not) {
-                Advance();
-                Expect(SqlTok::Materialized);
+        struct CteAdapter {
+            Parser *parser;
+            SqlWith *with;
+            SqlCte current;
+            std::exception_ptr failure;
+        } adapter{this, with.get(), {}, {}};
+        const auto apply = [](void *context, SqlCtePart part, SqlCteSpan span) {
+            auto &state = *static_cast<CteAdapter *>(context);
+            Parser &parser = *state.parser;
+            SqlCte &cte = state.current;
+            try {
+                switch (part) {
+                    case SQL_CTE_COLUMNS: parser.EidList(&cte.columns); break;
+                    case SQL_CTE_QUERY: cte.select = parser.ParseSelect(); break;
+                    case SQL_CTE_COMPLETE:
+                        cte.first = span.name;
+                        cte.name = parser.NameAt(span.name);
+                        cte.last = span.last;
+                        state.with->ctes.push_back(std::move(cte));
+                        cte = SqlCte{};
+                        break;
+                }
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
             }
-            Expect(SqlTok::LP);
-            cte.select = ParseSelect();
-            Expect(SqlTok::RP);
-            cte.last = LastTok();
-            with->ctes.push_back(std::move(cte));
-            if (!Accept(SqlTok::Comma)) break;
+        };
+        if (!sql_parse_with(&cursor_, &with->first, &with->last, &with->recursive, &adapter, apply)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
         }
-        with->last = LastTok();
         return with;
     }
 
@@ -1147,366 +790,336 @@ private:
     SqlSelectP ParseSelectNoWith() {
         auto sel = std::make_unique<SqlSelect>();
         sel->first = Tok();
-        int op = -1;
-        std::string pending;  // the multiselect action's error, raised once the next oneselect is read
-        int pending_tok = -1;
-        while (true) {
+        struct CompoundAdapter {
+            Parser *parser;
+            SqlSelect *select;
             SqlCore core;
-            core.compound_op = op;
-            OneSelect(&core);
-            if (!pending.empty()) FailAction(pending_tok, pending);
-            const bool order = !core.order.empty();
-            const bool has_order_limit = order || core.limit;
-            sel->cores.push_back(std::move(core));
-            if (Cur() != SqlTok::Union && Cur() != SqlTok::Except && Cur() != SqlTok::Intersect) break;
-            op = Advance();
-            std::string op_name = p_->Upper(op);
-            if (p_->tokens[static_cast<size_t>(op)].type == SqlTok::Union && Accept(SqlTok::All)) op_name += " ALL";
-            if (has_order_limit) {
-                pending = std::string(order ? "ORDER BY" : "LIMIT") + " clause should come after " + op_name +
-                          " not before";
-                pending_tok = op;
+            std::exception_ptr failure;
+        } adapter{this, sel.get(), {}, {}};
+        const auto parse_core = [](void *context, int op, bool *order, bool *limit) {
+            auto &state = *static_cast<CompoundAdapter *>(context);
+            try {
+                state.core.compound_op = op;
+                state.parser->OneSelect(&state.core);
+                *order = !state.core.order.empty();
+                *limit = static_cast<bool>(state.core.limit);
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
             }
+        };
+        const auto commit_core = [](void *context) {
+            auto &state = *static_cast<CompoundAdapter *>(context);
+            try {
+                state.select->cores.push_back(std::move(state.core));
+                state.core = SqlCore{};
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        int error_token;
+        mepc::OwnedStr error;
+        if (!sql_parse_compound_query(&cursor_, &sel->last, &error_token, error.get(),
+                                      &adapter, parse_core, commit_core)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            if (error_token >= 0) FailAction(error_token, error.str());
+            Fail();
         }
-        sel->last = LastTok();
         return sel;
     }
 
     void OneSelect(SqlCore *core) {
         core->first = Tok();
-        if (Cur() == SqlTok::Values) {
-            core->is_values = true;
-            Advance();
-            while (true) {
-                Expect(SqlTok::LP);
-                std::vector<SqlExprP> row;
-                NExprList(&row);
-                Expect(SqlTok::RP);
-                core->rows.push_back(std::move(row));
-                if (!Accept(SqlTok::Comma)) break;
+        struct SelectAdapter {
+            Parser *parser;
+            SqlCore *core;
+            std::exception_ptr failure;
+            SqlExprList values_row;
+        } adapter{this, core, {}, {}};
+        const auto apply = [](void *context, SqlSelectClause clause) {
+            auto &state = *static_cast<SelectAdapter *>(context);
+            try {
+                if (clause == SQL_SELECT_VALUES_ROW) {
+                    if (!state.values_row.empty()) state.core->rows.push_back(std::move(state.values_row));
+                    state.parser->NExprList(&state.values_row);
+                } else {
+                    state.parser->SelectClause(state.core, clause);
+                }
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
             }
-            core->last = LastTok();
-            return;
+        };
+        if (!sql_parse_select_clauses(&cursor_, &core->distinct, &core->is_values, &adapter, apply)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
         }
-        Expect(SqlTok::Select);
-        if (Cur() == SqlTok::Distinct) {
-            Advance();
-            core->distinct = true;
-        } else if (Cur() == SqlTok::All) {
-            Advance();
-        }
-        SelColList(&core->cols);
-        if (Accept(SqlTok::From)) {
-            core->has_from = true;
-            SelTabList(&core->from);
-        }
-        if (Accept(SqlTok::Where)) core->where = ParseExpr(kOr);
-        if (Cur() == SqlTok::Group) {
-            Advance();
-            Expect(SqlTok::By);
-            NExprList(&core->group);
-        }
-        if (Accept(SqlTok::Having)) core->having = ParseExpr(kOr);
-        if (Accept(SqlTok::Window)) {
-            while (true) {
-                SqlWindowDef def;
-                def.name = Nm();
-                Expect(SqlTok::As);
-                Expect(SqlTok::LP);
-                Window(&def.spec);
-                Expect(SqlTok::RP);
-                core->windows.push_back(std::move(def));
-                if (!Accept(SqlTok::Comma)) break;
-            }
-        }
-        if (Cur() == SqlTok::Order) {
-            Advance();
-            Expect(SqlTok::By);
-            SortList(&core->order);
-        }
-        if (Accept(SqlTok::Limit)) {
-            core->limit = ParseExpr(kOr);
-            if (Accept(SqlTok::Offset) || Accept(SqlTok::Comma)) core->offset = ParseExpr(kOr);
-        }
+        if (!adapter.values_row.empty()) core->rows.push_back(std::move(adapter.values_row));
         core->last = LastTok();
     }
 
-    /** @brief selcollist ::= (expr [as] | STAR | nm DOT STAR), comma separated. */
-    void SelColList(std::vector<SqlResultCol> *out) {
-        while (true) {
-            SqlResultCol col;
-            col.first = Tok();
-            if (Cur() == SqlTok::Star) {
-                Advance();
-                col.star = true;
-            } else if (AtNm() && Peek() == SqlTok::Dot && Peek(2) == SqlTok::Star) {
-                col.star_table = Nm();
-                Advance();
-                Advance();
-                col.star = true;
-            } else {
-                col.expr = ParseExpr(kOr);
-                As(&col.alias);
-            }
-            col.last = LastTok();
-            out->push_back(std::move(col));
-            if (!Accept(SqlTok::Comma)) break;
+    void SelectClause(SqlCore *core, SqlSelectClause clause) {
+        switch (clause) {
+            case SQL_SELECT_COLUMNS: SelColList(&core->cols); break;
+            case SQL_SELECT_FROM:
+                core->has_from = true;
+                SelTabList(&core->from);
+                break;
+            case SQL_SELECT_WHERE: core->where = ParseExpr(kOr); break;
+            case SQL_SELECT_GROUP: NExprList(&core->group); break;
+            case SQL_SELECT_HAVING: core->having = ParseExpr(kOr); break;
+            case SQL_SELECT_WINDOW: WindowList(&core->windows); break;
+            case SQL_SELECT_ORDER: SortList(&core->order); break;
+            case SQL_SELECT_LIMIT: core->limit = ParseExpr(kOr); break;
+            case SQL_SELECT_OFFSET: core->offset = ParseExpr(kOr); break;
+            case SQL_SELECT_VALUES_ROW: break;
         }
     }
 
-    /** @brief as ::= AS nm | ids | (nothing). */
-    void As(SqlName *alias) {
-        if (Accept(SqlTok::As)) {
-            *alias = Nm();
-        } else if (AtIds()) {
-            *alias = NameAt(Advance());
+    void WindowList(SqlAstList<SqlWindowDef> *out) {
+        struct WindowListAdapter {
+            Parser *parser;
+            SqlAstList<SqlWindowDef> *windows;
+            SqlWindowDef current;
+            std::exception_ptr failure;
+        } adapter{this, out, {}, {}};
+        const auto specification = [](void *context) {
+            auto &state = *static_cast<WindowListAdapter *>(context);
+            try {
+                state.parser->Window(&state.current.spec);
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        const auto commit = [](void *context, int name) {
+            auto &state = *static_cast<WindowListAdapter *>(context);
+            try {
+                state.current.name = state.parser->NameAt(name);
+                state.windows->push_back(std::move(state.current));
+                state.current = SqlWindowDef{};
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        if (!sql_parse_window_list(&cursor_, &adapter, specification, commit)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
+        }
+    }
+
+    /** @brief selcollist ::= (expr [as] | STAR | nm DOT STAR), comma separated. */
+    void SelColList(SqlAstList<SqlResultCol> *out) {
+        struct ResultAdapter {
+            Parser *parser;
+            SqlAstList<SqlResultCol> *columns;
+            SqlExprP expression;
+            std::exception_ptr failure;
+        } adapter{this, out, {}, {}};
+        const auto expression = [](void *context) {
+            auto &state = *static_cast<ResultAdapter *>(context);
+            try {
+                state.expression = state.parser->ParseExpr(kOr);
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        const auto commit = [](void *context, SqlResultSyntax syntax) {
+            auto &state = *static_cast<ResultAdapter *>(context);
+            try {
+                SqlResultCol col;
+                col.first = syntax.first;
+                col.last = syntax.last;
+                col.star = syntax.star;
+                col.expr = std::move(state.expression);
+                if (syntax.table >= 0) col.star_table = state.parser->NameAt(syntax.table);
+                if (syntax.alias >= 0) col.alias = state.parser->NameAt(syntax.alias);
+                state.columns->push_back(std::move(col));
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        if (!sql_parse_result_list(&cursor_, &adapter, expression, commit)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
         }
     }
 
     /** @brief seltablist: items joined by joinop. */
-    void SelTabList(std::vector<SqlFromItem> *out) {
-        int join_first = -1;
-        int join_last = -1;
-        bool comma = false;
-        bool natural = false;
-        bool outer_side = false;
-        while (true) {
-            SqlFromItem item;
-            item.join_first = join_first;
-            item.join_last = join_last;
-            item.comma_join = comma;
-            item.natural = natural;
-            item.left_or_right = outer_side;
-            SelTabItem(&item);
-            out->push_back(std::move(item));
-            // joinop
-            comma = natural = outer_side = false;
-            if (Cur() == SqlTok::Comma) {
-                comma = true;
-                join_first = join_last = Advance();
-            } else if (Cur() == SqlTok::Join) {
-                join_first = join_last = Advance();
-            } else if (Cur() == SqlTok::JoinKw) {
-                join_first = Tok();
-                auto note = [&](int t) {
-                    const std::string w = p_->Upper(t);
-                    if (w == "NATURAL") natural = true;
-                    if (w == "LEFT" || w == "RIGHT" || w == "FULL") outer_side = true;
-                };
-                note(Advance());
-                if (Cur() != SqlTok::Join) {
-                    if (!AtNm()) Fail();
-                    note(Advance());
-                    if (Cur() != SqlTok::Join) {
-                        if (!AtNm()) Fail();
-                        note(Advance());
-                    }
-                }
-                join_last = Expect(SqlTok::Join);
-                JoinType(join_first, join_last);
-            } else {
-                return;
+    void SelTabList(SqlAstList<SqlFromItem> *out) {
+        struct FromListAdapter {
+            Parser *parser;
+            SqlAstList<SqlFromItem> *items;
+            std::exception_ptr failure;
+        } adapter{this, out, {}};
+        const auto item = [](void *context, SqlParseJoin join) {
+            auto &state = *static_cast<FromListAdapter *>(context);
+            try {
+                SqlFromItem item;
+                item.join_first = join.first;
+                item.join_last = join.last;
+                item.comma_join = join.comma;
+                item.natural = join.natural;
+                item.left_or_right = join.outer_side;
+                state.parser->SelTabItem(&item);
+                state.items->push_back(std::move(item));
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
             }
-        }
-    }
-
-    /** @brief sqlite3JoinType's check of `JOIN_KW [nm [nm]] JOIN`, raised (as Lemon does) when the next token arrives. */
-    void JoinType(int first, int join) {
-        enum { kInner = 1, kCross = 2, kNatural = 4, kLeft = 8, kRight = 16, kOuter = 32, kError = 64 };
-        int type = 0;
-        std::vector<int> words;
-        for (int t = first; t < join; t++) {
-            const SqlTok ty = p_->tokens[static_cast<size_t>(t)].type;
-            if (ty == SqlTok::Comment) continue;
-            words.push_back(t);
-            const std::string w = p_->Upper(t);
-            if (w == "NATURAL") type |= kNatural;
-            else if (w == "LEFT") type |= kLeft | kOuter;
-            else if (w == "OUTER") type |= kOuter;
-            else if (w == "RIGHT") type |= kRight | kOuter;
-            else if (w == "FULL") type |= kLeft | kRight | kOuter;
-            else if (w == "INNER") type |= kInner;
-            else if (w == "CROSS") type |= kInner | kCross;
-            else type |= kError;
-        }
-        const bool bad = (type & (kInner | kOuter)) == (kInner | kOuter) || (type & kError) != 0 ||
-                         (type & (kOuter | kLeft | kRight)) == kOuter;
-        if (!bad) return;
-        if (Cur() != SqlTok::LP && !AtNm()) Fail();
-        std::string msg = "unknown join type:";
-        for (int t : words) msg += " " + std::string(p_->Text(t));
-        FailAction(first, msg);
-    }
-
-    void OnUsing(SqlFromItem *item) {
-        if (Accept(SqlTok::On)) {
-            item->on = ParseExpr(kOr);
-        } else if (Accept(SqlTok::Using)) {
-            Expect(SqlTok::LP);
-            IdList(&item->using_cols);
-            Expect(SqlTok::RP);
+        };
+        const auto text = [](void *context, int token) {
+            return mepc::sv(static_cast<FromListAdapter *>(context)->parser->p_->Text(token));
+        };
+        mepc::OwnedStr error;
+        int error_token;
+        if (!sql_parse_from_list(&cursor_, &adapter, item, text, error.get(), &error_token)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            if (error.get()->len) FailAction(error_token, error.str());
+            Fail();
         }
     }
 
     void SelTabItem(SqlFromItem *item) {
         item->first = Tok();
-        if (Cur() == SqlTok::LP) {
-            Advance();
-            if (Cur() == SqlTok::Select || Cur() == SqlTok::Values || Cur() == SqlTok::With) {
-                item->kind = SqlFromItem::Subquery;
-                item->select = ParseSelect();
-            } else {
-                item->kind = SqlFromItem::Group;
-                SelTabList(&item->group);
+        struct FromAdapter {
+            Parser *parser;
+            SqlFromItem *item;
+            std::exception_ptr failure;
+        } adapter{this, item, {}};
+        const auto apply = [](void *context, SqlFromPart part) {
+            auto &state = *static_cast<FromAdapter *>(context);
+            Parser &parser = *state.parser;
+            SqlFromItem &item = *state.item;
+            try {
+                switch (part) {
+                    case SQL_FROM_SUBQUERY:
+                        item.kind = SqlFromItem::Subquery;
+                        item.select = parser.ParseSelect();
+                        break;
+                    case SQL_FROM_GROUP:
+                        item.kind = SqlFromItem::Group;
+                        parser.SelTabList(&item.group);
+                        break;
+                    case SQL_FROM_ARGUMENTS: parser.NExprList(&item.args); break;
+                    case SQL_FROM_ON: item.on = parser.ParseExpr(kOr); break;
+                    case SQL_FROM_USING: parser.IdList(&item.using_cols); break;
+                }
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
             }
-            Expect(SqlTok::RP);
-            As(&item->alias);
-            OnUsing(item);
-            item->last = LastTok();
-            return;
+        };
+        SqlFromSyntax syntax;
+        if (!sql_parse_from_item(&cursor_, &syntax, &adapter, apply)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
         }
-        FullName(&item->db, &item->name);
-        if (Cur() == SqlTok::LP) {
-            Advance();
-            item->kind = SqlFromItem::TableFunc;
-            if (Cur() != SqlTok::RP) NExprList(&item->args);
-            Expect(SqlTok::RP);
-            As(&item->alias);
-            OnUsing(item);
-            item->last = LastTok();
-            return;
-        }
-        As(&item->alias);
-        if (Cur() == SqlTok::Indexed) {
-            Advance();
-            Expect(SqlTok::By);
-            item->indexed = Nm();
-        } else if (Cur() == SqlTok::Not) {
-            Advance();
-            Expect(SqlTok::Indexed);
-        }
-        OnUsing(item);
-        item->last = LastTok();
+        if (syntax.table_function) item->kind = SqlFromItem::TableFunc;
+        if (syntax.db >= 0) item->db = NameAt(syntax.db);
+        if (syntax.name >= 0) item->name = NameAt(syntax.name);
+        if (syntax.alias >= 0) item->alias = NameAt(syntax.alias);
+        if (syntax.indexed >= 0) item->indexed = NameAt(syntax.indexed);
+        item->last = syntax.last;
     }
 
-    /** @brief sortlist ::= expr [ASC|DESC] [NULLS FIRST|LAST], comma separated. */
-    void SortList(std::vector<SqlOrderTerm> *out) {
-        while (true) {
+    template <typename Append>
+    void ExpressionList(bool sort, Append append) {
+        struct ListAdapter {
+            Parser *parser;
+            Append append;
+            SqlExprP expression;
+            std::exception_ptr failure;
+        } adapter{this, std::move(append), {}, {}};
+        const auto parse = [](void *context) {
+            auto &state = *static_cast<ListAdapter *>(context);
+            try {
+                state.expression = state.parser->ParseExpr(kOr);
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        const auto commit = [](void *context) {
+            auto &state = *static_cast<ListAdapter *>(context);
+            try {
+                state.append(std::move(state.expression));
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        if (!sql_parse_expression_list(&cursor_, sort, &adapter, parse, commit)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
+        }
+    }
+
+    void SortList(SqlAstList<SqlOrderTerm> *out) {
+        ExpressionList(true, [out](SqlExprP expression) {
             SqlOrderTerm term;
-            term.expr = ParseExpr(kOr);
-            SortOrder();
-            if (Accept(SqlTok::Nulls)) {
-                if (Cur() != SqlTok::First && Cur() != SqlTok::Last) Fail();
-                Advance();
-            }
+            term.expr = std::move(expression);
             out->push_back(std::move(term));
-            if (!Accept(SqlTok::Comma)) break;
-        }
+        });
     }
 
-    /** @brief nexprlist ::= expr (COMMA expr)*. */
-    void NExprList(std::vector<SqlExprP> *out) {
-        while (true) {
-            out->push_back(ParseExpr(kOr));
-            if (!Accept(SqlTok::Comma)) break;
-        }
+    void NExprList(SqlExprList *out) {
+        ExpressionList(false, [out](SqlExprP expression) { out->push_back(std::move(expression)); });
     }
 
     /** @brief window ::= [nm] [PARTITION BY nexprlist] [ORDER BY sortlist] frame_opt. */
     void Window(SqlWindowSpec *w) {
         w->first = Tok();
-        const SqlTok t = Cur();
-        if (t != SqlTok::Partition && t != SqlTok::Order && t != SqlTok::Range && t != SqlTok::Rows &&
-            t != SqlTok::Groups && AtNm()) {
-            w->base = Nm();
-        }
-        if (Cur() == SqlTok::Partition) {
-            Advance();
-            Expect(SqlTok::By);
-            NExprList(&w->partition);
-            if (Cur() == SqlTok::Order) {
-                Advance();
-                Expect(SqlTok::By);
-                SortList(&w->order);
-            }
-        } else if (Cur() == SqlTok::Order) {
-            Advance();
-            Expect(SqlTok::By);
-            SortList(&w->order);
-        }
-        // frame_opt
-        if (Cur() == SqlTok::Range || Cur() == SqlTok::Rows || Cur() == SqlTok::Groups) {
-            Advance();
-            if (Accept(SqlTok::Between)) {
-                FrameBound(w, true);
-                Expect(SqlTok::And);
-                FrameBound(w, false);
-            } else {
-                FrameBound(w, true);
-            }
-            if (Accept(SqlTok::Exclude)) {
-                if (Cur() == SqlTok::No) {
-                    Advance();
-                    Expect(SqlTok::Others);
-                } else if (Cur() == SqlTok::Current) {
-                    Advance();
-                    Expect(SqlTok::Row);
-                } else if (Cur() == SqlTok::Group || Cur() == SqlTok::Ties) {
-                    Advance();
-                } else {
-                    Fail();
+        struct WindowAdapter {
+            Parser *parser;
+            SqlWindowSpec *window;
+            std::exception_ptr failure;
+        } adapter{this, w, {}};
+        const auto apply = [](void *context, SqlWindowPart part) {
+            auto &state = *static_cast<WindowAdapter *>(context);
+            Parser &parser = *state.parser;
+            try {
+                switch (part) {
+                    case SQL_WINDOW_PARTITION: parser.NExprList(&state.window->partition); break;
+                    case SQL_WINDOW_ORDER: parser.SortList(&state.window->order); break;
+                    case SQL_WINDOW_BOUND: state.window->frame.push_back(parser.ParseExpr(kOr)); break;
                 }
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
             }
+        };
+        int base;
+        if (!sql_parse_window(&cursor_, &base, &adapter, apply)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
         }
+        if (base >= 0) w->base = NameAt(base);
         w->last = LastTok();
-    }
-
-    void FrameBound(SqlWindowSpec *w, bool start) {
-        if (Cur() == SqlTok::Unbounded) {
-            Advance();
-            Expect(start ? SqlTok::Preceding : SqlTok::Following);
-            return;
-        }
-        if (Cur() == SqlTok::Current) {
-            Advance();
-            Expect(SqlTok::Row);
-            return;
-        }
-        w->frame.push_back(ParseExpr(kOr));
-        if (Cur() != SqlTok::Preceding && Cur() != SqlTok::Following) Fail();
-        Advance();
     }
 
     // --- expressions ------------------------------------------------------
 
-    static bool IsTerm(SqlTok t) {
-        return t == SqlTok::Null || t == SqlTok::Float || t == SqlTok::Blob || t == SqlTok::String ||
-               t == SqlTok::Integer || t == SqlTok::CtimeKw || t == SqlTok::QNumber;
-    }
-
     void CheckQNumber(int tok) {
-        // sqlite3DequoteNumber: every `_` must sit between two digits.
-        // It dequotes in place, so the message shows the buffer half rewritten, as of the last bad `_`;
-        // reproduced byte for byte.
-        std::string buf(p_->Text(tok));
-        buf.push_back('\0');
-        const bool hex = buf.size() > 2 && buf[0] == '0' && (buf[1] == 'x' || buf[1] == 'X');
-        auto digit = [hex](char c) {
-            if (c >= '0' && c <= '9') return true;
-            return hex && ((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'));
-        };
-        std::string message;
-        size_t out = 0;
-        for (size_t in = 0; in < buf.size(); in++) {
-            if (buf[in] != '_') {
-                buf[out++] = buf[in];
-                continue;
-            }
-            if (in == 0 || !digit(buf[in - 1]) || !digit(buf[in + 1])) {
-                message = "unrecognized token: \"" + std::string(buf.c_str()) + "\"";
-            }
-        }
-        if (!message.empty()) FailAction(tok, message);  // (one of the syntax messages: see FailAction)
+        mepc::OwnedStr error;
+        sql_parse_qnumber_error(error.get(), mepc::sv(p_->Text(tok)));
+        if (error.get()->len) FailAction(tok, error.str());
     }
 
     SqlExprP Term() {
@@ -1539,397 +1152,253 @@ private:
      * @param no_top_and BETWEEN's middle operand: a top-level AND belongs to the BETWEEN
      */
     SqlExprP ParseExpr(int min_prec, bool no_top_and = false) {
-        SqlExprP lhs = ParsePrefix();
-        while (true) {
-            const SqlTok t = Cur();
-            if (t == SqlTok::Or && min_prec <= kOr) {
-                const int op = Advance();
-                lhs = Binary(std::move(lhs), op, ParseExpr(kAnd));
-            } else if (t == SqlTok::And && min_prec <= kAnd && !no_top_and) {
-                const int op = Advance();
-                lhs = Binary(std::move(lhs), op, ParseExpr(kNot));
-            } else if (min_prec <= kEq &&
-                       (t == SqlTok::Eq || t == SqlTok::Ne || t == SqlTok::Is || t == SqlTok::LikeKw ||
-                        t == SqlTok::Match || t == SqlTok::Not || t == SqlTok::Between || t == SqlTok::In ||
-                        t == SqlTok::IsNull || t == SqlTok::NotNull)) {
-                lhs = ParseEqLevel(std::move(lhs));
-            } else if (min_prec <= kCmp && (t == SqlTok::Lt || t == SqlTok::Le || t == SqlTok::Gt || t == SqlTok::Ge)) {
-                const int op = Advance();
-                lhs = Binary(std::move(lhs), op, ParseExpr(kCmp + 1));
-            } else if (min_prec <= kBit &&
-                       (t == SqlTok::BitAnd || t == SqlTok::BitOr || t == SqlTok::LShift || t == SqlTok::RShift)) {
-                const int op = Advance();
-                lhs = Binary(std::move(lhs), op, ParseExpr(kBit + 1));
-            } else if (min_prec <= kAdd && (t == SqlTok::Plus || t == SqlTok::Minus)) {
-                const int op = Advance();
-                lhs = Binary(std::move(lhs), op, ParseExpr(kAdd + 1));
-            } else if (min_prec <= kMul && (t == SqlTok::Star || t == SqlTok::Slash || t == SqlTok::Rem)) {
-                const int op = Advance();
-                lhs = Binary(std::move(lhs), op, ParseExpr(kMul + 1));
-            } else if (min_prec <= kConcat && (t == SqlTok::Concat || t == SqlTok::Ptr)) {
-                const int op = Advance();
-                lhs = Binary(std::move(lhs), op, ParseExpr(kConcat + 1));
-            } else if (min_prec <= kCollate && t == SqlTok::Collate) {
-                auto e = Make(SqlExpr::Collate, lhs->first);
-                e->op = Advance();
-                e->collation = Ids();
-                e->last = LastTok();
-                e->args.push_back(std::move(lhs));
-                lhs = std::move(e);
-            } else {
-                return lhs;
+        struct InfixAdapter {
+            Parser *parser;
+            SqlExprP lhs;
+            std::exception_ptr failure;
+        } adapter{this, ParsePrefix(), {}};
+        const auto apply = [](void *context, SqlInfixAction action, int op, int rhs_prec) {
+            auto &state = *static_cast<InfixAdapter *>(context);
+            Parser &parser = *state.parser;
+            try {
+                switch (action) {
+                    case SQL_INFIX_EQUALITY:
+                        state.lhs = parser.ParseEqLevel(std::move(state.lhs));
+                        break;
+                    case SQL_INFIX_COLLATION: {
+                        auto e = parser.Make(SqlExpr::Collate, state.lhs->first);
+                        e->op = op;
+                        e->collation = parser.ParseName(true);
+                        e->last = parser.LastTok();
+                        e->args.push_back(std::move(state.lhs));
+                        state.lhs = std::move(e);
+                        break;
+                    }
+                    case SQL_INFIX_BINARY: {
+                        SqlExprP rhs = parser.ParseExpr(rhs_prec);
+                        state.lhs = parser.Binary(std::move(state.lhs), op, std::move(rhs));
+                        break;
+                    }
+                }
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
             }
-        }
+        };
+        if (!sql_parse_infix_loop(&cursor_, min_prec, no_top_and, &adapter, apply))
+            std::rethrow_exception(adapter.failure);
+        return std::move(adapter.lhs);
     }
 
     /** @brief The operators that share EQ's precedence: = != IS [NOT] LIKE/MATCH BETWEEN IN ISNULL NOTNULL NOT NULL. */
     SqlExprP ParseEqLevel(SqlExprP lhs) {
-        const int first = lhs->first;
-        SqlTok t = Cur();
-        if (t == SqlTok::Eq || t == SqlTok::Ne) {
-            const int op = Advance();
-            return Binary(std::move(lhs), op, ParseExpr(kEq + 1));
+        SqlPredicate pred;
+        if (!sql_parse_predicate(&cursor_, &pred)) Fail();
+        if (pred.kind == SQL_PREDICATE_BINARY) return Binary(std::move(lhs), pred.op, ParseExpr(kEq + 1));
+        SqlExpr::Kind kind = SqlExpr::In;
+        switch (pred.kind) {
+            case SQL_PREDICATE_POSTFIX: kind = SqlExpr::Postfix; break;
+            case SQL_PREDICATE_IS: kind = SqlExpr::Is; break;
+            case SQL_PREDICATE_LIKE: kind = SqlExpr::Like; break;
+            case SQL_PREDICATE_BETWEEN: kind = SqlExpr::Between; break;
+            default: break;
         }
-        if (t == SqlTok::IsNull || t == SqlTok::NotNull) {
-            auto e = Make(SqlExpr::Postfix, first);
-            e->op = Advance();
-            e->last = e->op;
-            e->args.push_back(std::move(lhs));
-            return e;
-        }
-        if (t == SqlTok::Is) {
-            auto e = Make(SqlExpr::Is, first);
-            e->op = Advance();
-            if (Accept(SqlTok::Not)) e->negated = true;
-            if (Cur() == SqlTok::Distinct) {
-                Advance();
-                Expect(SqlTok::From);
-                e->negated = !e->negated;  // IS DISTINCT FROM is IS NOT
-            }
-            e->args.push_back(std::move(lhs));
-            e->args.push_back(ParseExpr(kEq + 1));
-            e->last = e->args.back()->last;
-            return e;
-        }
-        bool negated = false;
-        int not_tok = -1;
-        if (t == SqlTok::Not) {
-            not_tok = Advance();
-            t = Cur();
-            if (t == SqlTok::Null) {
-                auto e = Make(SqlExpr::Postfix, first);
-                e->op = not_tok;
-                e->last = Advance();
-                e->args.push_back(std::move(lhs));
-                return e;
-            }
-            if (t != SqlTok::LikeKw && t != SqlTok::Match && t != SqlTok::Between && t != SqlTok::In) Fail();
-            negated = true;
-        }
-        if (t == SqlTok::LikeKw || t == SqlTok::Match) {
-            auto e = Make(SqlExpr::Like, first);
-            e->op = Advance();
-            e->negated = negated;
-            e->args.push_back(std::move(lhs));
-            e->args.push_back(ParseExpr(kEq + 1));
-            if (Accept(SqlTok::Escape)) e->args.push_back(ParseExpr(kEq + 1));
-            e->last = e->args.back()->last;
-            return e;
-        }
-        if (t == SqlTok::Between) {
-            auto e = Make(SqlExpr::Between, first);
-            e->op = Advance();
-            e->negated = negated;
-            e->args.push_back(std::move(lhs));
-            e->args.push_back(ParseExpr(kOr, true));
-            Expect(SqlTok::And);
-            e->args.push_back(ParseExpr(kEq + 1));
-            e->last = e->args.back()->last;
-            return e;
-        }
-        // IN
-        auto e = Make(SqlExpr::In, first);
-        e->op = Expect(SqlTok::In);
-        e->negated = negated;
+        auto e = Make(kind, lhs->first);
+        e->op = pred.op;
+        e->negated = pred.negated;
         e->args.push_back(std::move(lhs));
-        if (Accept(SqlTok::LP)) {
-            if (Cur() == SqlTok::Select || Cur() == SqlTok::Values || Cur() == SqlTok::With) {
-                e->select = ParseSelect();
-            } else if (Cur() != SqlTok::RP) {
-                NExprList(&e->args);
-            }
-            e->last = Expect(SqlTok::RP);
+        if (kind == SqlExpr::Postfix) {
+            e->last = pred.last;
             return e;
         }
-        SqlName a = Nm();
-        if (Accept(SqlTok::Dot)) {
-            e->in_db = std::move(a);
-            e->in_table = Nm();
-        } else {
-            e->in_table = std::move(a);
+        struct OperandAdapter {
+            Parser *parser;
+            SqlExpr *node;
+            std::exception_ptr failure;
+        } adapter{this, e.get(), {}};
+        const auto apply = [](void *context, SqlPredicatePart part) {
+            auto &state = *static_cast<OperandAdapter *>(context);
+            Parser &parser = *state.parser;
+            SqlExpr &node = *state.node;
+            try {
+                switch (part) {
+                    case SQL_PREDICATE_RHS: node.args.push_back(parser.ParseExpr(kEq + 1)); break;
+                    case SQL_PREDICATE_MIDDLE: node.args.push_back(parser.ParseExpr(kOr, true)); break;
+                    case SQL_PREDICATE_LIST: parser.NExprList(&node.args); break;
+                    case SQL_PREDICATE_QUERY: node.select = parser.ParseSelect(); break;
+                }
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        SqlPredicateOperand operand;
+        if (!sql_parse_predicate_operands(&cursor_, pred.kind, &operand, &adapter, apply)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
         }
-        if (Accept(SqlTok::LP)) {
-            if (Cur() != SqlTok::RP) NExprList(&e->args);
-            Expect(SqlTok::RP);
-        }
-        e->last = LastTok();
+        if (operand.db >= 0) e->in_db = NameAt(operand.db);
+        if (operand.table >= 0) e->in_table = NameAt(operand.table);
+        e->last = kind == SqlExpr::In ? operand.last : e->args.back()->last;
         return e;
     }
 
     SqlExprP ParsePrefix() {
-        const SqlTok t = Cur();
         const int first = Tok();
-        switch (t) {
-            case SqlTok::Not: {
+        int unary;
+        switch (sql_parse_primary(&cursor_, &unary)) {
+            case SQL_PRIMARY_UNARY: {
                 auto e = Make(SqlExpr::Unary, first);
                 e->op = Advance();
-                e->args.push_back(ParseExpr(kNot + 1));
+                e->args.push_back(ParseExpr(unary));
                 e->last = e->args.back()->last;
                 return e;
             }
-            case SqlTok::BitNot:
-            case SqlTok::Plus:
-            case SqlTok::Minus: {
-                auto e = Make(SqlExpr::Unary, first);
-                e->op = Advance();
-                e->args.push_back(ParseExpr(kUnary + 1));
-                e->last = e->args.back()->last;
-                return e;
-            }
-            case SqlTok::Null:
-            case SqlTok::Float:
-            case SqlTok::Blob:
-            case SqlTok::Integer:
-            case SqlTok::QNumber:
-            case SqlTok::CtimeKw:
-                return Term();
-            case SqlTok::String:
-                if (Peek() == SqlTok::Dot) return ColumnRef();
-                return Term();
-            case SqlTok::Variable: {
+            case SQL_PRIMARY_LITERAL: return Term();
+            case SQL_PRIMARY_VARIABLE: {
                 // parse.y: `#N` names a register, legal only in SQLite's own nested parses.
                 const std::string_view v = p_->Text(Tok());
-                if (v.size() > 1 && v[0] == '#' && v[1] >= '0' && v[1] <= '9') {
+                if (sql_parse_register(mepc::sv(v))) {
                     error_ = SqlSyntaxError();
                     error_.tok = Tok();
                     // (sqlite3_error_offset() reports it inside CREATE/ALTER only: a query's resolver resets it.)
                     const SqlTok head = partial_ ? p_->tokens[static_cast<size_t>(partial_->first)].type : SqlTok::Eof;
-                    error_.offset = head == SqlTok::Create || head == SqlTok::Alter
+                    error_.offset = sql_parse_register_offset(static_cast<SqlTokenKind>(head))
                                         ? p_->tokens[static_cast<size_t>(Tok())].start
                                         : -1;
-                    error_.message = "near \"" + std::string(v) + "\": syntax error";
+                    sql_parse_syntax_message(error_.message.c(), SQL_TOK_VARIABLE, mepc::sv(v));
                     throw ParseFail();
                 }
                 auto e = Make(SqlExpr::Variable, first);
                 e->op = e->last = Advance();
                 return e;
             }
-            case SqlTok::LP: {
-                Advance();
-                if (Cur() == SqlTok::Select || Cur() == SqlTok::Values || Cur() == SqlTok::With) {
-                    auto e = Make(SqlExpr::Subquery, first);
-                    e->select = ParseSelect();
-                    e->last = Expect(SqlTok::RP);
-                    return e;
-                }
-                auto e = Make(SqlExpr::Paren, first);
-                NExprList(&e->args);
-                if (e->args.size() > 1) e->kind = SqlExpr::Row;
-                e->last = Expect(SqlTok::RP);
+            case SQL_PRIMARY_STRUCTURED: return StructuredPrefix(first);
+            case SQL_PRIMARY_FUNCTION: return FunctionCall();
+            case SQL_PRIMARY_QUALIFIED: return ColumnRef();
+            case SQL_PRIMARY_COLUMN: {
+                auto e = Make(SqlExpr::Column, first);
+                e->column = NameAt(Advance());
+                e->last = e->first;
                 return e;
             }
-            case SqlTok::Cast: {
-                auto e = Make(SqlExpr::Cast, first);
-                e->op = Advance();
-                Expect(SqlTok::LP);
-                e->args.push_back(ParseExpr(kOr));
-                Expect(SqlTok::As);
-                int tf = -1;
-                int tl = -1;
-                TypeToken(&e->type, &tf, &tl);
-                e->last = Expect(SqlTok::RP);
-                return e;
-            }
-            case SqlTok::Case: {
-                auto e = Make(SqlExpr::Case, first);
-                e->op = Advance();
-                if (Cur() != SqlTok::When) {
-                    e->has_operand = true;
-                    e->args.push_back(ParseExpr(kOr));
-                }
-                Expect(SqlTok::When);
-                do {
-                    e->args.push_back(ParseExpr(kOr));
-                    Expect(SqlTok::Then);
-                    e->args.push_back(ParseExpr(kOr));
-                } while (Accept(SqlTok::When));
-                if (Accept(SqlTok::Else)) {
-                    e->has_else = true;
-                    e->args.push_back(ParseExpr(kOr));
-                }
-                e->last = Expect(SqlTok::End);
-                return e;
-            }
-            case SqlTok::Exists: {
-                auto e = Make(SqlExpr::Exists, first);
-                e->op = Advance();
-                Expect(SqlTok::LP);
-                e->select = ParseSelect();
-                e->last = Expect(SqlTok::RP);
-                return e;
-            }
-            case SqlTok::Raise: {
-                auto e = Make(SqlExpr::Raise, first);
-                e->op = Advance();
-                Expect(SqlTok::LP);
-                if (!Accept(SqlTok::Ignore)) {
-                    if (Cur() != SqlTok::Rollback && Cur() != SqlTok::Abort && Cur() != SqlTok::Fail) Fail();
-                    Advance();
-                    Expect(SqlTok::Comma);
-                    e->args.push_back(ParseExpr(kOr));
-                }
-                e->last = Expect(SqlTok::RP);
-                return e;
-            }
-            default:
-                break;
+            default: Fail();
         }
-        if (!AtIdj()) Fail();
-        if (Peek() == SqlTok::LP) return FunctionCall();
-        if (Peek() == SqlTok::Dot) return ColumnRef();
-        auto e = Make(SqlExpr::Column, first);
-        e->column = NameAt(Advance());
-        e->last = e->first;
+    }
+
+    SqlExprP StructuredPrefix(int first) {
+        auto e = Make(SqlExpr::Paren, first);
+        struct PrefixAdapter {
+            Parser *parser;
+            SqlExpr *node;
+            std::exception_ptr failure;
+        } adapter{this, e.get(), {}};
+        const auto apply = [](void *context, SqlPrefixPart part) {
+            auto &state = *static_cast<PrefixAdapter *>(context);
+            Parser &parser = *state.parser;
+            SqlExpr &node = *state.node;
+            try {
+                switch (part) {
+                    case SQL_PREFIX_EXPR: node.args.push_back(parser.ParseExpr(kOr)); break;
+                    case SQL_PREFIX_LIST: parser.NExprList(&node.args); break;
+                    case SQL_PREFIX_SELECT: node.select = parser.ParseSelect(); break;
+                    case SQL_PREFIX_TYPE: {
+                        int first = -1, last = -1;
+                        parser.TypeToken(&node.type, &first, &last);
+                        break;
+                    }
+                }
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
+            }
+        };
+        SqlPrefixSyntax syntax;
+        if (!sql_parse_structured_prefix(&cursor_, &syntax, &adapter, apply)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
+        }
+        switch (syntax.type) {
+            case SQL_TOK_LP:
+                if (e->select) e->kind = SqlExpr::Subquery;
+                else if (e->args.size() > 1) e->kind = SqlExpr::Row;
+                break;
+            case SQL_TOK_CAST: e->kind = SqlExpr::Cast; break;
+            case SQL_TOK_CASE: e->kind = SqlExpr::Case; break;
+            case SQL_TOK_EXISTS: e->kind = SqlExpr::Exists; break;
+            case SQL_TOK_RAISE: e->kind = SqlExpr::Raise; break;
+            default: break;
+        }
+        if (syntax.type != SQL_TOK_LP) e->op = syntax.op;
+        e->has_operand = syntax.operand;
+        e->has_else = syntax.else_branch;
+        e->last = syntax.last;
         return e;
     }
 
     /** @brief nm DOT nm [DOT nm]. */
     SqlExprP ColumnRef() {
         auto e = Make(SqlExpr::Column, Tok());
-        SqlName a = Nm();
-        Expect(SqlTok::Dot);
-        SqlName b = Nm();
-        if (Accept(SqlTok::Dot)) {
-            e->db = std::move(a);
-            e->table = std::move(b);
-            e->column = Nm();
-        } else {
-            e->table = std::move(a);
-            e->column = std::move(b);
-        }
+        int db = -1, table, column;
+        if (!sql_parse_column_ref(&cursor_, &db, &table, &column)) Fail();
+        if (db >= 0) e->db = NameAt(db);
+        e->table = NameAt(table);
+        e->column = NameAt(column);
         e->last = LastTok();
         return e;
     }
 
     SqlExprP FunctionCall() {
         auto e = Make(SqlExpr::Func, Tok());
-        e->func = NameAt(Advance());
-        Expect(SqlTok::LP);
-        if (Cur() == SqlTok::Star) {
-            Advance();
-            e->star = true;
-            e->last = Expect(SqlTok::RP);
-        } else {
-            if (Cur() == SqlTok::Distinct) {
-                Advance();
-                e->distinct = true;
-            } else if (Cur() == SqlTok::All) {
-                Advance();
+        struct FunctionAdapter {
+            Parser *parser;
+            SqlExpr *node;
+            std::exception_ptr failure;
+        } adapter{this, e.get(), {}};
+        const auto apply = [](void *context, SqlFunctionPart part) {
+            auto &state = *static_cast<FunctionAdapter *>(context);
+            Parser &parser = *state.parser;
+            SqlExpr &node = *state.node;
+            try {
+                switch (part) {
+                    case SQL_FUNCTION_ARGS: parser.NExprList(&node.args); break;
+                    case SQL_FUNCTION_ORDER: parser.SortList(&node.order); break;
+                    case SQL_FUNCTION_FILTER: node.filter = parser.ParseExpr(kOr); break;
+                    case SQL_FUNCTION_WINDOW:
+                        node.over = std::make_unique<SqlWindowSpec>();
+                        parser.Window(node.over.get());
+                        break;
+                }
+                return true;
+            } catch (...) {
+                state.failure = std::current_exception();
+                return false;
             }
-            if (Cur() != SqlTok::RP && Cur() != SqlTok::Order) NExprList(&e->args);
-            if (Cur() == SqlTok::Order) {
-                // exprlist may be empty, so `f(ORDER BY x)` parses, as in parse.y.
-                Advance();
-                Expect(SqlTok::By);
-                SortList(&e->order);
-            }
-            e->last = Expect(SqlTok::RP);
+        };
+        SqlFunctionSyntax syntax;
+        if (!sql_parse_function(&cursor_, &syntax, &adapter, apply)) {
+            if (adapter.failure) std::rethrow_exception(adapter.failure);
+            Fail();
         }
-        // filter_over
-        if (Cur() == SqlTok::Filter) {
-            Advance();
-            Expect(SqlTok::LP);
-            Expect(SqlTok::Where);
-            e->filter = ParseExpr(kOr);
-            e->last = Expect(SqlTok::RP);
-        }
-        if (Cur() == SqlTok::Over) {
-            Advance();
-            if (Accept(SqlTok::LP)) {
-                e->over = std::make_unique<SqlWindowSpec>();
-                Window(e->over.get());
-                e->last = Expect(SqlTok::RP);
-            } else {
-                e->over_name = Nm();
-                e->last = LastTok();
-            }
-        }
+        e->func = NameAt(syntax.function);
+        e->star = syntax.star;
+        e->distinct = syntax.distinct;
+        e->last = syntax.last;
+        if (syntax.window_name >= 0) e->over_name = NameAt(syntax.window_name);
         return e;
     }
-};
 
-/** @brief sqlite3_complete()'s state machine over the token stream: the statement boundaries a script has. */
-std::vector<SqlChunk> Chunks(const SqlParse &p) {
-    enum { kSemi, kWs, kOther, kExplain, kCreate, kTemp, kTrigger, kEnd };
-    static const unsigned char trans[8][8] = {
-        {1, 0, 2, 3, 4, 2, 2, 2}, {1, 1, 2, 3, 4, 2, 2, 2}, {1, 2, 2, 2, 2, 2, 2, 2}, {1, 3, 3, 2, 4, 2, 2, 2},
-        {1, 4, 2, 2, 2, 4, 5, 2}, {6, 5, 5, 5, 5, 5, 5, 5}, {6, 6, 5, 5, 5, 5, 5, 7}, {1, 7, 5, 5, 5, 5, 5, 5},
-    };
-    std::vector<SqlChunk> out;
-    int state = 0;
-    int first = 0;
-    const int n = static_cast<int>(p.tokens.size()) - 1;  // without Eof
-    for (int i = 0; i < n; i++) {
-        const SqlToken &t = p.tokens[static_cast<size_t>(i)];
-        int kind = kOther;
-        if (t.type == SqlTok::Semi) {
-            kind = kSemi;
-        } else if (t.type == SqlTok::Comment) {
-            kind = kWs;
-        } else if (t.type == SqlTok::Id || SqlIsKeyword(t.type)) {
-            const std::string w = p.Upper(i);
-            if (w == "CREATE") kind = kCreate;
-            else if (w == "TRIGGER") kind = kTrigger;
-            else if (w == "TEMP" || w == "TEMPORARY") kind = kTemp;
-            else if (w == "END") kind = kEnd;
-            else if (w == "EXPLAIN") kind = kExplain;
-        }
-        state = trans[state][kind];
-        if (state == 1 && kind == kSemi) {
-            SqlChunk c;
-            c.first_tok = first;
-            c.end_tok = i + 1;
-            out.push_back(c);
-            first = i + 1;
-        }
-    }
-    if (first < n || out.empty()) {
-        SqlChunk c;
-        c.first_tok = first;
-        c.end_tok = n + 1;  // includes the Eof token
-        out.push_back(c);
-    }
-    int prev_end = 0;
-    for (SqlChunk &c : out) {
-        c.start = prev_end;  // a statement owns the whitespace before it, as sqlite3_complete() cuts
-        if (c.first_tok == c.end_tok) {
-            c.end = prev_end;
-            continue;
-        }
-        const SqlToken &last = p.tokens[static_cast<size_t>(c.end_tok - 1)];
-        c.end = last.start + last.len;
-        prev_end = c.end;
-    }
-    return out;
-}
+};
 
 }  // namespace
 
 SqlParse SqlParseScript(std::string_view text) {
     SqlParse p;
-    p.text = std::string(text);
-    p.tokens = SqlTokenize(p.text);
-    p.chunks = Chunks(p);
+    p.text = text;
+    sql_scan_script(str_view(p.text.c()), &p.tokens, &p.chunks);
     for (size_t i = 0; i < p.chunks.size(); i++) {
         Parser parser(&p, p.chunks[i], static_cast<int>(i));
         parser.Run();
@@ -1937,35 +1406,26 @@ SqlParse SqlParseScript(std::string_view text) {
     return p;
 }
 
-bool SqlIsDotCommandLine(std::string_view line) { return !line.empty() && line[0] == '.'; }
+bool SqlIsDotCommandLine(std::string_view line) { return sql_is_dot_command_line(mepc::sv(line)); }
+
+namespace {
+
+bool HasIncompleteParse(StrView text) {
+    const SqlParse parse = SqlParseScript(std::string_view(text.ptr, text.len));
+    for (const SqlSyntaxError &error : parse.errors) {
+        if (error.message == "incomplete input") return true;
+    }
+    return false;
+}
+
+}  // namespace
 
 bool SqlSettled(std::string_view text) {
-    const SqlParse p = SqlParseScript(text);
-    int last = -1;
-    for (size_t i = 0; i + 1 < p.tokens.size(); i++) {
-        if (p.tokens[i].type != SqlTok::Comment) last = static_cast<int>(i);
-    }
-    if (last < 0) return true;
-    if (p.tokens[static_cast<size_t>(last)].type != SqlTok::Semi) return false;
-    for (const SqlSyntaxError &e : p.errors) {
-        if (e.message == "incomplete input") return false;
-    }
-    return true;
+    return sql_shell_settled(mepc::sv(text), HasIncompleteParse);
 }
 
 std::string SqlBlankDotCommands(std::string_view text) {
-    std::string out(text);
-    size_t pending = 0;  // where the SQL since the last dot-command starts
-    size_t s = 0;
-    while (s <= text.size()) {
-        size_t e = text.find('\n', s);
-        if (e == std::string_view::npos) e = text.size();
-        if (SqlIsDotCommandLine(text.substr(s, e - s)) && SqlSettled(text.substr(pending, s - pending))) {
-            for (size_t i = s; i < e; i++) out[i] = ' ';
-            pending = e;
-        }
-        if (e == text.size()) break;
-        s = e + 1;
-    }
-    return out;
+    mepc::OwnedStr out;
+    sql_blank_dot_commands(out.get(), mepc::sv(text), HasIncompleteParse);
+    return out.str();
 }

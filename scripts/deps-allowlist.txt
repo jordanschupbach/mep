@@ -72,6 +72,8 @@ prog php                                          user       code blocks
 prog perl                                         user       code blocks
 prog julia                                        user       code blocks
 prog java                                         user       code blocks
+prog apl                                          user       APL code blocks and the configurable APL console
+prog sqlite3                                      user       read-only schema lookup for the user's chosen SQL database
 prog netcoredbg                                   user       a debug adapter
 prog claude                                       user       the agent panel's CLI
 prog sbcl                                         user       the Common Lisp mode's console (mep.opt.lisp_ui_cmd)

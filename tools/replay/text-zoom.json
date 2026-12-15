@@ -1,0 +1,128 @@
+{
+ "fixtures": {
+  "u.md": "# Notes\n\nM\u00fcnchen, Stra\u00dfe, na\u00efve caf\u00e9 \u2014 \u201cquotes\u201d \u03bb \u2200x \u2192 y \u2264 z \u2713 \u2605 \ud83d\ude80\n\n```c\nint f(int a) {\n    if (a) {\n        return (a +\n                1);\n    }\n    return 0;\n}\n```\n\nprose (with an open paren\n\n~~~\nx = [1,\n     2]\n~~~\n",
+  "c.c": "/* block { comment */\n#include <stdio.h>\nint main(void) {\n    const char *s = \"{ not a scope\";\n    for (int i = 0; i < 3; i++) {\n        printf(\"%d\\n\", i);  // }\n    }\n    int arr[] = {\n        1, 2,\n        3,\n    };\n    return arr[0];\n}\n",
+  "s.mepml": "= Styled runs\n\nPlain text with >big< and <small> words, ^sup^ and ,,sub,,.\n\nUnicode: \u03a9mega \u00b7 \u2211 \u221e \u00e9 \u00fc \u2014 ok.\n"
+ },
+ "steps": [
+  {
+   "method": "file.open",
+   "params": {
+    "path": "u.md"
+   }
+  },
+  {
+   "checkpoint": "md",
+   "settle_ms": 1500
+  },
+  {
+   "method": "file.open",
+   "params": {
+    "path": "c.c"
+   }
+  },
+  {
+   "checkpoint": "c",
+   "settle_ms": 1200
+  },
+  {
+   "method": "file.open",
+   "params": {
+    "path": "s.mepml"
+   }
+  },
+  {
+   "checkpoint": "mepml",
+   "settle_ms": 1500
+  },
+  {
+   "method": "ui.key_down",
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "equal"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "equal"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_up",
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "params": {
+    "key": "Control_L"
+   },
+   "settle_ms": 2500
+  },
+  {
+   "checkpoint": "zoomed",
+   "settle_ms": 300
+  },
+  {
+   "method": "file.open",
+   "params": {
+    "path": "u.md"
+   }
+  },
+  {
+   "checkpoint": "md-zoomed",
+   "settle_ms": 1200
+  },
+  {
+   "method": "ui.key_down",
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "minus"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_up",
+   "params": {
+    "key": "Shift_L"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "params": {
+    "key": "Control_L"
+   },
+   "settle_ms": 2500
+  },
+  {
+   "checkpoint": "unzoomed",
+   "settle_ms": 300
+  }
+ ]
+}

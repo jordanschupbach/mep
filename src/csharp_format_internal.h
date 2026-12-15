@@ -41,6 +41,11 @@
 #include <vector>
 
 #include "csharp_parser.h"
+#include "csharp_format_text.h"
+#include "csharp_format_operations.h"
+#include "csharp_format_runtime.h"
+#include "csharp_format_context.h"
+#include "csharp_format_index.h"
 
 namespace csfmt {
 
@@ -69,10 +74,13 @@ inline bool SpanIsEmpty(TextSpan a) { return a.end == a.start; }
 class Tree {
 public:
     explicit Tree(const csharp::SyntaxTree *tree);
+    ~Tree();
+    Tree(const Tree&) = delete;
+    Tree& operator=(const Tree&) = delete;
 
     const csharp::SyntaxTree *syntax() const { return tree_; }
     const Node *Root() const { return tree_->Root(); }
-    const U16 &Text() const { return tree_->Text16(); }
+    U16View Text() const { return tree_->Text16(); }
     U16View TextOf(TextSpan s) const {
         return U16View(tree_->Text16()).substr(static_cast<size_t>(s.start), static_cast<size_t>(s.end - s.start));
     }
@@ -94,8 +102,7 @@ public:
 private:
     const csharp::SyntaxTree *tree_;
     std::vector<Token> tokens_;
-    std::unordered_map<Token, int> index_;
-    std::unordered_map<const Node *, const Node *> region_pairs_;
+    CsFormatIndex* index_ = nullptr;
 };
 
 // Token / node helpers (Roslyn's SyntaxToken / SyntaxNode members).
@@ -107,10 +114,10 @@ inline bool IsParentKind(const Node *n, SyntaxKind k) { return n && IsKind(n->pa
 inline int SpanStart(Token t) { return t ? t->Span().start : 0; }
 inline TextSpan SpanOf(Token t) { return t ? t->Span() : TextSpan{0, 0}; }
 inline TextSpan FullSpanOf(const Node *t) { return t ? t->FullSpan() : TextSpan{0, 0}; }
-inline int Width(Token t) { return t ? static_cast<int>(t->green->text.size()) : 0; }
+inline int Width(Token t) { return t ? static_cast<int>(t->green->Text_().size()) : 0; }
 inline int FullWidth(const Node *t) { return t ? t->green->full_width : 0; }
 inline bool IsMissing(Token t) { return t && t->IsMissing(); }
-inline U16View TokenText(Token t) { return t ? U16View(t->green->text) : U16View(); }
+inline U16View TokenText(Token t) { return t ? U16View(t->green->Text_()) : U16View(); }
 inline bool HasLeadingTrivia(Token t) { return t && !t->leading.empty(); }
 inline bool HasTrailingTrivia(Token t) { return t && !t->trailing.empty(); }
 
@@ -123,30 +130,9 @@ const Node *F(const Node *n, csharp::Field f);
 std::vector<const Node *> Items(const Node *n, csharp::Field f, bool skip_separators = true);
 
 // Syntax.xml class tests (by kind).
-enum ClassBit : uint64_t {
-    kStatement = 1ull << 0,
-    kMemberDeclaration = 1ull << 1,
-    kExpression = 1ull << 2,
-    kBaseTypeDeclaration = 1ull << 3,
-    kAnonymousFunctionExpression = 1ull << 4,
-    kBaseObjectCreationExpression = 1ull << 5,
-    kInitializerExpression = 1ull << 6,
-    kPrefixUnaryExpression = 1ull << 7,
-    kPostfixUnaryExpression = 1ull << 8,
-    kBinaryExpression = 1ull << 9,
-    kAssignmentExpression = 1ull << 10,
-    kSwitchLabel = 1ull << 11,
-    kStructuredTrivia = 1ull << 12,
-    kBranchingDirective = 1ull << 13,
-    kAttributeList = 1ull << 14,
-    kAccessorDeclaration = 1ull << 15,
-    kPointerType = 1ull << 16,
-    kDestructorDeclaration = 1ull << 17,
-    kQueryClause = 1ull << 18,
-    kSelectOrGroupClause = 1ull << 19,
-};
-uint64_t ClassBits(SyntaxKind kind);
-inline bool Is(const Node *n, ClassBit b) { return n && (ClassBits(n->Kind()) & b) != 0; }
+inline bool Is(const Node *n, ClassBit b) {
+    return n && (cs_format_class_bits(static_cast<CsSyntaxKind>(n->Kind())) & b) != 0;
+}
 
 // --- Trivia text helpers -------------------------------------------------------------------------
 
@@ -169,69 +155,32 @@ bool IsDotNetWhiteSpace(char16_t c);  // char.IsWhiteSpace
 
 // --- Operations ----------------------------------------------------------------------------------
 
-enum class NewLinesOption { PreserveLines, ForceLines, ForceLinesIfOnSingleLine };
-enum class SpacesOption {
-    PreserveSpaces,
-    DefaultSpacesIfOnSingleLine,
-    ForceSpacesIfOnSingleLine,
-    ForceSpaces,
-    DynamicSpaceToIndentationIfOnSingleLine
-};
-
-struct NewLinesOp {
-    bool valid = false;
-    int line = 0;
-    NewLinesOption option = NewLinesOption::PreserveLines;
-};
-struct SpacesOp {
-    bool valid = false;
-    int space = 0;
-    SpacesOption option = SpacesOption::PreserveSpaces;
-};
+using NewLinesOp = CsFormatLines;
+using SpacesOp = CsFormatSpaces;
+using IndentBlockOperation = CsFormatIndent;
+using SuppressOperation = CsFormatSuppress;
+using AnchorIndentationOperation = CsFormatAnchor;
 inline NewLinesOp Lines(int line, NewLinesOption o) { return {true, line, o}; }
 inline SpacesOp Spaces(int space, SpacesOption o) { return {true, space, o}; }
 
 enum IndentBlockOption : int {
-    kRelativeToFirstTokenOnBaseTokenLine = 0x2,
+    kRelativeToFirstTokenOnBaseTokenLine = CS_FORMAT_INDENT_FIRST_ON_LINE,
     kRelativePosition = 0x4,
-    kAbsolutePosition = 0x8,
+    kAbsolutePosition = CS_FORMAT_INDENT_ABSOLUTE,
     kRelativePositionMask = kRelativeToFirstTokenOnBaseTokenLine | kRelativePosition,
-    kIndentIfConditionOfAnchorToken = 0x10,
-};
-
-struct IndentBlockOperation {
-    Token base_token = nullptr;
-    TextSpan span;
-    int option = 0;
-    Token start_token = nullptr;
-    Token end_token = nullptr;
-    bool is_relative = false;
-    int delta = 0;  // IndentationDeltaOrPosition
+    kIndentIfConditionOfAnchorToken = CS_FORMAT_INDENT_CONDITION,
 };
 
 enum SuppressOption : int {
     kSuppressNone = 0,
-    kNoWrappingIfOnSingleLine = 0x1,
-    kNoWrappingIfOnMultipleLine = 0x2,
-    kNoWrapping = 0x3,
-    kNoSpacingIfOnSingleLine = 0x4,
-    kNoSpacingIfOnMultipleLine = 0x8,
-    kNoSpacing = 0xC,
-    kIgnoreElasticWrapping = 0x10,
-    kDisableFormatting = 0x20,
-};
-
-struct SuppressOperation {
-    TextSpan span;
-    int option = 0;
-    Token start_token = nullptr;
-    Token end_token = nullptr;
-};
-
-struct AnchorIndentationOperation {
-    Token anchor_token = nullptr;
-    TextSpan span;
-    Token end_token = nullptr;
+    kNoWrappingIfOnSingleLine = CS_FORMAT_NO_WRAP_SINGLE,
+    kNoWrappingIfOnMultipleLine = CS_FORMAT_NO_WRAP_MULTIPLE,
+    kNoWrapping = CS_FORMAT_NO_WRAP,
+    kNoSpacingIfOnSingleLine = CS_FORMAT_NO_SPACE_SINGLE,
+    kNoSpacingIfOnMultipleLine = CS_FORMAT_NO_SPACE_MULTIPLE,
+    kNoSpacing = CS_FORMAT_NO_SPACE,
+    kIgnoreElasticWrapping = CS_FORMAT_IGNORE_ELASTIC_WRAP,
+    kDisableFormatting = CS_FORMAT_DISABLE,
 };
 
 // --- Rules ---------------------------------------------------------------------------------------
@@ -262,8 +211,8 @@ class TokenStream;
 class Engine;
 class TriviaFactory;
 
-constexpr int kApplyBeginningOfTree = -1;
-constexpr int kApplyEndOfTree = -2;
+constexpr int kApplyBeginningOfTree = CS_FORMAT_BEGINNING;
+constexpr int kApplyEndOfTree = CS_FORMAT_END;
 
 /** @brief One trivia of the list the trivia formatter builds (FormatToSyntaxTrivia's SyntaxTrivia). */
 struct OutTrivia {
@@ -272,14 +221,18 @@ struct OutTrivia {
 };
 
 /** @brief The base of every TriviaData (Roslyn's TriviaData and AbstractTriviaDataFactory's classes). */
-struct TriviaData {
-    enum class Type { Whitespace, ModifiedWhitespace, FormattedWhitespace, Complex, ModifiedComplex, FormattedComplex };
-    explicit TriviaData(Type t) : type(t) {}
+struct TriviaData : CsFormatTriviaState {
+    enum class Type {
+        Whitespace = CS_FORMAT_WHITESPACE,
+        ModifiedWhitespace = CS_FORMAT_MODIFIED_WHITESPACE,
+        FormattedWhitespace = CS_FORMAT_FORMATTED_WHITESPACE,
+        Complex = CS_FORMAT_COMPLEX,
+        ModifiedComplex = CS_FORMAT_MODIFIED_COMPLEX,
+        FormattedComplex = CS_FORMAT_FORMATTED_COMPLEX,
+    };
+    explicit TriviaData(Type t) : CsFormatTriviaState{static_cast<CsFormatTriviaKind>(t), 0, 0} {}
     virtual ~TriviaData() = default;
 
-    Type type;
-    int line_breaks = 0;
-    int spaces = 0;
     bool SecondTokenIsFirstTokenOnLine() const { return line_breaks > 0; }
     virtual bool ContainsChanges() const { return false; }
     virtual TriviaData *WithSpace(int space, FormattingContext &context) = 0;
@@ -292,15 +245,15 @@ struct TriviaData {
 };
 
 /** @brief TokenData: a token and its index in the stream (-1 outside it). */
-struct TokenData {
-    int index = -1;
-    Token token = nullptr;
-};
+using TokenData = CsFormatTokenData;
 
 /** @brief TreeData + TokenStream: the tokens being formatted and the trivia between them (original or changed). */
 class TokenStream {
 public:
     TokenStream(Engine &engine, std::vector<Token> tokens);
+    ~TokenStream();
+    TokenStream(const TokenStream&) = delete;
+    TokenStream& operator=(const TokenStream&) = delete;
 
     int TokenCount() const { return static_cast<int>(tokens_.size()); }
     Token GetToken(int i) const { return tokens_[static_cast<size_t>(i)]; }
@@ -317,8 +270,8 @@ public:
     bool TwoTokensOriginallyOnSameLine(Token t1, Token t2) const { return TwoTokensOnSameLineWorker(t1, t2, true); }
     bool TwoTokensOnSameLine(Token t1, Token t2) const { return TwoTokensOnSameLineWorker(t1, t2, false); }
 
-    void ApplyBeginningOfTreeChange(TriviaData *data) { begin_change_ = data; }
-    void ApplyEndOfTreeChange(TriviaData *data) { end_change_ = data; }
+    void ApplyBeginningOfTreeChange(TriviaData *data) { cs_format_pair_set_change(&cache_, CS_FORMAT_BEGINNING, data); }
+    void ApplyEndOfTreeChange(TriviaData *data) { cs_format_pair_set_change(&cache_, CS_FORMAT_END, data); }
     void ApplyChange(int pair_index, TriviaData *data);
 
     int GetCurrentColumn(Token token) const { return GetColumn(GetTokenData(token), false); }
@@ -344,11 +297,8 @@ private:
 
     Engine &engine_;
     std::vector<Token> tokens_;
-    std::unordered_map<Token, int> index_;
-    mutable std::vector<TriviaData *> original_;
-    std::vector<TriviaData *> changes_;
-    TriviaData *begin_change_ = nullptr;
-    TriviaData *end_change_ = nullptr;
+    CsFormatIndex* index_ = nullptr;
+    mutable CsFormatPairCache cache_{};
 };
 
 /** @brief AbstractFormatEngine (+ TreeData): one run over the main tree or over one structured trivia. */
@@ -404,6 +354,8 @@ class FormattingContext {
 public:
     explicit FormattingContext(Engine &engine);
     ~FormattingContext();
+    FormattingContext(const FormattingContext&) = delete;
+    FormattingContext& operator=(const FormattingContext&) = delete;
 
     Engine &engine;
     TokenStream &Stream() const { return *engine.stream; }
@@ -417,9 +369,8 @@ public:
 
     int GetBaseIndentation(Token token) const { return GetBaseIndentation(SpanStart(token)); }
     int GetBaseIndentation(int position) const;
-    std::vector<const IndentBlockOperation *> GetAllRelativeIndentBlockOperations() const;
+    void ApplyAnchors(const CsFormatPairOps* pairs);
     int GetAnchorDeltaFromOriginalColumn(Token token) const;
-    int GetDeltaFromPreviousChangesMap(Token token, const std::unordered_map<Token, int> &map) const;
 
     bool IsWrappingSuppressed(TextSpan span) const;
     bool IsSpacingSuppressed(TextSpan span) const;
@@ -430,10 +381,8 @@ public:
     /** @brief The applier of TriviaData.Format: the regular one, or the beginning / end of tree ones. */
     void Apply(int pair_index, TriviaData *data);
 
-    struct Impl;
-
 private:
-    std::unique_ptr<Impl> impl_;
+    CsFormatContext* state_;
 };
 
 /** @brief AbstractTriviaDataFactory + C# TriviaDataFactory. */

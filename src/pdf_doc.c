@@ -292,11 +292,33 @@ void pdf_file_page_annots(const PdfFile *f, int page_index, PdfMarkupAnnotList *
                     out);
 }
 
-void pdf_annot_overlay_list_free(PdfAnnotOverlayList *list) {
-    for (size_t i = 0; i < list->len; i++) {
-        free(list->items[i].rects.items);
-        str_free(&list->items[i].contents);
+void pdf_annot_overlay_init(PdfAnnotOverlay *o) {
+    memset(o, 0, sizeof *o);
+    o->r = 1;
+    o->g = 1;
+    o->a = 0.4f;
+    o->from_file = true;
+    o->pending_index = -1;
+}
+
+void pdf_annot_overlay_free(PdfAnnotOverlay *o) {
+    array_free(&o->rects);
+    str_free(&o->contents);
+}
+
+void pdf_annot_overlay_copy(PdfAnnotOverlay *dst, const PdfAnnotOverlay *src) {
+    *dst = *src;
+    dst->rects = (PdfAnnotRectList){NULL, 0, 0};
+    if (src->rects.len) {
+        array_reserve(&dst->rects, src->rects.len);
+        memcpy(dst->rects.items, src->rects.items, src->rects.len * sizeof *src->rects.items);
+        dst->rects.len = src->rects.len;
     }
+    dst->contents = str_from(str_view(&src->contents));
+}
+
+void pdf_annot_overlay_list_free(PdfAnnotOverlayList *list) {
+    for (size_t i = 0; i < list->len; i++) pdf_annot_overlay_free(&list->items[i]);
     array_free(list);
 }
 
@@ -615,11 +637,21 @@ const A11yDocument *pdf_file_accessibility(PdfFile *f) {
     return l->a11y;
 }
 
+void pdf_described_region_init(PdfDescribedRegion *r) { memset(r, 0, sizeof *r); }
+
+void pdf_described_region_free(PdfDescribedRegion *r) {
+    str_free(&r->kind);
+    str_free(&r->text);
+}
+
+void pdf_described_region_copy(PdfDescribedRegion *dst, const PdfDescribedRegion *src) {
+    *dst = *src;
+    dst->kind = str_from(str_view(&src->kind));
+    dst->text = str_from(str_view(&src->text));
+}
+
 void pdf_described_region_list_free(PdfDescribedRegionList *list) {
-    for (size_t i = 0; i < list->len; i++) {
-        str_free(&list->items[i].kind);
-        str_free(&list->items[i].text);
-    }
+    for (size_t i = 0; i < list->len; i++) pdf_described_region_free(&list->items[i]);
     array_free(list);
 }
 
@@ -756,4 +788,53 @@ void pdf_file_bytes_with_annot_changes(PdfFile *f, const PdfMarkupAnnot *adds, s
     // e.g. "cannot add annotations to an encrypted PDF"
     if (out->len == 0) str_set(&f->error, ok ? SV_LIT("") : str_view(&err));
     str_free(&err);
+}
+
+// --- a document shared by reference --------------------------------------
+
+void pdf_doc_init(PdfDocCore *doc) {
+    memset(doc, 0, sizeof *doc);
+    doc->file = pdf_file_new();
+}
+
+void pdf_doc_free(PdfDocCore *doc) {
+    if (doc->a11y && doc->a11y_free) doc->a11y_free(doc->a11y);
+    doc->a11y = NULL;
+    pdf_file_free(doc->file);
+    doc->file = NULL;
+    str_free(&doc->error);
+}
+
+PdfDocCore *pdf_doc_new(void) {
+    PdfDocCore *doc = (PdfDocCore *)xmalloc(sizeof *doc);
+    pdf_doc_init(doc);
+    atomic_int_store(&doc->refs, 1);
+    return doc;
+}
+
+PdfDocCore *pdf_doc_ref(PdfDocCore *doc) {
+    atomic_int_add(&doc->refs, 1);
+    return doc;
+}
+
+void pdf_doc_unref(PdfDocCore *doc) {
+    if (!doc || atomic_int_add(&doc->refs, -1) != 1) return;
+    pdf_doc_free(doc);
+    free(doc);
+}
+
+bool pdf_doc_load(PdfDocCore *doc, const unsigned char *bytes, size_t len) {
+    const bool ok = pdf_file_load_from_memory(doc->file, bytes, len);
+    if (ok && doc->a11y) {
+        if (doc->a11y_free) doc->a11y_free(doc->a11y);
+        doc->a11y = NULL;
+    }
+    str_set(&doc->error, pdf_file_error(doc->file));
+    return ok;
+}
+
+void pdf_doc_bytes_with_annot_changes(PdfDocCore *doc, const PdfMarkupAnnot *adds, size_t nadds, const PdfMarkupAnnot *edits,
+                                      size_t nedits, const PdfAnnotDelete *deletes, size_t ndeletes, time_t now, Str *out) {
+    pdf_file_bytes_with_annot_changes(doc->file, adds, nadds, edits, nedits, deletes, ndeletes, now, out);
+    str_set(&doc->error, pdf_file_error(doc->file));
 }

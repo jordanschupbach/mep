@@ -15,7 +15,7 @@
 -- THE SCRIPTS USE ONLY THE PUBLIC SURFACE -- mep.part_* and mep.fem_*,
 -- Part K.1's bindings, the same thirty-four methods an agent gets over
 -- the socket. That is deliberate and it is the point of the exercise:
--- src/fem_nafems_test.cpp builds its meshes by hand in C++ and can do
+-- src/fem_nafems_test.c builds its meshes by hand in C and can do
 -- anything the library can, so it proves the *solver*. These prove the
 -- surface. Where a benchmark cannot be stated through it, the script
 -- says so and stops, rather than quietly stating a different problem.

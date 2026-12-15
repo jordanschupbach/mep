@@ -57,8 +57,8 @@ def gen_fixtures(work):
         return path
 
     return {
-        "cpp_2k": lambda: grow("src/editor.cpp", 2000, "cpp_2k.cpp"),
-        "cpp_60k": lambda: grow("src/editor.cpp", 60000, "cpp_60k.cpp"),
+        "cpp_2k": lambda: grow("src/clojure_lsp_analysis.cpp", 2000, "cpp_2k.cpp"),
+        "cpp_60k": lambda: grow("src/clojure_lsp_analysis.cpp", 60000, "cpp_60k.cpp"),
         "py_20k": lambda: grow("tools/mepml_editor_bench.py", 20000, "py_20k.py"),
         "md_20k": lambda: grow("plans/CAD_FEM_PLAN.md", 20000, "md_20k.md"),
         "org_20k": lambda: grow("README.org", 20000, "org_20k.org"),
@@ -68,7 +68,44 @@ def gen_fixtures(work):
         # A minified JSON document on one 1 MB line: what wrapping, drawing
         # and highlighting a single enormous line costs.
         "longline_1mb": lambda: longline(os.path.join(work, "longline_1mb.json")),
+        # Org prose with an inline image every few lines (8 distinct PNGs):
+        # the per-frame texture-cache lookups of the image getters.
+        "org_images": lambda: org_images(work),
     }
+
+
+def png_bytes(w, h, seed):
+    """A w x h RGB gradient PNG, written with zlib only."""
+    import struct
+    import zlib
+    rows = bytearray()
+    for y in range(h):
+        rows.append(0)  # filter: none
+        for x in range(w):
+            rows += bytes(((x * 7 + seed * 31) % 256, (y * 5 + seed * 17) % 256, (x + y + seed * 53) % 256))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(bytes(rows))) + chunk(b"IEND", b""))
+
+
+def org_images(work):
+    for i in range(8):
+        with open(os.path.join(work, "img%d.png" % i), "wb") as f:
+            f.write(png_bytes(160, 90, i))
+    out = []
+    for n in range(2000):
+        if n % 12 == 0:
+            out.append("* Section %d" % (n // 12))
+        elif n % 12 == 6:
+            out.append("[[file:img%d.png]]" % ((n // 12) % 8))
+        else:
+            out.append("Some prose line %d with words to wrap and draw around the pictures." % n)
+    path = os.path.join(work, "org_images.org")
+    with open(path, "w") as f:
+        f.write("\n".join(out) + "\n")
+    return path
 
 
 def longline(path, size=1 << 20):
@@ -111,7 +148,7 @@ class Mep:
         data = os.path.join(home, "d")
         env = dict(os.environ, XDG_DATA_HOME=data, XDG_CONFIG_HOME=os.path.join(home, "c"),
                    XDG_STATE_HOME=os.path.join(home, "s"),
-                   # macOS: no App Nap / background QoS for the benchmark window (backend_native_macos.mm).
+                   # macOS: no App Nap / background QoS for the benchmark window (backend_native_macos.m).
                    MEP_BENCH_NO_THROTTLE="1")
         if display:
             env["DISPLAY"] = display

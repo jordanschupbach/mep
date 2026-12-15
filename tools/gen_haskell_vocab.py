@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/haskell_lsp_stdlib.cpp: the library names mep-haskell-lsp knows.
+"""Generate src/haskell_lsp_stdlib.c: the library names mep-haskell-lsp knows.
 
     just haskell-lsp-vocab        (= python3 -I tools/gen_haskell_vocab.py)
 
@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-OUT = REPO / 'src' / 'haskell_lsp_stdlib.cpp'
+OUT = REPO / 'src' / 'haskell_lsp_stdlib.c'
 
 MODULES = [
     'Prelude', 'Data.List', 'Data.Char', 'Data.Maybe', 'Data.Either', 'Data.Function', 'Data.Ord',

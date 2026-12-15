@@ -2,6 +2,7 @@
 // Ported from rustfmt (rust-lang/rust 1.97.1 src/tools/rustfmt, MIT OR Apache-2.0).
 // See rust_format_internal.h for the conventions.
 #include "rust_format_internal.h"
+#include "rust_format_type_core.h"
 
 namespace rustfmt {
 
@@ -28,28 +29,12 @@ namespace {
 // rustc's Span::new (mk_sp): swaps lo and hi when lo > hi.
 Span sp_new(uint32_t lo, uint32_t hi) { return lo > hi ? Span(hi, lo) : Span(lo, hi); }
 
+StrView type_text(std::string_view text) { return sv_make(text.data(), text.size()); }
+
 RewriteResult rewrite_generic_args(const rust::GenericArgs* gen_args, const RewriteContext& context, Shape shape,
                                    Span span);
 RewriteResult join_bounds(const RewriteContext& context, Shape shape, const rust::GenericBounds& items,
                           bool need_indent);
-
-// The rustfmt string literals for ast::BoundConstness / BoundAsyncness / BoundPolarity::as_str().
-const char* bound_constness_str(rust::BoundConstnessKind k) {
-    switch (k) {
-    case rust::BoundConstnessKind::Never: return "";
-    case rust::BoundConstnessKind::Always: return "const";
-    case rust::BoundConstnessKind::Maybe: return "[const]";
-    }
-    return "";
-}
-const char* bound_polarity_str(rust::BoundPolarityKind k) {
-    switch (k) {
-    case rust::BoundPolarityKind::Positive: return "";
-    case rust::BoundPolarityKind::Negative: return "!";
-    case rust::BoundPolarityKind::Maybe: return "?";
-    }
-    return "";
-}
 
 // ---------------------------------------------------------------------------
 // rewrite_segment / rewrite_path_segments
@@ -83,10 +68,9 @@ RewriteResult rewrite_segment(PathContext path_context, const rust::PathSegment&
             // The hack is required so that we don't remove the separator inside macro calls.
             // This does not work in the presence of comment, hoping that people are
             // sane about where to put their comment.
-            std::string_view separator_snippet = trim(context.snippet(sp_new(segment.ident.span.hi, data.span.lo)));
-            bool force_separator = context.inside_macro() && starts_with(separator_snippet, "::");
-            const char* separator = (path_context == PathContext::Expr || force_separator) ? "::" : "";
-            result += separator;
+            auto separator_snippet = context.snippet(sp_new(segment.ident.span.hi, data.span.lo));
+            if (rust_format_type_path_separator(path_context == PathContext::Expr, context.inside_macro(),
+                                                type_text(separator_snippet))) result += "::";
 
             // Update position of last bracket.
             span_lo = context.snippet_provider->span_after(sp_new(span_lo, span_hi), "<");
@@ -97,61 +81,38 @@ RewriteResult rewrite_segment(PathContext path_context, const rust::PathSegment&
     return result;
 }
 
-RewriteResult rewrite_path_segments(PathContext path_context, std::string buffer,
-                                    const std::vector<rust::PathSegment>& segments, size_t begin, size_t end,
-                                    uint32_t span_lo, uint32_t span_hi, const RewriteContext& context,
-                                    Shape shape0) {
-    bool first = true;
-    Shape shape = shape0.visual_indent(0);
-
-    for (size_t i = begin; i < end && i < segments.size(); i++) {
-        const rust::PathSegment& segment = segments[i];
-        // Indicates a global path, shouldn't be rendered.
-        if (segment.ident.name == "{{root}}") continue;  // kw::PathRoot
-        if (first) {
-            first = false;
-        } else {
-            buffer += "::";
-        }
-
-        size_t extra = extra_offset(buffer, shape);
-        TY_TRY_SHAPE(new_shape, shape, shrink_left(extra), sp_new(span_lo, span_hi));
-        TY_TRY(segment_string, rewrite_segment(path_context, segment, span_lo, span_hi, context, new_shape));
-
-        buffer += segment_string;
-    }
-
-    return buffer;
-}
-
 // ---------------------------------------------------------------------------
 // format_function_type (Fn(A) -> B sugar and fn pointers)
 
 // If the return type is multi-lined, then force to use multiple lines for
 // arguments as well.
 DefinitiveListTactic get_tactics(const std::vector<ListItem>& item_vec, std::string_view output, Shape shape) {
-    if (contains(output, '\n')) {
+    size_t budget;
+    if (!rust_format_type_fn_arg_width(type_text(output), shape.width, &budget))
         return DefinitiveListTactic::Vertical();
-    }
-    return definitive_tactic(item_vec, ListTactic::HorizontalVertical(), Separator::Comma,
-                             // 2 is for the case of ',\n'
-                             sat_sub(shape.width, 2 + output.size()));
+    return definitive_tactic(item_vec, ListTactic::HorizontalVertical(), Separator::Comma, budget);
 }
 
 template <class T>
 RewriteResult format_function_type(const std::vector<T*>& inputs, const rust::FnRetTy& output_ty, bool variadic,
                                    Span span, const RewriteContext& context, Shape shape) {
-    // IndentStyle::Block: 4 = " -> " (block_left is the Visual branch).
-    TY_TRY_SHAPE(ty_shape, shape, offset_left(4), span);
+    RustFormatShape source{shape.width, {shape.indent.block_indent, shape.indent.alignment}, shape.offset};
+    RustFormatShape return_shape, arguments;
+    if (!rust_format_function_shapes(source, context.config->tab_spaces(), context.config->max_width(),
+                                     &return_shape, &arguments))
+        return Err(RewriteError::exceeds(shape.width, span));
+    auto project = [](RustFormatShape s) {
+        return Shape{s.width, Indent(s.indent.block, s.indent.alignment), s.offset};
+    };
     std::string output;
     if (output_ty.ty) {
-        TY_TRY(type_str, rewrite_result(context, output_ty.ty, ty_shape));
+        TY_TRY(type_str, rewrite_result(context, output_ty.ty, project(return_shape)));
         output = " -> " + type_str;
     }
 
-    // use_block_indent() is always true.
-    Shape list_shape = Shape::indented(shape.block().indent.block_indent_(*context.config), *context.config);
-
+    Shape list_shape = project(arguments);
+    std::string inner = list_shape.indent.to_string_with_newline(*context.config);
+    std::string outer = shape.block().indent.to_string_with_newline(*context.config);
     bool is_inputs_empty = inputs.empty();
     uint32_t list_lo = context.snippet_provider->span_after(span, "(");
     std::string list_str;
@@ -161,13 +122,10 @@ RewriteResult format_function_type(const std::vector<T*>& inputs, const rust::Fn
         uint32_t list_hi = context.snippet_provider->span_before(span, ")");
         std::optional<std::string_view> snip = context.snippet_provider->span_to_snippet(mk_sp(list_lo, list_hi));
         if (!snip) return Err(RewriteError::unknown());
-        std::string_view comment = trim(*snip);
-        if (starts_with(comment, "//")) {
-            list_str = list_shape.indent.to_string_with_newline(*context.config) + std::string(comment) +
-                       shape.block().indent.to_string_with_newline(*context.config);
-        } else {
-            list_str = std::string(comment);
-        }
+        Str rendered = STR_INIT;
+        rust_format_function_empty_args(&rendered, type_text(*snip), type_text(inner), type_text(outer));
+        list_str.assign(rendered.ptr ? rendered.ptr : "", rendered.len);
+        str_free(&rendered);
     } else {
         std::vector<ListItem> item_vec = itemize_list(
             *context.snippet_provider, inputs.size(), ")", ",",
@@ -189,17 +147,14 @@ RewriteResult format_function_type(const std::vector<T*>& inputs, const rust::Fn
         list_str = std::move(written);
     }
 
-    std::string args;
-    if (tactic == DefinitiveListTactic::Horizontal() || is_inputs_empty) {
-        args = "(" + list_str + ")";
-    } else {
-        args = "(" + list_shape.indent.to_string_with_newline(*context.config) + list_str +
-               shape.block().indent.to_string_with_newline(*context.config) + ")";
-    }
-    if (output.empty() || last_line_width(args) + first_line_width(output) <= shape.width) {
-        return args + output;
-    }
-    return args + "\n" + list_shape.indent.to_string(*context.config) + std::string(trim_start(output));
+    bool vertical = tactic != DefinitiveListTactic::Horizontal() && !is_inputs_empty;
+    std::string return_indent = list_shape.indent.to_string(*context.config);
+    Str rendered = STR_INIT;
+    rust_format_spell_function_type(&rendered, type_text(list_str), type_text(output), type_text(inner),
+                                    type_text(outer), type_text(return_indent), shape.width, vertical);
+    std::string result(rendered.ptr, rendered.len);
+    str_free(&rendered);
+    return result;
 }
 
 const char* type_bound_colon(const RewriteContext& context) { return colon_spaces(*context.config); }
@@ -267,35 +222,14 @@ RewriteResult rewrite_fn_ptr(const rust::FnPtrTy* fn_ptr, Span span, const Rewri
     return result;
 }
 
-bool is_trait_bound(const rust::GenericBound& b) { return b.kind != rust::GenericBound::Outlives; }
-
-bool is_generic_bounds_in_order(const rust::GenericBounds& generic_bounds) {
-    std::optional<size_t> last_trait_index;
-    for (size_t i = generic_bounds.size(); i-- > 0;) {
-        if (is_trait_bound(generic_bounds[i])) {
-            last_trait_index = i;
-            break;
-        }
-    }
-    std::optional<size_t> first_lifetime_index;
-    for (size_t i = 0; i < generic_bounds.size(); i++) {
-        if (!is_trait_bound(generic_bounds[i])) {
-            first_lifetime_index = i;
-            break;
-        }
-    }
-    if (last_trait_index && first_lifetime_index) return *last_trait_index < *first_lifetime_index;
-    return true;
+bool is_generic_bounds_in_order(const rust::GenericBounds& bounds) {
+    return rust_format_bounds_ordered(bounds.size(), [](const void* opaque, size_t index) {
+        return (*static_cast<const rust::GenericBounds*>(opaque))[index].kind == rust::GenericBound::Outlives;
+    }, &bounds);
 }
 
-bool is_bound_extendable(std::string_view s, const rust::GenericBound& b) {
-    switch (b.kind) {
-    case rust::GenericBound::Outlives: return true;
-    // We treat `use<>` like a trait bound here.
-    case rust::GenericBound::Trait:
-    case rust::GenericBound::Use: return last_line_extendable(s);
-    }
-    return false;
+bool is_bound_extendable(std::string_view text, const rust::GenericBound& bound) {
+    return rust_format_bound_extendable(type_text(text), bound.kind == rust::GenericBound::Outlives);
 }
 
 // Whether a GenericBound item is a PathSegment segment that includes internal array
@@ -347,15 +281,12 @@ RewriteResult join_bounds_inner(const RewriteContext& context, Shape shape0, con
         Shape shape = (need_indent && force_newline)
                           ? shape0.block_indent(context.config->tab_spaces()).with_max_width(*context.config)
                           : shape0;
-        std::string whitespace = (force_newline && (!prev_extendable || !generic_bounds_in_order))
-                                     ? shape.indent.to_string_with_newline(*context.config)
-                                     : std::string(" ");
-
-        // type_punctuation_density() = Wide.
-        std::string joiner_owned = whitespace + "+ ";
-        std::string_view joiner = joiner_owned;
-        if (has_leading_comment) joiner = trim_end(joiner);
-        if (prev_has_trailing_comment) joiner = trim_start(joiner);
+        bool wrap = force_newline && (!prev_extendable || !generic_bounds_in_order);
+        std::string indent = wrap ? shape.indent.to_string_with_newline(*context.config) : std::string();
+        Str spacing = STR_INIT;
+        rust_format_bound_joiner(&spacing, type_text(indent), wrap, has_leading_comment, prev_has_trailing_comment);
+        std::string joiner(spacing.ptr, spacing.len);
+        str_free(&spacing);
 
         bool extendable;
         std::string trailing_str;
@@ -386,26 +317,10 @@ RewriteResult join_bounds_inner(const RewriteContext& context, Shape shape0, con
         prev_extendable = extendable;
     }
 
-    // Whether to retry with a forced newline:
-    //   Only if result is not already multiline and did not exceed line width,
-    //   and either there is more than one item;
-    //       or the single item is of type `Trait`,
-    //          and any of the internal arrays contains more than one item;
-    bool retry_with_force_newline;
-    if (context.config->style_edition() <= StyleEdition::E2021) {
-        retry_with_force_newline =
-            !force_newline && items.size() > 1 && (contains(strs, '\n') || strs.size() > shape0.width);
-    } else if (force_newline) {
-        retry_with_force_newline = false;
-    } else if (!contains(strs, '\n') && strs.size() <= shape0.width) {
-        retry_with_force_newline = false;
-    } else if (items.size() > 1) {
-        retry_with_force_newline = true;
-    } else {
-        retry_with_force_newline = is_item_with_multi_items_array(items[0]);
-    }
-
-    if (retry_with_force_newline) return join_bounds_inner(context, shape0, items, need_indent, true);
+    bool legacy = context.config->style_edition() <= StyleEdition::E2021;
+    bool retry = rust_format_bound_retry(type_text(strs), shape0.width, items.size(), force_newline, legacy);
+    if (retry && (items.size() > 1 || is_item_with_multi_items_array(items[0])))
+        return join_bounds_inner(context, shape0, items, need_indent, true);
     return strs;
 }
 
@@ -427,43 +342,52 @@ Span bounds_span(const rust::GenericBounds& b) {
 // Does not wrap on simple segments.
 RewriteResult rewrite_path(const RewriteContext& context, PathContext path_context, const rust::QSelf* qself,
                            const rust::Path* path, Shape shape) {
-    size_t skip_count = qself ? qself->position : 0;
+    struct Context {
+        const RewriteContext& rewrite;
+        const rust::Path& path;
+        const rust::QSelf* qself;
+        PathContext path_context;
+        RewriteResult failure;
 
-    std::string result;
-    result.reserve(32);
-
-    if (path_is_global(path) && !qself && path_context != PathContext::Import) {
-        result += "::";
-    }
-
-    uint32_t span_lo = path->span.lo;
-
-    if (qself) {
-        result += '<';
-
-        TY_TRY(fmt_ty, rewrite_result(context, qself->ty, shape));
-        result += fmt_ty;
-
-        if (skip_count > 0) {
-            result += " as ";
-            if (path_is_global(path) && path_context != PathContext::Import) {
-                result += "::";
+        bool append(RewriteResult result, Str* out) {
+            if (!result) {
+                failure = std::move(result);
+                return false;
             }
-
-            // 3 = ">::".len()
-            TY_TRY_SHAPE(shape2, shape, sub_width(3), path->span);
-
-            TY_TRY(r, rewrite_path_segments(PathContext::Type, std::move(result), path->segments, 0, skip_count,
-                                            span_lo, path->span.hi, context, shape2));
-            result = std::move(r);
+            str_append(out, type_text(*result));
+            return true;
         }
-
-        result += ">::";
-        span_lo = qself->ty->span.hi + 1;
-    }
-
-    return rewrite_path_segments(path_context, std::move(result), path->segments, skip_count, path->segments.size(),
-                                 span_lo, path->span.hi, context, shape);
+    } state{context, *path, qself, path_context, Err(RewriteError::unknown())};
+    static constexpr RustFormatTypePathOps ops{
+        [](const void* data, size_t index) {
+            return static_cast<const Context*>(data)->path.segments[index].ident.name == "{{root}}";
+        },
+        [](void* data, size_t index, bool trait, RustFormatShape c_shape, uint32_t* lo, Str* out) {
+            auto& c = *static_cast<Context*>(data);
+            Shape inner{c_shape.width, Indent(c_shape.indent.block, c_shape.indent.alignment), c_shape.offset};
+            return c.append(rewrite_segment(trait ? PathContext::Type : c.path_context, c.path.segments[index],
+                                            *lo, c.path.span.hi, c.rewrite, inner), out);
+        },
+        [](void* data, RustFormatShape c_shape, Str* out) {
+            auto& c = *static_cast<Context*>(data);
+            Shape inner{c_shape.width, Indent(c_shape.indent.block, c_shape.indent.alignment), c_shape.offset};
+            return c.append(rewrite_result(c.rewrite, c.qself->ty, inner), out);
+        },
+    };
+    RustFormatShape source{shape.width, {shape.indent.block_indent, shape.indent.alignment}, shape.offset};
+    RustFormatTypePath input{path->segments.size(), qself ? qself->position : 0, path->span.lo,
+                             qself ? qself->ty->span.hi : 0, path_is_global(path), qself != nullptr,
+                             path_context == PathContext::Import};
+    Str out = STR_INIT;
+    size_t failure_width;
+    uint32_t failure_lo;
+    uint8_t status = rust_format_type_path(&out, input, source, &ops, &state, &failure_width, &failure_lo);
+    std::string result(out.ptr ? out.ptr : "", out.len);
+    str_free(&out);
+    if (status == RUST_TYPE_PATH_WIDTH)
+        return Err(RewriteError::exceeds(failure_width, sp_new(failure_lo, path->span.hi)));
+    if (status == RUST_TYPE_PATH_REWRITE) return std::move(state.failure);
+    return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -519,55 +443,56 @@ RewriteResult rewrite_result(const RewriteContext& ctx, const rust::PreciseCaptu
 }
 
 RewriteResult rewrite_result(const RewriteContext& context, const rust::AssocItemConstraint* x, Shape shape) {
-    std::string result;
-    result.reserve(128);
-    result += rewrite_ident(context, x->ident);
-
-    if (x->gen_args) {
-        TY_TRY_BUDGET(budget, shape.width, result.size(), x->span);
-        Shape shape2 = Shape::legacy(budget, shape.indent + result.size());
-        TY_TRY(gen_str, rewrite_generic_args(x->gen_args, context, shape2, x->gen_args->span));
-        result += gen_str;
-    }
-
-    // type_punctuation_density() = Wide.
-    const char* infix = x->is_equality ? " = " : ": ";
-    result += infix;
-
-    TY_TRY_BUDGET(budget, shape.width, result.size(), x->span);
-    Shape shape3 = Shape::legacy(budget, shape.indent + result.size());
-    // impl Rewrite for ast::AssocItemConstraintKind
-    RewriteResult rewrite = RewriteResult(RewriteError::unknown());
-    if (x->is_equality) {
-        if (x->term_ty) {
-            rewrite = rewrite_result(context, x->term_ty, shape3);
-        } else {
-            rewrite = rewrite_result(context, &x->term_const, shape3);
-        }
-    } else {
-        static const rust::GenericBounds kNoBounds;
-        rewrite = rewrite_result(context, x->bounds ? x->bounds : &kNoBounds, shape3);
-    }
-    if (!rewrite) return Err(rewrite.error());
-    result += *rewrite;
-
+    struct Context {
+        const RewriteContext& rewrite;
+        const rust::AssocItemConstraint& constraint;
+        RewriteResult failure;
+    } state{context, *x, Err(RewriteError::unknown())};
+    RustFormatShape source{shape.width, {shape.indent.block_indent, shape.indent.alignment}, shape.offset};
+    Str out = STR_INIT;
+    uint8_t status = rust_format_assoc_constraint(
+        &out, type_text(rewrite_ident(context, x->ident)), x->gen_args != nullptr, x->is_equality, source,
+        [](void* data, RustFormatShape next, bool args, Str* buffer) {
+            auto& c = *static_cast<Context*>(data);
+            const auto& node = c.constraint;
+            Shape inner{next.width, Indent(next.indent.block, next.indent.alignment), next.offset};
+            RewriteResult rewritten = [&]() -> RewriteResult {
+                if (args) return rewrite_generic_args(node.gen_args, c.rewrite, inner, node.gen_args->span);
+                if (node.is_equality)
+                    return node.term_ty ? rewrite_result(c.rewrite, node.term_ty, inner)
+                                        : rewrite_result(c.rewrite, &node.term_const, inner);
+                static const rust::GenericBounds empty;
+                return rewrite_result(c.rewrite, node.bounds ? node.bounds : &empty, inner);
+            }();
+            if (!rewritten) {
+                c.failure = std::move(rewritten);
+                return false;
+            }
+            str_append(buffer, type_text(*rewritten));
+            return true;
+        }, &state);
+    std::string result(out.ptr ? out.ptr : "", out.len);
+    str_free(&out);
+    if (status == RUST_TYPE_PARAM_WIDTH) return Err(RewriteError::exceeds(shape.width, x->span));
+    if (status == RUST_TYPE_PARAM_REWRITE) return std::move(state.failure);
     return result;
 }
 
 RewriteResult rewrite_result(const RewriteContext& context, const rust::WherePredicate* x, Shape shape) {
     TY_TRY(attrs_str, rewrite_attrs(context, x->attrs, shape));
-    // FIXME: dead spans?
+    auto left = [&](StrView binder, std::string_view type, bool equality) {
+        Str out = STR_INIT;
+        rust_format_where_left(&out, binder, type_text(type), sv_from_cstr(type_bound_colon(context)), equality);
+        std::string result(out.ptr ? out.ptr : "", out.len);
+        str_free(&out);
+        return result;
+    };
     std::string pred_str;
     switch (x->kind) {
     case rust::WherePredicate::Bound: {
         TY_TRY(type_str, rewrite_result(context, x->bounded_ty, shape));
-        std::string_view colon = trim_end(type_bound_colon(context));
-        std::string lhs;
-        if (Opt binder_str = rewrite_bound_params(context, shape, x->bound_generic_params)) {
-            lhs = "for<" + *binder_str + "> " + type_str + std::string(colon);
-        } else {
-            lhs = type_str + std::string(colon);
-        }
+        Opt binder = rewrite_bound_params(context, shape, x->bound_generic_params);
+        std::string lhs = left(binder ? type_text(*binder) : StrView{}, type_str, false);
         TY_TRY(r, rewrite_assign_rhs(context, std::move(lhs), RwNode::bounds(&x->bounds, bounds_span(x->bounds)),
                                      RhsAssignKind::bounds(), shape));
         pred_str = std::move(r);
@@ -580,7 +505,7 @@ RewriteResult rewrite_result(const RewriteContext& context, const rust::WherePre
     }
     case rust::WherePredicate::Eq: {
         TY_TRY(lhs, rewrite_result(context, x->lhs_ty, shape));
-        std::string lhs_ty_str = lhs + " =";
+        std::string lhs_ty_str = left({}, lhs, true);
         TY_TRY(r, rewrite_assign_rhs(context, std::move(lhs_ty_str), RwNode::of(x->rhs_ty), RhsAssignKind::ty(),
                                      shape));
         pred_str = std::move(r);
@@ -588,30 +513,22 @@ RewriteResult rewrite_result(const RewriteContext& context, const rust::WherePre
     }
     }
 
-    std::string result;
-    result.reserve(attrs_str.size() + pred_str.size() + 1);
-    result += attrs_str;
-    uint32_t pred_start = x->span.lo;
-    size_t line_len = last_line_width(attrs_str) + 1 + first_line_width(pred_str);
     const rust::Attribute* last_attr = x->attrs.empty() ? nullptr : &x->attrs.back();
-    if (last_attr && contains_comment(context.snippet(sp_new(last_attr->span.hi, pred_start)))) {
-        Shape s = shape;
-        s.width = std::min(shape.width, context.config->inline_attribute_width());
-        TY_TRY(r, combine_strs_with_missing_comments(context, result, pred_str, sp_new(last_attr->span.hi, pred_start),
-                                                     s, !last_attr->is_doc_comment));
-        result = std::move(r);
-    } else {
-        if (!x->attrs.empty()) {
-            if (context.config->inline_attribute_width() < line_len || x->attrs.size() > 1 ||
-                x->attrs.back().is_doc_comment) {
-                result += shape.indent.to_string_with_newline(*context.config);
-            } else {
-                result += ' ';
-            }
+    if (last_attr) {
+        Span gap = sp_new(last_attr->span.hi, x->span.lo);
+        if (contains_comment(context.snippet(gap))) {
+            Shape s = shape;
+            s.width = std::min(shape.width, context.config->inline_attribute_width());
+            return combine_strs_with_missing_comments(context, attrs_str, pred_str, gap, s, !last_attr->is_doc_comment);
         }
-        result += pred_str;
     }
-
+    std::string indent = shape.indent.to_string_with_newline(*context.config);
+    Str out = STR_INIT;
+    rust_format_where_attach(&out, type_text(attrs_str), type_text(pred_str), type_text(indent),
+                             x->attrs.size(), context.config->inline_attribute_width(),
+                             last_attr && last_attr->is_doc_comment);
+    std::string result(out.ptr ? out.ptr : "", out.len);
+    str_free(&out);
     return result;
 }
 
@@ -661,83 +578,72 @@ RewriteResult rewrite_result(const RewriteContext& context, const rust::GenericP
     // FIXME: If there are more than one attributes, this will force multiline.
     RewriteResult attrs_rw = rewrite_attrs(context, x->attrs, shape);
     std::string result = attrs_rw ? *attrs_rw : std::string();
-    bool has_attrs = !result.empty();
-
-    std::string param;
-    param.reserve(128);
-
-    uint32_t param_start;
-    if (x->kind == rust::GenericParam::Const) {
-        param += "const ";
-        param += rewrite_ident(context, x->ident);
-        param += ": ";
-        TY_TRY(ty_str, rewrite_result(context, x->const_ty, shape));
-        param += ty_str;
-        if (x->const_default) {
-            // type_punctuation_density() = Wide.
-            param += " = ";
-            TY_TRY_BUDGET(budget, shape.width, param.size(), spanned(x));
-            TY_TRY(rewrite, rewrite_result(context, x->const_default, Shape::legacy(budget, shape.indent)));
-            param += rewrite;
+    bool constant = x->kind == rust::GenericParam::Const;
+    RustFormatTypeParam input{type_text(rewrite_ident(context, x->ident)), sv_from_cstr(type_bound_colon(context)),
+                              constant, !x->bounds.empty(), constant && x->const_default,
+                              x->kind == rust::GenericParam::Type && x->default_ty};
+    struct Context {
+        const RewriteContext& rewrite;
+        const rust::GenericParam& param;
+        RewriteResult result;
+    } state{context, *x, Err(RewriteError::unknown())};
+    RustFormatShape source{shape.width, {shape.indent.block_indent, shape.indent.alignment}, shape.offset};
+    Str out = STR_INIT;
+    uint8_t status = rust_format_type_param(&out, input, source, [](void* data, uint8_t part, RustFormatShape next,
+                                                                   Str* text) {
+        auto& c = *static_cast<Context*>(data);
+        Shape inner{next.width, Indent(next.indent.block, next.indent.alignment), next.offset};
+        switch (part) {
+        case RUST_TYPE_PARAM_CONST_TYPE: c.result = rewrite_result(c.rewrite, c.param.const_ty, inner); break;
+        case RUST_TYPE_PARAM_CONST_DEFAULT:
+            c.result = rewrite_result(c.rewrite, c.param.const_default, inner); break;
+        case RUST_TYPE_PARAM_BOUNDS: c.result = rewrite_result(c.rewrite, &c.param.bounds, inner); break;
+        case RUST_TYPE_PARAM_TYPE_DEFAULT:
+            c.result = rewrite_result(c.rewrite, c.param.default_ty, inner); break;
         }
-        param_start = x->const_span.lo;
-    } else {
-        param += rewrite_ident(context, x->ident);
-        param_start = x->ident.span.lo;
-    }
-
-    if (!x->bounds.empty()) {
-        param += type_bound_colon(context);
-        TY_TRY(b, rewrite_result(context, &x->bounds, shape));
-        param += b;
-    }
-    if (x->kind == rust::GenericParam::Type && x->default_ty) {
-        // type_punctuation_density() = Wide.
-        param += " = ";
-        TY_TRY_BUDGET(budget, shape.width, param.size(), spanned(x));
-        TY_TRY(rewrite, rewrite_result(context, x->default_ty, Shape::legacy(budget, shape.indent + param.size())));
-        param += rewrite;
-    }
+        if (!c.result) return false;
+        str_append(text, type_text(*c.result));
+        return true;
+    }, &state);
+    std::string param(out.ptr ? out.ptr : "", out.len);
+    str_free(&out);
+    if (status == RUST_TYPE_PARAM_WIDTH) return Err(RewriteError::exceeds(shape.width, spanned(x)));
+    if (status == RUST_TYPE_PARAM_REWRITE) return std::move(state.result);
 
     const rust::Attribute* last_attr = x->attrs.empty() ? nullptr : &x->attrs.back();
-    if (last_attr && contains_comment(context.snippet(sp_new(last_attr->span.hi, param_start)))) {
-        TY_TRY(r, combine_strs_with_missing_comments(context, result, param, sp_new(last_attr->span.hi, param_start),
-                                                     shape, !last_attr->is_doc_comment));
-        result = std::move(r);
-    } else {
-        // When rewriting generic params, an extra newline should be put
-        // if the attributes end with a doc comment
-        if (last_attr && last_attr->is_doc_comment) {
-            result += shape.indent.to_string_with_newline(*context.config);
-        } else if (has_attrs) {
-            result += ' ';
-        }
-        result += param;
+    bool doc = last_attr && last_attr->is_doc_comment;
+    if (last_attr) {
+        uint32_t start = constant ? x->const_span.lo : x->ident.span.lo;
+        Span gap = sp_new(last_attr->span.hi, start);
+        if (contains_comment(context.snippet(gap)))
+            return combine_strs_with_missing_comments(context, result, param, gap, shape, !doc);
     }
-
+    std::string indent = doc ? shape.indent.to_string_with_newline(*context.config) : std::string();
+    rust_format_type_param_attach(&out, type_text(result), type_text(param), type_text(indent), doc);
+    result.assign(out.ptr ? out.ptr : "", out.len);
+    str_free(&out);
     return result;
 }
 
 RewriteResult rewrite_result(const RewriteContext& context, const rust::PolyTraitRef* x, Shape shape0) {
-    std::string binder;
-    Shape shape = shape0;
-    if (Opt lifetime_str = rewrite_bound_params(context, shape0, x->bound_generic_params)) {
-        // 6 is "for<> ".len()
-        size_t extra = lifetime_str->size() + 6;
-        TY_TRY_SHAPE(s, shape0, offset_left(extra), x->span);
-        binder = "for<" + *lifetime_str + "> ";
-        shape = s;
-    }
-
-    std::string constness = bound_constness_str(x->modifiers.constness);
-    if (!constness.empty()) constness += ' ';
-    std::string asyncness = x->modifiers.async_ ? "async" : "";
-    if (!asyncness.empty()) asyncness += ' ';
-    std::string_view polarity = bound_polarity_str(x->modifiers.polarity);
-    TY_TRY_SHAPE(shape2, shape, offset_left(constness.size() + polarity.size()), x->span);
-
-    TY_TRY(path_str, rewrite_trait_ref(context, x->trait_ref, shape2));
-    return binder + constness + asyncness + std::string(polarity) + path_str;
+    static_assert(static_cast<uint8_t>(rust::BoundConstnessKind::Never) == RUST_BOUND_CONST_NEVER);
+    static_assert(static_cast<uint8_t>(rust::BoundConstnessKind::Always) == RUST_BOUND_CONST_ALWAYS);
+    static_assert(static_cast<uint8_t>(rust::BoundConstnessKind::Maybe) == RUST_BOUND_CONST_MAYBE);
+    static_assert(static_cast<uint8_t>(rust::BoundPolarityKind::Positive) == RUST_BOUND_POSITIVE);
+    static_assert(static_cast<uint8_t>(rust::BoundPolarityKind::Negative) == RUST_BOUND_NEGATIVE);
+    static_assert(static_cast<uint8_t>(rust::BoundPolarityKind::Maybe) == RUST_BOUND_MAYBE);
+    Opt binder = rewrite_bound_params(context, shape0, x->bound_generic_params);
+    RustFormatShape shape{shape0.width, {shape0.indent.block_indent, shape0.indent.alignment}, shape0.offset};
+    Str out = STR_INIT;
+    bool valid = rust_format_spell_trait_prefix(&out, &shape, binder ? type_text(*binder) : StrView{},
+        static_cast<uint8_t>(x->modifiers.constness), x->modifiers.async_,
+        static_cast<uint8_t>(x->modifiers.polarity));
+    std::string prefix(out.ptr ? out.ptr : "", out.len);
+    str_free(&out);
+    if (!valid) return Err(RewriteError::exceeds(shape.width, x->span));
+    Shape inner{shape.width, Indent(shape.indent.block, shape.indent.alignment), shape.offset};
+    TY_TRY(path_str, rewrite_trait_ref(context, x->trait_ref, inner));
+    return prefix + path_str;
 }
 
 RewriteResult rewrite_trait_ref(const RewriteContext& ctx, const rust::Path* trait_ref, Shape shape) {
@@ -765,92 +671,89 @@ RewriteResult rewrite_result(const RewriteContext& context, const rust::Ty* x, S
         return prefix + res;
     }
     case rust::TyKind::Ptr: {
-        const char* prefix = x->mutbl == rust::Mutability::Mut ? "*mut " : "*const ";
+        const char* prefix = rust_format_type_pointer_prefix(x->mutbl == rust::Mutability::Mut);
         return rewrite_unary_prefix(context, prefix, RwNode::of(x->inner), shape);
     }
     case rust::TyKind::Ref:
     case rust::TyKind::PinnedRef: {
-        const char* mut_str = format_mutability(x->mutbl);
-        size_t mut_len = std::string_view(mut_str).size();
-        std::string result;
-        result.reserve(128);
-        result += '&';
-        uint32_t ref_hi = context.snippet_provider->span_after(spanned(x), "&");
-        uint32_t cmnt_lo = ref_hi;
-
-        if (x->has_lifetime) {
-            const rust::Lifetime& lifetime = x->lifetime;
-            TY_TRY_BUDGET(lt_budget, shape.width, 2 + mut_len, spanned(x));
-            TY_TRY(lt_str, rewrite_result(context, &lifetime, Shape::legacy(lt_budget, shape.indent + 2 + mut_len)));
-            Span before_lt_span = sp_new(cmnt_lo, lifetime.ident.span.lo);
-            if (contains_comment(context.snippet(before_lt_span))) {
-                TY_TRY(r, combine_strs_with_missing_comments(context, result, lt_str, before_lt_span, shape, true));
-                result = std::move(r);
-            } else {
-                result += lt_str;
-            }
-            result += ' ';
-            cmnt_lo = lifetime.ident.span.hi;
-        }
-
-        if (x->kind == rust::TyKind::PinnedRef) {
-            result += "pin ";
-            if (x->mutbl == rust::Mutability::Not) result += "const ";
-        }
-
-        if (x->mutbl == rust::Mutability::Mut) {
-            uint32_t mut_hi = context.snippet_provider->span_after(spanned(x), "mut");
-            Span before_mut_span = sp_new(cmnt_lo, mut_hi - 3);
-            if (contains_comment(context.snippet(before_mut_span))) {
-                TY_TRY(r, combine_strs_with_missing_comments(context, trim_end(result), mut_str, before_mut_span,
-                                                             shape, true));
-                result = std::move(r);
-            } else {
-                result += mut_str;
-            }
-            cmnt_lo = mut_hi;
-        }
-
-        Span before_ty_span = sp_new(cmnt_lo, x->inner->span.lo);
-        if (contains_comment(context.snippet(before_ty_span))) {
-            TY_TRY(ty_str, rewrite_result(context, x->inner, shape));
-            TY_TRY(r, combine_strs_with_missing_comments(context, trim_end(result), ty_str, before_ty_span, shape,
-                                                         true));
-            result = std::move(r);
-        } else {
-            size_t used_width = last_line_width(result);
-            TY_TRY_BUDGET(budget, shape.width, used_width, spanned(x));
-            TY_TRY(ty_str, rewrite_result(context, x->inner, Shape::legacy(budget, shape.indent + used_width)));
-            result += ty_str;
-        }
-
+        struct Context {
+            const RewriteContext& rewrite;
+            const rust::Ty* type;
+            Shape shape;
+            RewriteResult result;
+        } state{context, x, shape, Err(RewriteError::unknown())};
+        static constexpr RustFormatTypeRefOps ops{
+            [](void* data, StrView token) {
+                const auto& c = *static_cast<const Context*>(data);
+                return c.rewrite.snippet_provider->span_after(spanned(c.type), {token.ptr, token.len});
+            },
+            [](void* data, uint32_t lo, uint32_t hi) {
+                const auto& c = *static_cast<const Context*>(data);
+                return contains_comment(c.rewrite.snippet(sp_new(lo, hi)));
+            },
+            [](void* data, bool lifetime, RustFormatShape next, StrView* out) {
+                auto& c = *static_cast<Context*>(data);
+                Shape inner{next.width, Indent(next.indent.block, next.indent.alignment), next.offset};
+                c.result = lifetime ? rewrite_result(c.rewrite, &c.type->lifetime, inner)
+                                    : rewrite_result(c.rewrite, c.type->inner, inner);
+                if (!c.result) return false;
+                *out = type_text(*c.result);
+                return true;
+            },
+            [](void* data, Str* prefix, StrView right, uint32_t lo, uint32_t hi, bool trim_left) {
+                auto& c = *static_cast<Context*>(data);
+                std::string_view left(prefix->ptr ? prefix->ptr : "", prefix->len);
+                if (trim_left) left = trim_end(left);
+                RewriteResult result = combine_strs_with_missing_comments(
+                    c.rewrite, left, {right.ptr, right.len}, sp_new(lo, hi), c.shape, true);
+                if (!result) {
+                    c.result = std::move(result);
+                    return false;
+                }
+                str_clear(prefix);
+                str_append(prefix, type_text(*result));
+                return true;
+            },
+        };
+        RustFormatTypeRef ref{x->lifetime.ident.span.lo, x->lifetime.ident.span.hi, x->inner->span.lo,
+                              x->has_lifetime, x->kind == rust::TyKind::PinnedRef,
+                              x->mutbl == rust::Mutability::Mut};
+        RustFormatShape source{shape.width, {shape.indent.block_indent, shape.indent.alignment}, shape.offset};
+        Str out = STR_INIT;
+        uint8_t status = rust_format_type_ref(&out, ref, source, &ops, &state);
+        std::string result(out.ptr ? out.ptr : "", out.len);
+        str_free(&out);
+        if (status == RUST_TYPE_PARAM_WIDTH) return Err(RewriteError::exceeds(shape.width, spanned(x)));
+        if (status == RUST_TYPE_PARAM_REWRITE) return std::move(state.result);
         return result;
     }
     // FIXME: we drop any comments here, even though it's a silly place to put
     // comments.
-    case rust::TyKind::Paren: {
-        // (indent_style() == Visual is non-default config)
-        if (context.config->style_edition() <= StyleEdition::E2021) {
-            TY_TRY_BUDGET(budget, shape.width, 2, spanned(x));
-            TY_TRY(ty_str, rewrite_result(context, x->inner, Shape::legacy(budget, shape.indent + 1)));
-            return "(" + ty_str + ")";
-        }
-
-        // 2 = ()
-        if (std::optional<Shape> sh = shape.sub_width_opt(2)) {
-            RewriteResult s = rewrite_result(context, x->inner, *sh);
-            if (s && !contains(*s, '\n')) return "(" + *s + ")";
-        }
-
-        std::string indent_str = shape.indent.to_string_with_newline(*context.config);
-        Shape shape2 = shape.block_indent(context.config->tab_spaces()).with_max_width(*context.config);
-        TY_TRY(rw, rewrite_result(context, x->inner, shape2));
-        return "(" + shape2.to_string_with_newline(*context.config) + rw + indent_str + ")";
-    }
+    case rust::TyKind::Paren:
     case rust::TyKind::Slice: {
-        TY_TRY_BUDGET(budget, shape.width, 4, spanned(x));
-        TY_TRY(ty_str, rewrite_result(context, x->inner, Shape::legacy(budget, shape.indent + 1)));
-        return "[" + ty_str + "]";
+        struct Context {
+            const RewriteContext& rewrite;
+            const rust::Ty* inner;
+            RewriteResult result;
+        } state{context, x->inner, Err(RewriteError::unknown())};
+        RustFormatShape source{shape.width, {shape.indent.block_indent, shape.indent.alignment}, shape.offset};
+        Str out = STR_INIT;
+        uint8_t status = rust_format_type_delimited(
+            &out, source, x->kind == rust::TyKind::Slice, context.config->style_edition() <= StyleEdition::E2021,
+            context.config->max_width(), context.config->tab_spaces(),
+            [](void* data, RustFormatShape next, StrView* rendered) {
+                auto& c = *static_cast<Context*>(data);
+                Shape inner{next.width, Indent(next.indent.block, next.indent.alignment), next.offset};
+                c.result = rewrite_result(c.rewrite, c.inner, inner);
+                if (!c.result) return false;
+                *rendered = type_text(*c.result);
+                return true;
+            }, &state);
+        std::string result(out.ptr ? out.ptr : "", out.len);
+        str_free(&out);
+        if (status == RUST_TYPE_PARAM_WIDTH) return Err(RewriteError::exceeds(shape.width, spanned(x)));
+        if (status == RUST_TYPE_PARAM_REWRITE) return std::move(state.result);
+        return result;
     }
     case rust::TyKind::Tup: {
         std::vector<OverflowableItem> items;
@@ -883,8 +786,11 @@ RewriteResult rewrite_result(const RewriteContext& context, const rust::Ty* x, S
             rw = join_bounds(context, s, x->bounds, false);
         }
         if (!rw) return Err(rw.error());
-        const char* space = rw->empty() ? "" : " ";
-        return std::string("impl") + space + *rw;
+        Str out = STR_INIT;
+        rust_format_spell_impl_trait(&out, type_text(*rw));
+        std::string result(out.ptr, out.len);
+        str_free(&out);
+        return result;
     }
     case rust::TyKind::CVarArgs: return std::string("...");
     case rust::TyKind::Dummy:
@@ -898,24 +804,20 @@ RewriteResult rewrite_result(const RewriteContext& context, const rust::Ty* x, S
     }
     case rust::TyKind::FieldOf: {
         TY_TRY(ty, rewrite_result(context, x->inner, shape));
-        // Ident's Display: raw identifiers print with `r#`.
-        auto ident_str = [](const rust::Ident& id) { return (id.raw ? "r#" : "") + std::string(id.name); };
-        if (x->has_variant) {
-            return "builtin # field_of(" + ty + ", " + ident_str(x->variant) + "." + ident_str(x->field) + ")";
-        }
-        return "builtin # field_of(" + ty + ", " + ident_str(x->field) + ")";
+        Str out = STR_INIT;
+        rust_format_spell_field_type(&out, type_text(ty), x->has_variant ? type_text(x->variant.name) : StrView{},
+                                    x->has_variant && x->variant.raw, type_text(x->field.name), x->field.raw);
+        std::string result(out.ptr, out.len);
+        str_free(&out);
+        return result;
     }
     case rust::TyKind::UnsafeBinder: {
-        std::string result;
-        if (x->generic_params.empty()) {
-            // We always want to write `unsafe<>` since `unsafe<> Ty`
-            // and `Ty` are distinct types.
-            result += "unsafe<> ";
-        } else if (Opt lifetime_str = rewrite_bound_params(context, shape, x->generic_params)) {
-            result += "unsafe<";
-            result += *lifetime_str;
-            result += "> ";
-        }
+        Opt lifetimes = x->generic_params.empty() ? Opt(std::string()) :
+            rewrite_bound_params(context, shape, x->generic_params);
+        Str out = STR_INIT;
+        if (lifetimes) rust_format_spell_type_binder(&out, true, type_text(*lifetimes));
+        std::string result(out.ptr ? out.ptr : "", out.len);
+        str_free(&out);
 
         // use_block_indent(): offset_left.
         TY_TRY_SHAPE(inner_ty_shape, shape, offset_left(result.size()), spanned(x));

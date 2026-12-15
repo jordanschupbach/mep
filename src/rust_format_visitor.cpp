@@ -8,6 +8,8 @@
 // followed. file_lines is "all", so out_of_file_lines_range! is always false
 // and skip_out_of_file_lines_range_visitor! never fires.
 #include "rust_format_internal.h"
+#include "rust_format_visitor_core.h"
+#include "rust_format_comment_scan.h"
 
 namespace rustfmt {
 
@@ -25,25 +27,14 @@ auto with_context(FmtVisitor& v, F f) {
     return result;
 }
 
-// ParseSess::line_of_byte_pos (1-based).
-size_t line_of_byte_pos(const FmtVisitor& v, uint32_t pos) {
-    std::string_view text = v.snippet_provider->entire_snippet();
-    if (pos > text.size()) pos = static_cast<uint32_t>(text.size());
-    size_t line = 1;
-    for (size_t i = 0; i < pos; i++)
-        if (text[i] == '\n') line++;
-    return line;
-}
+StrView visitor_text(std::string_view text) { return sv_make(text.data(), text.size()); }
 
 Span mac_span(const rust::MacCall* mac) { return mac->path->span.to(mac->args.span()); }
 
 void push_rewrite_inner(FmtVisitor& v, Span span, Opt rewrite) {
-    if (rewrite) {
-        v.push_str(*rewrite);
-    } else {
-        std::string_view snippet = v.snippet(span);
-        v.push_str(trim(snippet));
-    }
+    StrView text = rust_format_visitor_rewrite_text(
+        rewrite ? visitor_text(*rewrite) : StrView{}, rewrite ? StrView{} : visitor_text(v.snippet(span)));
+    v.push_str({text.ptr ? text.ptr : "", text.len});
     v.last_pos = span.hi;
 }
 
@@ -63,10 +54,19 @@ void visit_mac(FmtVisitor& v, const rust::MacCall* mac, MacroPosition pos) {
         Span search_span = mk_sp(mspan.hi, v.snippet_provider->end_pos());
         uint32_t hi = v.snippet_provider->span_before(search_span, ";");
         span = mk_sp(mspan.lo, hi + 1);
-        if (rewrite && !ends_with(*rewrite, ";")) *rewrite += ";";
+        if (rewrite && rust_format_visitor_macro_needs_semicolon(visitor_text(*rewrite))) *rewrite += ";";
     }
 
     v.push_rewrite(span, std::move(rewrite));
+}
+
+void check_comment_scan(uint8_t status) {
+    switch (status) {
+    case RUST_SCAN_DONE: return;
+    case RUST_SCAN_BAD_DEPTH: panic("comment.rs: CharClasses BlockComment(0)");
+    case RUST_SCAN_BAD_OPEN: panic("comment.rs: CharClasses BlockCommentOpening");
+    default: panic("comment.rs: CharClasses BlockCommentClosing");
+    }
 }
 
 // Remove spaces between the opening brace and the first statement or the inner attribute
@@ -80,110 +80,35 @@ void trim_spaces_after_opening_brace(FmtVisitor& v, const rust::Block* b, const 
         if (!inner.empty()) hi = inner.front().span.lo;
     }
     Span missing_span = next_span(v, hi);
-    std::string_view snippet = v.snippet(missing_span);
-    auto slices = comment_code_slices(snippet);
-    if (!slices.empty()) {
-        const auto& [kind, off, s] = slices.front();
-        (void)off;
-        if (kind == CodeCharKind::Normal) {
-            size_t len = s.rfind('\n');
-            if (len != std::string_view::npos) v.last_pos = v.last_pos + static_cast<uint32_t>(len);
-        }
-    }
+    size_t newline = 0;
+    check_comment_scan(rust_format_visitor_open_block(visitor_text(v.snippet(missing_span)), &newline));
+    v.last_pos += static_cast<uint32_t>(newline);
 }
 
 void close_block(FmtVisitor& v, Span span, bool unindent_comment) {
     const Config& config = *v.config;
-
-    uint32_t last_hi = span.lo;
-    bool unindented = false;
-    bool prev_ends_with_newline = false;
-    bool extra_newline = false;
-
-    auto skip_normal = [](std::string_view s) {
-        std::string_view trimmed = trim(s);
-        if (trimmed.empty()) return true;
-        for (char c : trimmed)
-            if (c != ';') return false;
-        return true;
+    static constexpr RustFormatCloseBlockOps ops{
+        [](void* data, StrView text) {
+            static_cast<FmtVisitor*>(data)->push_str({text.ptr ? text.ptr : "", text.len});
+        },
+        [](void* data, RustFormatIndent indent) {
+            auto& visitor = *static_cast<FmtVisitor*>(data);
+            visitor.push_str(Indent(indent.block, indent.alignment).to_string_with_newline(*visitor.config));
+        },
+        [](void* data, StrView text, RustFormatShape shape) {
+            auto& visitor = *static_cast<FmtVisitor*>(data);
+            Shape inner{shape.width, Indent(shape.indent.block, shape.indent.alignment), shape.offset};
+            std::string_view original(text.ptr ? text.ptr : "", text.len);
+            RewriteResult result = rewrite_comment(original, false, inner, *visitor.config);
+            visitor.push_str(result ? std::string_view(*result) : original);
+        },
+        [](const void* data) { return last_line_width(static_cast<const FmtVisitor*>(data)->buffer); },
     };
-
-    std::string_view comment_snippet = v.snippet(span);
-
-    bool align_to_right = false;
-    if (unindent_comment && contains_comment(comment_snippet)) {
-        std::string_view first_lines = comment_snippet.substr(0, comment_snippet.find('/'));
-        align_to_right = last_line_width(first_lines) > last_line_width(comment_snippet);
-    }
-
-    for (const auto& [kind, offset, sub_slice] : comment_code_slices(comment_snippet)) {
-        // transform_missing_snippet: identity
-        if (kind == CodeCharKind::Comment) {
-            if (!unindented && unindent_comment && !align_to_right) {
-                unindented = true;
-                v.block_indent = v.block_indent.block_unindent(config);
-            }
-            Span span_in_between = mk_sp(last_hi, span.lo + static_cast<uint32_t>(offset));
-            std::string_view snippet_in_between = v.snippet(span_in_between);
-            bool comment_on_same_line = !contains(snippet_in_between, '\n');
-
-            Shape comment_shape = Shape::indented(v.block_indent, config).comment(config);
-            if (config.style_edition() >= StyleEdition::E2024 && comment_on_same_line) {
-                v.push_str(" ");
-                // put the first line of the comment on the same line as the
-                // block's last line
-                size_t nl = sub_slice.find('\n');
-                if (nl == std::string_view::npos) {
-                    v.push_str(sub_slice);
-                } else if (nl + 1 == sub_slice.size()) {
-                    v.push_str(sub_slice.substr(0, nl));
-                } else {
-                    std::string_view first_line = sub_slice.substr(0, nl);
-                    v.push_str(first_line);
-                    v.push_str(v.block_indent.to_string_with_newline(config));
-
-                    // put the other lines below it, shaping it as needed
-                    std::string_view other_lines = sub_slice.substr(nl + 1);
-                    RewriteResult comment_str = rewrite_comment(other_lines, false, comment_shape, config);
-                    v.push_str(comment_str ? std::string_view(*comment_str) : other_lines);
-                }
-            } else {
-                if (comment_on_same_line) {
-                    // 1 = a space before `//`
-                    size_t offset_len = 1 + sat_sub(last_line_width(v.buffer), v.block_indent.width());
-                    std::optional<Shape> shp = comment_shape.visual_indent(offset_len).sub_width_opt(offset_len);
-                    if (shp) {
-                        comment_shape = *shp;
-                    } else {
-                        comment_on_same_line = false;
-                    }
-                }
-
-                if (comment_on_same_line) {
-                    v.push_str(" ");
-                } else {
-                    if (count_newlines(snippet_in_between) >= 2 || extra_newline) v.push_str("\n");
-                    v.push_str(v.block_indent.to_string_with_newline(config));
-                }
-
-                RewriteResult comment_str = rewrite_comment(sub_slice, false, comment_shape, config);
-                v.push_str(comment_str ? std::string_view(*comment_str) : sub_slice);
-            }
-        } else if (skip_normal(sub_slice)) {
-            extra_newline = prev_ends_with_newline && contains(sub_slice, '\n');
-            continue;
-        } else {
-            v.push_str(v.block_indent.to_string_with_newline(config));
-            v.push_str(trim(sub_slice));
-        }
-        prev_ends_with_newline = ends_with(sub_slice, "\n");
-        extra_newline = false;
-        last_hi = span.lo + static_cast<uint32_t>(offset + sub_slice.size());
-    }
-    if (unindented) v.block_indent = v.block_indent.block_indent_(config);
-    v.block_indent = v.block_indent.block_unindent(config);
-    v.push_str(v.block_indent.to_string_with_newline(config));
-    v.push_str("}");
+    RustFormatIndent indent{v.block_indent.block_indent, v.block_indent.alignment};
+    RustFormatCloseBlock options{config.tab_spaces(), config.max_width(), config.comment_width(), unindent_comment,
+                                 config.style_edition() >= StyleEdition::E2024};
+    check_comment_scan(rust_format_visitor_close_block(visitor_text(v.snippet(span)), &indent, options, &ops, &v));
+    v.block_indent = Indent(indent.block, indent.alignment);
 }
 
 bool unindent_comment_on_closing_brace(const FmtVisitor& v, const rust::Block* b) {
@@ -193,27 +118,18 @@ bool unindent_comment_on_closing_brace(const FmtVisitor& v, const rust::Block* b
 void visit_stmt(FmtVisitor& v, const StmtW& stmt, bool include_empty_semi) {
     Span stmt_span = spanned(stmt);
     if (stmt.is_empty()) {
-        // If the statement is empty, just skip over it. Before that, make sure any comment
-        // snippet preceding the semicolon is picked up.
-        std::string_view snippet = v.snippet(mk_sp(v.last_pos, stmt_span.lo));
-        size_t i = snippet.find_first_not_of(' ');
-        bool original_starts_with_newline = i != std::string_view::npos && starts_with_newline(snippet.substr(i));
-        snippet = trim(snippet);
-        if (!snippet.empty()) {
-            // FIXME(calebcartwright 2021-01-03) - This exists strictly to maintain legacy
-            // formatting where rustfmt would preserve redundant semicolons on Items in a
-            // statement position.
-            // See comment within `walk_stmts` for more info
-            if (include_empty_semi) {
-                v.format_missing(stmt_span.hi);
-            } else {
-                if (original_starts_with_newline) v.push_str("\n");
-
-                v.push_str(v.block_indent.to_string(*v.config));
-                v.push_str(snippet);
-            }
-        } else if (include_empty_semi) {
-            v.push_str(";");
+        StrView comment;
+        bool newline = false;
+        switch (rust_format_visitor_empty_stmt(visitor_text(v.snippet(mk_sp(v.last_pos, stmt_span.lo))),
+                                              include_empty_semi, &comment, &newline)) {
+        case RUST_VISITOR_EMPTY_MISSING: v.format_missing(stmt_span.hi); break;
+        case RUST_VISITOR_EMPTY_COMMENT:
+            if (newline) v.push_str("\n");
+            v.push_str(v.block_indent.to_string(*v.config));
+            v.push_str({comment.ptr, comment.len});
+            break;
+        case RUST_VISITOR_EMPTY_SEMI: v.push_str(";"); break;
+        default: break;
         }
         v.last_pos = stmt_span.hi;
         return;
@@ -253,86 +169,53 @@ void visit_stmt(FmtVisitor& v, const StmtW& stmt, bool include_empty_semi) {
     }
 }
 
-bool add_semi_on_last_block_stmt(const FmtVisitor& v, const rust::Stmt* stmt) {
-    if (stmt->kind != rust::StmtKind::Expr) return false;
-    const rust::Expr* expr = stmt->expr;
-
-    if (v.is_macro_def) return false;
-
-    switch (expr->kind) {
+RustFormatVisitorTail block_tail(const rust::Stmt* stmt) {
+    if (stmt->kind != rust::StmtKind::Expr) return RUST_VISITOR_TAIL_NO_SEMICOLON;
+    switch (stmt->expr->kind) {
     case rust::ExprKind::Ret:
     case rust::ExprKind::Continue:
-    case rust::ExprKind::Break: return v.config->trailing_semicolon();
-
-    // TODO[reviewer-help]: This is roughly "does it end in a
-    // curly". There might be a helper for this, or cases I'm
-    // missing.
+    case rust::ExprKind::Break: return RUST_VISITOR_TAIL_CONTROL_FLOW;
     case rust::ExprKind::Loop:
     case rust::ExprKind::While:
     case rust::ExprKind::ForLoop:
     case rust::ExprKind::Let:
     case rust::ExprKind::If:
-    case rust::ExprKind::Match: return false;
-
-    default: {
-        // Checking the edition as before 2024 the lack of a
-        // semicolon could impact temporary lifetimes[1].
-        //
-        // 1: https://rust-lang.github.io/rfcs/
-        //      3606-temporary-lifetimes-in-tail-expressions.html
-        bool allowed_to_add_semi = v.is_loop_block && v.config->edition() >= rust::Edition::E2024 &&
-                                   v.config->style_edition() >= StyleEdition::E2027;
-        return allowed_to_add_semi && v.config->trailing_semicolon();
-    }
-    }
-}
-
-// walk_stmts: rustfmt recurses on the tail slice; this is the same walk as a loop.
-void walk_stmts(FmtVisitor& v, const std::vector<StmtW>& stmts, size_t start, bool include_current_empty_semi) {
-    size_t idx = start;
-    bool include = include_current_empty_semi;
-    while (idx < stmts.size()) {
-        // Extract leading `use ...;`.
-        std::vector<const rust::Item*> items;
-        for (size_t k = idx; k < stmts.size(); k++) {
-            const rust::Item* it = stmts[k].to_item();
-            if (it == nullptr || !is_use_item(it)) break;
-            items.push_back(it);
-        }
-
-        if (items.empty()) {
-            visit_stmt(v, stmts[idx], include);
-
-            // FIXME(calebcartwright 2021-01-03) - This exists strictly to maintain legacy
-            // formatting where rustfmt would preserve redundant semicolons on Items in a
-            // statement position.
-            //
-            // Starting in rustc-ap-* v692 (~2020-12-01) the rustc parser now parses this as
-            // two separate statements (Item and Empty kinds), whereas before it was parsed as
-            // a single statement with the statement's span including the redundant semicolon.
-            //
-            // rustfmt typically tosses unnecessary/redundant semicolons, and eventually we
-            // should toss these as well, but doing so at this time would
-            // break the Stability Guarantee
-            // N.B. This could be updated to utilize the version gates.
-            bool include_next_empty = false;
-            if (stmts.size() - idx > 1) {
-                include_next_empty = stmts[idx].as_ast_node()->kind == rust::StmtKind::Item &&
-                                     stmts[idx + 1].as_ast_node()->kind == rust::StmtKind::Empty;
-            }
-            include = include_next_empty;
-            idx += 1;
-        } else {
-            visit_items_with_reordering(v, items);
-            idx += items.size();
-            include = false;
-        }
+    case rust::ExprKind::Match: return RUST_VISITOR_TAIL_NO_SEMICOLON;
+    default: return RUST_VISITOR_TAIL_EXPRESSION;
     }
 }
 
 void walk_block_stmts(FmtVisitor& v, const rust::Block* b) {
-    std::vector<StmtW> stmts = StmtW::from_ast_nodes(b->stmts);
-    walk_stmts(v, stmts, 0, false);
+    struct Walk {
+        FmtVisitor& visitor;
+        const std::vector<StmtW>& stmts;
+    };
+    const std::vector<StmtW> stmts = StmtW::from_ast_nodes(b->stmts);
+    Walk walk{v, stmts};
+    static constexpr RustFormatVisitorWalkOps ops{
+        [](const void* data, size_t index) {
+            const StmtW& stmt = static_cast<const Walk*>(data)->stmts[index];
+            const rust::Item* item = stmt.to_item();
+            if (item) return is_use_item(item) ? RUST_VISITOR_STMT_USE : RUST_VISITOR_STMT_ITEM;
+            switch (stmt.as_ast_node()->kind) {
+            case rust::StmtKind::Item: return RUST_VISITOR_STMT_ITEM;
+            case rust::StmtKind::Empty: return RUST_VISITOR_STMT_EMPTY;
+            default: return RUST_VISITOR_STMT_OTHER;
+            }
+        },
+        [](void* data, size_t index, bool preserve_empty) {
+            auto& state = *static_cast<Walk*>(data);
+            visit_stmt(state.visitor, state.stmts[index], preserve_empty);
+        },
+        [](void* data, size_t start, size_t end) {
+            auto& state = *static_cast<Walk*>(data);
+            std::vector<const rust::Item*> items;
+            items.reserve(end - start);
+            for (size_t index = start; index < end; ++index) items.push_back(state.stmts[index].to_item());
+            visit_items_with_reordering(state.visitor, items);
+        },
+    };
+    rust_format_visitor_walk_stmts(stmts.size(), &ops, &walk);
 }
 
 bool is_unknown_rustfmt_attr(const std::vector<rust::PathSegment>& segments) {
@@ -342,37 +225,40 @@ bool is_unknown_rustfmt_attr(const std::vector<rust::PathSegment>& segments) {
 }
 
 void format_mod(FmtVisitor& v, const rust::Item* item, const rust::AttrVec& attrs) {
-    Span s = item->span;
-    std::string vis_str = format_visibility(v.get_context(), item->vis);
-    v.push_str(vis_str);
-    v.push_str(format_safety(item->safety));
-    v.push_str("mod ");
-    std::string ident_str(rewrite_ident(v.get_context(), item->ident));
-    v.push_str(ident_str);
-
-    if (item->mod_inline) {
-        Span inner_span = item->mod_inner_span;
-        // (brace_style = SameLineWhere; non-default config: AlwaysNextLine)
-        v.push_str(" {");
-        // Hackery to account for the closing }.
-        uint32_t mod_lo = v.snippet_provider->span_after(s, "{");
-        std::string_view body_snippet = v.snippet(mk_sp(mod_lo, inner_span.hi - 1));
-        body_snippet = trim(body_snippet);
-        if (body_snippet.empty()) {
-            v.push_str("}");
-        } else {
-            v.last_pos = mod_lo;
-            v.block_indent = v.block_indent.block_indent_(*v.config);
-            v.visit_attrs(attrs, rust::AttrStyle::Inner);
-            v.walk_mod_items(item->items);
-            Span missing_span = next_span(v, inner_span.hi - 1);
-            close_block(v, missing_span, false);
-        }
-        v.last_pos = inner_span.hi;
-    } else {
-        v.push_str(";");
-        v.last_pos = s.hi;
-    }
+    struct Module {
+        FmtVisitor& visitor;
+        const rust::Item& item;
+        const rust::AttrVec& attrs;
+    };
+    Module module{v, *item, attrs};
+    static constexpr RustFormatVisitorModuleOps ops{
+        [](void* data, StrView text) {
+            static_cast<Module*>(data)->visitor.push_str({text.ptr ? text.ptr : "", text.len});
+        },
+        [](const void* data) {
+            const auto& state = *static_cast<const Module*>(data);
+            return state.visitor.snippet_provider->span_after(state.item.span, "{");
+        },
+        [](const void* data, uint32_t start, uint32_t end, StrView* text) {
+            const auto& state = *static_cast<const Module*>(data);
+            *text = visitor_text(state.visitor.snippet(mk_sp(start, end)));
+            return true;
+        },
+        [](void* data, uint32_t start, uint32_t end) {
+            auto& state = *static_cast<Module*>(data);
+            auto& visitor = state.visitor;
+            visitor.last_pos = start;
+            visitor.block_indent = visitor.block_indent.block_indent_(*visitor.config);
+            visitor.visit_attrs(state.attrs, rust::AttrStyle::Inner);
+            visitor.walk_mod_items(state.item.items);
+            close_block(visitor, next_span(visitor, end), false);
+        },
+    };
+    std::string visibility = format_visibility(v.get_context(), item->vis);
+    std::string name(rewrite_ident(v.get_context(), item->ident));
+    v.last_pos = rust_format_visitor_module(visitor_text(visibility), visitor_text(format_safety(item->safety)),
+                                            visitor_text(name), item->mod_inline, item->span.hi,
+                                            item->mod_inline ? item->mod_inner_span.hi : 0, &ops, &module);
 }
 
 void visit_ty_alias_kind(FmtVisitor& v, const rust::Item* item, ItemVisitorKind visitor_kind, Span span) {
@@ -492,8 +378,11 @@ void FmtVisitor::visit_block(const rust::Block* b, const rust::AttrVec* inner_at
 
     walk_block_stmts(*this, b);
 
-    if (!b->stmts.empty()) {
-        if (add_semi_on_last_block_stmt(*this, b->stmts.back())) push_str(";");
+    if (!b->stmts.empty() &&
+        rust_format_visitor_tail_semicolon(block_tail(b->stmts.back()), is_macro_def, config->trailing_semicolon(),
+                                           is_loop_block, config->edition() >= rust::Edition::E2024,
+                                           config->style_edition() >= StyleEdition::E2027)) {
+        push_str(";");
     }
 
     // (out_of_file_lines_range! is false) Ignore the closing brace.
@@ -676,7 +565,8 @@ void FmtVisitor::visit_trait_item(const rust::Item* ti) { visit_assoc_item(*this
 void FmtVisitor::visit_impl_item(const rust::Item* ii) { visit_assoc_item(*this, ii, ItemVisitorKind::AssocImplItem); }
 
 void FmtVisitor::push_str(std::string_view s) {
-    line_number += count_newlines(s);
+    RustFormatNewlines lines = rust_format_count_lf_crlf(visitor_text(s));
+    line_number += lines.lf + lines.crlf;
     buffer.append(s);
 }
 
@@ -687,20 +577,10 @@ void FmtVisitor::push_rewrite(Span span, Opt rewrite) {
 
 void FmtVisitor::push_skipped_with_span(const rust::AttrVec& attrs, Span item_span, Span main_span) {
     format_missing_with_indent(item_span.lo);
-    // do not take into account the lines with attributes as part of the skipped range
-    size_t attrs_end = 0;
-    bool any = false;
-    for (const rust::Attribute& attr : attrs) {
-        size_t l = line_of_byte_pos(*this, attr.span.hi);
-        if (!any || l > attrs_end) attrs_end = l;
-        any = true;
-    }
-    if (!any) attrs_end = 1;
-    size_t first_line = line_of_byte_pos(*this, main_span.lo);
-    // Statement can start after some newlines and/or spaces
-    // or it can be on the same line as the last attribute.
-    // So here we need to take a minimum between the two.
-    size_t lo = std::min(attrs_end + 1, first_line);
+    size_t lo = rust_format_visitor_skip_start(visitor_text(snippet_provider->entire_snippet()), main_span.lo,
+        attrs.size(), [](const void* data, size_t index) {
+            return (*static_cast<const rust::AttrVec*>(data))[index].span.hi;
+        }, &attrs);
     push_rewrite_inner(*this, item_span, std::nullopt);
     size_t hi = line_number + 1;
     skipped_range->push_back({lo, hi});
@@ -745,15 +625,21 @@ void FmtVisitor::format_separate_mod(const rust::Crate* crate, uint32_t end_pos)
 }
 
 void FmtVisitor::skip_empty_lines(uint32_t end_pos) {
-    while (std::optional<uint32_t> pos = snippet_provider->opt_span_after(next_span(*this, end_pos), "\n")) {
-        std::optional<std::string_view> snippet_ = opt_snippet(next_span(*this, *pos));
-        if (!snippet_) return;  // (rustfmt would loop forever here)
-        if (trim(*snippet_).empty()) {
-            last_pos = *pos;
-        } else {
-            return;
-        }
-    }
+    last_pos = rust_format_visitor_skip_empty(last_pos, end_pos,
+        [](const void* data, uint32_t start, uint32_t end, uint32_t* next) {
+            const auto& v = *static_cast<const FmtVisitor*>(data);
+            auto position = v.snippet_provider->opt_span_after(mk_sp(start, end), "\n");
+            if (!position) return false;
+            *next = *position;
+            return true;
+        },
+        [](const void* data, uint32_t start, uint32_t end, StrView* out) {
+            const auto& v = *static_cast<const FmtVisitor*>(data);
+            auto text = v.opt_snippet(mk_sp(start, end));
+            if (!text) return false;
+            *out = visitor_text(*text);
+            return true;
+        }, this);
 }
 
 }  // namespace rustfmt

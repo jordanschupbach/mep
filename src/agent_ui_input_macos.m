@@ -2,7 +2,7 @@
 // ("ui.mouse_*"), as NSEvents posted to mep's own event queue. Unlike
 // XTest -- or CGEventPost, its Quartz counterpart -- this needs no
 // permission: the events never leave mep, and the event pump
-// (backend_native_macos.mm's WindowShouldClose) hands them to MepGLView's
+// (backend_native_macos.m's window_should_close) hands them to MepGLView's
 // mouse methods like any real click. Keys and the wheel are not done
 // here: a key event mep would read correctly needs the keyboard layout's
 // key codes, and :normal already covers typing from the socket.

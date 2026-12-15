@@ -1,4 +1,4 @@
-// Regenerates src/cpp_lsp_std_names.cpp: every name the C++ standard
+// Regenerates src/cpp_lsp_std_names.c: every name the C++ standard
 // library declares, which is what mep's own C++ language server
 // (src/cpp_lsp.cpp) checks an unresolved identifier against before it
 // dares report it as undefined.
@@ -132,8 +132,7 @@ int main(int argc, char **argv) {
     out << "//\n";
     out << "// Sorted in byte order (LC_COLLATE=C): the array is binary-searched.\n";
     out << "\n";
-    out << "extern const char *const kCppStdNames[];\n";
-    out << "extern const unsigned kCppStdNameCount;\n\n";
+    out << "#include \"cpp_lsp_std_names.h\"\n\n";
     out << "const char *const kCppStdNames[] = {\n";
     size_t column = 0;
     out << "    ";

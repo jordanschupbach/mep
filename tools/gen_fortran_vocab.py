@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/fortran_lsp_vocab.cpp: the names mep's Fortran server knows.
+"""Generate src/fortran_lsp_vocab.c: the names mep's Fortran server knows.
 
     python3 -I tools/gen_fortran_vocab.py INFO_DIR [--gfortran gfortran]
 
@@ -46,7 +46,7 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-OUT = REPO / 'src' / 'fortran_lsp_vocab.cpp'
+OUT = REPO / 'src' / 'fortran_lsp_vocab.c'
 
 # ----------------------------------------------------------------------------
 # Reading the manual
@@ -1214,20 +1214,17 @@ def main():
         '// manual is copied. Every summary is mep\'s own (MIT).',
         '#include "fortran_lsp_vocab.h"',
         '',
-        '#include <cstring>',
+        '#include <string.h>',
         '',
-        'namespace {',
-        'using K = FortranVocabKind;',
-        'const FortranVocabEntry kVocab[] = {',
+        'static const FortranVocabEntry kVocab[] = {',
     ]
     for e in rows:
-        lines.append('    {%s, K::%s, %s,\n     %s,\n     %s, %s,\n     %s,\n     %d, %d, %s},' % (
-            cstr(e['name']), e['kind'], cstr(e['module']), cstr(e['sig']), cstr(e['klass']),
+        lines.append('    {%s, FORTRAN_VOCAB_%s, %s,\n     %s,\n     %s, %s,\n     %s,\n     %d, %d, %s},' % (
+            cstr(e['name']), e['kind'].upper(), cstr(e['module']), cstr(e['sig']), cstr(e['klass']),
             cstr(e['std']), cstr(e['summary']), e['min'], e['max'], cstr(e['generic'])))
     lines += [
         '};',
-        'constexpr size_t kCount = sizeof(kVocab) / sizeof(kVocab[0]);',
-        '}  // namespace',
+        'static const size_t kCount = sizeof(kVocab) / sizeof(kVocab[0]);',
         '',
         'const FortranVocabEntry *FortranVocab(size_t *count) {',
         '    if (count) *count = kCount;',
@@ -1239,15 +1236,15 @@ def main():
         '    while (lo < hi) {',
         '        size_t mid = lo + (hi - lo) / 2;',
         '        const char *n = kVocab[mid].name;',
-        '        int c = std::strncmp(n, lower_name, len);',
+        '        int c = strncmp(n, lower_name, len);',
         '        if (c == 0 && n[len] != \'\\0\') c = 1;',
         '        if (c < 0) lo = mid + 1;',
         '        else hi = mid;',
         '    }',
-        '    if (lo < kCount && std::strncmp(kVocab[lo].name, lower_name, len) == 0 &&',
+        '    if (lo < kCount && strncmp(kVocab[lo].name, lower_name, len) == 0 &&',
         '        kVocab[lo].name[len] == \'\\0\')',
         '        return &kVocab[lo];',
-        '    return nullptr;',
+        '    return NULL;',
         '}',
         '',
     ]

@@ -7,7 +7,7 @@
 // Deno/Node/npm runtime, no @modelcontextprotocol/sdk, no zod. (It
 // replaced an earlier Deno/TypeScript server, since removed.) This is the
 // binary `claude mcp add` points at (see MEP_AGENT_API.md). Its
-// end-to-end test is src/mcp_live_test.cpp (`just test-gui`).
+// end-to-end test is src/mcp_live_test.c (`just test-gui`).
 //
 // Deliberately single-threaded and fully synchronous: an MCP client
 // drives this over stdio one request at a time and waits for each

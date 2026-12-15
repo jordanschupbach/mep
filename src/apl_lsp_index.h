@@ -10,48 +10,50 @@
 // feed hover, completion, signature help and go-to-definition across files.
 // Parsed files are cached by path, modification time and size.
 
-#include <cstdint>
-#include <map>
-#include <memory>
-#include <string>
-#include <vector>
+#include "apl_lsp_analysis.h"
 
-#include "apl_lsp.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-class AplWorkspaceIndex {
-public:
-    /** @brief Indexes the APL files under @p root (the workspace) and MEP_APL_PATH. */
-    void SetRoot(const std::string &root);
-    /** @brief A file the client has open: its analysis wins over the copy on disk. */
-    void SetOpen(const std::string &path, std::shared_ptr<const AplLspDocument> doc);
-    void Close(const std::string &path);
-    /** @brief A file saved: read it again next time. */
-    void Refresh(const std::string &path);
+typedef struct AplWorkspaceIndexC AplWorkspaceIndexC;
 
-    /** @brief Every indexed file's analysis except @p exclude_path's. */
-    AplLspWorkspace Workspace(const std::string &exclude_path);
+/* The parser returns an owned document, or NULL. The index releases non-NULL
+ * documents on replacement, close or destruction. */
+typedef void *(*AplIndexParse)(StrView text, StrView path);
+typedef void (*AplIndexRelease)(void *document);
+typedef void (*AplIndexVisit)(const void *document, void *context);
 
-    size_t file_count() const { return files_.size(); }
+AplWorkspaceIndexC *apl_workspace_index_create(AplIndexParse parse, AplIndexRelease release);
+void apl_workspace_index_free(AplWorkspaceIndexC *index);
+void apl_workspace_index_set_root(AplWorkspaceIndexC *index, StrView root);
+/** @brief Takes ownership of document. A NULL entry also shadows the disk file. */
+void apl_workspace_index_set_open(AplWorkspaceIndexC *index, StrView path, void *document);
+void apl_workspace_index_close(AplWorkspaceIndexC *index, StrView path);
+void apl_workspace_index_refresh(AplWorkspaceIndexC *index, StrView path);
+/** @brief Visits indexed documents except the given path. The visitor borrows
+ * each document for the duration of its call and must not modify the index.
+ */
+void apl_workspace_index_visit(AplWorkspaceIndexC *index, StrView exclude_path, AplIndexVisit visit, void *context);
+size_t apl_workspace_index_file_count(const AplWorkspaceIndexC *index);
 
-private:
-    struct Parsed {
-        int64_t mtime = 0;
-        uint64_t size = 0;
-        std::shared_ptr<const AplLspDocument> doc;
-    };
-    std::shared_ptr<const AplLspDocument> Load(const std::string &path);
-    void Scan(const std::string &dir, size_t *budget, int depth);
+bool apl_source_name(StrView name);
+/** @brief Splits at newlines, removing one trailing CR from each line. Caller frees the list. */
+StrList apl_split_lines(StrView text);
 
-    std::string root_;
-    std::vector<std::string> files_;
-    std::map<std::string, std::shared_ptr<const AplLspDocument>> open_;
-    std::map<std::string, Parsed> parsed_;
-};
+/** @brief Analyzes a source buffer, accepting LF and CRLF line endings. */
+AplAnalysis *apl_lsp_analyze_text(StrView text, StrView path);
+/** @brief Creates an index that stores owned AplAnalysis documents. */
+AplWorkspaceIndexC *apl_lsp_analysis_index_create(void);
+typedef ARRAY(const AplResolveDocument *) AplIndexedViews;
+/** @brief Returns borrowed analysis views in index order. Free the array only.
+ * The views are valid until the next mutation or visit of the index.
+ */
+AplIndexedViews apl_lsp_index_views(AplWorkspaceIndexC *index, StrView exclude_path);
 
-/** @brief Whether @p name has an APL source suffix (.apl .apls .aplf .aplo .apln .aplc .apli .dyalog). */
-bool AplSourceName(const std::string &name);
+#ifdef __cplusplus
+}
 
-/** @brief Splits text into lines (dropping \r). */
-std::vector<std::string> AplSplitLines(const std::string &text);
+#endif
 
 #endif  // MEP_APL_LSP_INDEX_H

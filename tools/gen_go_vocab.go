@@ -1,10 +1,10 @@
 //go:build ignore
 
-// gen_go_vocab generates src/go_lsp_vocab_data.cpp: the Go standard
+// gen_go_vocab generates src/go_lsp_vocab_data.c: the Go standard
 // library's vocabulary for mep-go-lsp (hover, completion, signature help).
 //
 //	just go-lsp-vocab
-//	go run tools/gen_go_vocab.go > src/go_lsp_vocab_data.cpp
+//	go run tools/gen_go_vocab.go > src/go_lsp_vocab_data.c
 //
 // It reads $(go env GOROOT)/src with go/build (the files a linux/amd64
 // build would compile) and go/doc, and writes one row per package and per
@@ -27,6 +27,7 @@ import (
 	"go/parser"
 	"go/printer"
 	"go/token"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -345,6 +346,25 @@ func cstr(s string) string {
 	return b.String()
 }
 
+// C17 only guarantees support for string literals up to 4095 bytes.
+func cValue(w io.Writer, s string, rowIndex int, field string) string {
+	if len(s) <= 4095 {
+		return cstr(s)
+	}
+	name := fmt.Sprintf("go_vocab_%s_%d", field, rowIndex)
+	fmt.Fprintf(w, "static const unsigned char %s[] = {", name)
+	for i := 0; i < len(s); i++ {
+		if i%16 == 0 {
+			fmt.Fprint(w, "\n    ")
+		} else {
+			fmt.Fprint(w, " ")
+		}
+		fmt.Fprintf(w, "0x%02x,", s[i])
+	}
+	fmt.Fprint(w, "\n    0,\n};\n\n")
+	return "(const char *)" + name
+}
+
 func main() {
 	root := filepath.Join(runtime.GOROOT(), "src")
 	build.Default.GOOS, build.Default.GOARCH = "linux", "amd64"
@@ -391,15 +411,17 @@ func main() {
 		fmt.Fprintf(w, "%s\n", strings.TrimRight("// "+l, " "))
 	}
 	fmt.Fprintf(w, "\n#include \"go_lsp_vocab.h\"\n\n")
-	fmt.Fprintf(w, "extern const GoVocabEntry kGoVocab[];\nextern const size_t kGoVocabCount;\n\n")
-	fmt.Fprintf(w, "const GoVocabEntry kGoVocab[] = {\n")
-	for _, r := range rows {
+	var entries bytes.Buffer
+	for i, r := range rows {
 		dep := "false"
 		if r.deprecated {
 			dep = "true"
 		}
-		fmt.Fprintf(w, "    {%s, %s, GoVocabKind('%c'), %s,\n     %s, %s},\n", cstr(r.pkg), cstr(r.name), r.kind,
-			cstr(r.sig), cstr(r.doc), dep)
+		fmt.Fprintf(&entries, "    {%s, %s, '%c', %s,\n     %s, %s},\n",
+			cValue(w, r.pkg, i, "pkg"), cValue(w, r.name, i, "name"), r.kind,
+			cValue(w, r.sig, i, "sig"), cValue(w, r.doc, i, "doc"), dep)
 	}
-	fmt.Fprintf(w, "};\n\nconst size_t kGoVocabCount = sizeof(kGoVocab) / sizeof(kGoVocab[0]);\n")
+	fmt.Fprint(w, "const GoVocabEntry go_vocab_entries[] = {\n")
+	w.Write(entries.Bytes())
+	fmt.Fprintf(w, "};\n\nconst size_t go_vocab_count = sizeof(go_vocab_entries) / sizeof(go_vocab_entries[0]);\n")
 }

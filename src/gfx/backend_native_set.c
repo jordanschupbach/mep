@@ -1,6 +1,7 @@
-// The native backend set on X11 and in the browser: the C window/input
-// layer (backend_native.c / backend_native_emscripten.c), audio, and the
-// GL renderers -- on X11 also the CPU pair InitWindow switches to.
+// The native backend set on every platform: the C window/input layer
+// (backend_native.c on X11, backend_native_emscripten.c in the browser,
+// backend_native_win32.c, backend_native_macos.m), audio, and the GL
+// renderers -- on X11 also the CPU pair InitWindow switches to.
 
 #include <stdlib.h>
 
@@ -23,7 +24,8 @@ struct GfxNativeBackendSet {
     GfxNativeRenderer3D *software3d;
 };
 
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32) && !defined(__APPLE__)
+// (X11 only: the CPU renderer is not built for the other platforms.)
 static void on_software(void *user) {
     GfxNativeBackendSet *self = (GfxNativeBackendSet *)user;
     self->software2d = gfx_software_renderer2d_new(self->c_context);
@@ -44,7 +46,7 @@ GfxNativeBackendSet *gfx_native_backend_set_new(void) {
     // backend_native_renderer2d.c's top comment for why.
     set->text = gfx_native_text_new(set->renderer2d);
     set->renderer3d = gfx_native_renderer3d_new(set->c_context, NULL);
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32) && !defined(__APPLE__)
     gfx_native_context_set_on_software(set->c_context, on_software, set);
 #endif
     return set;

@@ -1,5 +1,6 @@
 #include "cad_tessellate.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -9,6 +10,12 @@
 #include "base/map.h"
 #include "cad_pcurve.h"
 #include "cad_predicates.h"
+
+// (int)q as HEAD's static_cast gave it on x86-64: a NaN or out-of-range
+// value (a NaN tolerance or extent, a negative triangle budget) is
+// undefined in C and converted to INT_MIN there, which the clamps around
+// it then pin.
+static int int_like_x86(double q) { return (q > -2147483649.0 && q < 2147483648.0) ? (int)q : INT_MIN; }
 
 static double unwrap_toward(double value, double reference, double period) {
     if (period <= 0.0) return value;
@@ -110,7 +117,7 @@ static EdgeSamples tessellate_edge(const CadModel *model, CadEntityId edge_id, c
         const double step = parameters.len > 1 && span > 0.0 ? span / (double)(parameters.len - 1) : (hi - lo);
         int count = 2;
         if (step > 0.0) {
-            const int c = (int)ceil((hi - lo) / step);
+            const int c = int_like_x86(ceil((hi - lo) / step));
             count = c > 2 ? c : 2;
         }
         for (int i = 0; i <= count; ++i) {
@@ -330,7 +337,7 @@ static bool build_loop_boundary(const CadModel *model, CadEntityId loop_id, cons
             // unconditional version had exactly correct volume and was
             // not watertight.
             if (!cad_tol_same_point3(&options->tolerance, current.position, next.position)) continue;
-            const int c = (int)ceil(gap / max_step);
+            const int c = int_like_x86(ceil(gap / max_step));
             const int steps = c < 64 ? c : 64;
             for (int k = 1; k < steps; ++k) {
                 const double fraction = (double)k / (double)steps;
@@ -631,6 +638,34 @@ static void bridge_holes(BoundaryPoints *outer, BoundaryLoops *holes) {
     array_free(holes);
 }
 
+void cad_tessellation_mesh_init(CadTessellationMesh *mesh) { memset(mesh, 0, sizeof *mesh); }
+
+#define MESH_COPY_ARRAY(dst, src)                                                    \
+    do {                                                                             \
+        (dst)->items = NULL;                                                         \
+        (dst)->len = (dst)->cap = 0;                                                 \
+        if ((src)->len > 0) {                                                        \
+            array_reserve((dst), (src)->len);                                        \
+            memcpy((dst)->items, (src)->items, (src)->len * sizeof *(src)->items);   \
+            (dst)->len = (src)->len;                                                 \
+        }                                                                            \
+    } while (0)
+
+void cad_tessellation_mesh_copy(CadTessellationMesh *dst, const CadTessellationMesh *src) {
+    MESH_COPY_ARRAY(&dst->positions, &src->positions);
+    MESH_COPY_ARRAY(&dst->normals, &src->normals);
+    MESH_COPY_ARRAY(&dst->indices, &src->indices);
+    MESH_COPY_ARRAY(&dst->triangle_face, &src->triangle_face);
+}
+
+void cad_tessellation_mesh_append(CadTessellationMesh *dst, const CadTessellationMesh *src) {
+    const int base = (int)dst->positions.len;
+    for (size_t i = 0; i < src->positions.len; i++) array_push(&dst->positions, src->positions.items[i]);
+    for (size_t i = 0; i < src->normals.len; i++) array_push(&dst->normals, src->normals.items[i]);
+    for (size_t i = 0; i < src->indices.len; i++) array_push(&dst->indices, base + src->indices.items[i]);
+    for (size_t i = 0; i < src->triangle_face.len; i++) array_push(&dst->triangle_face, src->triangle_face.items[i]);
+}
+
 void cad_tessellation_mesh_free(CadTessellationMesh *mesh) {
     array_free(&mesh->positions);
     array_free(&mesh->normals);
@@ -805,11 +840,11 @@ static bool tessellate_face_with_samples(const CadModel *model, CadEntityId face
                                                cad_interval_mid(parameter_extent.y), &e, &f, &g);
             const double scale_u = sqrt(1e-30 < e ? e : 1e-30);
             const double scale_v = sqrt(1e-30 < g ? g : 1e-30);
-            const int cu = (int)ceil(span_u * scale_u / allowed);
-            const int cv = (int)ceil(span_v * scale_v / allowed);
+            const int cu = int_like_x86(ceil(span_u * scale_u / allowed));
+            const int cv = int_like_x86(ceil(span_v * scale_v / allowed));
             cells_u = cu > 1 ? cu : 1;
             cells_v = cv > 1 ? cv : 1;
-            const int root = (int)sqrt((double)options->max_triangles_per_face);
+            const int root = int_like_x86(sqrt((double)options->max_triangles_per_face));
             const int limit = root > 4 ? root : 4;
             if (limit < cells_u) cells_u = limit;
             if (limit < cells_v) cells_v = limit;

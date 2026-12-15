@@ -5,42 +5,14 @@
 #include <algorithm>
 
 #include "rust_format_internal.h"
+#include "rust_format_text.h"
+#include "rust_format_shape.h"
+#include "rust_format_spelling.h"
 
 namespace rustfmt {
 
 namespace {
-#include "rust_format_width.inc"
-
-uint32_t next_char(std::string_view s, size_t& i) {
-    size_t len = 1;
-    uint32_t c = rust::decode_utf8(s, i, len);
-    i += len;
-    return c;
-}
-
-// char::is_whitespace (Unicode White_Space).
-bool is_ws(uint32_t c) {
-    return (c >= 0x9 && c <= 0xD) || c == 0x20 || c == 0x85 || c == 0xA0 || c == 0x1680 ||
-           (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F ||
-           c == 0x3000;
-}
-
-size_t char_width(uint32_t c) {
-    if (c < 0x20 || c == 0x7F) return 0;
-    if (c < 0x80) return 1;
-    size_t lo = 0, hi = sizeof(kWidthRanges) / sizeof(kWidthRanges[0]);
-    while (lo < hi) {
-        size_t mid = (lo + hi) / 2;
-        if (c < kWidthRanges[mid].lo) {
-            hi = mid;
-        } else if (c > kWidthRanges[mid].hi) {
-            lo = mid + 1;
-        } else {
-            return kWidthRanges[mid].w;
-        }
-    }
-    return 1;
-}
+StrView text_view(std::string_view text) { return sv_make(text.data(), text.size()); }
 }  // namespace
 
 [[noreturn]] void panic(const std::string& what, uint32_t at) { throw FormatPanic(what, at); }
@@ -61,26 +33,13 @@ DepthGuard::DepthGuard(FormatState& st) : st_(st) {
 // String helpers.
 
 std::string_view trim_start(std::string_view s) {
-    size_t i = 0;
-    while (i < s.size()) {
-        size_t j = i;
-        if (!is_ws(next_char(s, j))) break;
-        i = j;
-    }
-    return s.substr(i);
+    StrView trimmed = rust_format_trim_start(sv_make(s.data(), s.size()));
+    return s.substr(s.size() - trimmed.len);
 }
 
 std::string_view trim_end(std::string_view s) {
-    size_t end = s.size();
-    while (end > 0) {
-        // Step back to the start of the last code point.
-        size_t start = end - 1;
-        while (start > 0 && (static_cast<unsigned char>(s[start]) & 0xC0) == 0x80) start--;
-        size_t j = start;
-        if (!is_ws(next_char(s, j))) break;
-        end = start;
-    }
-    return s.substr(0, end);
+    StrView trimmed = rust_format_trim_end(sv_make(s.data(), s.size()));
+    return s.substr(0, trimmed.len);
 }
 
 std::string_view trim(std::string_view s) { return trim_end(trim_start(s)); }
@@ -93,15 +52,9 @@ bool contains(std::string_view s, char c) { return s.find(c) != std::string_view
 
 std::vector<std::string_view> lines(std::string_view s) {
     std::vector<std::string_view> out;
-    size_t start = 0;
-    while (start < s.size()) {
-        size_t nl = s.find('\n', start);
-        std::string_view line = nl == std::string_view::npos ? s.substr(start) : s.substr(start, nl - start);
-        if (nl != std::string_view::npos && !line.empty() && line.back() == '\r') line.remove_suffix(1);
-        out.push_back(line);
-        if (nl == std::string_view::npos) break;
-        start = nl + 1;
-    }
+    StrView remaining = text_view(s);
+    StrView line;
+    while (rust_format_next_line(&remaining, &line)) out.emplace_back(line.ptr, line.len);
     return out;
 }
 
@@ -122,17 +75,7 @@ std::string repeat(std::string_view s, size_t n) {
 }
 
 size_t unicode_str_width(std::string_view s) {
-    size_t w = 0;
-    for (size_t i = 0; i < s.size();) {
-        unsigned char b = static_cast<unsigned char>(s[i]);
-        if (b < 0x80) {
-            w += (b < 0x20 || b == 0x7F) ? 0 : 1;
-            i++;
-            continue;
-        }
-        w += char_width(next_char(s, i));
-    }
-    return w;
+    return rust_format_display_width(sv_make(s.data(), s.size()));
 }
 
 // ---------------------------------------------------------------------------
@@ -140,40 +83,54 @@ size_t unicode_str_width(std::string_view s) {
 
 Indent Indent::from_width(const Config& /*config*/, size_t width) { return Indent(width, 0); }
 
+namespace {
+RustFormatIndent c_indent(Indent indent) { return {indent.block_indent, indent.alignment}; }
+Indent cpp_indent(RustFormatIndent indent) { return Indent(indent.block, indent.alignment); }
+RustFormatShape c_shape(Shape shape) { return {shape.width, c_indent(shape.indent), shape.offset}; }
+Shape cpp_shape(RustFormatShape shape) { return {shape.width, cpp_indent(shape.indent), shape.offset}; }
+}
+
 Indent Indent::block_indent_(const Config& config) const {
-    return Indent(block_indent + config.tab_spaces(), alignment);
+    return cpp_indent(rust_format_block_indent(c_indent(*this), config.tab_spaces()));
 }
 
 Indent Indent::block_unindent(const Config& config) const {
-    if (block_indent < config.tab_spaces()) return Indent(block_indent, 0);
-    return Indent(block_indent - config.tab_spaces(), alignment);
+    return cpp_indent(rust_format_block_unindent(c_indent(*this), config.tab_spaces()));
 }
 
 std::string Indent::to_string_inner(const Config& /*config*/, size_t offset) const {
-    // hard_tabs = false: no tabs, width() spaces.
-    std::string out;
-    if (offset == 0) out += '\n';
-    out.append(width(), ' ');
-    return out;
+    RustFormatIndent indent = c_indent(*this);
+    bool newline = offset == 0;
+    std::string text(rust_format_indent_text(indent, newline, nullptr), '\0');
+    rust_format_indent_text(indent, newline, text.data());
+    return text;
 }
 
 std::string Indent::to_string(const Config& config) const { return to_string_inner(config, 1); }
 std::string Indent::to_string_with_newline(const Config& config) const { return to_string_inner(config, 0); }
 
 Shape Shape::visual_indent(size_t delta) const {
-    size_t alignment = offset + delta;
-    return Shape{width, Indent(indent.block_indent, alignment), alignment};
+    return cpp_shape(rust_format_visual_shape(c_shape(*this), delta));
 }
 
 Shape Shape::block_indent(size_t delta) const {
-    if (indent.alignment == 0) return Shape{width, Indent(indent.block_indent + delta, 0), 0};
-    return Shape{width, indent + delta, indent.alignment + delta};
+    return cpp_shape(rust_format_block_shape(c_shape(*this), delta));
 }
 
 Shape Shape::comment(const Config& config) const {
-    Shape s = *this;
-    s.width = std::min(width, sat_sub(config.comment_width(), indent.width()));
-    return s;
+    return cpp_shape(rust_format_comment_shape(c_shape(*this), config.comment_width()));
+}
+
+std::optional<Shape> Shape::sub_width_opt(size_t delta) const {
+    RustFormatShape shape = c_shape(*this);
+    if (!rust_format_sub_shape(&shape, delta, false)) return std::nullopt;
+    return cpp_shape(shape);
+}
+
+std::optional<Shape> Shape::shrink_left_opt(size_t delta) const {
+    RustFormatShape shape = c_shape(*this);
+    if (!rust_format_sub_shape(&shape, delta, true)) return std::nullopt;
+    return cpp_shape(shape);
 }
 
 std::string Shape::to_string_with_newline(const Config& config) const {
@@ -191,18 +148,30 @@ std::string_view RewriteContext::snippet(Span span) const {
     return *s;
 }
 
+namespace {
+size_t search_span(StrView source, StrView needle) {
+    return find_uncommented({source.ptr, source.len}, {needle.ptr, needle.len}).value_or(SV_NPOS);
+}
+
+std::optional<uint32_t> source_position(std::string_view snippet, std::string_view needle,
+                                        uint32_t base, bool last, bool after) {
+    size_t offset;
+    if (!rust_format_source_offset(text_view(snippet), text_view(needle), last, after, search_span, &offset))
+        return std::nullopt;
+    return base + static_cast<uint32_t>(offset);
+}
+}  // namespace
+
 std::optional<uint32_t> SnippetProvider::opt_span_before(Span original, std::string_view needle) const {
     auto snippet = span_to_snippet(original);
     if (!snippet) return std::nullopt;
-    auto offset = find_uncommented(*snippet, needle);
-    if (!offset) return std::nullopt;
-    return original.lo + static_cast<uint32_t>(*offset);
+    return source_position(*snippet, needle, original.lo, false, false);
 }
 
 std::optional<uint32_t> SnippetProvider::opt_span_after(Span original, std::string_view needle) const {
-    auto pos = opt_span_before(original, needle);
-    if (!pos) return std::nullopt;
-    return *pos + static_cast<uint32_t>(needle.size());
+    auto snippet = span_to_snippet(original);
+    if (!snippet) return std::nullopt;
+    return source_position(*snippet, needle, original.lo, false, true);
 }
 
 uint32_t SnippetProvider::span_after(Span original, std::string_view needle) const {
@@ -220,98 +189,72 @@ uint32_t SnippetProvider::span_before(Span original, std::string_view needle) co
 uint32_t SnippetProvider::span_after_last(Span original, std::string_view needle) const {
     auto snippet = span_to_snippet(original);
     if (!snippet) panic("bad span", original.lo);
-    size_t offset = 0;
-    while (auto add = find_uncommented(snippet->substr(offset), needle)) offset += *add + needle.size();
-    return original.lo + static_cast<uint32_t>(offset);
+    return *source_position(*snippet, needle, original.lo, true, true);
 }
 
 uint32_t SnippetProvider::span_before_last(Span original, std::string_view needle) const {
     auto snippet = span_to_snippet(original);
     if (!snippet) panic("bad span", original.lo);
-    size_t offset = 0;
-    while (auto add = find_uncommented(snippet->substr(offset), needle)) offset += *add + needle.size();
-    // `offset as u32 - 1`: wraps when nothing was found, as in rustfmt.
-    return original.lo + static_cast<uint32_t>(offset) - 1;
+    return *source_position(*snippet, needle, original.lo, true, false);
 }
 
 // ---------------------------------------------------------------------------
 // skip.rs
 
 void SkipNameContext::update(const SkipNameContext& other) {
-    if (all) return;
-    if (other.all) {
-        skip_all();
-        return;
+    switch (rust_format_merge_skip_names(all, other.all)) {
+    case RUST_FORMAT_SKIP_SET_ALL: skip_all(); break;
+    case RUST_FORMAT_SKIP_MERGE_NAMES:
+        if (this != &other) values.insert(other.values.begin(), other.values.end());
+        break;
+    default: break;
     }
-    values.insert(other.values.begin(), other.values.end());
 }
 
 namespace {
-std::vector<std::string> get_skip_names(const rust::ParseResult& pr, std::string_view kind,
-                                        const rust::AttrVec& attrs) {
-    std::vector<std::string> skip_names;
-    for (const rust::Attribute& attr : attrs) {
-        if (attr.is_doc_comment || attr.path == nullptr) continue;  // meta_item_list() is None
-        const auto& segs = attr.path->segments;
-        if (segs.size() != 3 || segs[0].ident.name != "rustfmt" || segs[1].ident.name != "skip" ||
-            segs[2].ident.name != kind || segs[2].args != nullptr)
-            continue;
-        if (attr.args.kind != rust::AttrArgs::Delimited || attr.args.delim.delim != rust::DelimKind::Paren) continue;
-        // meta_item_list(): `name, name, ...`; ident() is Some for a one-segment path word.
-        // Anything that is not a meta-item list makes the whole list None.
-        std::vector<std::string> names;
-        bool ok = true;
-        uint32_t i = attr.args.delim.tok_lo, hi = attr.args.delim.tok_hi;
-        while (i < hi && ok) {
-            const rust::Token& t = pr.tokens[i];
-            if (t.kind == rust::Tok::Ident) {
-                // A path (a::b) is a meta item without ident(); a word is pushed.
-                uint32_t j = i + 1;
-                bool single = true;
-                while (j + 1 < hi && pr.tokens[j].kind == rust::Tok::PathSep && pr.tokens[j + 1].kind == rust::Tok::Ident) {
-                    single = false;
-                    j += 2;
-                }
-                if (j < hi && pr.tokens[j].kind != rust::Tok::Comma) {
-                    ok = false;  // `name = lit` / `name(..)`: real meta items, but not names; keep simple
-                    break;
-                }
-                if (single) names.push_back(t.raw ? "r#" + std::string(t.sym) : std::string(t.sym));
-                i = j;
-            } else if (t.kind == rust::Tok::Literal) {
-                i++;
-            } else {
-                ok = false;
-                break;
-            }
-            if (i < hi) {
-                if (pr.tokens[i].kind != rust::Tok::Comma) {
-                    ok = false;
-                    break;
-                }
-                i++;
-            }
-        }
-        if (ok) skip_names.insert(skip_names.end(), names.begin(), names.end());
-    }
-    return skip_names;
+uint8_t skip_attribute(const std::vector<rust::PathSegment>& segments) {
+    if (segments.size() < 2 || segments.size() > 3) return RUST_FORMAT_SKIP_NONE;
+    const auto* third = segments.size() == 3 ? &segments[2] : nullptr;
+    return rust_format_skip_attribute(segments.size(), text_view(segments[0].ident.name),
+                                      text_view(segments[1].ident.name),
+                                      third ? text_view(third->ident.name) : StrView{}, third && third->args);
 }
 }  // namespace
 
 void SkipContext::update_with_attrs(const rust::ParseResult& pr, const rust::AttrVec& attrs) {
-    macros.extend(get_skip_names(pr, "macros", attrs));
-    attributes.extend(get_skip_names(pr, "attributes", attrs));
+    for (const rust::Attribute& attr : attrs) {
+        if (attr.is_doc_comment || !attr.path || attr.args.kind != rust::AttrArgs::Delimited ||
+            attr.args.delim.delim != rust::DelimKind::Paren) continue;
+        uint8_t category = skip_attribute(attr.path->segments);
+        if (category != RUST_FORMAT_SKIP_MACROS && category != RUST_FORMAT_SKIP_ATTRIBUTES) continue;
+        auto& target = category == RUST_FORMAT_SKIP_MACROS ? macros : attributes;
+        if (target.all) continue;
+
+        struct Context {
+            const rust::ParseResult& parsed;
+            std::vector<std::string> names;
+        } context{pr, {}};
+        bool valid = rust_format_skip_names(attr.args.delim.tok_lo, attr.args.delim.tok_hi,
+            [](void* data, size_t index) -> uint8_t {
+                switch (static_cast<Context*>(data)->parsed.tokens[index].kind) {
+                case rust::Tok::Ident: return RUST_FORMAT_SKIP_IDENT;
+                case rust::Tok::PathSep: return RUST_FORMAT_SKIP_PATH_SEP;
+                case rust::Tok::Literal: return RUST_FORMAT_SKIP_LITERAL;
+                case rust::Tok::Comma: return RUST_FORMAT_SKIP_COMMA;
+                default: return RUST_FORMAT_SKIP_OTHER;
+                }
+            },
+            [](void* data, size_t index) {
+                auto& ctx = *static_cast<Context*>(data);
+                const auto& token = ctx.parsed.tokens[index];
+                ctx.names.push_back(token.raw ? "r#" + std::string(token.sym) : std::string(token.sym));
+            }, &context);
+        if (valid) target.extend(context.names);
+    }
 }
 
 bool is_skip_attr(const std::vector<rust::PathSegment>& segments) {
-    if (segments.size() < 2 || segments[0].ident.name != "rustfmt") return false;
-    switch (segments.size()) {
-    case 2: return segments[1].ident.name == "skip";
-    case 3:
-        return segments[1].ident.name == "skip" && segments[2].args == nullptr &&
-               (segments[2].ident.name == "macros" || segments[2].ident.name == "attributes");
-    default: return false;
-    }
+    return skip_attribute(segments) != RUST_FORMAT_SKIP_NONE;
 }
 
 // ---------------------------------------------------------------------------
@@ -319,9 +262,13 @@ bool is_skip_attr(const std::vector<rust::PathSegment>& segments) {
 
 namespace {
 Span with_attrs_lo_hi(const rust::AttrVec& attrs, uint32_t lo, uint32_t hi) {
-    for (const rust::Attribute& a : attrs)
-        if (a.style == rust::AttrStyle::Outer) return mk_sp(a.span.lo, hi);
-    return mk_sp(lo, hi);
+    uint32_t start = rust_format_outer_attr_start(lo, attrs.size(), [](const void* data, size_t index,
+                                                                     uint32_t* offset) {
+        const auto& attr = (*static_cast<const rust::AttrVec*>(data))[index];
+        *offset = attr.span.lo;
+        return attr.style == rust::AttrStyle::Outer;
+    }, &attrs);
+    return mk_sp(start, hi);
 }
 }  // namespace
 
@@ -332,17 +279,23 @@ Span spanned(const rust::Local* x) { return with_attrs_lo_hi(x->attrs, x->span.l
 Span spanned(const rust::WherePredicate* x) { return with_attrs_lo_hi(x->attrs, x->span.lo, x->span.hi); }
 
 Span spanned(const rust::Stmt* x) {
-    switch (x->kind) {
-    case rust::StmtKind::Let: return mk_sp(spanned(x->local).lo, x->span.hi);
-    case rust::StmtKind::Item: return mk_sp(spanned(x->item).lo, x->span.hi);
-    case rust::StmtKind::Expr:
-    case rust::StmtKind::Semi: return mk_sp(spanned(x->expr).lo, x->span.hi);
-    case rust::StmtKind::MacCall:
-        if (x->mac->attrs.empty()) return x->span;
-        return mk_sp(x->mac->attrs[0].span.lo, x->span.hi);
-    case rust::StmtKind::Empty: return x->span;
-    }
-    return x->span;
+    RustFormatSourceRange range = rust_format_stmt_range({x->span.lo, x->span.hi},
+        static_cast<uint8_t>(x->kind), [](const void* opaque, uint8_t kind, uint32_t* lo) {
+            const auto& stmt = *static_cast<const rust::Stmt*>(opaque);
+            switch (kind) {
+            case RUST_AST_STMT_Let: *lo = spanned(stmt.local).lo; return true;
+            case RUST_AST_STMT_Item: *lo = spanned(stmt.item).lo; return true;
+            case RUST_AST_STMT_Expr:
+            case RUST_AST_STMT_Semi: *lo = spanned(stmt.expr).lo; return true;
+            case RUST_AST_STMT_MacCall:
+                if (stmt.mac->attrs.empty()) return false;
+                *lo = stmt.mac->attrs[0].span.lo;
+                return true;
+            default:
+                return false;
+            }
+        }, x);
+    return {range.lo, range.hi};
 }
 
 Span spanned(const rust::Pat* x) { return x->span; }
@@ -360,19 +313,16 @@ Span spanned(const rust::Param* x) {
 }
 
 Span spanned(const rust::GenericParam* x) {
-    uint32_t lo;
-    if (!x->attrs.empty()) {
-        lo = x->attrs[0].span.lo;
-    } else if (x->kind == rust::GenericParam::Const) {
-        lo = x->const_span.lo;
-    } else {
-        lo = x->ident.span.lo;
-    }
-    uint32_t hi = x->bounds.empty() ? x->ident.span.hi : x->bounds.back().span().hi;
-    uint32_t ty_hi = hi;
-    if (x->kind == rust::GenericParam::Type && x->default_ty) ty_hi = spanned(x->default_ty).hi;
-    if (x->kind == rust::GenericParam::Const && x->const_ty) ty_hi = spanned(x->const_ty).hi;
-    return mk_sp(lo, std::max(hi, ty_hi));
+    const uint32_t* attribute_lo = x->attrs.empty() ? nullptr : &x->attrs[0].span.lo;
+    const uint32_t* const_lo = x->kind == rust::GenericParam::Const ? &x->const_span.lo : nullptr;
+    Span bound = x->bounds.empty() ? Span{} : x->bounds.back().span();
+    const rust::Ty* type = x->kind == rust::GenericParam::Type ? x->default_ty :
+                           x->kind == rust::GenericParam::Const ? x->const_ty : nullptr;
+    Span type_span = type ? spanned(type) : Span{};
+    RustFormatSourceRange range = rust_format_generic_param_range(
+        {x->ident.span.lo, x->ident.span.hi}, attribute_lo, const_lo,
+        x->bounds.empty() ? nullptr : &bound.hi, type ? &type_span.hi : nullptr);
+    return {range.lo, range.hi};
 }
 
 Span spanned(const rust::FieldDef* x) { return with_attrs_lo_hi(x->attrs, x->span.lo, x->ty->span.hi); }
@@ -398,26 +348,43 @@ Span spanned(const rust::PreciseCapturingArg* x) { return x->is_lifetime ? x->li
 std::string_view rewrite_ident(const RewriteContext& ctx, const rust::Ident& ident) { return ctx.snippet(ident.span); }
 
 size_t extra_offset(std::string_view text, Shape shape) {
-    size_t idx = text.rfind('\n');
-    if (idx == std::string_view::npos) return text.size();
-    return sat_sub(text.size(), idx + 1 + shape.used_width());
+    return rust_format_extra_offset(text_view(text), shape.used_width());
 }
 
 bool path_is_global(const rust::Path* path) {
     return path && !path->segments.empty() && path->segments[0].ident.name == "{{root}}";
 }
 
+namespace {
+std::string take_text(Str& text) {
+    std::string result(text.ptr ? text.ptr : "", text.len);
+    str_free(&text);
+    return result;
+}
+
+std::string spell_path(const RewriteContext& ctx, const rust::Path* path, bool source) {
+    struct Context {
+        const RewriteContext& rewrite;
+        const rust::Path& path;
+        bool source;
+    } context{ctx, *path, source};
+    Str out = STR_INIT;
+    rust_format_path_spell(&out, path->segments.size(), [](const void* opaque, size_t index) {
+        const auto& c = *static_cast<const Context*>(opaque);
+        const rust::PathSegment& seg = c.path.segments[index];
+        bool root = seg.ident.name == "{{root}}";
+        return RustFormatPathSegment{
+            text_view(seg.ident.name), c.source && !(index == 0 && root) ?
+                text_view(rewrite_ident(c.rewrite, seg.ident)) : StrView{},
+            !c.source && !root && seg.args ? text_view(c.rewrite.snippet(seg.args->span)) : StrView{}, seg.ident.raw,
+        };
+    }, &context, source);
+    return take_text(out);
+}
+}  // namespace
+
 std::string path_to_string(const RewriteContext& ctx, const rust::Path* path) {
-    std::string out;
-    for (size_t i = 0; i < path->segments.size(); i++) {
-        const rust::PathSegment& seg = path->segments[i];
-        if (i) out += "::";
-        if (seg.ident.name == "{{root}}") continue;
-        out += seg.ident.raw ? "r#" : "";
-        out += seg.ident.name;
-        if (seg.args) out += ctx.snippet(seg.args->span);
-    }
-    return out;
+    return spell_path(ctx, path, false);
 }
 
 bool is_same_visibility(const RewriteContext& ctx, const rust::Visibility& a, const rust::Visibility& b) {
@@ -428,90 +395,85 @@ bool is_same_visibility(const RewriteContext& ctx, const rust::Visibility& a, co
 }
 
 std::string format_visibility(const RewriteContext& ctx, const rust::Visibility& vis) {
+    Str out = STR_INIT;
     switch (vis.kind) {
-    case rust::Visibility::Public: return "pub ";
-    case rust::Visibility::Inherited: return "";
+    case rust::Visibility::Public:
+        rust_format_visibility_spell(&out, RUST_FORMAT_VIS_PUBLIC, {});
+        break;
     case rust::Visibility::Restricted: {
-        std::vector<std::string> segs;
-        const auto& segments = vis.path->segments;
-        size_t start = path_is_global(vis.path) ? 1 : 0;
-        for (size_t i = start; i < segments.size(); i++) segs.emplace_back(rewrite_ident(ctx, segments[i].ident));
-        std::string path = join(segs, "::");
-        const char* in_str = (path == "crate" || path == "self" || path == "super") ? "" : "in ";
-        return "pub(" + std::string(in_str) + path + ") ";
+        std::string path = spell_path(ctx, vis.path, true);
+        rust_format_visibility_spell(&out, RUST_FORMAT_VIS_RESTRICTED, text_view(path));
+        break;
     }
+    case rust::Visibility::Inherited:
+        break;
     }
-    return "";
+    return take_text(out);
 }
 
 std::string format_impl_restriction(const RewriteContext& ctx, const rust::ImplRestriction& r) {
     if (!r.restricted) return "";
-    std::vector<std::string> segs;
-    const auto& segments = r.path->segments;
-    size_t start = path_is_global(r.path) ? 1 : 0;
-    for (size_t i = start; i < segments.size(); i++) segs.emplace_back(rewrite_ident(ctx, segments[i].ident));
-    return "impl(" + std::string(r.shorthand ? "" : "in ") + join(segs, "::") + ") ";
+    std::string path = spell_path(ctx, r.path, true);
+    Str out = STR_INIT;
+    rust_format_impl_spell(&out, text_view(path), r.shorthand);
+    return take_text(out);
 }
 
-const char* format_coro(const rust::CoroutineKind& k) {
-    switch (k.kind) {
-    case rust::CoroutineKind::Async: return "async ";
-    case rust::CoroutineKind::Gen: return "gen ";
-    case rust::CoroutineKind::AsyncGen: return "async gen ";
-    case rust::CoroutineKind::None: return "";
-    }
-    return "";
+static_assert(static_cast<uint8_t>(rust::CoroutineKind::None) == RUST_FORMAT_CORO_NONE);
+static_assert(static_cast<uint8_t>(rust::CoroutineKind::Async) == RUST_FORMAT_CORO_ASYNC);
+static_assert(static_cast<uint8_t>(rust::CoroutineKind::Gen) == RUST_FORMAT_CORO_GEN);
+static_assert(static_cast<uint8_t>(rust::CoroutineKind::AsyncGen) == RUST_FORMAT_CORO_ASYNC_GEN);
+static_assert(static_cast<uint8_t>(rust::Defaultness::Implicit) == RUST_FORMAT_DEFAULT_IMPLICIT);
+static_assert(static_cast<uint8_t>(rust::Defaultness::Default) == RUST_FORMAT_DEFAULT_DEFAULT);
+static_assert(static_cast<uint8_t>(rust::Defaultness::Final) == RUST_FORMAT_DEFAULT_FINAL);
+static_assert(static_cast<uint8_t>(rust::Safety::Default) == RUST_FORMAT_SAFETY_DEFAULT);
+static_assert(static_cast<uint8_t>(rust::Safety::Unsafe) == RUST_FORMAT_SAFETY_UNSAFE);
+static_assert(static_cast<uint8_t>(rust::Safety::Safe) == RUST_FORMAT_SAFETY_SAFE);
+
+const char* format_coro(const rust::CoroutineKind& k) { return rust_format_coro_word(k.kind); }
+const char* format_constness(const rust::Constness& c) { return rust_format_const_word(c.yes, false); }
+const char* format_constness_right(const rust::Constness& c) { return rust_format_const_word(c.yes, true); }
+const char* format_defaultness(const rust::Defaultness& d) { return rust_format_default_word(d.kind); }
+const char* format_safety(const rust::Safety& s) { return rust_format_safety_word(s.kind); }
+const char* format_auto(bool is_auto) { return rust_format_auto_word(is_auto); }
+const char* format_mutability(rust::Mutability m) {
+    return rust_format_mutability_word(false, m == rust::Mutability::Mut);
 }
-
-const char* format_constness(const rust::Constness& c) { return c.yes ? "const " : ""; }
-const char* format_constness_right(const rust::Constness& c) { return c.yes ? " const" : ""; }
-
-const char* format_defaultness(const rust::Defaultness& d) {
-    switch (d.kind) {
-    case rust::Defaultness::Implicit: return "";
-    case rust::Defaultness::Default: return "default ";
-    case rust::Defaultness::Final: return "final ";
-    }
-    return "";
-}
-
-const char* format_safety(const rust::Safety& s) {
-    switch (s.kind) {
-    case rust::Safety::Unsafe: return "unsafe ";
-    case rust::Safety::Safe: return "safe ";
-    case rust::Safety::Default: return "";
-    }
-    return "";
-}
-
-const char* format_auto(bool is_auto) { return is_auto ? "auto " : ""; }
-const char* format_mutability(rust::Mutability m) { return m == rust::Mutability::Mut ? "mut " : ""; }
 
 std::pair<const char*, const char*> format_pinnedness_and_mutability(rust::Pinnedness p, rust::Mutability m) {
-    bool pinned = p == rust::Pinnedness::Pinned, mut = m == rust::Mutability::Mut;
-    if (pinned) return {"pin ", mut ? "mut " : "const "};
-    return {"", mut ? "mut " : ""};
+    bool pinned = p == rust::Pinnedness::Pinned;
+    return {rust_format_pin_word(pinned), rust_format_mutability_word(pinned, m == rust::Mutability::Mut)};
 }
 
-std::string format_extern(const RewriteContext& ctx, const rust::Extern& ext, bool explicit_abi) {
+std::string format_extern(const RewriteContext&, const rust::Extern& ext, bool explicit_abi) {
+    Str out = STR_INIT;
     switch (ext.kind) {
-    case rust::Extern::None: return "";
-    case rust::Extern::Implicit: return explicit_abi ? "extern \"C\" " : "extern ";
-    case rust::Extern::Explicit: {
-        // abi.symbol_unescaped: the ABI string's contents (ABI strings have no escapes in practice).
-        (void)ctx;
-        if (ext.abi.symbol == "C" && !explicit_abi) return "extern ";
-        return "extern \"" + std::string(ext.abi.symbol) + "\" ";
+    case rust::Extern::None:
+        break;
+    case rust::Extern::Implicit:
+        rust_format_extern_spell(&out, RUST_FORMAT_ABI_IMPLICIT, {}, explicit_abi);
+        break;
+    case rust::Extern::Explicit:
+        rust_format_extern_spell(&out, RUST_FORMAT_ABI_EXPLICIT, text_view(ext.abi.symbol), explicit_abi);
+        break;
     }
-    }
-    return "";
+    return take_text(out);
 }
 
 rust::AttrVec filter_attributes(const rust::AttrVec& attrs, rust::AttrStyle style) {
-    rust::AttrVec out;
-    for (const rust::Attribute& a : attrs)
-        if (a.style == style) out.push_back(a);
-    return out;
+    struct Context {
+        const rust::AttrVec& attrs;
+        rust::AttrVec selected;
+    } context{attrs, {}};
+    rust_format_filter_attributes(attrs.size(), static_cast<uint8_t>(style),
+        [](void* data, size_t index) {
+            return static_cast<uint8_t>(static_cast<Context*>(data)->attrs[index].style);
+        },
+        [](void* data, size_t index) {
+            auto& ctx = *static_cast<Context*>(data);
+            ctx.selected.push_back(ctx.attrs[index]);
+        }, &context);
+    return std::move(context.selected);
 }
 rust::AttrVec inner_attributes(const rust::AttrVec& attrs) { return filter_attributes(attrs, rust::AttrStyle::Inner); }
 rust::AttrVec outer_attributes(const rust::AttrVec& attrs) { return filter_attributes(attrs, rust::AttrStyle::Outer); }
@@ -519,111 +481,61 @@ rust::AttrVec outer_attributes(const rust::AttrVec& attrs) { return filter_attri
 bool is_single_line(std::string_view s) { return !contains(s, '\n'); }
 
 bool first_line_contains_single_line_comment(std::string_view s) {
-    auto ls = lines(s);
-    return !ls.empty() && contains(ls.front(), "//");
+    return sv_find(rust_format_first_line(text_view(s)), SV_LIT("//"), 0) != SV_NPOS;
 }
 
 bool last_line_contains_single_line_comment(std::string_view s) {
-    auto ls = lines(s);
-    return !ls.empty() && contains(ls.back(), "//");
+    return sv_find(rust_format_last_content_line(text_view(s)), SV_LIT("//"), 0) != SV_NPOS;
 }
 
 bool is_attributes_extendable(std::string_view attrs_str) {
     return !contains(attrs_str, '\n') && !last_line_contains_single_line_comment(attrs_str);
 }
 
-size_t first_line_width(std::string_view s) {
-    size_t nl = s.find('\n');
-    return unicode_str_width(nl == std::string_view::npos ? s : s.substr(0, nl));
-}
+size_t first_line_width(std::string_view s) { return rust_format_first_line_width(text_view(s)); }
 
-size_t last_line_width(std::string_view s) {
-    size_t nl = s.rfind('\n');
-    return unicode_str_width(nl == std::string_view::npos ? s : s.substr(nl + 1));
-}
+size_t last_line_width(std::string_view s) { return rust_format_last_line_width(text_view(s)); }
 
 size_t last_line_used_width(std::string_view s, size_t offset) {
-    if (contains(s, '\n')) return last_line_width(s);
-    return offset + unicode_str_width(s);
+    StrView line = rust_format_last_line(text_view(s));
+    return rust_format_display_width(line) + (line.len == s.size() ? offset : 0);
 }
 
 size_t trimmed_last_line_width(std::string_view s) {
-    size_t nl = s.rfind('\n');
-    return unicode_str_width(trim(nl == std::string_view::npos ? s : s.substr(nl + 1)));
+    StrView line = rust_format_last_line(text_view(s));
+    return rust_format_display_width(rust_format_trim_end(rust_format_trim_start(line)));
 }
 
-bool last_line_extendable(std::string_view s) {
-    if (ends_with(s, "\"#")) return true;
-    // Walk the chars backwards.
-    size_t end = s.size();
-    while (end > 0) {
-        size_t start = end - 1;
-        while (start > 0 && (static_cast<unsigned char>(s[start]) & 0xC0) == 0x80) start--;
-        size_t j = start;
-        uint32_t c = next_char(s, j);
-        end = start;
-        if (c == '(' || c == ')' || c == ']' || c == '}' || c == '?' || c == '>') continue;
-        if (c == '\n') break;
-        if (is_ws(c)) continue;
-        return false;
-    }
-    return true;
-}
-
-namespace {
-bool is_skip(const RewriteContext& ctx, const MetaItem* mi);
-bool is_skip_nested(const RewriteContext& ctx, const MetaItemInner& inner) {
-    return !inner.is_lit && is_skip(ctx, inner.mi);
-}
-bool is_skip(const RewriteContext& ctx, const MetaItem* mi) {
-    switch (mi->kind) {
-    case MetaItem::Word: {
-        std::string p = path_to_string(ctx, mi->path);
-        return p == "rustfmt::skip" || p == "rustfmt_skip";
-    }
-    case MetaItem::List:
-        return mi->path->segments.size() == 1 && mi->path->segments[0].ident.name == "cfg_attr" &&
-               mi->list.size() == 2 && is_skip_nested(ctx, mi->list[1]);
-    case MetaItem::NameValue: return false;
-    }
-    return false;
-}
-}  // namespace
+bool last_line_extendable(std::string_view s) { return rust_format_last_line_extendable(text_view(s)); }
 
 bool contains_skip(const RewriteContext& ctx, const rust::AttrVec& attrs) {
-    for (const rust::Attribute& a : attrs) {
-        if (a.is_doc_comment) continue;
-        const MetaItem* mi = parse_meta(ctx, a);
-        if (mi && is_skip(ctx, mi)) return true;
+    struct Context {
+        const RewriteContext& rewrite;
+        std::string word;
+    } context{ctx, {}};
+    for (const rust::Attribute& attr : attrs) {
+        if (attr.is_doc_comment) continue;
+        if (rust_format_skip_meta(parse_meta(ctx, attr), [](void* data, const void* opaque) -> RustFormatSkipMeta {
+            auto& c = *static_cast<Context*>(data);
+            const auto& item = *static_cast<const MetaItem*>(opaque);
+            if (item.kind == MetaItem::Word) {
+                c.word = path_to_string(c.rewrite, item.path);
+                return {text_view(c.word), nullptr};
+            }
+            if (item.kind == MetaItem::List && item.path->segments.size() == 1 &&
+                item.path->segments[0].ident.name == "cfg_attr" && item.list.size() == 2 &&
+                !item.list[1].is_lit) {
+                return {{}, item.list[1].mi};
+            }
+            return {};
+        }, &context)) return true;
     }
     return false;
 }
 
 bool semicolon_for_expr(const RewriteContext& ctx, const rust::Expr* expr) {
-    if (ctx.is_macro_def) return false;
-    switch (expr->kind) {
-    case rust::ExprKind::Ret:
-    case rust::ExprKind::Continue:
-    case rust::ExprKind::Break: return ctx.config->trailing_semicolon();
-    default: return false;
-    }
-}
-
-bool semicolon_for_stmt(const RewriteContext& ctx, const rust::Stmt* stmt, bool is_last_expr) {
-    switch (stmt->kind) {
-    case rust::StmtKind::Semi:
-        switch (stmt->expr->kind) {
-        case rust::ExprKind::While:
-        case rust::ExprKind::Loop:
-        case rust::ExprKind::ForLoop: return false;
-        case rust::ExprKind::Break:
-        case rust::ExprKind::Continue:
-        case rust::ExprKind::Ret: return ctx.config->trailing_semicolon() || !is_last_expr;
-        default: return true;
-        }
-    case rust::StmtKind::Expr: return false;
-    default: return true;
-    }
+    return rust_format_trailing_semicolon(static_cast<RustAstExprKind>(expr->kind), ctx.is_macro_def,
+                                          ctx.config->trailing_semicolon());
 }
 
 const rust::Expr* stmt_expr(const rust::Stmt* stmt) {
@@ -631,24 +543,13 @@ const rust::Expr* stmt_expr(const rust::Stmt* stmt) {
 }
 
 std::pair<size_t, size_t> count_lf_crlf(std::string_view input) {
-    size_t lf = 0, crlf = 0;
-    bool is_crlf = false;
-    for (char c : input) {
-        if (c == '\r') {
-            is_crlf = true;
-        } else if (c == '\n' && is_crlf) {
-            crlf++;
-        } else if (c == '\n') {
-            lf++;
-        } else {
-            is_crlf = false;
-        }
-    }
-    return {lf, crlf};
+    RustFormatNewlines counts = rust_format_count_lf_crlf(sv_make(input.data(), input.size()));
+    return {counts.lf, counts.crlf};
 }
 
 size_t count_newlines(std::string_view input) {
-    return static_cast<size_t>(std::count(input.begin(), input.end(), '\n'));
+    RustFormatNewlines counts = rust_format_count_lf_crlf(sv_make(input.data(), input.size()));
+    return counts.lf + counts.crlf;
 }
 
 Opt wrap_str(std::string s, size_t max_width, Shape shape) {
@@ -656,173 +557,69 @@ Opt wrap_str(std::string s, size_t max_width, Shape shape) {
     return std::nullopt;
 }
 
-bool filtered_str_fits(std::string_view snippet_in, size_t max_width, Shape shape) {
-    std::string snippet = filter_normal_code(snippet_in);
-    if (!snippet.empty()) {
-        if (first_line_width(snippet) > shape.width) return false;
-        if (is_single_line(snippet)) return true;
-        auto ls = lines(snippet);
-        for (size_t i = 1; i < ls.size(); i++)
-            if (unicode_str_width(ls[i]) > max_width) return false;
-        if (last_line_width(snippet) > shape.used_width() + shape.width) return false;
-    }
-    return true;
-}
-
 const char* colon_spaces(const Config& /*config*/) { return ": "; }
 
+namespace {
+RustFormatExprView expression_view(const void* opaque) {
+    const auto& node = *static_cast<const rust::Expr*>(opaque);
+    return {node.lhs, node.rhs, node.kind == rust::ExprKind::Closure && node.closure ? node.closure->body : nullptr,
+            static_cast<RustAstExprKind>(node.kind), node.yield_kind == rust::YieldKind::Prefix};
+}
+}  // namespace
+
 const rust::Expr* left_most_sub_expr(const rust::Expr* e) {
-    for (;;) {
-        switch (e->kind) {
-        case rust::ExprKind::Call:
-        case rust::ExprKind::Binary:
-        case rust::ExprKind::Cast:
-        case rust::ExprKind::Type:
-        case rust::ExprKind::Assign:
-        case rust::ExprKind::AssignOp:
-        case rust::ExprKind::Field:
-        case rust::ExprKind::Index:
-        case rust::ExprKind::Try: e = e->lhs; continue;
-        case rust::ExprKind::Range:
-            if (e->lhs) {
-                e = e->lhs;
-                continue;
-            }
-            return e;
-        default: return e;
-        }
-    }
+    return static_cast<const rust::Expr*>(rust_format_leftmost_expr(e, expression_view));
 }
 
 bool starts_with_newline(std::string_view s) { return starts_with(s, "\n") || starts_with(s, "\r\n"); }
 
 bool first_line_ends_with(std::string_view s, char c) {
-    auto ls = lines(s);
-    return !ls.empty() && !ls.front().empty() && ls.front().back() == c;
+    StrView line = rust_format_first_line(text_view(s));
+    if (line.len < s.size() && line.len && line.ptr[line.len - 1] == '\r') --line.len;
+    return line.len && line.ptr[line.len - 1] == c;
 }
 
 bool is_block_expr(const RewriteContext& ctx, const rust::Expr* expr, std::string_view repr) {
-    using K = rust::ExprKind;
-    switch (expr->kind) {
-    case K::MacCall:
-    case K::FormatArgs:
-    case K::Call:
-    case K::MethodCall:
-    case K::Array:
-    case K::Struct:
-    case K::While:
-    case K::If:
-    case K::Block:
-    case K::ConstBlock:
-    case K::Gen:
-    case K::Loop:
-    case K::ForLoop:
-    case K::TryBlock:
-    case K::Match: return contains(repr, '\n');
-    case K::Paren:
-    case K::Unary:
-    case K::Try: return is_block_expr(ctx, expr->lhs, repr);
-    case K::Binary:
-    case K::Index: return is_block_expr(ctx, expr->rhs, repr);
-    case K::Yield:
-        if (expr->yield_kind == rust::YieldKind::Prefix && expr->lhs) return is_block_expr(ctx, expr->lhs, repr);
-        return false;
-    case K::Closure: return is_block_expr(ctx, expr->closure->body, repr);
-    case K::Lit: return contains(repr, '\n') && trimmed_last_line_width(repr) <= ctx.config->tab_spaces();
-    default: return false;
-    }
+    return rust_format_is_block_expr(expr, text_view(repr), ctx.config->tab_spaces(), expression_view);
 }
 
 std::string remove_trailing_white_spaces(std::string_view text) {
-    std::string buffer;
-    buffer.reserve(text.size());
-    std::string space_buffer;
-    for (const ClassifiedChar& cc : char_classes(text)) {
-        std::string_view ch = text.substr(cc.pos, cc.len);
-        if (cc.ch == '\n') {
-            if (cc.kind == FullCodeCharKind::InString) buffer += space_buffer;
-            space_buffer.clear();
-            buffer += '\n';
-        } else if (is_ws(cc.ch)) {
-            space_buffer += ch;
-        } else {
-            if (!space_buffer.empty()) {
-                buffer += space_buffer;
-                space_buffer.clear();
-            }
-            buffer += ch;
-        }
-    }
-    return buffer;
+    struct Context {
+        std::string_view text;
+        std::vector<ClassifiedChar> classes;
+    } context{text, char_classes(text)};
+    Str out = STR_INIT;
+    str_reserve(&out, text.size());
+    rust_format_remove_trailing_space(&out, context.classes.size(), [](const void* opaque, size_t index) {
+        const auto& ctx = *static_cast<const Context*>(opaque);
+        const ClassifiedChar& ch = ctx.classes[index];
+        return RustFormatWhitespaceChar{text_view(ctx.text.substr(ch.pos, ch.len)), ch.ch,
+                                         ch.kind == FullCodeCharKind::InString};
+    }, &context);
+    return take_text(out);
 }
-
-namespace {
-size_t get_prefix_space_width(const Config& config, std::string_view s) {
-    size_t width = 0;
-    for (char c : s) {
-        if (c == ' ') {
-            width += 1;
-        } else if (c == '\t') {
-            width += config.tab_spaces();
-        } else {
-            return width;
-        }
-    }
-    return width;
-}
-}  // namespace
 
 Opt trim_left_preserve_layout(std::string_view orig, Indent indent, const Config& config) {
-    auto ls = line_classes(orig);
-    if (ls.empty()) return std::nullopt;
-    std::string first_line(trim_end(ls[0].second));
-    struct TL {
-        bool trimmed;
-        std::string line;
-        std::optional<size_t> prefix;
-    };
-    std::vector<TL> trimmed_lines;
-    bool veto_trim = false;
-    std::optional<size_t> min_prefix;
-    const bool se2024 = config.style_edition() >= StyleEdition::E2024;
-    for (size_t k = 1; k < ls.size(); k++) {
-        FullCodeCharKind kind = ls[k].first;
-        std::string line = ls[k].second;
-        bool trimmed = true;
-        std::optional<size_t> prefix_space_width;
-        if (!is_empty_line(line)) prefix_space_width = get_prefix_space_width(config, line);
-        bool new_veto = (kind == FullCodeCharKind::InString || (se2024 && kind == FullCodeCharKind::InStringCommented)) &&
-                        !ends_with(line, "\\");
-        if (veto_trim || new_veto) {
-            veto_trim = new_veto;
-            trimmed = false;
-        } else {
-            line = std::string(trim(line));
-        }
-        trimmed_lines.push_back(TL{trimmed, line, prefix_space_width});
-        std::optional<size_t> contrib;
-        if ((kind == FullCodeCharKind::InStringCommented || kind == FullCodeCharKind::EndStringCommented) && se2024) {
-            contrib = std::nullopt;
-        } else if (kind == FullCodeCharKind::InString || kind == FullCodeCharKind::EndString) {
-            contrib = std::nullopt;
-        } else {
-            contrib = prefix_space_width;
-        }
-        if (contrib && (!min_prefix || *contrib < *min_prefix)) min_prefix = contrib;
-    }
-    if (!min_prefix) return std::nullopt;
-    std::vector<std::string> out;
-    for (const TL& t : trimmed_lines) {
-        if (!t.trimmed) {
-            out.push_back(t.line);
-        } else if (t.prefix) {
-            size_t new_indent_width = indent.width() + sat_sub(*t.prefix, *min_prefix);
-            out.push_back(Indent::from_width(config, new_indent_width).to_string(config) + t.line);
-        } else {
-            out.emplace_back();
-        }
-    }
-    return first_line + "\n" + join(out, "\n");
+    struct Context {
+        std::vector<std::pair<FullCodeCharKind, std::string>> lines;
+        bool modern;
+    } context{line_classes(orig), config.style_edition() >= StyleEdition::E2024};
+
+    Str out = STR_INIT;
+    bool ok = rust_format_trim_left_layout(&out, context.lines.size(), indent.width(), config.tab_spaces(),
+        [](const void* opaque, size_t index) {
+            const auto& ctx = *static_cast<const Context*>(opaque);
+            const auto& [kind, line] = ctx.lines[index];
+            using Kind = FullCodeCharKind;
+            bool preserve = kind == Kind::InString || (ctx.modern && kind == Kind::InStringCommented);
+            bool string_content = preserve || kind == Kind::EndString ||
+                                  (ctx.modern && kind == Kind::EndStringCommented);
+            return RustFormatLayoutLine{text_view(line), preserve, string_content};
+        }, &context);
+    Opt result;
+    if (ok) result.emplace(out.ptr, out.len);
+    str_free(&out);
+    return result;
 }
 
 bool indent_next_line(uint8_t full_code_char_kind, std::string_view /*line*/, const Config& config) {

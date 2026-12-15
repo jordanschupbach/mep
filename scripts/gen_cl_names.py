@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerates src/lisp_lsp_cl_names.cpp from a real SBCL.
+"""Regenerates src/lisp_lsp_cl_names.c from a real SBCL.
 
 mep's own Common Lisp language server (src/lisp_lsp.cpp) checks an
 operator against this table before it dares report it as undefined,
@@ -39,7 +39,7 @@ import subprocess
 import sys
 import tempfile
 
-OUT = "src/lisp_lsp_cl_names.cpp"
+OUT = "src/lisp_lsp_cl_names.c"
 
 # The standard's syntax for each special operator (CLHS 3.1.2.1.2.1).
 # SBCL implements these in its compiler, not as functions, so there is

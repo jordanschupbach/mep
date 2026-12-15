@@ -33,16 +33,39 @@
 //
 // Pascal is case-insensitive: keywords are recognised in any case.
 
+#include "base/defaults.h"
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct PascalFormatOptions {
+    int width MEP_DEFAULT(100);
+    int indent MEP_DEFAULT(2);
+} PascalFormatOptions;
+
+typedef struct PascalFormatResult {
+    bool ok;
+    Str text, error;
+    int error_line;
+} PascalFormatResult;
+
+/** The result owns the formatted text, or the original input and a diagnostic on failure. */
+void pascal_format(StrView source, const PascalFormatOptions *options, PascalFormatResult *result);
+void pascal_format_result_free(PascalFormatResult *result);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace pasfmt {
 
-struct Options {
-    int width = 100;  // unused: lines are never broken
-    int indent = 2;
-};
+using Options = PascalFormatOptions;
 
 struct Result {
     bool ok = false;
@@ -94,3 +117,5 @@ std::string Lower(std::string_view s);
 bool IsReserved(std::string_view word);
 
 }  // namespace pasfmt
+
+#endif  // __cplusplus

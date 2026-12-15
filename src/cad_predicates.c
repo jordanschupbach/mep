@@ -78,17 +78,117 @@ static void TwoProduct(double a, double b, double *x, double *y) {
 }
 
 // --- Expansions ------------------------------------------------------
+//
+// The arithmetic works on raw component arrays; CadExpansion and the exact
+// predicates' arena below are two ways of providing the storage. The
+// exact predicates run hundreds of millions of times on a degenerate mesh
+// (coplanar and cospherical node sets), so they allocate nothing per
+// operation: a heap allocation per intermediate made the mesher half again
+// slower than the std::vector original.
+
+// Appends a component unless it is zero. Zero components carry no
+// information and, left in, make every subsequent operation longer.
+#define PUSH_NON_ZERO(h, n, v)              \
+    do {                                    \
+        const double v_ = (v);              \
+        if (v_ != 0.0) (h)[(n)++] = v_;     \
+    } while (0)
+
+// h = e + f, or e - f when `negate` (negating a component is exact, so
+// this is e + (-f) without building -f). Both inputs are
+// non-overlapping and ordered by increasing magnitude, so merging them by
+// magnitude and running a sequential TwoSum over the merged sequence
+// yields a result with the same properties (Shewchuk's distillation).
+// `h` has room for ne + nf components and overlaps neither input.
+// Returns the component count.
+static size_t sum_into(const double *e, size_t ne, const double *f, size_t nf, bool negate, double *h) {
+    if (ne == 0) {
+        for (size_t j = 0; j < nf; j++) h[j] = negate ? -f[j] : f[j];
+        return nf;
+    }
+    if (nf == 0) {
+        memcpy(h, e, ne * sizeof(double));
+        return ne;
+    }
+    // Merge into h, then distil in place: the k-th step reads h[k] and has
+    // written at most k components, so it never overwrites what it has
+    // still to read.
+    size_t m = 0;
+    size_t i = 0;
+    size_t j = 0;
+    while (i < ne && j < nf) {
+        if (fabs(e[i]) < fabs(f[j])) {
+            h[m++] = e[i++];
+        } else {
+            h[m++] = negate ? -f[j++] : f[j++];
+        }
+    }
+    while (i < ne) h[m++] = e[i++];
+    while (j < nf) h[m++] = negate ? -f[j++] : f[j++];
+
+    size_t n = 0;
+    double q = h[0];
+    for (size_t k = 1; k < m; ++k) {
+        double q_new = 0.0;
+        double round_off = 0.0;
+        TwoSum(q, h[k], &q_new, &round_off);
+        q = q_new;
+        PUSH_NON_ZERO(h, n, round_off);
+    }
+    PUSH_NON_ZERO(h, n, q);
+    return n;
+}
+
+// h = e * b exactly; `h` has room for 2 * ne components.
+static size_t scale_into(const double *e, size_t ne, double b, double *h) {
+    size_t n = 0;
+    if (ne == 0 || b == 0.0) return 0;
+    double q = 0.0;
+    double round_off = 0.0;
+    TwoProduct(e[0], b, &q, &round_off);
+    PUSH_NON_ZERO(h, n, round_off);
+    for (size_t i = 1; i < ne; ++i) {
+        double product_hi = 0.0;
+        double product_lo = 0.0;
+        TwoProduct(e[i], b, &product_hi, &product_lo);
+        double sum = 0.0;
+        TwoSum(q, product_lo, &sum, &round_off);
+        PUSH_NON_ZERO(h, n, round_off);
+        // |product_hi| >= |sum| holds here by construction, so the cheap
+        // two-operation form is safe.
+        FastTwoSum(product_hi, sum, &q, &round_off);
+        PUSH_NON_ZERO(h, n, round_off);
+    }
+    PUSH_NON_ZERO(h, n, q);
+    return n;
+}
+
+// a * o exactly. Distributes: the product is the exact sum of `a` scaled
+// by each component of `o`. Every term is exact and every accumulation is
+// exact, so the whole is. `buf0` and `buf1` each have room for
+// 2 * na * no components and `scaled` for 2 * na; the result is in one of
+// the two buffers, returned through *out.
+static size_t product_into(const double *a, size_t na, const double *o, size_t no, double *buf0, double *buf1,
+                           double *scaled, const double **out) {
+    double *r = buf0;
+    double *spare = buf1;
+    size_t nr = 0;
+    for (size_t k = 0; k < no; k++) {
+        const size_t ns = scale_into(a, na, o[k], scaled);
+        if (ns == 0) continue;  // r + 0 is r
+        nr = sum_into(r, nr, scaled, ns, false, spare);
+        double *t = r;
+        r = spare;
+        spare = t;
+    }
+    *out = r;
+    return nr;
+}
 
 void cad_expansion_free(CadExpansion *e) {
     free(e->items);
     e->items = NULL;
     e->len = e->cap = 0;
-}
-
-// Appends a component unless it is zero. Zero components carry no
-// information and, left in, make every subsequent operation longer.
-static void push_non_zero(CadExpansion *h, double v) {
-    if (v != 0.0) array_push(h, v);
 }
 
 static void assign(CadExpansion *out, const double *c, size_t n) {
@@ -100,15 +200,19 @@ static void assign(CadExpansion *out, const double *c, size_t n) {
 
 void cad_expansion_set(CadExpansion *out, double v) {
     out->len = 0;
-    push_non_zero(out, v);
+    if (v != 0.0) array_push(out, v);
 }
 
-// Sums two expansions exactly. Both inputs are non-overlapping and
-// ordered by increasing magnitude, so merging them by magnitude and
-// running a sequential TwoSum over the merged sequence yields a result
-// with the same properties (Shewchuk's distillation).
-void cad_expansion_add(const CadExpansion *e, const CadExpansion *f, CadExpansion *out) {
-    if (e->len == 0) {
+// Replaces `out` with `n` components built in `h` (heap, from xmalloc).
+static void take(CadExpansion *out, double *h, size_t n, size_t cap) {
+    free(out->items);
+    out->items = h;
+    out->len = n;
+    out->cap = cap;
+}
+
+static void sum_expansions(const CadExpansion *e, const CadExpansion *f, bool negate, CadExpansion *out) {
+    if (e->len == 0 && !negate) {
         if (out != f) assign(out, f->items, f->len);
         return;
     }
@@ -116,58 +220,14 @@ void cad_expansion_add(const CadExpansion *e, const CadExpansion *f, CadExpansio
         if (out != e) assign(out, e->items, e->len);
         return;
     }
-    CadExpansion merged = CAD_EXPANSION_INIT;
-    array_reserve(&merged, e->len + f->len);
-    size_t i = 0;
-    size_t j = 0;
-    while (i < e->len && j < f->len) {
-        if (fabs(e->items[i]) < fabs(f->items[j])) {
-            merged.items[merged.len++] = e->items[i++];
-        } else {
-            merged.items[merged.len++] = f->items[j++];
-        }
-    }
-    while (i < e->len) merged.items[merged.len++] = e->items[i++];
-    while (j < f->len) merged.items[merged.len++] = f->items[j++];
-
-    CadExpansion h = CAD_EXPANSION_INIT;
-    array_reserve(&h, merged.len);
-    double q = merged.items[0];
-    for (size_t k = 1; k < merged.len; ++k) {
-        double q_new = 0.0;
-        double round_off = 0.0;
-        TwoSum(q, merged.items[k], &q_new, &round_off);
-        q = q_new;
-        push_non_zero(&h, round_off);
-    }
-    push_non_zero(&h, q);
-    cad_expansion_free(&merged);
-    cad_expansion_free(out);
-    *out = h;
+    const size_t cap = e->len + f->len;
+    double *h = (double *)xmalloc(xmul(cap, sizeof(double)));
+    const size_t n = sum_into(e->items, e->len, f->items, f->len, negate, h);
+    take(out, h, n, cap);
 }
 
-// Multiplies an expansion by a single double, exactly.
-static void scale_expansion(const CadExpansion *e, double b, CadExpansion *h) {
-    h->len = 0;
-    if (e->len == 0 || b == 0.0) return;
-    array_reserve(h, e->len * 2);
-    double q = 0.0;
-    double round_off = 0.0;
-    TwoProduct(e->items[0], b, &q, &round_off);
-    push_non_zero(h, round_off);
-    for (size_t i = 1; i < e->len; ++i) {
-        double product_hi = 0.0;
-        double product_lo = 0.0;
-        TwoProduct(e->items[i], b, &product_hi, &product_lo);
-        double sum = 0.0;
-        TwoSum(q, product_lo, &sum, &round_off);
-        push_non_zero(h, round_off);
-        // |product_hi| >= |sum| holds here by construction, so the cheap
-        // two-operation form is safe.
-        FastTwoSum(product_hi, sum, &q, &round_off);
-        push_non_zero(h, round_off);
-    }
-    push_non_zero(h, q);
+void cad_expansion_add(const CadExpansion *e, const CadExpansion *f, CadExpansion *out) {
+    sum_expansions(e, f, false, out);
 }
 
 void cad_expansion_neg(const CadExpansion *a, CadExpansion *out) {
@@ -176,24 +236,18 @@ void cad_expansion_neg(const CadExpansion *a, CadExpansion *out) {
 }
 
 void cad_expansion_sub(const CadExpansion *a, const CadExpansion *b, CadExpansion *out) {
-    CadExpansion neg = CAD_EXPANSION_INIT;
-    cad_expansion_neg(b, &neg);
-    cad_expansion_add(a, &neg, out);
-    cad_expansion_free(&neg);
+    sum_expansions(a, b, true, out);
 }
 
 void cad_expansion_mul(const CadExpansion *a, const CadExpansion *o, CadExpansion *out) {
-    // Distribute: the product is the exact sum of this expansion scaled
-    // by each component of the other. Every term is exact and every
-    // accumulation is exact, so the whole is.
-    CadExpansion r = CAD_EXPANSION_INIT, scaled = CAD_EXPANSION_INIT;
-    for (size_t k = 0; k < o->len; k++) {
-        scale_expansion(a, o->items[k], &scaled);
-        cad_expansion_add(&r, &scaled, &r);
-    }
-    cad_expansion_free(&scaled);
-    cad_expansion_free(out);
-    *out = r;
+    const size_t cap = xmul(xmul(2, a->len), o->len);
+    double *h = (double *)xmalloc(xmul(xmul(2, cap) + 2 * a->len + 1, sizeof(double)));
+    const double *r = NULL;
+    const size_t n = product_into(a->items, a->len, o->items, o->len, h, h + cap, h + 2 * cap, &r);
+    double *res = (double *)xmalloc(xmul(n ? n : 1, sizeof(double)));
+    if (n) memcpy(res, r, n * sizeof(double));
+    free(h);
+    take(out, res, n, n ? n : 1);
 }
 
 int cad_expansion_sign(const CadExpansion *e) {
@@ -216,59 +270,93 @@ double cad_expansion_estimate(const CadExpansion *e) {
 // --- Expression arithmetic for the exact paths -------------------------
 //
 // The exact paths below are written as the C++ ones were, one operator per
-// call; every intermediate lives in a Pool and is freed with it.
+// call. Every intermediate is a view into a Pool: a bump arena whose first
+// block is on the caller's stack (enough for any orient3d and a typical
+// insphere) and whose overflow blocks come from the heap, all released
+// together when the predicate has its sign.
+typedef struct X {
+    const double *v;
+    size_t n;
+} X;
+
+#define POOL_STACK_DOUBLES 2048
+#define POOL_BLOCK_DOUBLES 16384
+
+typedef struct PoolBlock {
+    struct PoolBlock *next;
+    double v[];
+} PoolBlock;
+
 typedef struct Pool {
-    CadExpansion **items;
-    size_t len, cap;
+    double *cur, *end;
+    PoolBlock *heap;  // overflow blocks, newest first
+    double stack[POOL_STACK_DOUBLES];
 } Pool;
 
-static CadExpansion *pool_new(Pool *p) {
-    CadExpansion *e = (CadExpansion *)xcalloc(1, sizeof *e);
-    array_push(p, e);
-    return e;
+static void pool_init(Pool *p) {
+    p->cur = p->stack;
+    p->end = p->stack + POOL_STACK_DOUBLES;
+    p->heap = NULL;
+}
+
+static double *pool_alloc(Pool *p, size_t n) {
+    if ((size_t)(p->end - p->cur) < n) {
+        const size_t size = n > POOL_BLOCK_DOUBLES ? n : POOL_BLOCK_DOUBLES;
+        PoolBlock *b = (PoolBlock *)xmalloc(xmul(size, sizeof(double)) + sizeof(PoolBlock));
+        b->next = p->heap;
+        p->heap = b;
+        p->cur = b->v;
+        p->end = b->v + size;
+    }
+    double *r = p->cur;
+    p->cur += n;
+    return r;
 }
 
 static void pool_free(Pool *p) {
-    for (size_t i = 0; i < p->len; i++) {
-        cad_expansion_free(p->items[i]);
-        free(p->items[i]);
+    while (p->heap) {
+        PoolBlock *next = p->heap->next;
+        free(p->heap);
+        p->heap = next;
     }
-    array_free(p);
 }
 
-static const CadExpansion *ADD(Pool *p, const CadExpansion *a, const CadExpansion *b) {
-    CadExpansion *r = pool_new(p);
-    cad_expansion_add(a, b, r);
+static X ADD(Pool *p, X a, X b) {
+    double *h = pool_alloc(p, a.n + b.n);
+    const X r = {h, sum_into(a.v, a.n, b.v, b.n, false, h)};
     return r;
 }
-static const CadExpansion *SUB(Pool *p, const CadExpansion *a, const CadExpansion *b) {
-    CadExpansion *r = pool_new(p);
-    cad_expansion_sub(a, b, r);
+static X SUB(Pool *p, X a, X b) {
+    double *h = pool_alloc(p, a.n + b.n);
+    const X r = {h, sum_into(a.v, a.n, b.v, b.n, true, h)};
     return r;
 }
-static const CadExpansion *MUL(Pool *p, const CadExpansion *a, const CadExpansion *b) {
-    CadExpansion *r = pool_new(p);
-    cad_expansion_mul(a, b, r);
+static X MUL(Pool *p, X a, X b) {
+    const size_t cap = 2 * a.n * b.n;
+    double *buf = pool_alloc(p, 2 * cap + 2 * a.n);
+    X r = {NULL, 0};
+    r.n = product_into(a.v, a.n, b.v, b.n, buf, buf + cap, buf + 2 * cap, &r.v);
+    // Keep only what the result occupies, at the front of the block.
+    if (r.v != buf) memcpy(buf, r.v, r.n * sizeof(double));
+    r.v = buf;
+    p->cur = buf + r.n;
     return r;
 }
 
-// Builds the exact difference of two doubles as an Expansion. The plain
+// Builds the exact difference of two doubles as an expansion. The plain
 // subtraction pa - pc is *not* exact in general, and feeding its rounded
 // result into the exact path would defeat the entire exercise -- so every
 // exact predicate below starts from these, never from subtracted doubles.
-static const CadExpansion *exact_diff(Pool *p, double a, double b) {
-    CadExpansion ea = CAD_EXPANSION_INIT, eb = CAD_EXPANSION_INIT;
-    cad_expansion_set(&ea, a);
-    cad_expansion_set(&eb, b);
-    CadExpansion *r = pool_new(p);
-    cad_expansion_sub(&ea, &eb, r);
-    cad_expansion_free(&ea);
-    cad_expansion_free(&eb);
+static X exact_diff(Pool *p, double a, double b) {
+    double *h = pool_alloc(p, 2);
+    const double ea = a;
+    const double eb = b;
+    const X r = {h, sum_into(&ea, a != 0.0, &eb, b != 0.0, true, h)};
     return r;
 }
 
-static int sign_and_free(Pool *p, const CadExpansion *e) {
-    const int s = cad_expansion_sign(e);
+static int sign_and_free(Pool *p, X e) {
+    const int s = (e.n == 0) ? 0 : ((e.v[e.n - 1] > 0.0) ? 1 : ((e.v[e.n - 1] < 0.0) ? -1 : 0));
     pool_free(p);
     return s;
 }
@@ -319,11 +407,12 @@ int cad_orient2d(const double *pa, const double *pb, const double *pc) {
     const double error_bound = kOrient2DBound * permanent;
     if (det >= error_bound || -det >= error_bound) return (det > 0.0) ? 1 : -1;
 
-    Pool p = {NULL, 0, 0};
-    const CadExpansion *acx = exact_diff(&p, pa[0], pc[0]);
-    const CadExpansion *acy = exact_diff(&p, pa[1], pc[1]);
-    const CadExpansion *bcx = exact_diff(&p, pb[0], pc[0]);
-    const CadExpansion *bcy = exact_diff(&p, pb[1], pc[1]);
+    Pool p;
+    pool_init(&p);
+    const X acx = exact_diff(&p, pa[0], pc[0]);
+    const X acy = exact_diff(&p, pa[1], pc[1]);
+    const X bcx = exact_diff(&p, pb[0], pc[0]);
+    const X bcy = exact_diff(&p, pb[1], pc[1]);
     return sign_and_free(&p, SUB(&p, MUL(&p, acx, bcy), MUL(&p, acy, bcx)));
 }
 
@@ -352,18 +441,19 @@ int cad_orient3d(const double *pa, const double *pb, const double *pc, const dou
     const double error_bound = kOrient3DBound * permanent;
     if (det > error_bound || -det > error_bound) return (det > 0.0) ? 1 : -1;
 
-    Pool p = {NULL, 0, 0};
-    const CadExpansion *ax = exact_diff(&p, pa[0], pd[0]);
-    const CadExpansion *ay = exact_diff(&p, pa[1], pd[1]);
-    const CadExpansion *az = exact_diff(&p, pa[2], pd[2]);
-    const CadExpansion *bx = exact_diff(&p, pb[0], pd[0]);
-    const CadExpansion *by = exact_diff(&p, pb[1], pd[1]);
-    const CadExpansion *bz = exact_diff(&p, pb[2], pd[2]);
-    const CadExpansion *cx = exact_diff(&p, pc[0], pd[0]);
-    const CadExpansion *cy = exact_diff(&p, pc[1], pd[1]);
-    const CadExpansion *cz = exact_diff(&p, pc[2], pd[2]);
+    Pool p;
+    pool_init(&p);
+    const X ax = exact_diff(&p, pa[0], pd[0]);
+    const X ay = exact_diff(&p, pa[1], pd[1]);
+    const X az = exact_diff(&p, pa[2], pd[2]);
+    const X bx = exact_diff(&p, pb[0], pd[0]);
+    const X by = exact_diff(&p, pb[1], pd[1]);
+    const X bz = exact_diff(&p, pb[2], pd[2]);
+    const X cx = exact_diff(&p, pc[0], pd[0]);
+    const X cy = exact_diff(&p, pc[1], pd[1]);
+    const X cz = exact_diff(&p, pc[2], pd[2]);
     // az * (bx * cy - cx * by) + bz * (cx * ay - ax * cy) + cz * (ax * by - bx * ay)
-    const CadExpansion *exact =
+    const X exact =
         ADD(&p,
             ADD(&p, MUL(&p, az, SUB(&p, MUL(&p, bx, cy), MUL(&p, cx, by))),
                 MUL(&p, bz, SUB(&p, MUL(&p, cx, ay), MUL(&p, ax, cy)))),
@@ -401,18 +491,19 @@ int cad_incircle(const double *pa, const double *pb, const double *pc, const dou
     const double error_bound = kInCircleBound * permanent;
     if (det > error_bound || -det > error_bound) return (det > 0.0) ? 1 : -1;
 
-    Pool p = {NULL, 0, 0};
-    const CadExpansion *ax = exact_diff(&p, pa[0], pd[0]);
-    const CadExpansion *ay = exact_diff(&p, pa[1], pd[1]);
-    const CadExpansion *bx = exact_diff(&p, pb[0], pd[0]);
-    const CadExpansion *by = exact_diff(&p, pb[1], pd[1]);
-    const CadExpansion *cx = exact_diff(&p, pc[0], pd[0]);
-    const CadExpansion *cy = exact_diff(&p, pc[1], pd[1]);
-    const CadExpansion *a_lift = ADD(&p, MUL(&p, ax, ax), MUL(&p, ay, ay));
-    const CadExpansion *b_lift = ADD(&p, MUL(&p, bx, bx), MUL(&p, by, by));
-    const CadExpansion *c_lift = ADD(&p, MUL(&p, cx, cx), MUL(&p, cy, cy));
+    Pool p;
+    pool_init(&p);
+    const X ax = exact_diff(&p, pa[0], pd[0]);
+    const X ay = exact_diff(&p, pa[1], pd[1]);
+    const X bx = exact_diff(&p, pb[0], pd[0]);
+    const X by = exact_diff(&p, pb[1], pd[1]);
+    const X cx = exact_diff(&p, pc[0], pd[0]);
+    const X cy = exact_diff(&p, pc[1], pd[1]);
+    const X a_lift = ADD(&p, MUL(&p, ax, ax), MUL(&p, ay, ay));
+    const X b_lift = ADD(&p, MUL(&p, bx, bx), MUL(&p, by, by));
+    const X c_lift = ADD(&p, MUL(&p, cx, cx), MUL(&p, cy, cy));
     // a_lift * (bx * cy - cx * by) + b_lift * (cx * ay - ax * cy) + c_lift * (ax * by - bx * ay)
-    const CadExpansion *exact =
+    const X exact =
         ADD(&p,
             ADD(&p, MUL(&p, a_lift, SUB(&p, MUL(&p, bx, cy), MUL(&p, cx, by))),
                 MUL(&p, b_lift, SUB(&p, MUL(&p, cx, ay), MUL(&p, ax, cy)))),
@@ -481,40 +572,41 @@ int cad_insphere(const double *pa, const double *pb, const double *pc, const dou
     const double error_bound = kInSphereBound * permanent;
     if (det > error_bound || -det > error_bound) return (det > 0.0) ? 1 : -1;
 
-    Pool p = {NULL, 0, 0};
-    const CadExpansion *ax = exact_diff(&p, pa[0], pe[0]);
-    const CadExpansion *ay = exact_diff(&p, pa[1], pe[1]);
-    const CadExpansion *az = exact_diff(&p, pa[2], pe[2]);
-    const CadExpansion *bx = exact_diff(&p, pb[0], pe[0]);
-    const CadExpansion *by = exact_diff(&p, pb[1], pe[1]);
-    const CadExpansion *bz = exact_diff(&p, pb[2], pe[2]);
-    const CadExpansion *cx = exact_diff(&p, pc[0], pe[0]);
-    const CadExpansion *cy = exact_diff(&p, pc[1], pe[1]);
-    const CadExpansion *cz = exact_diff(&p, pc[2], pe[2]);
-    const CadExpansion *dx = exact_diff(&p, pd[0], pe[0]);
-    const CadExpansion *dy = exact_diff(&p, pd[1], pe[1]);
-    const CadExpansion *dz = exact_diff(&p, pd[2], pe[2]);
+    Pool p;
+    pool_init(&p);
+    const X ax = exact_diff(&p, pa[0], pe[0]);
+    const X ay = exact_diff(&p, pa[1], pe[1]);
+    const X az = exact_diff(&p, pa[2], pe[2]);
+    const X bx = exact_diff(&p, pb[0], pe[0]);
+    const X by = exact_diff(&p, pb[1], pe[1]);
+    const X bz = exact_diff(&p, pb[2], pe[2]);
+    const X cx = exact_diff(&p, pc[0], pe[0]);
+    const X cy = exact_diff(&p, pc[1], pe[1]);
+    const X cz = exact_diff(&p, pc[2], pe[2]);
+    const X dx = exact_diff(&p, pd[0], pe[0]);
+    const X dy = exact_diff(&p, pd[1], pe[1]);
+    const X dz = exact_diff(&p, pd[2], pe[2]);
 
-    const CadExpansion *e_ab = SUB(&p, MUL(&p, ax, by), MUL(&p, bx, ay));
-    const CadExpansion *e_bc = SUB(&p, MUL(&p, bx, cy), MUL(&p, cx, by));
-    const CadExpansion *e_cd = SUB(&p, MUL(&p, cx, dy), MUL(&p, dx, cy));
-    const CadExpansion *e_da = SUB(&p, MUL(&p, dx, ay), MUL(&p, ax, dy));
-    const CadExpansion *e_ac = SUB(&p, MUL(&p, ax, cy), MUL(&p, cx, ay));
-    const CadExpansion *e_bd = SUB(&p, MUL(&p, bx, dy), MUL(&p, dx, by));
+    const X e_ab = SUB(&p, MUL(&p, ax, by), MUL(&p, bx, ay));
+    const X e_bc = SUB(&p, MUL(&p, bx, cy), MUL(&p, cx, by));
+    const X e_cd = SUB(&p, MUL(&p, cx, dy), MUL(&p, dx, cy));
+    const X e_da = SUB(&p, MUL(&p, dx, ay), MUL(&p, ax, dy));
+    const X e_ac = SUB(&p, MUL(&p, ax, cy), MUL(&p, cx, ay));
+    const X e_bd = SUB(&p, MUL(&p, bx, dy), MUL(&p, dx, by));
 
     // az * e_bc - bz * e_ac + cz * e_ab, and so on.
-    const CadExpansion *e_abc = ADD(&p, SUB(&p, MUL(&p, az, e_bc), MUL(&p, bz, e_ac)), MUL(&p, cz, e_ab));
-    const CadExpansion *e_bcd = ADD(&p, SUB(&p, MUL(&p, bz, e_cd), MUL(&p, cz, e_bd)), MUL(&p, dz, e_bc));
-    const CadExpansion *e_cda = ADD(&p, ADD(&p, MUL(&p, cz, e_da), MUL(&p, dz, e_ac)), MUL(&p, az, e_cd));
-    const CadExpansion *e_dab = ADD(&p, ADD(&p, MUL(&p, dz, e_ab), MUL(&p, az, e_bd)), MUL(&p, bz, e_da));
+    const X e_abc = ADD(&p, SUB(&p, MUL(&p, az, e_bc), MUL(&p, bz, e_ac)), MUL(&p, cz, e_ab));
+    const X e_bcd = ADD(&p, SUB(&p, MUL(&p, bz, e_cd), MUL(&p, cz, e_bd)), MUL(&p, dz, e_bc));
+    const X e_cda = ADD(&p, ADD(&p, MUL(&p, cz, e_da), MUL(&p, dz, e_ac)), MUL(&p, az, e_cd));
+    const X e_dab = ADD(&p, ADD(&p, MUL(&p, dz, e_ab), MUL(&p, az, e_bd)), MUL(&p, bz, e_da));
 
-    const CadExpansion *e_alift = ADD(&p, ADD(&p, MUL(&p, ax, ax), MUL(&p, ay, ay)), MUL(&p, az, az));
-    const CadExpansion *e_blift = ADD(&p, ADD(&p, MUL(&p, bx, bx), MUL(&p, by, by)), MUL(&p, bz, bz));
-    const CadExpansion *e_clift = ADD(&p, ADD(&p, MUL(&p, cx, cx), MUL(&p, cy, cy)), MUL(&p, cz, cz));
-    const CadExpansion *e_dlift = ADD(&p, ADD(&p, MUL(&p, dx, dx), MUL(&p, dy, dy)), MUL(&p, dz, dz));
+    const X e_alift = ADD(&p, ADD(&p, MUL(&p, ax, ax), MUL(&p, ay, ay)), MUL(&p, az, az));
+    const X e_blift = ADD(&p, ADD(&p, MUL(&p, bx, bx), MUL(&p, by, by)), MUL(&p, bz, bz));
+    const X e_clift = ADD(&p, ADD(&p, MUL(&p, cx, cx), MUL(&p, cy, cy)), MUL(&p, cz, cz));
+    const X e_dlift = ADD(&p, ADD(&p, MUL(&p, dx, dx), MUL(&p, dy, dy)), MUL(&p, dz, dz));
 
     // (e_dlift * e_abc - e_clift * e_dab) + (e_blift * e_cda - e_alift * e_bcd)
-    const CadExpansion *exact = ADD(&p, SUB(&p, MUL(&p, e_dlift, e_abc), MUL(&p, e_clift, e_dab)),
+    const X exact = ADD(&p, SUB(&p, MUL(&p, e_dlift, e_abc), MUL(&p, e_clift, e_dab)),
                                     SUB(&p, MUL(&p, e_blift, e_cda), MUL(&p, e_alift, e_bcd)));
     return sign_and_free(&p, exact);
 }

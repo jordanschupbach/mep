@@ -479,7 +479,7 @@ inline void ToC(const MateEnd &e, CadMateEnd *out) {
     out->instance = e.instance;
     ToC(e.datum, &out->datum);
     out->named = e.named;
-    out->source = naming_detail::ToC(e.source);
+    cad_entity_name_copy(&out->source, &e.source);  // out->source may be uninitialised
     out->source_is_edge = e.source_is_edge;
 }
 inline MateEnd FromC(const CadMateEnd &c) {
@@ -487,7 +487,7 @@ inline MateEnd FromC(const CadMateEnd &c) {
     e.instance = c.instance;
     e.datum = FromC(c.datum);
     e.named = c.named;
-    e.source = naming_detail::FromC(c.source);
+    e.source = c.source;
     e.source_is_edge = c.source_is_edge;
     return e;
 }

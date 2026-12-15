@@ -214,13 +214,38 @@ void org_headline_free(OrgDocHeadline *h) {
     strlist_free(&h->tags);
     org_timestamp_free(&h->scheduled);
     org_timestamp_free(&h->deadline);
-    str_free(&h->effort);
+    str_free(&h->effort.value);
     str_free(&h->id);
     strlist_free(&h->blockers);
     str_free(&h->assignee);
 }
 
+void org_headline_copy(OrgDocHeadline *dst, const OrgDocHeadline *src) {
+    *dst = *src;
+    dst->todo_keyword = str_from(V(&src->todo_keyword));
+    dst->title = str_from(V(&src->title));
+    memset(&dst->tags, 0, sizeof dst->tags);
+    for (size_t i = 0; i < src->tags.len; i++) strlist_push(&dst->tags, V(&src->tags.items[i]));
+    org_timestamp_init(&dst->scheduled);
+    org_timestamp_copy(&dst->scheduled, &src->scheduled);
+    org_timestamp_init(&dst->deadline);
+    org_timestamp_copy(&dst->deadline, &src->deadline);
+    dst->effort.value = str_from(V(&src->effort.value));
+    dst->id = str_from(V(&src->id));
+    memset(&dst->blockers, 0, sizeof dst->blockers);
+    for (size_t i = 0; i < src->blockers.len; i++) strlist_push(&dst->blockers, V(&src->blockers.items[i]));
+    dst->assignee = str_from(V(&src->assignee));
+}
+
 void org_outline_init(OrgDocOutline *o) { memset(o, 0, sizeof *o); }
+
+void org_outline_copy(OrgDocOutline *dst, const OrgDocOutline *src) {
+    org_outline_init(dst);
+    for (size_t i = 0; i < src->todo_keywords.len; i++) strlist_push(&dst->todo_keywords, V(&src->todo_keywords.items[i]));
+    for (size_t i = 0; i < src->done_keywords.len; i++) strlist_push(&dst->done_keywords, V(&src->done_keywords.items[i]));
+    array_reserve(&dst->headlines, src->headlines.len);
+    for (size_t i = 0; i < src->headlines.len; i++) org_headline_copy(&dst->headlines.items[dst->headlines.len++], &src->headlines.items[i]);
+}
 
 void org_outline_free(OrgDocOutline *o) {
     strlist_free(&o->todo_keywords);
@@ -713,8 +738,8 @@ void org_parse_outline(const StrView *lines, size_t n, OrgDocOutline *out) {
                 StrView key, val;
                 if (ParsePropertyLine(lines[d], &key, &val)) {
                     if (EqualsIgnoreCase(key, SV_LIT("EFFORT"))) {
-                        hp->has_effort = true;
-                        str_set(&hp->effort, val);
+                        hp->effort.present = true;
+                        str_set(&hp->effort.value, val);
                     } else if (EqualsIgnoreCase(key, SV_LIT("ID"))) {
                         str_set(&hp->id, val);
                     } else if (EqualsIgnoreCase(key, SV_LIT("BLOCKER"))) {
@@ -1507,6 +1532,19 @@ static bool *OrgLiteralColumns(StrView line) {
     return literal;
 }
 
+void org_link_span_init(OrgDocLinkSpan *s) { memset(s, 0, sizeof *s); }
+
+void org_link_span_free(OrgDocLinkSpan *s) {
+    str_free(&s->target);
+    str_free(&s->display);
+}
+
+void org_link_span_copy(OrgDocLinkSpan *dst, const OrgDocLinkSpan *src) {
+    *dst = *src;
+    dst->target = str_from(V(&src->target));
+    dst->display = str_from(V(&src->display));
+}
+
 void org_link_spans_free(OrgDocLinkSpanArray *spans) {
     for (size_t i = 0; i < spans->len; i++) {
         str_free(&spans->items[i].target);
@@ -1768,13 +1806,72 @@ void org_table_wrap_link_free(OrgDocTableWrapLink *l) {
     str_free(&l->hl);
 }
 
+void org_table_wrap_link_init(OrgDocTableWrapLink *l) { memset(l, 0, sizeof *l); }
+
+void org_table_wrap_link_copy(OrgDocTableWrapLink *dst, const OrgDocTableWrapLink *src) {
+    *dst = *src;
+    dst->target = str_from(V(&src->target));
+    dst->hl = str_from(V(&src->hl));
+}
+
+void org_table_wrap_line_init(OrgDocTableWrapLine *l) { memset(l, 0, sizeof *l); }
+
+void org_table_wrap_line_free(OrgDocTableWrapLine *l) {
+    str_free(&l->text);
+    for (size_t k = 0; k < l->links.len; k++) org_table_wrap_link_free(&l->links.items[k]);
+    array_free(&l->links);
+}
+
+void org_table_wrap_line_copy(OrgDocTableWrapLine *dst, const OrgDocTableWrapLine *src) {
+    dst->text = str_from(V(&src->text));
+    memset(&dst->links, 0, sizeof dst->links);
+    array_reserve(&dst->links, src->links.len);
+    for (size_t k = 0; k < src->links.len; k++) org_table_wrap_link_copy(&dst->links.items[dst->links.len++], &src->links.items[k]);
+}
+
 void org_table_wrap_lines_free(OrgDocTableWrapLineArray *a) {
-    for (size_t i = 0; i < a->len; i++) {
-        str_free(&a->items[i].text);
-        for (size_t k = 0; k < a->items[i].links.len; k++) org_table_wrap_link_free(&a->items[i].links.items[k]);
-        array_free(&a->items[i].links);
-    }
+    for (size_t i = 0; i < a->len; i++) org_table_wrap_line_free(&a->items[i]);
     array_free(a);
+}
+
+void org_table_wrap_run_init(OrgDocTableWrapRun *r) {
+    memset(r, 0, sizeof *r);
+    r->verbatim = true;
+    r->math_baseline = -1.0f;
+}
+
+void org_table_wrap_run_free(OrgDocTableWrapRun *r) { str_free(&r->math); }
+
+void org_table_wrap_run_copy(OrgDocTableWrapRun *dst, const OrgDocTableWrapRun *src) {
+    *dst = *src;
+    dst->math = str_from(V(&src->math));
+}
+
+void org_lsp_status_init(OrgLspStatus *st) {
+    memset(st, 0, sizeof *st);
+    st->state = ORG_LSP_UNSUPPORTED;
+}
+
+void org_lsp_status_free(OrgLspStatus *st) {
+    str_free(&st->lang);
+    str_free(&st->server);
+}
+
+void org_lsp_status_copy(OrgLspStatus *dst, const OrgLspStatus *src) {
+    *dst = *src;
+    dst->lang = str_from(V(&src->lang));
+    dst->server = str_from(V(&src->server));
+}
+
+OrgDocLspStatus org_lsp_status_view(const OrgLspStatus *st) {
+    OrgDocLspStatus v;
+    v.state = st->state;
+    v.lang = V(&st->lang);
+    v.server = V(&st->server);
+    v.errors = st->errors;
+    v.warnings = st->warnings;
+    v.hints = st->hints;
+    return v;
 }
 
 // Where `link` lands on one wrapped line, appended to `into` with
@@ -2829,6 +2926,31 @@ void org_header_arg_spec_free(OrgDocHeaderArgSpec *spec) {
     str_free(&spec->hint);
     strlist_free(&spec->choice_labels);
     strlist_free(&spec->choice_groups);
+}
+
+static void org_header_arg_strlist_copy(StrList *dst, const StrList *src) {
+    for (size_t i = 0; i < src->len; i++) strlist_push(dst, str_view(&src->items[i]));
+}
+
+void org_header_arg_spec_copy(OrgDocHeaderArgSpec *dst, const OrgDocHeaderArgSpec *src) {
+    org_header_arg_spec_init(dst);
+    str_set(&dst->section, str_view(&src->section));
+    str_set(&dst->key, str_view(&src->key));
+    str_set(&dst->label, str_view(&src->label));
+    dst->kind = src->kind;
+    org_header_arg_strlist_copy(&dst->choices, &src->choices);
+    dst->min_value = src->min_value;
+    dst->max_value = src->max_value;
+    dst->step = src->step;
+    dst->default_value = src->default_value;
+    str_set(&dst->facet, str_view(&src->facet));
+    str_set(&dst->hint, str_view(&src->hint));
+    dst->list_popup = src->list_popup;
+    org_header_arg_strlist_copy(&dst->choice_labels, &src->choice_labels);
+    org_header_arg_strlist_copy(&dst->choice_groups, &src->choice_groups);
+    dst->live_preview = src->live_preview;
+    dst->allow_custom = src->allow_custom;
+    dst->wide_text = src->wide_text;
 }
 
 void org_header_arg_specs_free(OrgDocHeaderArgSpecArray *specs) {

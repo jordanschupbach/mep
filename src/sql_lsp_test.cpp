@@ -1,6 +1,6 @@
 // Windowless test for sql_lex.cpp, sql_parse.cpp and sql_lsp*.cpp -- the
 // parser and analysis halves of mep's own SQL language server
-// (`mep-sql-lsp`, src/sql_lsp_server.cpp). Drives the pure functions
+// (`mep-sql-lsp`, src/sql_lsp_server.c). Drives the pure functions
 // directly: no process, no JSON-RPC client, no SQLite. CHECK(), never
 // assert(): the Release build strips assert().
 //

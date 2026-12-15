@@ -32,6 +32,16 @@
 //   - All nodes of a parse live in an Arena owned by its SyntaxTree; they
 //     are immutable once built and may be shared.
 
+#include "csharp_green_walk.h"
+#include "csharp_syntax_arena.h"
+
+#ifndef __cplusplus
+#include "csharp_green_node.h"
+#include "csharp_syntax_tables.h"
+#include "csharp_syntax_text.h"
+#else
+// --- C++ shim
+
 #include <cstdint>
 #include <memory>
 #include <new>
@@ -73,15 +83,7 @@ DiagnosticSeverity ErrorSeverity(ErrorCode code);
 
 using Text = std::u16string_view;
 
-/** @brief A diagnostic attached to a green node: Roslyn's SyntaxDiagnosticInfo. `offset` is relative to the
- *         node's start (its full start plus its leading trivia), as in Roslyn. Arguments are kept pre-formatted. */
-struct SyntaxDiagnosticInfo {
-    int offset = 0;
-    int width = 0;
-    ErrorCode code = ErrorCode::Void;
-    uint8_t arg_count = 0;
-    Text args[4];
-};
+struct SyntaxDiagnosticInfo;
 
 /** @brief The message with its arguments substituted, as UTF-8. */
 std::string FormatDiagnosticMessage(const SyntaxDiagnosticInfo &d);
@@ -100,6 +102,7 @@ std::u16string ToUtf16(std::string_view utf8);
 class Arena {
 public:
     Arena();
+    explicit Arena(CsSyntaxArena& borrowed);
     ~Arena();
     Arena(const Arena &) = delete;
     Arena &operator=(const Arena &) = delete;
@@ -116,13 +119,12 @@ public:
     Text CopyText(Text text);
     Text CopyText(const std::u16string &text) { return CopyText(Text(text)); }
     /** @brief Storage for a SyntaxListBuilder, freed with the arena. */
-    std::vector<struct GreenNode *> *NewBuilderStorage();
+    CsSyntaxBuilder* NewBuilderStorage();
+    CsSyntaxArena* Storage() { return storage_; }
 
 private:
-    std::vector<std::unique_ptr<char[]>> blocks_;
-    char *cur_ = nullptr;
-    size_t left_ = 0;
-    std::vector<std::unique_ptr<std::vector<GreenNode *>>> builders_;
+    CsSyntaxArena owned_{};
+    CsSyntaxArena* storage_ = &owned_;
 };
 
 Arena *CurrentArena();
@@ -160,63 +162,12 @@ struct LiteralValue {
     double real = 0;     // Single, Double, and Decimal (approximated)
 };
 
-struct GreenNode {
-    SyntaxKind kind = SyntaxKind::None;
-    GreenType type = GreenType::Node;
-    uint16_t flags = 0;
-    uint8_t bool_fields = 0;  // a directive's IsActive / BranchTaken / ConditionValue (csharp_syntax_factory.h)
-    int full_width = 0;
+}  // namespace csharp
 
-    // Node and List.
-    int slot_count = 0;
-    GreenNode **slots = nullptr;
+#include "csharp_green_node.h"
 
-    // Token: its kind as a contextual keyword (an identifier `var` has ContextualKind VarKeyword), text (empty
-    // when missing), ValueText (an identifier's name without @ and escapes, a string's value), trivia.
-    // Trivia: text.
-    SyntaxKind contextual_kind = SyntaxKind::None;
-    Text text;
-    Text value_text;
-    GreenNode *leading = nullptr;
-    GreenNode *trailing = nullptr;
-    const LiteralValue *value = nullptr;
+namespace csharp {
 
-    const SyntaxDiagnosticInfo *diags = nullptr;
-    int diag_count = 0;
-
-    bool IsToken() const { return type == GreenType::Token; }
-    bool IsTrivia() const { return type == GreenType::Trivia; }
-    bool IsList() const { return type == GreenType::List; }
-    bool IsNode() const { return type == GreenType::Node; }
-    bool IsMissing() const { return (flags & kIsNotMissing) == 0; }
-    bool ContainsDiagnostics() const { return (flags & kContainsDiagnostics) != 0; }
-    bool ContainsSkippedText() const { return (flags & kContainsSkippedText) != 0; }
-    bool ContainsStructuredTrivia() const { return (flags & kContainsStructuredTrivia) != 0; }
-    bool ContainsDirectives() const { return (flags & kContainsDirectives) != 0; }
-    bool IsStructuredTrivia() const;
-    bool IsDirective() const;
-    bool IsSkippedTokensTrivia() const { return kind == SyntaxKind::SkippedTokensTrivia; }
-
-    int SlotCount() const { return slot_count; }
-    GreenNode *GetSlot(int i) const { return i < slot_count ? slots[i] : nullptr; }
-
-    /** @brief The token's own text, or the trivia's. */
-    Text Text_() const { return text; }
-    /** @brief Width without the leading trivia of the first token and the trailing trivia of the last. */
-    int Width() const { return full_width - GetLeadingTriviaWidth() - GetTrailingTriviaWidth(); }
-    int GetLeadingTriviaWidth() const;
-    int GetTrailingTriviaWidth() const;
-    /** @brief A token's leading (trailing) trivia; nullptr for anything else, as in Roslyn. */
-    GreenNode *GetLeadingTrivia() const;
-    GreenNode *GetTrailingTrivia() const;
-    /** @brief The first / last token (or trivia leaf) below this node, missing ones included; nullptr if none. */
-    const GreenNode *GetFirstTerminal() const;
-    const GreenNode *GetLastTerminal() const;
-    /** @brief The first / last token below this node (Roslyn's CSharpSyntaxNode.GetFirstToken / GetLastToken). */
-    GreenNode *GetFirstToken() const;
-    GreenNode *GetLastToken() const;
-    GreenNode *GetLastNonmissingToken() const;
-};
 
 /** @brief The node's diagnostics, in order. */
 inline const SyntaxDiagnosticInfo *DiagsBegin(const GreenNode *n) { return n->diags; }
@@ -253,10 +204,10 @@ struct SeparatedSyntaxList {
     SyntaxList list;
     SeparatedSyntaxList() = default;
     SeparatedSyntaxList(GreenNode *n) : list(n) {}  // NOLINT
-    int Count() const { return (list.Count() + 1) >> 1; }
-    int SeparatorCount() const { return list.Count() >> 1; }
-    GreenNode *operator[](int i) const { return list[i << 1]; }
-    GreenNode *GetSeparator(int i) const { return list[(i << 1) + 1]; }
+    int Count() const { return cs_green_separated_count(list.Count(), false); }
+    int SeparatorCount() const { return cs_green_separated_count(list.Count(), true); }
+    GreenNode *operator[](int i) const { return list[cs_green_separated_index(i, false)]; }
+    GreenNode *GetSeparator(int i) const { return list[cs_green_separated_index(i, true)]; }
     SyntaxList GetWithSeparators() const { return list; }
     GreenNode *Node() const { return list.node; }
     operator GreenNode *() const { return list.node; }  // NOLINT
@@ -270,15 +221,15 @@ struct SeparatedSyntaxList {
 class SyntaxListBuilder {
 public:
     SyntaxListBuilder() = default;
-    explicit SyntaxListBuilder(std::vector<GreenNode *> *items) : items_(items) {}
+    explicit SyntaxListBuilder(CsSyntaxBuilder* items) : items_(items) {}
     /** @brief A fresh builder in the current arena (`new SyntaxListBuilder(n)`). */
     static SyntaxListBuilder Create();
 
     bool IsNull() const { return items_ == nullptr; }
-    int Count() const { return static_cast<int>(items_->size()); }
-    GreenNode *&operator[](int i) { return (*items_)[static_cast<size_t>(i)]; }
-    GreenNode *operator[](int i) const { return (*items_)[static_cast<size_t>(i)]; }
-    GreenNode *&Last() { return items_->back(); }
+    int Count() const { return static_cast<int>(items_->count); }
+    GreenNode *&operator[](int i) { return Data()[i]; }
+    GreenNode *operator[](int i) const { return Data()[i]; }
+    GreenNode *&Last() { return Data()[items_->count - 1]; }
     /** @brief Adds an item; a list is added item by item; nullptr is ignored. */
     SyntaxListBuilder &Add(GreenNode *item);
     void AddSeparator(GreenNode *separator) { Add(separator); }
@@ -287,20 +238,24 @@ public:
     void AddRange(const SyntaxListBuilder &other);
     /** @brief SeparatedSyntaxListBuilder.AddRange(nodes, count), verbatim (its offset quirk included). */
     void AddRangeSeparated(SeparatedSyntaxList nodes, int count);
-    void RemoveLast() { items_->pop_back(); }
-    void Clear() { items_->clear(); }
+    void RemoveLast() { --items_->count; }
+    void Clear() { items_->count = 0; }
     bool Any(SyntaxKind kind) const;
-    std::vector<GreenNode *> ToArray() const { return *items_; }
+    std::vector<GreenNode *> ToArray() const {
+        if (!items_->count) return {};
+        return {Data(), Data() + items_->count};
+    }
     /** @brief nullptr for none, the item for one, else a list node. */
     GreenNode *ToListNode() const;
     GreenNode *ToList() const { return items_ == nullptr ? nullptr : ToListNode(); }
     operator GreenNode *() const { return ToList(); }  // NOLINT: SyntaxListBuilder<T> -> SyntaxList<T>
     operator SyntaxList() const { return SyntaxList(ToList()); }  // NOLINT
     operator SeparatedSyntaxList() const { return SeparatedSyntaxList(ToList()); }  // NOLINT
-    std::vector<GreenNode *> *Storage() const { return items_; }
+    GreenNode** Data() const { return static_cast<GreenNode**>(items_->data); }
+    CsSyntaxBuilder* Storage() const { return items_; }
 
 private:
-    std::vector<GreenNode *> *items_ = nullptr;
+    CsSyntaxBuilder* items_ = nullptr;
 };
 using SeparatedSyntaxListBuilder = SyntaxListBuilder;
 
@@ -318,7 +273,7 @@ public:
     }
 
 private:
-    std::vector<std::vector<GreenNode *> *> free_;
+    CsSyntaxBuilderPool pool_{};
 };
 
 // --- Construction (Roslyn's InternalSyntax.SyntaxFactory, the hand-written half) ---------
@@ -476,5 +431,7 @@ bool ContainsDroppedIdentifierCharacters(Text name);
 int GetUnicodeCategory(char16_t ch);
 
 }  // namespace csharp
+
+#endif  // __cplusplus
 
 #endif  // MEP_CSHARP_SYNTAX_H

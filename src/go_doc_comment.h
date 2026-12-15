@@ -1,26 +1,43 @@
-#pragma once
+#ifndef MEP_GO_DOC_COMMENT_H
+#define MEP_GO_DOC_COMMENT_H
 
-// A port of the parts of Go's go/doc/comment (Go 1.26) that gofmt uses:
-// Parser.Parse with the default Parser (no Words, LookupPackage or
-// LookupSym) and Printer.Comment, which go/printer calls to reformat doc
-// comments (go/printer/comment.go). The document model is collapsed to
-// what Printer.Comment emits -- a link and a doc link print as their
-// bracketed text -- but every parsing decision that changes the output
-// (spans, lists, code blocks, headings, link definitions and which are
-// used, `` and '' quotes, URLs and identifiers skipped by them) is Go's.
-//
+// Default Go doc-comment parsing and printing, as used by gofmt.
 // Copyright 2022 The Go Authors. All rights reserved. BSD-style license;
-// the full notice is in go_parse.cpp.
+// the full notice is in go_parse.c.
 
+#include "go_token.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** @brief Replaces out with the reformatted comment text. */
+void go_doc_reformat(StrView text, Str *out);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim
 #include <string>
 #include <string_view>
 
+#include "base/cxx_shim.h"
+
 namespace godoc {
 
-/** @brief comment.Printer{}.Comment((&comment.Parser{}).Parse(text)). */
-std::string ReformatComment(std::string_view text);
+inline std::string ReformatComment(std::string_view text) {
+    mepc::OwnedStr out;
+    go_doc_reformat(mepc::sv(text), out.get());
+    return out.str();
+}
 
-/** @brief strings.TrimSpace (Unicode white space). */
-std::string_view TrimSpace(std::string_view s);
+inline std::string_view TrimSpace(std::string_view text) {
+    if (text.empty()) return text;
+    const StrView trimmed = go_unicode_trim_space(mepc::sv(text));
+    return {trimmed.ptr, trimmed.len};
+}
 
 }  // namespace godoc
+#endif
+
+#endif

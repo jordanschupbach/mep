@@ -220,16 +220,8 @@ struct Shape {
         s.width = sat_sub(width, delta);
         return s;
     }
-    std::optional<Shape> sub_width_opt(size_t delta) const {
-        if (delta > width) return std::nullopt;
-        Shape s = *this;
-        s.width = width - delta;
-        return s;
-    }
-    std::optional<Shape> shrink_left_opt(size_t delta) const {
-        if (delta > width) return std::nullopt;
-        return Shape{width - delta, indent + delta, offset + delta};
-    }
+    std::optional<Shape> sub_width_opt(size_t delta) const;
+    std::optional<Shape> shrink_left_opt(size_t delta) const;
     std::optional<Shape> offset_left_opt(size_t delta) const { return add_offset(delta).sub_width_opt(delta); }
     // The Result<Shape, ExceedsMaxWidthError> forms: same as the _opt ones
     // (callers that need the error build it with exceeds(span)).
@@ -483,7 +475,6 @@ size_t trimmed_last_line_width(std::string_view s);
 bool last_line_extendable(std::string_view s);
 bool contains_skip(const RewriteContext& ctx, const rust::AttrVec& attrs);
 bool semicolon_for_expr(const RewriteContext& ctx, const rust::Expr* expr);
-bool semicolon_for_stmt(const RewriteContext& ctx, const rust::Stmt* stmt, bool is_last_expr);
 const rust::Expr* stmt_expr(const rust::Stmt* stmt);
 std::pair<size_t, size_t> count_lf_crlf(std::string_view input);
 size_t count_newlines(std::string_view input);
@@ -573,7 +564,6 @@ RewriteResult recover_missing_comment_in_span(Span span, Shape shape, const Rewr
 std::optional<size_t> find_comment_end(std::string_view s);
 bool contains_comment(std::string_view text);
 std::string recover_comment_removed(std::string new_, Span span, const RewriteContext& ctx);
-std::string filter_normal_code(std::string_view code);
 
 struct StringFormat {
     std::string_view opener = "\"";

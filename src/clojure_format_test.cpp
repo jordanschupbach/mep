@@ -7,7 +7,7 @@
 // instead (the reason a file was left alone on stderr), which is how the
 // formatter is compared with cljfmt on a corpus.
 
-#include "clojure_format.h"
+#include "clojure_format_cxx.h"
 
 #include <cstdio>
 #include <cstdlib>

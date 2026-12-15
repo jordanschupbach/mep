@@ -11,6 +11,7 @@
 //     statement without needing a semi-colon), then adding or removing braces
 //     can change whether it is treated as an expression or statement.
 #include "rust_format_internal.h"
+#include "rust_format_closure_core.h"
 
 namespace rustfmt {
 
@@ -23,7 +24,10 @@ RewriteResult rewrite_closure_expr(const rust::Expr* expr, std::string_view pref
 RewriteResult rewrite_closure_block(const rust::Expr* block, std::string_view prefix, const RewriteContext& context,
                                     Shape shape);
 bool is_block_closure_forced(const RewriteContext& context, const rust::Expr* expr);
-bool expr_requires_semi_to_be_stmt(const rust::Expr* e);
+RustFormatExprView closure_expr_view(const void* opaque) {
+    const auto& expr = *static_cast<const rust::Expr*>(opaque);
+    return {expr.lhs, nullptr, nullptr, static_cast<RustAstExprKind>(expr.kind), false};
+}
 
 std::string concat_prefix(std::string_view prefix, std::string_view rest) {
     std::string s(prefix);
@@ -40,22 +44,27 @@ bool needs_block(const rust::Block* block, bool has_label, std::string_view pref
         has_attributes = attrs && !attrs->empty();
     }
 
-    return is_unsafe_block(block) || block->stmts.size() > 1 || has_attributes ||
-           block_contains_comment(context, block) || contains(prefix, '\n') || has_label;
+    return rust_format_closure_needs_block(block->stmts.size(), is_unsafe_block(block), has_attributes, has_label,
+        sv_make(prefix.data(), prefix.size()), [](const void* ctx, const void* node) {
+            return block_contains_comment(*static_cast<const RewriteContext*>(ctx),
+                                          static_cast<const rust::Block*>(node));
+        }, &context, block);
 }
 
 const rust::Expr* get_inner_expr(const rust::Expr* expr, std::string_view prefix, const RewriteContext& context) {
-    if (expr->kind == rust::ExprKind::Block) {
-        const rust::Block* block = expr->block;
-        if (!needs_block(block, expr->has_label, prefix, context)) {
-            // block.stmts.len() == 1 except with `|| {{}}`;
-            // https://github.com/rust-lang/rustfmt/issues/3844
-            if (!block->stmts.empty()) {
-                if (const rust::Expr* e = stmt_expr(block->stmts.front())) return get_inner_expr(e, prefix, context);
-            }
-        }
-    }
-    return expr;
+    struct Context {
+        std::string_view prefix;
+        const RewriteContext& rewrite;
+    } state{prefix, context};
+    const void* inner = rust_format_unwrap_closure(expr, [](const void* data, const void* node) -> const void* {
+        const auto& c = *static_cast<const Context*>(data);
+        const auto& e = *static_cast<const rust::Expr*>(node);
+        if (e.kind != rust::ExprKind::Block) return nullptr;
+        const rust::Block* block = e.block;
+        if (needs_block(block, e.has_label, c.prefix, c.rewrite) || block->stmts.empty()) return nullptr;
+        return stmt_expr(block->stmts.front());
+    }, &state);
+    return static_cast<const rust::Expr*>(inner);
 }
 
 RewriteResult try_rewrite_without_block(const rust::Expr* expr_in, std::string_view prefix,
@@ -66,29 +75,15 @@ RewriteResult try_rewrite_without_block(const rust::Expr* expr_in, std::string_v
     return rewrite_closure_expr(expr, prefix, context, body_shape);
 }
 
-bool veto_block(const rust::Expr* e) {
-    switch (e->kind) {
-    case rust::ExprKind::Call:
-    case rust::ExprKind::Binary:
-    case rust::ExprKind::Cast:
-    case rust::ExprKind::Type:
-    case rust::ExprKind::Assign:
-    case rust::ExprKind::AssignOp:
-    case rust::ExprKind::Field:
-    case rust::ExprKind::Index:
-    case rust::ExprKind::Range:
-    case rust::ExprKind::Try: return true;
-    default: return false;
-    }
-}
-
 // Rewrite closure with a single expression wrapping its body with block.
 // || { #[attr] foo() } -> Block { #[attr] foo() }
 RewriteResult rewrite_closure_with_block(const rust::Expr* body, std::string_view prefix,
                                          const RewriteContext& context, Shape shape) {
     const rust::Expr* left_most = left_most_sub_expr(body);
-    bool veto_block_ = veto_block(body) && !expr_requires_semi_to_be_stmt(left_most);
-    if (veto_block_) return Err(RewriteError::unknown());
+    if (rust_format_closure_veto_wrap(static_cast<RustAstExprKind>(body->kind),
+                                      static_cast<RustAstExprKind>(left_most->kind))) {
+        return Err(RewriteError::unknown());
+    }
 
     rust::Stmt* stmt = context.arena().make<rust::Stmt>();
     stmt->kind = rust::StmtKind::Expr;
@@ -105,32 +100,13 @@ RewriteResult rewrite_closure_with_block(const rust::Expr* body, std::string_vie
     return concat_prefix(prefix, *block_str);
 }
 
-// allow_multi_line (a nested fn of rewrite_closure_expr)
-bool allow_multi_line(const rust::Expr* expr) {
-    switch (expr->kind) {
-    case rust::ExprKind::Match:
-    case rust::ExprKind::Gen:
-    case rust::ExprKind::Block:
-    case rust::ExprKind::TryBlock:
-    case rust::ExprKind::Loop:
-    case rust::ExprKind::Struct: return true;
-
-    case rust::ExprKind::AddrOf:
-    case rust::ExprKind::Try:
-    case rust::ExprKind::Unary:
-    case rust::ExprKind::Cast: return allow_multi_line(expr->lhs);
-
-    default: return false;
-    }
-}
-
 // Rewrite closure with a single expression without wrapping its body with block.
 RewriteResult rewrite_closure_expr(const rust::Expr* expr, std::string_view prefix, const RewriteContext& context,
                                    Shape shape) {
     // When rewriting closure's body without block, we require it to fit in a single line
     // unless it is a block-like expression or we are inside macro call.
     // (force_multiline_blocks is false: non-default config: force_multiline_blocks)
-    bool veto_multiline = !allow_multi_line(expr) && !context.inside_macro();
+    bool veto_multiline = !rust_format_closure_allow_multiline(expr, closure_expr_view) && !context.inside_macro();
     RewriteResult rw = rewrite_result(context, expr, shape);
     if (!rw) return rw;
     if (veto_multiline && contains(*rw, '\n')) return Err(RewriteError::unknown());
@@ -150,46 +126,30 @@ Expected<std::pair<std::string, size_t>> rewrite_closure_fn_decl(const rust::Clo
                                                                  const rust::Expr* body, Span span,
                                                                  const RewriteContext& context, Shape shape) {
     using R = Expected<std::pair<std::string, size_t>>;
-    std::string binder;
-    if (closure->binder.present) {
-        if (closure->binder.generic_params.empty()) {
-            binder = "for<> ";
-        } else {
-            Opt lifetime_str = rewrite_bound_params(context, shape, closure->binder.generic_params);
-            if (!lifetime_str) return R(RewriteError::unknown());
-            binder = "for<" + *lifetime_str + "> ";
-        }
+    Opt lifetimes;
+    if (closure->binder.present && !closure->binder.generic_params.empty()) {
+        lifetimes = rewrite_bound_params(context, shape, closure->binder.generic_params);
+        if (!lifetimes) return R(RewriteError::unknown());
     }
 
-    std::string_view const_ = closure->constness.yes ? "const " : "";
-    std::string_view immovable = closure->movability == rust::Movability::Static ? "static " : "";
-    std::string_view coro;
-    switch (closure->coroutine_kind.kind) {
-    case rust::CoroutineKind::Async: coro = "async "; break;
-    case rust::CoroutineKind::Gen: coro = "gen "; break;
-    case rust::CoroutineKind::AsyncGen: coro = "async gen "; break;
-    case rust::CoroutineKind::None: coro = ""; break;
-    }
-    std::string_view capture_str;
-    switch (closure->capture) {
-    case rust::CaptureBy::Value: capture_str = "move "; break;
-    case rust::CaptureBy::Use: capture_str = "use "; break;
-    case rust::CaptureBy::Ref: capture_str = ""; break;
-    }
-    // 4 = "|| {".len(), which is overconservative when the closure consists of
-    // a single expression.
-    size_t offset = binder.size() + const_.size() + immovable.size() + coro.size() + capture_str.size();
-    std::optional<Shape> shrunk = shape.shrink_left(offset);
-    if (!shrunk) return R(RewriteError::exceeds(shape.exceeds(span)));
-    std::optional<Shape> nested_shape_o = shrunk->sub_width(4);
-    if (!nested_shape_o) return R(RewriteError::exceeds(shrunk->exceeds(span)));
-    Shape nested_shape = *nested_shape_o;
+    uint8_t capture = RUST_CLOSURE_CAPTURE_REF;
+    if (closure->capture == rust::CaptureBy::Value) capture = RUST_CLOSURE_CAPTURE_MOVE;
+    if (closure->capture == rust::CaptureBy::Use) capture = RUST_CLOSURE_CAPTURE_USE;
+    Str qualifiers = STR_INIT;
+    rust_format_closure_prefix(&qualifiers, closure->binder.present,
+                               lifetimes ? sv_make(lifetimes->data(), lifetimes->size()) : StrView{},
+                               closure->constness.yes, closure->movability == rust::Movability::Static,
+                               closure->coroutine_kind.kind, capture);
+    std::string prefix(qualifiers.ptr ? qualifiers.ptr : "", qualifiers.len);
+    str_free(&qualifiers);
 
-    // 1 = |
-    Indent param_offset = nested_shape.indent + 1;
-    std::optional<Shape> param_shape_o = nested_shape.offset_left(1);
-    if (!param_shape_o) return R(RewriteError::exceeds(nested_shape.exceeds(span)));
-    Shape param_shape = param_shape_o->visual_indent(0);
+    RustFormatShape c_shape{shape.width, {shape.indent.block_indent, shape.indent.alignment}, shape.offset};
+    RustFormatShape nested, param;
+    size_t failure_width;
+    if (!rust_format_closure_param_shapes(c_shape, prefix.size(), &nested, &param, &failure_width))
+        return R(RewriteError::exceeds({failure_width, span}));
+    Shape param_shape{param.width, Indent(param.indent.block, param.indent.alignment), param.offset};
+    Indent param_offset = Indent(nested.indent.block, nested.indent.alignment) + 1;
     RewriteResult ret_str = rewrite_result(context, &closure->fn_decl->output, param_shape);
     if (!ret_str) return R(ret_str.error());
 
@@ -201,7 +161,7 @@ Expected<std::pair<std::string, size_t>> rewrite_closure_fn_decl(const rust::Clo
         [&](size_t i) { return rewrite_result(context, inputs[i], param_shape); },
         context.snippet_provider->span_after(span, "|"), body->span.lo, false);
     // 1 = space between parameters and return type.
-    size_t horizontal_budget = sat_sub(nested_shape.width, ret_str->size() + 1);
+    size_t horizontal_budget = sat_sub(nested.width, ret_str->size() + 1);
     DefinitiveListTactic tactic =
         definitive_tactic(item_vec, ListTactic::HorizontalVertical(), Separator::Comma, horizontal_budget);
     if (tactic == DefinitiveListTactic::Horizontal()) {
@@ -214,63 +174,20 @@ Expected<std::pair<std::string, size_t>> rewrite_closure_fn_decl(const rust::Clo
     fmt.tactic(tactic).preserve_newline(true);
     RewriteResult list_str = write_list(item_vec, fmt);
     if (!list_str) return R(list_str.error());
-    std::string prefix = binder;
-    prefix += const_;
-    prefix += immovable;
-    prefix += coro;
-    prefix += capture_str;
-    prefix += "|";
-    prefix += *list_str;
-    prefix += "|";
-
-    if (!ret_str->empty()) {
-        if (contains(prefix, '\n')) {
-            prefix.push_back('\n');
-            prefix += param_offset.to_string(*context.config);
-        } else {
-            prefix.push_back(' ');
-        }
-        prefix += *ret_str;
-    }
-    // 1 = space between `|...|` and body.
-    size_t extra_offset = last_line_width(prefix) + 1;
-
-    return R(std::make_pair(std::move(prefix), extra_offset));
-}
-
-bool is_block_closure_forced_inner(const rust::Expr* expr, StyleEdition style_edition) {
-    switch (expr->kind) {
-    case rust::ExprKind::If:
-    case rust::ExprKind::While:
-    case rust::ExprKind::ForLoop: return true;
-    case rust::ExprKind::Loop: return style_edition >= StyleEdition::E2024;
-    case rust::ExprKind::AddrOf:
-    case rust::ExprKind::Try:
-    case rust::ExprKind::Unary:
-    case rust::ExprKind::Cast: return is_block_closure_forced_inner(expr->lhs, style_edition);
-    default: return false;
-    }
+    std::string indent = param_offset.to_string(*context.config);
+    Str declaration = STR_INIT;
+    size_t extra_offset = rust_format_closure_decl(
+        &declaration, sv_make(prefix.data(), prefix.size()), sv_make(list_str->data(), list_str->size()),
+        sv_make(ret_str->data(), ret_str->size()), sv_make(indent.data(), indent.size()));
+    std::string text(declaration.ptr, declaration.len);
+    str_free(&declaration);
+    return R(std::make_pair(std::move(text), extra_offset));
 }
 
 bool is_block_closure_forced(const RewriteContext& context, const rust::Expr* expr) {
-    // If we are inside macro, we do not want to add or remove block from closure body.
-    if (context.inside_macro()) return false;
-    return is_block_closure_forced_inner(expr, context.config->style_edition());
-}
-
-/// Does this expression require a semicolon to be treated as a statement?
-/// (From rustc's classify.rs.)
-bool expr_requires_semi_to_be_stmt(const rust::Expr* e) {
-    switch (e->kind) {
-    case rust::ExprKind::If:
-    case rust::ExprKind::Match:
-    case rust::ExprKind::Block:
-    case rust::ExprKind::While:
-    case rust::ExprKind::Loop:
-    case rust::ExprKind::ForLoop:
-    case rust::ExprKind::TryBlock: return false;
-    default: return true;
-    }
+    return rust_format_closure_force_block(expr, context.inside_macro(),
+                                           context.config->style_edition() >= StyleEdition::E2024,
+                                           closure_expr_view);
 }
 
 }  // namespace
@@ -288,28 +205,38 @@ RewriteResult rewrite_closure(const rust::Closure* closure, Span span, const Rew
     if (!body_shape_o) return Err(RewriteError::exceeds(shape.exceeds(span)));
     Shape body_shape = *body_shape_o;
 
-    if (body->kind == rust::ExprKind::Block) {
-        const rust::Block* block = body->block;
-        // The body of the closure is an empty block.
-        if (block->stmts.empty() && !block_contains_comment(context, block)) {
-            RewriteResult rw = rewrite_result(context, body, shape);
-            if (!rw) return rw;
-            return concat_prefix(prefix, *rw);
-        }
-
-        RewriteResult result = (closure->fn_decl->output.is_default() && !context.inside_macro())
-                                   ? try_rewrite_without_block(body, prefix, context, shape, body_shape)
-                                   : Err(RewriteError::unknown());
-
-        if (result) return result;
-        // Either we require a block, or tried without and failed.
-        return rewrite_closure_block(body, prefix, context, body_shape);
-    }
-    RewriteResult r = rewrite_closure_expr(body, prefix, context, body_shape);
-    if (r) return r;
-    // The closure originally had a non-block expression, but we can't fit on
-    // one line, so we'll insert a block.
-    return rewrite_closure_with_block(body, prefix, context, body_shape);
+    struct Context {
+        const rust::Expr* body;
+        std::string_view prefix;
+        const RewriteContext& rewrite;
+        Shape shape, body_shape;
+        RewriteResult result;
+    } state{body, prefix, context, shape, body_shape, Err(RewriteError::unknown())};
+    bool block = body->kind == rust::ExprKind::Block;
+    bool empty = block && body->block->stmts.empty() && !block_contains_comment(context, body->block);
+    rust_format_rewrite_closure_body(block, empty, closure->fn_decl->output.is_default(), context.inside_macro(),
+        [](void* data, uint8_t action) {
+            auto& c = *static_cast<Context*>(data);
+            switch (action) {
+            case RUST_CLOSURE_EMPTY:
+                c.result = rewrite_closure_block(c.body, c.prefix, c.rewrite, c.shape);
+                break;
+            case RUST_CLOSURE_UNWRAP:
+                c.result = try_rewrite_without_block(c.body, c.prefix, c.rewrite, c.shape, c.body_shape);
+                break;
+            case RUST_CLOSURE_KEEP_BLOCK:
+                c.result = rewrite_closure_block(c.body, c.prefix, c.rewrite, c.body_shape);
+                break;
+            case RUST_CLOSURE_EXPRESSION:
+                c.result = rewrite_closure_expr(c.body, c.prefix, c.rewrite, c.body_shape);
+                break;
+            case RUST_CLOSURE_WRAP:
+                c.result = rewrite_closure_with_block(c.body, c.prefix, c.rewrite, c.body_shape);
+                break;
+            }
+            return c.result.ok();
+        }, &state);
+    return std::move(state.result);
 }
 
 // Rewriting closure which is placed at the end of the function call's arg.
@@ -341,7 +268,8 @@ RewriteResult rewrite_last_closure(const RewriteContext& context, const rust::Ex
         if (is_block_closure_forced(context, body)) {
             RewriteResult body_str = rewrite_closure_with_block(body, prefix, context, body_shape);
             if (!body_str) return body_str;
-            if (closure->fn_decl->output.is_default() && lines(*body_str).size() <= 7) {
+            if (rust_format_closure_retry_inline(sv_make(body_str->data(), body_str->size()),
+                                                 closure->fn_decl->output.is_default())) {
                 // If the expression can fit in a single line, we need not force block
                 // closure.  However, if the closure has a return type, then we must
                 // keep the blocks.
@@ -354,7 +282,8 @@ RewriteResult rewrite_last_closure(const RewriteContext& context, const rust::Ex
         // When overflowing the closure which consists of a single control flow expression,
         // force to use block if its condition uses multi line.
         Opt cond = rewrite_cond(context, body, body_shape);
-        bool is_multi_lined_cond = cond && (contains(*cond, '\n') || cond->size() > body_shape.width);
+        bool is_multi_lined_cond = cond &&
+            rust_format_closure_wrap_condition(sv_make(cond->data(), cond->size()), body_shape.width);
         if (is_multi_lined_cond) return rewrite_closure_with_block(body, prefix, context, body_shape);
 
         // Seems fine, just format the closure in usual manner.

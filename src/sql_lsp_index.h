@@ -7,46 +7,49 @@
 // result-column alias or a named window -- plus the diagnostics the
 // resolution found along the way. Built by sql_lsp_analysis.cpp.
 
-#include <map>
 #include <string>
 #include <vector>
 
 #include "sql_ast.h"
 #include "sql_lsp.h"
+#include "sql_lsp_index_core.h"
 
-struct SqlIdxTarget {
-    enum Kind { Object, Column, Cte, CteColumn, Alias, ResultAlias, Window } kind = Object;
-    std::string key;   // identity: two occurrences name the same thing iff their targets' keys match
-    std::string name;  // as declared
-    std::string type;  // a column's declared type
-    std::string table; // a column's table (or CTE), an alias's table
-    const SqlLspObject *object = nullptr;  // Object / Column: the schema object
-    int column = -1;                       // Column: index into object->columns
-    bool local = false;  // declared in this document (renamable)
-    int decl_tok = -1;   // the declaration's token in this document
-    std::vector<std::string> columns;  // a CTE's / alias's columns, for hover
+struct SqlIdxTarget : SqlIdxTargetFields {
+    SqlIdxTarget() : SqlIdxTargetFields SQL_IDX_TARGET_FIELDS_INIT {}
+    using Kind = SqlIdxTargetKind;
+    static constexpr Kind Object = SQL_IDX_OBJECT, Column = SQL_IDX_COLUMN, Cte = SQL_IDX_CTE,
+                          CteColumn = SQL_IDX_CTE_COLUMN, Alias = SQL_IDX_ALIAS, ResultAlias = SQL_IDX_RESULT_ALIAS,
+                          Window = SQL_IDX_WINDOW;
+    SqlAstString key;    // Two occurrences name the same thing iff their targets' keys match.
+    SqlAstString name;
+    SqlAstString type;   // A column's declared type.
+    SqlAstString table;  // A column's or alias's table.
+    const SqlLspObject *object = nullptr;
+    std::vector<std::string> columns;  // A CTE's or alias's columns, for hover.
 };
 
-struct SqlIdxOcc {
-    int tok = -1;
-    int target = -1;
-    bool is_def = false;
-    bool is_write = false;
-};
-
-struct SqlIdxCall {
-    int tok = -1;  // the function name
-    std::string name;
-    int argc = 0;
+struct SqlIndexCalls : SqlIdxCalls {
+    SqlIndexCalls() : SqlIdxCalls{} {}
+    ~SqlIndexCalls() { sql_index_calls_free(this); }
+    SqlIndexCalls(const SqlIndexCalls &) = delete;
+    SqlIndexCalls &operator=(const SqlIndexCalls &) = delete;
+    SqlIndexCalls(SqlIndexCalls &&other) noexcept : SqlIdxCalls(std::exchange(static_cast<SqlIdxCalls &>(other), {})) {}
+    SqlIndexCalls &operator=(SqlIndexCalls &&other) noexcept {
+        if (this != &other) {
+            sql_index_calls_free(this);
+            static_cast<SqlIdxCalls &>(*this) = std::exchange(static_cast<SqlIdxCalls &>(other), {});
+        }
+        return *this;
+    }
 };
 
 struct SqlIndex {
     SqlParse parse;
     SqlLineIndex lines{std::string_view()};
     std::vector<SqlLspObject> local;  // the document's own DDL
-    std::vector<SqlIdxTarget> targets;
-    std::vector<SqlIdxOcc> occs;
-    std::vector<SqlIdxCall> calls;
+    SqlAstList<SqlIdxTarget> targets;
+    SqlParseArray<SqlIdxOccurrences> occs;
+    SqlIndexCalls calls;
     std::vector<SqlLspDiagnostic> diags;  // semantic diagnostics (syntax errors are added by the caller)
 
     SqlLspRange RangeOf(int tok) const;
@@ -57,6 +60,7 @@ struct SqlIndex {
 };
 
 /** @brief Joins lines with '\n'. */
+std::vector<SqlLspObject> SqlLspSchemaScriptObjects(std::string_view script, const std::string &origin);
 std::string SqlJoinLines(const std::vector<std::string> &lines);
 
 /** @brief Parses the document and resolves every name in it. */

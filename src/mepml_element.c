@@ -142,22 +142,62 @@ void mepml_element_paths_free(MepmlElementPaths *p) {
     strmap_free(&p->index);
 }
 
-int mepml_element_paths_intern(MepmlElementPaths *p, int parent, const MepmlElement *element) {
-    Str key = STR_INIT;
-    str_appendf(&key, "%d", parent);
-    str_push(&key, '\x1f');
-    str_append(&key, str_view(&element->name));
-    str_push(&key, '\x1f');
-    str_append(&key, str_view(&element->part));
+// An element's key under `parent` -- "parent\x1fname\x1fpart" then
+// "\x1fattr=value" per attribute, as the C++ ElementPaths had it -- written
+// to buf[0, cap) as far as it fits. Returns its whole length (the caller
+// retries with room for it when that is more than `cap`).
+static size_t paths_key(int parent, const MepmlElement *element, char *buf, size_t cap) {
+    size_t n = 0;
+#define KEY_PUT(ptr_, len_)                                     \
+    do {                                                        \
+        const size_t l_ = (len_);                               \
+        if (n + l_ <= cap && l_) memcpy(buf + n, (ptr_), l_);   \
+        n += l_;                                                \
+    } while (0)
+#define KEY_CH(c_)                       \
+    do {                                 \
+        if (n < cap) buf[n] = (char)(c_); \
+        n++;                             \
+    } while (0)
+    // std::to_string(parent).
+    char num[16];
+    size_t k = sizeof num;
+    unsigned u = parent < 0 ? 0u - (unsigned)parent : (unsigned)parent;
+    do {
+        num[--k] = (char)('0' + u % 10);
+        u /= 10;
+    } while (u);
+    if (parent < 0) num[--k] = '-';
+    KEY_PUT(num + k, sizeof num - k);
+    KEY_CH('\x1f');
+    KEY_PUT(element->name.ptr, element->name.len);
+    KEY_CH('\x1f');
+    KEY_PUT(element->part.ptr, element->part.len);
     for (size_t i = 0; i < element->attrs.len; i++) {
-        str_push(&key, '\x1f');
-        str_append(&key, str_view(&element->attrs.items[i].name));
-        str_push(&key, '=');
-        str_append(&key, str_view(&element->attrs.items[i].value));
+        KEY_CH('\x1f');
+        KEY_PUT(element->attrs.items[i].name.ptr, element->attrs.items[i].name.len);
+        KEY_CH('=');
+        KEY_PUT(element->attrs.items[i].value.ptr, element->attrs.items[i].value.len);
     }
-    const int *found = (const int *)strmap_get(&p->index, str_view(&key));
+#undef KEY_PUT
+#undef KEY_CH
+    return n;
+}
+
+int mepml_element_paths_intern(MepmlElementPaths *p, int parent, const MepmlElement *element) {
+    // The key (on the stack: this runs for every element a highlight
+    // meets, and keys are short) names the element under its parent.
+    char small[256];
+    char *buf = small;
+    size_t len = paths_key(parent, element, small, sizeof small);
+    if (len > sizeof small) {
+        buf = (char *)xmalloc(len);
+        paths_key(parent, element, buf, len);
+    }
+    const StrView key = sv_make(buf, len);
+    const int *found = (const int *)strmap_get(&p->index, key);
     if (found) {
-        str_free(&key);
+        if (buf != small) free(buf);
         return *found;
     }
     const int id = (int)p->nodes.len;
@@ -166,8 +206,8 @@ int mepml_element_paths_intern(MepmlElementPaths *p, int parent, const MepmlElem
     mepml_element_init(&node.element);
     mepml_element_copy(&node.element, element);
     array_push(&p->nodes, node);
-    *(int *)strmap_put(&p->index, str_view(&key), NULL) = id;
-    str_free(&key);
+    *(int *)strmap_put(&p->index, key, NULL) = id;
+    if (buf != small) free(buf);
     return id;
 }
 

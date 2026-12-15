@@ -316,7 +316,11 @@ an analysis is a figure of it.</p>
 the C++ library behind the <code>*dm</code> bindings. Build and run it in a
 <code>dmcppflake</code> shell with the command on its first line,
 <code>c++ -std=c++23 main.cpp $(pkg-config --cflags --libs datamunge)</code>, then
-<code>./a.out</code>.</p>
+<code>./a.out</code>. In a MEPML document that line is only a comment: mep compiles a
+C++ block with the block's own <code>flags</code>, so expand the analysis inside a
+<code>dmcppsrc</code> block, whose header carries
+<code>flags</code>"-std=c++23 $(pkg-config --cflags --libs datamunge)"=. The flake's
+dev shell needs <code>pkg-config</code> for that (<code>dmcppflake</code>'s has it).</p>
 <p>datamunge bundles iris, mtcars, airquality, faithful and AirPassengers, so
 nothing is downloaded. Analyses whose R dataset it lacks use iris, as Python
 does, and <code>anchi</code> and <code>ansurv</code> use Python's table and simulated
@@ -333,7 +337,7 @@ the arithmetic in a few lines, the way Python's <code>anps</code> builds its P-s
 <tr><td><code>anps</code></td><td><code>PSplineRegression</code> with λ as a field</td></tr>
 <tr><td><code>anbsdm</code></td><td><code>BSplineRegression</code></td></tr>
 <tr><td><code>anpsdm</code></td><td><code>PSplineRegression</code>, GCV λ</td></tr>
-<tr><td><code>anaov</code></td><td><code>LM</code> ANOVA table, then Holm-adjusted pairwise Welch t-tests</td></tr>
+<tr><td><code>anaov</code></td><td><code>LM</code> ANOVA table, <code>stats::TukeyHSD</code> and its interval plot</td></tr>
 <tr><td><code>antt</code></td><td><code>t_test_two_sample</code>, mtcars</td></tr>
 <tr><td><code>anwil</code></td><td><code>wilcoxon_rank_sum_test</code>, airquality</td></tr>
 <tr><td><code>anchi</code></td><td><code>chi_squared_test_independence</code>, a heat map</td></tr>
@@ -574,6 +578,7 @@ way on any machine that has the flake.</p>
 <tr><td><code>src</code></td><td>a block, the language a choice</td></tr>
 <tr><td><code>pysrc</code> <code>rsrc</code> <code>cppsrc</code> <code>jlsrc</code> <code>luasrc</code> <code>jssrc</code></td><td>a Python, R, C++, Julia, Lua or JavaScript block</td></tr>
 <tr><td><code>shsrc</code></td><td>a bash block</td></tr>
+<tr><td><code>dmcppsrc</code></td><td>a C++ block on datamunge, its compiler flags in <code>flags=</code></td></tr>
 <tr><td><code>pyfig</code></td><td>a complete matplotlib figure: the block, caption and alt text</td></tr>
 <tr><td><code>rfig</code></td><td>the same in R, with base graphics</td></tr>
 <tr><td><code>figsrc</code></td><td>an empty Python or R figure block, with its caption</td></tr>

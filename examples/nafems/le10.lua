@@ -18,7 +18,7 @@
 -- is not a number at all: the outer edge is built in, so the stress
 -- there depends on how the support is idealised, and it jumped from
 -- -2.3 to -0.54 between two meshes that agreed everywhere else.
--- src/fem_nafems_test.cpp records the same finding.
+-- src/fem_nafems_test.c records the same finding.
 --
 -- WHERE THE SUPPORT GOES IS THE WHOLE BENCHMARK, and getting it wrong
 -- does not fail, it just answers a different question. The outer
@@ -26,7 +26,7 @@
 -- symmetry. Holding only the mid-plane of the outer face -- which reads
 -- as the more careful choice -- moves the answer by a factor of four,
 -- because the outer edge is then free to rotate and the plate is a
--- different structure. src/fem_nafems_test.cpp surveyed three supports
+-- different structure. src/fem_nafems_test.c surveyed three supports
 -- and this is the one that reproduces the published number stably.
 
 local nafems = dofile((debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or ".") .. "/nafems.lua")
@@ -42,7 +42,7 @@ nafems.note(string.format("the quarter plate is %.4f m3 and %.4f m2 of surface",
 -- A linear hexahedron and a quadratic tetrahedron are different
 -- formulations with different failure modes, and on a mesh this coarse
 -- they land on opposite sides of the published value -- which is a far
--- stronger statement than either number alone. src/fem_nafems_test.cpp
+-- stronger statement than either number alone. src/fem_nafems_test.c
 -- makes the same comparison on structured meshes, where the two agree
 -- with each other to better than a percent.
 local cases = {

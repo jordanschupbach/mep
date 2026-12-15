@@ -20,7 +20,7 @@
 --
 -- The reference below is derived anyway, exactly and from first
 -- principles, because it is the part of this benchmark that does not
--- depend on the kernel -- and because src/fem_nafems_test.cpp does run
+-- depend on the kernel -- and because src/fem_nafems_test.c does run
 -- FV42, on a cubed-sphere mesh built in C++, and lands on this number.
 -- What is missing is a way to *model* the part, not a way to solve it.
 --

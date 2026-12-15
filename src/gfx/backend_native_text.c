@@ -15,6 +15,7 @@
 // atlas has to look like an ordinary tinted RGBA texture when sampled,
 // not something a special shader is needed to interpret.
 
+#include "base/tls.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -258,8 +259,14 @@ typedef struct GlyphLookup {
     IntMap rest;  // codepoint -> index (int)
 } GlyphLookup;
 
-static _Thread_local IntMap t_lookups;  // GfxGlyphInfo * -> GlyphLookup
-static _Thread_local bool t_lookups_ready;
+MEP_TLS_DEFINE(static, IntMap, t_lookups)
+#ifdef __TINYC__
+#define t_lookups (*t_lookups_slot())
+#endif  // GfxGlyphInfo * -> GlyphLookup
+MEP_TLS_DEFINE(static, bool, t_lookups_ready)
+#ifdef __TINYC__
+#define t_lookups_ready (*t_lookups_ready_slot())
+#endif
 
 static IntMap *glyph_lookups(void) {
     if (!t_lookups_ready) {

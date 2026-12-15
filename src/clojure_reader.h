@@ -1,14 +1,18 @@
 #ifndef MEP_CLOJURE_READER_H
 #define MEP_CLOJURE_READER_H
 
-#include <string>
-#include <vector>
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "base/array.h"
+#include "base/str.h"
+#include "clojure_reader_tree.h"
 
 // The Clojure reader behind mep's own Clojure language server: a
 // hand-written implementation of clojure.lang.LispReader producing a
 // small syntax tree with source ranges, plus the reader errors found on
-// the way. clojure_lsp.cpp turns the tree into diagnostics and editor
-// features; clojure_lsp_server.cpp puts it on the wire as
+// the way. clojure_lsp.c turns the tree into diagnostics and editor
+// features; clojure_lsp_server.c puts it on the wire as
 // `mep-clojure-lsp`.
 //
 // It follows LispReader's own rules, not a grammar's approximation of
@@ -37,67 +41,42 @@
 //
 // Positions are 0-based lines and 0-based byte columns.
 
-struct CljRange {
-    int line = 0;
-    int col = 0;
-    int end_line = 0;
-    int end_col = 0;
-};
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-/** @brief Reports whether (line, col) lies inside a range, end-exclusive. */
-bool CljRangeContains(const CljRange &r, int line, int col);
+enum { CLJ_MAX_NESTING = 1000 };
 
-/** @brief Reports whether (line, col) lies inside a range or right at its end. */
-bool CljRangeTouches(const CljRange &r, int line, int col);
+typedef struct CljRange {
+    int line, col, end_line, end_col;
+} CljRange;
 
-enum class CljNodeKind {
-    Error,          // a token the reader could not make sense of; `text` is what was there
-    Symbol,         // `ns`/`name`; `text` as written
-    Keyword,        // `ns`/`name` (without the colons); `auto_resolve` for `::`
-    Number,         // `text` as written
-    String,         // `text` as written (quotes included); `name` the decoded value
-    Character,      // `text` as written: \a, \newline, é
-    Regex,          // `text` as written: #"..."
-    Nil,
-    Bool,           // `text` is "true" or "false"
-    SymbolicValue,  // ##Inf, ##-Inf, ##NaN
-    List,           // ( ... )
-    Vector,         // [ ... ]
-    Map,            // { ... }: kids alternate key, value
-    Set,            // #{ ... }
-    Fn,             // #( ... ): kids are the list's elements
-    Quote,          // 'x      kids = {x}
-    SyntaxQuote,    // `x      kids = {x}
-    Unquote,        // ~x      kids = {x}
-    UnquoteSplicing,  // ~@x   kids = {x}
-    Deref,          // @x      kids = {x}
-    Var,            // #'x     kids = {x}
-    ReadEval,       // #=x     kids = {x}
-    ReadCond,       // #?( ... ): kids alternate feature keyword, form
-    ReadCondSplicing,  // #?@( ... )
-    NsMap,          // #:ns{...}, #::{...}, #::alias{...}: `text` the prefix ("#:ns"), kids alternate key, value
-    Tagged,         // #tag x: `text` the tag as written ("#inst"), kids = {x}
-};
-
-struct CljNode {
-    CljNodeKind kind = CljNodeKind::Error;
+// One form. Kinds (CljNodeKind, clojure_reader_tree.h): ERROR a token the
+// reader could not make sense of (`text` is what was there); SYMBOL and
+// KEYWORD `ns`/`name` (a keyword without its colons, `auto_resolve` for
+// `::`); NUMBER, CHARACTER, REGEX `text` as written; STRING `text` as
+// written, `name` the decoded value; LIST/VECTOR/MAP/SET/FN collections
+// (a map's kids alternate key, value); QUOTE, SYNTAX_QUOTE, UNQUOTE,
+// UNQUOTE_SPLICING, DEREF, VAR, READ_EVAL and TAGGED (`text` the tag) hold
+// their form as their one kid; READ_COND(_SPLICING) kids alternate feature
+// keyword, form; NS_MAP `text` the prefix ("#:ns"), kids alternate key,
+// value.
+typedef struct CljNode {
+    CljNodeKind kind;
     CljRange range;
-    std::string text;
-    std::string ns;    // Symbol/Keyword: the namespace part ("" for none)
-    std::string name;  // Symbol/Keyword: the name part; String: the decoded value
-    bool auto_resolve = false;  // Keyword written `::`
-    int parent = -1;            // the enclosing node, -1 at top level
-    std::vector<int> kids;
-    // ^meta forms applied to this node, in source order (`^:private ^String x`).
-    std::vector<int> meta;
-};
+    Str text, ns, name;
+    bool auto_resolve;
+    int parent;                 // the enclosing node, -1 at top level
+    CljNodeIndices kids;
+    CljNodeIndices meta;        // ^meta forms applied to this node, in source order
+} CljNode;
 
-struct CljComment {
+typedef struct CljComment {
     CljRange range;
-    std::string text;  // `;...` or `#!...`
-};
+    Str text;  // `;...` or `#!...`
+} CljComment;
 
-struct CljReadError {
+typedef struct CljReadError {
     CljRange range;
     // Stable id: "eof", "unmatched-delimiter", "odd-map", "duplicate-key",
     // "invalid-token", "invalid-number", "invalid-character",
@@ -105,38 +84,46 @@ struct CljReadError {
     // "bad-metadata", "metadata-target", "read-cond", "splice",
     // "nested-fn", "arg-literal", "symbolic-value", "ns-map",
     // "unreadable", "reader-tag", "regex", "too-deep".
-    std::string code;
-    std::string message;  // the JVM reader's message
-};
+    const char *code;
+    Str message;  // the JVM reader's message
+} CljReadError;
 
-constexpr int kCljMaxNesting = 1000;
+typedef struct CljReadResult {
+    ARRAY(CljNode) nodes;          // the arena
+    CljNodeIndices top;            // top-level forms, in order
+    CljNodeIndices discarded;      // forms read and dropped by #_ (and their own subtrees)
+    ARRAY(CljComment) comments;
+    ARRAY(CljReadError) errors;
+} CljReadResult;
 
-struct CljReadResult {
-    std::vector<CljNode> nodes;  // the arena
-    std::vector<int> top;        // top-level forms, in order
-    std::vector<int> discarded;  // forms read and dropped by #_ (and their own subtrees)
-    std::vector<CljComment> comments;
-    std::vector<CljReadError> errors;
-
-    /** @brief Borrows a node by index (-1 or out of range yields a shared empty node). */
-    const CljNode &at(int index) const;
-};
+/** @brief Reports whether (line, col) lies inside a range, end-exclusive. */
+bool clj_range_contains(CljRange r, int line, int col);
+/** @brief Reports whether (line, col) lies inside a range or right at its end. */
+bool clj_range_touches(CljRange r, int line, int col);
 
 /**
  * @brief Reads Clojure source into a syntax tree, recording and recovering from every reader error.
  * @param lines the document, one entry per line (no trailing newlines)
- * @param recover close an unclosed top-level form at the next `(def...` at column 0 (off: read on to the
+ * @param recover close an unclosed top-level form at the next `(def...` at column 0 (false: read on to the
  *        end of the file, as the JVM reader does -- for comparing with it)
  */
-CljReadResult CljRead(const std::vector<std::string> &lines, bool recover = true);
+CljReadResult clj_read(const StrView *lines, size_t count, bool recover);
+void clj_read_result_free(CljReadResult *result);
+
+/** @brief Borrows a node by index (-1 or out of range yields a shared empty node). */
+const CljNode *clj_at(const CljReadResult *r, int index);
 
 /**
  * @brief The forms a collection holds the way the JVM reads it: `#?(...)` replaced by its :clj (else
- *        :default) branch or dropped, `#?@(...)` spliced.
+ *        :default) branch or dropped, `#?@(...)` spliced. The caller frees the array.
  */
-std::vector<int> CljEffectiveKids(const CljReadResult &r, int node);
+CljNodeIndices clj_read_effective_kids(const CljReadResult *r, int node);
 
 /** @brief Reports whether a node is the symbol `name` with no namespace (or `clojure.core/name`). */
-bool CljIsSymbol(const CljNode &n, const char *name);
+bool clj_is_symbol(const CljNode *n, const char *name);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif  // MEP_CLOJURE_READER_H

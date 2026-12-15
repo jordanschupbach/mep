@@ -2,12 +2,12 @@
 #define MEP_CRYSTAL_LSP_H
 
 // The analysis half of mep's own Crystal language server (the wire half is
-// crystal_lsp_server.cpp, the `mep-crystal-lsp` binary, also a command-line
+// crystal_lsp_server_entry.c, the `mep-crystal-lsp` binary, also a command-line
 // linter with `--lint FILE...`). No compiler is run: the file is read by
 // mep's port of the Crystal compiler's own lexer and parser
 // (crystal_parser.h -- the same syntax errors, word for word), and the
 // standard library is known from a table generated from its API docs
-// (crystal_lsp_stdlib.cpp).
+// (crystal_lsp_stdlib.c).
 //
 // Scope, named rather than silently omitted:
 //   - Locals are resolved the way the compiler scopes them: a `def`, a
@@ -32,6 +32,8 @@
 //
 // Positions are 0-based lines and 0-based byte columns (LSP utf-8).
 
+#include "crystal_lsp_project.h"
+
 #include <string>
 #include <vector>
 
@@ -47,22 +49,12 @@ struct CrRange {
 
 // --- The project ---------------------------------------------------------------
 
-struct CrProjectDef {
-    std::string kind;   // "def", "macro", "class", "struct", "module", "enum", "lib", "fun", "const", "alias", "annotation"
-    std::string owner;  // the enclosing type's path ("Foo::Bar"), "" at the top level
-    std::string name;   // method or type name (types: the last segment)
-    std::string signature;  // the definition's header line(s) as written
-    std::string doc;
-    std::string ret;          // a def's written return type, else ""
-    std::string superclass;   // a class's, as written
-    std::vector<std::string> includes;
-    bool class_method = false;  // `def self.foo`
-    std::string path;           // file
-    CrRange range;              // its name there
-};
-
 struct CrProject {
-    std::vector<CrProjectDef> defs;
+    CrystalProjectDefinitions defs{};
+    CrProject() = default;
+    CrProject(const CrProject&) = delete;
+    CrProject& operator=(const CrProject&) = delete;
+    ~CrProject() { crystal_lsp_project_free(&defs); }
 };
 
 /** @brief Adds (or replaces) what one file defines. */

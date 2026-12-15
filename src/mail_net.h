@@ -87,6 +87,9 @@ Str mail_resolve_secret(const MailAccount *a, Str *error);
  *  never shows a dialog and just fails instead. */
 bool mail_store_secret(const MailAccount *a, StrView secret, Str *error, bool interactive);
 
+/** @brief Overwrites and removes a legacy plain credential file. */
+void mail_remove_plain_secret_file(const MailAccount *account);
+
 // --- The vault -----------------------------------------------------------
 //
 // secret == "vault": the secret lives in mail_data_dir()/vault.json,

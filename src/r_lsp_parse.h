@@ -1,6 +1,10 @@
 #ifndef MEP_R_LSP_PARSE_H
 #define MEP_R_LSP_PARSE_H
 
+#include "r_lsp_parse_native.h"
+
+#ifdef __cplusplus
+
 #include <string>
 #include <vector>
 
@@ -47,37 +51,37 @@ bool RRangeContains(const RRange &r, int line, int col);
 // --- Tokens -----------------------------------------------------------
 
 enum class RTokKind {
-    End,      // end of input
-    Ident,    // a name, possibly `backticked`
-    Num,      // numeric literal, including the 1L / 1i / 0x1f forms
-    Str,      // string literal, including the r"(raw)" forms
-    True,     // TRUE (the reserved word, not the rebindable `T`)
-    False,    // FALSE
-    Null,     // NULL
-    Na,       // NA and its typed NA_integer_ / NA_real_ / NA_character_ forms
-    Inf,      // Inf
-    Nan,      // NaN
-    If,
-    Else,
-    For,
-    While,
-    Repeat,
-    Function,  // `function` and the `\(x)` shorthand
-    Break,
-    Next,
-    In,
-    Dots,      // ... and ..1, ..2
-    Op,        // every operator, spelled out in `text`
-    LParen,
-    RParen,
-    LBrace,
-    RBrace,
-    LBracket,     // [
-    DblLBracket,  // [[ (only when the two brackets are adjacent, as R lexes it)
-    RBracket,     // ] -- `]]` is always two of these, so x[[y[1]]] nests correctly
-    Comma,
-    Semi,
-    Newline,  // a statement separator: suppressed inside ( ) and [ ], kept inside { }
+    End = R_TOKEN_END,      // end of input
+    Ident = R_TOKEN_IDENT,    // a name, possibly `backticked`
+    Num = R_TOKEN_NUM,      // numeric literal, including the 1L / 1i / 0x1f forms
+    Str = R_TOKEN_STR,      // string literal, including the r"(raw)" forms
+    True = R_TOKEN_TRUE,     // TRUE (the reserved word, not the rebindable `T`)
+    False = R_TOKEN_FALSE,    // FALSE
+    Null = R_TOKEN_NULL,     // NULL
+    Na = R_TOKEN_NA,       // NA and its typed NA_integer_ / NA_real_ / NA_character_ forms
+    Inf = R_TOKEN_INF,      // Inf
+    Nan = R_TOKEN_NAN,      // NaN
+    If = R_TOKEN_IF,
+    Else = R_TOKEN_ELSE,
+    For = R_TOKEN_FOR,
+    While = R_TOKEN_WHILE,
+    Repeat = R_TOKEN_REPEAT,
+    Function = R_TOKEN_FUNCTION,  // `function` and the `\(x)` shorthand
+    Break = R_TOKEN_BREAK,
+    Next = R_TOKEN_NEXT,
+    In = R_TOKEN_IN,
+    Dots = R_TOKEN_DOTS,      // ... and ..1, ..2
+    Op = R_TOKEN_OP,        // every operator, spelled out in `text`
+    LParen = R_TOKEN_LPAREN,
+    RParen = R_TOKEN_RPAREN,
+    LBrace = R_TOKEN_LBRACE,
+    RBrace = R_TOKEN_RBRACE,
+    LBracket = R_TOKEN_LBRACKET,     // [
+    DblLBracket = R_TOKEN_DBL_LBRACKET,  // [[ (only when the two brackets are adjacent, as R lexes it)
+    RBracket = R_TOKEN_RBRACKET,     // ] -- `]]` is always two of these, so x[[y[1]]] nests correctly
+    Comma = R_TOKEN_COMMA,
+    Semi = R_TOKEN_SEMI,
+    Newline = R_TOKEN_NEWLINE,  // a statement separator: suppressed inside ( ) and [ ], kept inside { }
 };
 
 struct RToken {
@@ -99,30 +103,30 @@ struct RComment {
 // --- AST --------------------------------------------------------------
 
 enum class RNodeKind {
-    Error,    // a construct that failed to parse; kids hold whatever was salvaged
-    Num,
-    Str,
-    Bool,     // text is "TRUE" or "FALSE"
-    Null,
-    Na,       // text distinguishes NA / NA_integer_ / NA_real_ / NA_character_
-    Inf,
-    Nan,
-    Ident,    // text is the name
-    Dots,     // ... / ..1
-    Missing,  // an empty argument slot: x[, 1] or f(a, )
-    Call,     // kids[0] is the callee; args are the arguments
-    Index,    // text is "[" or "[["; kids[0] is the object, args the subscripts
-    Function,  // args are the formals (value = default or -1); kids[0] is the body
-    If,        // kids = {cond, then} or {cond, then, else}
-    For,       // kids = {var (an Ident), seq, body}
-    While,     // kids = {cond, body}
-    Repeat,    // kids = {body}
-    Break,
-    Next,
-    Block,   // { ... }: kids are the statements
-    Paren,   // ( expr ): kids = {expr}
-    Binary,  // text is the operator, kids = {lhs, rhs}
-    Unary,   // text is the operator, kids = {operand}
+    Error = R_AST_ERROR,    // a construct that failed to parse; kids hold whatever was salvaged
+    Num = R_AST_NUM,
+    Str = R_AST_STR,
+    Bool = R_AST_BOOL,     // text is "TRUE" or "FALSE"
+    Null = R_AST_NULL,
+    Na = R_AST_NA,       // text distinguishes NA / NA_integer_ / NA_real_ / NA_character_
+    Inf = R_AST_INF,
+    Nan = R_AST_NAN,
+    Ident = R_AST_IDENT,    // text is the name
+    Dots = R_AST_DOTS,     // ... / ..1
+    Missing = R_AST_MISSING,  // an empty argument slot: x[, 1] or f(a, )
+    Call = R_AST_CALL,     // kids[0] is the callee; args are the arguments
+    Index = R_AST_INDEX,    // text is "[" or "[["; kids[0] is the object, args the subscripts
+    Function = R_AST_FUNCTION,  // args are the formals (value = default or -1); kids[0] is the body
+    If = R_AST_IF,        // kids = {cond, then} or {cond, then, else}
+    For = R_AST_FOR,       // kids = {var (an Ident), seq, body}
+    While = R_AST_WHILE,     // kids = {cond, body}
+    Repeat = R_AST_REPEAT,    // kids = {body}
+    Break = R_AST_BREAK,
+    Next = R_AST_NEXT,
+    Block = R_AST_BLOCK,   // { ... }: kids are the statements
+    Paren = R_AST_PAREN,   // ( expr ): kids = {expr}
+    Binary = R_AST_BINARY,  // text is the operator, kids = {lhs, rhs}
+    Unary = R_AST_UNARY,   // text is the operator, kids = {operand}
 };
 
 // One argument of a call or subscript, or one formal of a function.
@@ -175,4 +179,7 @@ std::vector<RToken> RLspTokenize(const std::vector<std::string> &lines, std::vec
  */
 RParseResult RLspParse(const std::vector<std::string> &lines);
 
+RParseResult RLspCopyNativeAst(const RAst &ast);
+
+#endif  // __cplusplus
 #endif  // MEP_R_LSP_PARSE_H

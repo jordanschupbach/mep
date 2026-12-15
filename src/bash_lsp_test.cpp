@@ -1,6 +1,6 @@
 // Windowless test for bash_parse.cpp and bash_lsp*.cpp -- the parser and
 // analysis halves of mep's own Bash language server (`mep-bash-lsp`,
-// src/bash_lsp_server.cpp). Drives the pure functions directly: no
+// src/bash_lsp_server.c). Drives the pure functions directly: no
 // process, no JSON-RPC client, no bash. CHECK(), never assert(): the
 // Release build strips assert().
 //

@@ -1,0 +1,703 @@
+{
+ "fixtures": {
+  "doc.org": "* Heading\nText with [[https://example.com][a link]] and more.\n| a | b |\n|---+---|\n| 1 | 2 |\n#+begin_src python\nprint(1)\n#+end_src\n"
+ },
+ "steps": [
+  {
+   "checkpoint": "dashboard",
+   "settle_ms": 1200
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 640,
+    "y": 450
+   },
+   "settle_ms": 800
+  },
+  {
+   "checkpoint": "dash-click",
+   "settle_ms": 200
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "file.open",
+   "params": {
+    "path": "doc.org"
+   }
+  },
+  {
+   "checkpoint": "org",
+   "settle_ms": 2500
+  },
+  {
+   "method": "command.run",
+   "params": {
+    "cmd": "vsplit"
+   },
+   "settle_ms": 1200
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-0",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "ad"
+   },
+   "settle_ms": 900
+  },
+  {
+   "checkpoint": "picked-0",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-1",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "af"
+   },
+   "settle_ms": 900
+  },
+  {
+   "checkpoint": "picked-1",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-2",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "aa"
+   },
+   "settle_ms": 900
+  },
+  {
+   "checkpoint": "picked-2",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-3",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "as"
+   },
+   "settle_ms": 900
+  },
+  {
+   "checkpoint": "picked-3",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-4",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "an"
+   },
+   "settle_ms": 900
+  },
+  {
+   "checkpoint": "picked-4",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-5",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "sd"
+   },
+   "settle_ms": 900
+  },
+  {
+   "checkpoint": "picked-5",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-6",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "sg"
+   },
+   "settle_ms": 900
+  },
+  {
+   "checkpoint": "picked-6",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-7",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "dk"
+   },
+   "settle_ms": 900
+  },
+  {
+   "checkpoint": "picked-7",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-x0",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "dl"
+   },
+   "settle_ms": 900
+  },
+  {
+   "checkpoint": "picked-x0",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-x1",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "sz"
+   },
+   "settle_ms": 900
+  },
+  {
+   "checkpoint": "picked-x1",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-x2",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "sk"
+   },
+   "settle_ms": 900
+  },
+  {
+   "checkpoint": "picked-x2",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-x3",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "sv"
+   },
+   "settle_ms": 900
+  },
+  {
+   "checkpoint": "picked-x3",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-x4",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "ac"
+   },
+   "settle_ms": 900
+  },
+  {
+   "checkpoint": "picked-x4",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.hints",
+   "params": {
+    "scope": "all"
+   },
+   "settle_ms": 600
+  },
+  {
+   "checkpoint": "hints-x5",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.hint_pick",
+   "params": {
+    "label": "ae"
+   },
+   "settle_ms": 900
+  },
+  {
+   "checkpoint": "picked-x5",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 30,
+    "y": 12
+   },
+   "settle_ms": 800
+  },
+  {
+   "checkpoint": "click-30-12",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 100,
+    "y": 12
+   },
+   "settle_ms": 800
+  },
+  {
+   "checkpoint": "click-100-12",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 200,
+    "y": 12
+   },
+   "settle_ms": 800
+  },
+  {
+   "checkpoint": "click-200-12",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 400,
+    "y": 40
+   },
+   "settle_ms": 800
+  },
+  {
+   "checkpoint": "click-400-40",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 620,
+    "y": 40
+   },
+   "settle_ms": 800
+  },
+  {
+   "checkpoint": "click-620-40",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 900,
+    "y": 40
+   },
+   "settle_ms": 800
+  },
+  {
+   "checkpoint": "click-900-40",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 1260,
+    "y": 40
+   },
+   "settle_ms": 800
+  },
+  {
+   "checkpoint": "click-1260-40",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "params": {
+    "x": 1230,
+    "y": 40
+   },
+   "settle_ms": 800
+  },
+  {
+   "checkpoint": "click-1230-40",
+   "settle_ms": 100
+  },
+  {
+   "method": "ui.key_press",
+   "params": {
+    "key": "Escape"
+   },
+   "settle_ms": 300
+  }
+ ]
+}

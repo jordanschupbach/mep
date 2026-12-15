@@ -5,7 +5,7 @@
 // and no Lisp installation. CHECK(), never assert(): the Release build
 // strips assert() entirely.
 //
-// The conventions are maxima_lsp_test.cpp's:
+// The conventions are maxima_lsp_test.c's:
 //   - Diagnostics are asserted by LispLspDiagnostic::code, never by
 //     message wording, so the messages stay free to improve.
 //   - Every check asserts the *absence* of a diagnostic on the
@@ -36,8 +36,9 @@ static int unsetenv(const char *k) { return _putenv_s(k, ""); }
 #include <unistd.h>
 #endif
 
+#include "base/cxx_shim.h"
 #include "lisp_indent.h"
-#include "lisp_lsp_library.h"
+#include "lisp_lsp_library_cxx.h"
 #include "lisp_reader.h"
 
 namespace {
@@ -350,6 +351,10 @@ void TestCallDiagnostics() {
     CHECK(HasCode({"(defmacro m (a &body b) (list a b))", "(m)"}, "wrong-arg-count"));
     CHECK(!HasCode({"(defmacro m (a &body b) (list a b))", "(m 1 2 3 4)"}, "wrong-arg-count"));
     CHECK(HasCode({"(defun f () (flet ((g (x) x)) (g)))"}, "wrong-arg-count"));
+    const Lines incomplete_macro = {"(define-modify-macro incomplete)", "(incomplete)"};
+    CHECK(CountCode(LispLspDiagnostics(incomplete_macro), "wrong-arg-count") == 1);
+    CHECK(LispLspDefinition(incomplete_macro, 1, 2).found);
+    CHECK(HasCode({"(define-modify-macro complete (amount) +)", "(complete)"}, "wrong-arg-count"));
     // A name defined twice has no single lambda list to check against.
     CHECK(!HasCode({"#+sbcl (defun f (a) a)", "#-sbcl (defun f (a b) (list a b))", "(f 1 2)"}, "wrong-arg-count"));
     // Structures and classes define functions too.
@@ -1115,11 +1120,16 @@ void TestProjectLibrary() {
     // Discovery: the project's .asd, the nested :module resolved, build/ skipped.
     const std::vector<std::string> asds = LispLibAsdFiles(user);
     CHECK(asds.size() == 1 && Has(asds[0], "lib/dm/datamunge.asd"));
-    const std::vector<LispLibSystem> systems = LispLibParseAsd(
-        {"(asdf:defsystem \"datamunge\" :components ((:module \"src\" :components ((:file \"package\") (:file \"datamunge\")))))"},
-        (root / "lib/dm/datamunge.asd").string());
-    CHECK(systems.size() == 1 && systems[0].name == "datamunge" && systems[0].files.size() == 2 &&
-          Has(systems[0].files[1], "lib/dm/src/datamunge.lisp"));
+    const StrView asd_lines[] = {
+        SV_LIT("(asdf:defsystem \"datamunge\" :components "
+               "((:module \"src\" :components ((:file \"package\") (:file \"datamunge\")))))"),
+    };
+    const std::string asd_path = (root / "lib/dm/datamunge.asd").string();
+    LispAsdSystems systems = lisp_lib_parse_asd(asd_lines, 1, mepc::sv(asd_path));
+    CHECK(systems.len == 1 && sv_eq_cstr(str_view(&systems.items[0].name), "datamunge") &&
+          systems.items[0].files.len == 2 &&
+          Has(mepc::to_std(systems.items[0].files.items[1]), "lib/dm/src/datamunge.lisp"));
+    lisp_lib_asd_free(&systems);
 
     // The index of one file.
     {
@@ -1133,16 +1143,20 @@ void TestProjectLibrary() {
                 cur += ch;
             }
         }
-        const LispLibFile f = LispLibParseSource(src, "datamunge.lisp");
+        const auto lines = mepc::views(src);
+        LispLibSource source = lisp_lib_index_source(lines.data(), lines.size());
         int methods = 0;
         bool setf = false;
-        for (const LispLibDef &d : f.defs) {
-            if (d.kind == LispLibKind::Method && d.name == "MULTIPLY") methods++;
-            if (d.name == "(SETF VALUE)" && d.specializer == "DUAL") setf = true;
-            if (d.name == "MAKE-DUAL") CHECK(d.returns == "DUAL" && d.package == "DATAMUNGE");
-            if (d.name == "%CALL") CHECK(d.package == "DATAMUNGE.ROSETTA");
-            if (d.name == "LEAF") CHECK(d.supers.size() == 1 && d.supers[0] == "DUAL");
+        for (size_t i = 0; i < source.defs.len; ++i) {
+            const LispLibSourceDef &d = source.defs.items[i];
+            const auto name = mepc::view(d.name);
+            if (d.kind == LISP_LIB_METHOD && name == "MULTIPLY") methods++;
+            if (name == "(SETF VALUE)" && mepc::view(d.specializer) == "DUAL") setf = true;
+            if (name == "MAKE-DUAL") CHECK(mepc::view(d.returns) == "DUAL" && mepc::view(d.package) == "DATAMUNGE");
+            if (name == "%CALL") CHECK(mepc::view(d.package) == "DATAMUNGE.ROSETTA");
+            if (name == "LEAF") CHECK(d.supers.len == 1 && mepc::view(d.supers.items[0]) == "DUAL");
         }
+        lisp_lib_source_free(&source);
         CHECK(methods == 2 && setf);
         CHECK(LispLibDocSignatures("Adds.\n\n  (add a &optional (b 10)) → integer\n    a  integer", "add") ==
               std::vector<std::string>{"a &optional (b 10)"});

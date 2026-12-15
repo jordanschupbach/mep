@@ -24,6 +24,7 @@ typedef struct MepRegex {
     RegexNode *root;
     int group_count;
     bool ignore_case;
+    bool byte_mode;
     bool ok;
     Str error;
     // Prefilters read off the AST at compile time (plans/PERFORMANCE_PLAN.md
@@ -53,6 +54,8 @@ typedef struct RegexMatch {
 
 /** @brief Compiles `pattern` (case-insensitively for ASCII when `ignore_case`). Free with regex_free. */
 void regex_init(MepRegex *re, StrView pattern, bool ignore_case);
+/** @brief Compiles a case-sensitive pattern over individual bytes. Dot excludes CR and LF. */
+void regex_init_bytes(MepRegex *re, StrView pattern);
 void regex_free(MepRegex *re);
 void regex_match_free(RegexMatch *m);
 /** @brief The first match starting at or after byte offset `from`; false (and an empty `*out`) if none. */
@@ -122,7 +125,7 @@ public:
 
     bool ok() const { return re_.ok; }
     const std::string &error() const { return error_; }
-    Match Search(const std::string &text, int from = 0) const {
+    Match Search(std::string_view text, int from = 0) const {
         RegexMatch m;
         regex_search(&re_, mepc::sv(text), from, &m);
         return Take(m);

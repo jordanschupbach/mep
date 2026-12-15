@@ -1,3 +1,4 @@
+#include "base/tls.h"
 #include "math_speech.h"
 
 #include <ctype.h>
@@ -438,9 +439,13 @@ static Str speaker_done(Speaker *sp) {
     return sp->out;
 }
 
+MEP_TLS_DEFINE(static, int, nesting)
+#ifdef __TINYC__
+#define nesting (*nesting_slot())
+#endif
+
 static Str Text(const Node *list, size_t len) {
     // (Brackets inside brackets inside brackets: not followed for ever.)
-    static _Thread_local int nesting = 0;
     if (nesting > 80) return (Str)STR_INIT;
     ++nesting;
     Speaker s;

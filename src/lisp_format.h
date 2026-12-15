@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MEP_LISP_FORMAT_H
+#define MEP_LISP_FORMAT_H
 
 // mep's own Common Lisp formatter: the builtin behind `gf` in a .lisp/
 // .lsp/.cl/.asd buffer (mep.format_lisp) and behind mep-lisp-lsp's
@@ -56,9 +57,38 @@
 // unclosed paren or string), or a result that differs anywhere but in
 // whitespace, is left alone.
 
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct LispFormatRule {
+    StrView name, spec;
+} LispFormatRule;
+
+typedef struct LispFormatResult {
+    bool ok;
+    Str text, error;
+    int error_line;  // One-based, or zero if the error has no line.
+} LispFormatResult;
+
+/** @brief Formats source. On failure, text is a copy of the input. */
+LispFormatResult lisp_format(StrView input, const LispFormatRule *rules, size_t rule_count);
+void lisp_format_free(LispFormatResult *result);
+
+/** @brief Reindents a buffer and returns owned text. */
+Str lisp_format_reindent(StrView text, const LispFormatRule *rules, size_t rule_count);
+/** @brief Returns the column for a zero-based line, or -1 inside a string or block comment. */
+int lisp_format_indent_line(StrView text, int line, const LispFormatRule *rules, size_t rule_count);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim
 #include <map>
-#include <string>
-#include <string_view>
+
+#include "base/cxx_shim.h"
 
 namespace lispfmt {
 
@@ -81,24 +111,37 @@ struct Result {
     int error_line = 0;  // 1-based; 0 when not tied to a line
 };
 
-/** @brief Formats Common Lisp source; on failure `ok` is false and `text` is the input unchanged. */
-Result Format(std::string_view src, const Options &options = {});
+namespace detail {
+inline std::vector<LispFormatRule> rules(const Options &options) {
+    std::vector<LispFormatRule> out;
+    out.reserve(options.indent.size());
+    for (const auto &[name, spec] : options.indent) out.push_back({mepc::sv(name), mepc::sv(spec)});
+    return out;
+}
+}  // namespace detail
 
-/**
- * @brief Re-indentation only: Emacs's indent-region with the line rules above, no whitespace rules and no check.
- * @param text any text, balanced or not
- * @return the text with only its lines' leading blanks changed (whitespace-only lines emptied)
- */
-std::string Reindent(std::string_view text, const Options &options = {});
+inline Result Format(std::string_view src, const Options &options = {}) {
+    const auto rules = detail::rules(options);
+    struct OwnedResult {
+        LispFormatResult value;
+        ~OwnedResult() { lisp_format_free(&value); }
+    } result{lisp_format(mepc::sv(src), rules.data(), rules.size())};
+    return {result.value.ok, mepc::to_std(result.value.text), mepc::to_std(result.value.error), result.value.error_line};
+}
 
-/**
- * @brief The column Emacs's TAB (`lisp-indent-line') gives one line, with the text as it stands.
- * @param text the whole buffer, lines separated by '\n'
- * @param line 0-based line to indent; text after that line is used only as Emacs would (to look ahead
- *        at a `loop' or a `defmethod')
- * @param options extra indentation specs
- * @return the column, or -1 when the line starts inside a string or a `#|...|#' comment (no change)
- */
-int IndentLine(std::string_view text, int line, const Options &options = {});
+inline std::string Reindent(std::string_view text, const Options &options = {}) {
+    const auto rules = detail::rules(options);
+    mepc::OwnedStr result;
+    *result.get() = lisp_format_reindent(mepc::sv(text), rules.data(), rules.size());
+    return result.str();
+}
+
+inline int IndentLine(std::string_view text, int line, const Options &options = {}) {
+    const auto rules = detail::rules(options);
+    return lisp_format_indent_line(mepc::sv(text), line, rules.data(), rules.size());
+}
 
 }  // namespace lispfmt
+#endif
+
+#endif

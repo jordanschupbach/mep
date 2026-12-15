@@ -25,14 +25,56 @@
 // And it checks itself: the result is parsed again and must be the same
 // document as before -- the same blocks with the same content, whitespace
 // aside. A change that would alter it is dropped and counted in
-// FormatDocumentResult::kept, so formatting can make a file tidier but
+// MepmlFormatDocumentResult::kept, so formatting can make a file tidier but
 // never make it mean something else.
 #ifndef MEP_MEPML_FORMAT_H
 #define MEP_MEPML_FORMAT_H
 
+#include <stdbool.h>
+
+#include "base/str.h"
+#include "mepml_doc.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct MepmlFormatDocumentOptions {
+    int width;  // columns, counted in characters (not bytes); 80 by default
+} MepmlFormatDocumentOptions;
+
+// mepml_format_document_result_init: ok, empty, 0.
+typedef struct MepmlFormatDocumentResult {
+    bool ok;
+    Str text;  // the formatted document, ending in a newline
+    Str error;
+    int error_line;
+    // Changes left out because the document would have parsed differently
+    // with them in (see the file comment).
+    int kept;
+} MepmlFormatDocumentResult;
+
+void mepml_format_document_result_init(MepmlFormatDocumentResult *r);
+void mepml_format_document_result_free(MepmlFormatDocumentResult *r);
+
+// *out is initialized (mepml_format_document_result_init) and filled in.
+// `opt` NULL: the defaults.
+void mepml_format_document(StrView text, const MepmlFormatDocumentOptions *opt, MepmlFormatDocumentResult *out);
+
+// What the self-check compares: everything a parse says about the
+// document except where it sits and how its prose is spaced. Appended to
+// *out.
+void mepml_document_signature(const MepmlDocument *doc, Str *out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#ifdef __cplusplus
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
 #include <string>
 
-#include "mepml_doc.h"
+#include "base/cxx_shim.h"
 
 namespace mepml {
 
@@ -50,12 +92,31 @@ struct FormatDocumentResult {
     int kept = 0;
 };
 
-FormatDocumentResult FormatDocument(const std::string &text, const FormatDocumentOptions &opt = {});
+inline FormatDocumentResult FormatDocument(const std::string &text, const FormatDocumentOptions &opt = {}) {
+    MepmlFormatDocumentOptions o;
+    o.width = opt.width;
+    MepmlFormatDocumentResult r;
+    mepml_format_document(mepc::sv(text), &o, &r);
+    FormatDocumentResult out;
+    out.ok = r.ok;
+    out.text = mepc::to_std(r.text);
+    out.error = mepc::to_std(r.error);
+    out.error_line = r.error_line;
+    out.kept = r.kept;
+    mepml_format_document_result_free(&r);
+    return out;
+}
 
 // What the self-check compares: everything a parse says about the
 // document except where it sits and how its prose is spaced.
-std::string DocumentSignature(const Document &doc);
+inline std::string DocumentSignature(const Document &doc) {
+    shim_detail::CDoc d(doc);
+    Str out = STR_INIT;
+    mepml_document_signature(&d.d, &out);
+    return mepc::take_std(out);
+}
 
 }  // namespace mepml
+#endif
 
 #endif  // MEP_MEPML_FORMAT_H

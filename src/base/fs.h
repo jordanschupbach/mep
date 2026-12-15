@@ -20,6 +20,8 @@ extern "C" {
 
 /** @brief Replaces `*out` with the whole file. False if it cannot be opened or read. */
 bool fs_read_file(const char *path, Str *out);
+/** @brief Read at most limit bytes into out. An oversized file fails with EFBIG. */
+bool fs_read_file_limit(const char *path, Str *out, size_t limit);
 /** @brief Creates or truncates `path` and writes `data`. */
 bool fs_write_file(const char *path, StrView data);
 /** @brief Appends `data` to `path`, creating it if needed. */
@@ -40,6 +42,8 @@ bool fs_seek_end(FILE *f, uint64_t *size);
 /** @brief Last modification time, nanoseconds since the Unix epoch. */
 bool fs_mtime_ns(const char *path, int64_t *ns);
 
+/** @brief Creates one directory. False if it already exists or its parent is missing. */
+bool fs_mkdir(const char *path);
 /** @brief Creates `path` and any missing parents; true if it exists as a directory afterwards. */
 bool fs_mkdir_p(const char *path);
 /** @brief Removes a file or an empty directory. */
@@ -52,6 +56,10 @@ bool fs_copy_file(const char *from, const char *to);
 
 /** @brief Appends the names in directory `path` (not "." or "..") to `names`, sorted bytewise. */
 bool fs_list_dir(const char *path, StrList *names);
+/** @brief As fs_list_dir, reading at most limit entries before sorting them. */
+bool fs_list_dir_limit(const char *path, StrList *names, size_t limit);
+/** @brief Appends up to limit directory entries in the filesystem iterator's order. */
+bool fs_list_dir_native_order(const char *path, StrList *names, size_t limit);
 
 /**
  * @brief std::filesystem::weakly_canonical: the longest leading part of `path` that exists, made
@@ -65,6 +73,10 @@ void path_lexically_normal(Str *path);
 bool os_random_bytes(void *buf, size_t len);
 /** @brief The current working directory. */
 bool fs_cwd(Str *out);
+#ifdef _WIN32
+/** Resolves drive-relative and rooted Windows paths without following links. */
+bool fs_windows_full_path(const char *path, Str *out);
+#endif
 /** @brief The canonical absolute path (symlinks resolved); `path` must exist. */
 bool fs_realpath(const char *path, Str *out);
 /** @brief A directory for temporary files (TMPDIR/TEMP, else /tmp). */
@@ -78,6 +90,8 @@ bool path_is_absolute(StrView path);
 StrView path_basename(StrView path);
 /** @brief Everything before the last separator ("a/b" of "a/b/c", "" of "c", "/" of "/c"). */
 StrView path_dirname(StrView path);
+/** @brief Splits a path into its filesystem parent and final filename, borrowing from path. */
+void path_split_parent(StrView path, StrView *parent, StrView *filename);
 /** @brief The extension without its dot, as is ("Md" of "x.Md"); "" if none or a dotfile. */
 StrView path_extension(StrView path);
 /** @brief path_extension, ASCII-lowercased. (Not path_util.h's LowerExt, which looks for the last dot anywhere in the path.) */

@@ -15,6 +15,7 @@ using bash_lsp::FunctionDef;
 using bash_lsp::Index;
 using bash_lsp::Occurrence;
 using bash_lsp::OccKind;
+using bash_lsp::VarInfo;
 using bash_lsp::PlainWord;
 
 namespace {
@@ -147,7 +148,7 @@ std::string CommentAbove(const Index &ix, int line) {
     for (int k = line - 1; k >= 0; k--) {
         const std::string &s = LineAt(ix.lines, k);
         const int f = bash_lsp::FirstNonBlank(s);
-        if (f < 0 || s[static_cast<size_t>(f)] != '#' || (k == 0 && ix.has_shebang)) break;
+        if (f < 0 || s[static_cast<size_t>(f)] != '#' || (k == 0 && ix.records.facts.has_shebang)) break;
         std::string t = s.substr(static_cast<size_t>(f) + 1);
         if (!t.empty() && t[0] == ' ') t.erase(0, 1);
         block.push_back(t);
@@ -235,7 +236,7 @@ std::string FunctionSignature(const Index &ix, const FunctionDef &d, std::vector
 }
 
 const FunctionDef *FindFunction(const Index &ix, const std::string &name) {
-    for (const FunctionDef &d : ix.functions) {
+    for (const FunctionDef &d : ix.Functions()) {
         if (d.name == name) return &d;
     }
     return nullptr;
@@ -310,11 +311,11 @@ std::vector<BashLspCompletionItem> BashLspCompletions(const std::vector<std::str
         std::set<std::string> seen;
         // The function the cursor is in: its locals first.
         const BashCommand *here = nullptr;
-        for (const FunctionDef &fd : ix->functions) {
+        for (const FunctionDef &fd : ix->Functions()) {
             if (BashRangeContains(fd.cmd->range, line, c)) here = fd.cmd;
         }
         for (int pass = 0; pass < 2; pass++) {
-            for (const Occurrence &o : ix->vars) {
+            for (const Occurrence &o : ix->Vars()) {
                 if (o.kind == OccKind::Read || seen.count(o.name) || !StartsWith(o.name, prefix)) continue;
                 if (pass == 0 && (o.scope == nullptr || o.scope != here)) continue;
                 if (pass == 1 && o.scope != nullptr && o.scope != here) continue;
@@ -375,7 +376,7 @@ std::vector<BashLspCompletionItem> BashLspCompletions(const std::vector<std::str
         seen.insert(e.name);
         add(e.name, BashLspKind::Keyword, "keyword", Describe(e), ts, c);
     }
-    for (const FunctionDef &fd : ix->functions) {
+    for (const FunctionDef &fd : ix->Functions()) {
         if (seen.count(fd.name) || !StartsWith(fd.name, ctx.token)) continue;
         seen.insert(fd.name);
         add(fd.name, BashLspKind::Function, FunctionSignature(*ix, fd, nullptr), CommentAbove(*ix, fd.cmd->range.line),
@@ -415,23 +416,23 @@ BashLspHoverInfo BashLspHover(const std::vector<std::string> &lines, int line, i
     // A variable of this file, or one bash provides.
     if (const Occurrence *o = ix->VarAt(line, col)) {
         std::string s = (o->scope ? "local variable " : "variable ") + o->name;
-        const auto info = ix->info.find({o->scope, o->name});
-        if (info != ix->info.end()) {
+        const VarInfo *info = ix->Info(o->scope, o->name);
+        if (info) {
             std::string attrs;
-            if (info->second.array) attrs += " array";
-            if (info->second.integer) attrs += " integer";
-            if (info->second.readonly) attrs += " read-only";
-            if (info->second.exported) attrs += " exported";
-            if (info->second.nameref) attrs += " name-reference";
+            if (info->array) attrs += " array";
+            if (info->integer) attrs += " integer";
+            if (info->readonly) attrs += " read-only";
+            if (info->exported) attrs += " exported";
+            if (info->nameref) attrs += " name-reference";
             if (!attrs.empty()) s += " (" + attrs.substr(1) + ")";
         }
         if (o->scope) {
-            for (const FunctionDef &fd : ix->functions) {
+            for (const FunctionDef &fd : ix->Functions()) {
                 if (fd.cmd == o->scope) s += ", in function " + fd.name;
             }
         }
         const Occurrence *def = nullptr;
-        for (const Occurrence &x : ix->vars) {
+        for (const Occurrence &x : ix->Vars()) {
             if (x.name == o->name && x.scope == o->scope && x.kind != OccKind::Read) {
                 if (!def || (def->kind != OccKind::Declare && x.kind == OccKind::Declare)) def = &x;
                 if (def->kind == OccKind::Declare) break;

@@ -33,14 +33,45 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <utility>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "csharp_pattern_grammar.h"
+#include "csharp_parser_cursor.h"
+#include "csharp_lexer_cursor.h"
+#include "csharp_doc_grammar.h"
+#include "csharp_directive_state.h"
 #include "csharp_syntax.h"
 #include "csharp_syntax_factory.h"
 
 #define CS_ASSERT(x) ((void)0)
+
+struct CsUsingParserOps;
+struct CsAttributeParserOps;
+struct CsModifierParserOps;
+struct CsConstraintParserOps;
+struct CsTypeBodyOps;
+struct CsMemberBodyOps;
+struct CsPropertyParserOps;
+struct CsAccessorParserOps;
+struct CsParameterParserOps;
+struct CsFieldParserOps;
+struct CsIncompleteMemberOps;
+struct CsDeclarationParserOps;
+struct CsNameParserOps;
+struct CsQualifiedNameOps;
+struct CsTypeArgumentScanOps;
+struct CsCompositeTypeOps;
+struct CsSpeculativeTypeOps;
+struct CsVariableRecoveryOps;
+struct CsInterfaceNameOps;
+
+struct CsConditionStatementOps;
+struct CsLoopParserOps;
+struct CsSwitchParserOps;
+struct CsDeclarationLookaheadOps;
 
 namespace csharp {
 
@@ -115,24 +146,27 @@ enum class DefineState { Defined, Undefined, Unspecified };
  */
 class DirectiveStack {
 public:
-    struct Cons;
     DirectiveStack() = default;
+    DirectiveStack(const DirectiveStack& other) : state_(cs_directive_retain(other.state_)) {}
+    DirectiveStack(DirectiveStack&& other) noexcept : state_(std::exchange(other.state_, {})) {}
+    DirectiveStack& operator=(DirectiveStack other) noexcept {
+        std::swap(state_, other.state_);
+        return *this;
+    }
+    ~DirectiveStack() { cs_directive_release(state_); }
     static DirectiveStack Empty();
-    bool IsNull() const { return list_ == nullptr; }
+    bool IsNull() const { return state_.head == nullptr; }
     bool IsEmpty() const;
-    bool SeenAnyIfDirectives() const { return seen_any_if_; }
+    bool SeenAnyIfDirectives() const { return state_.seen_any_if; }
     DefineState IsDefined(Text id) const;
-    bool PreviousBranchTaken() const;
     bool HasUnfinishedIf() const;
-    bool HasPreviousIfOrElif() const;
     bool HasUnfinishedRegion() const;
     DirectiveStack Add(Directive directive) const;
 
 private:
-    DirectiveStack(std::shared_ptr<const Cons> list, bool seen) : list_(std::move(list)), seen_any_if_(seen) {}
-    std::shared_ptr<const Cons> list_;
-    bool seen_any_if_ = false;
-    friend struct DirectiveStackAccess;
+    friend class DirectiveParser;
+    explicit DirectiveStack(CsDirectiveState state) : state_(state) {}
+    CsDirectiveState state_{};
 };
 
 /** @brief Applies the directives found in a node / token / trivia list to a stack (CSharpSyntaxNode.ApplyDirectives). */
@@ -142,53 +176,120 @@ DirectiveStack ApplyDirectives(const GreenNode *node, DirectiveStack stack);
 
 /** @brief The lexer's cursor over the whole text (Roslyn slides a window; the text here is all in memory). */
 struct SlidingTextWindow {
-    static constexpr char16_t InvalidCharacter = u'￿';
+    static constexpr char16_t InvalidCharacter = CS_LEXER_INVALID_CHARACTER;
 
-    Text text;  // SlidingTextWindow.Text
-    int position = 0;
-
-    int Position() const { return position; }
-    Text Text_() const { return text; }
-    void Reset(int pos) { position = pos; }
-    bool IsReallyAtEnd() const { return position >= static_cast<int>(text.size()); }
-    void AdvanceChar() { position++; }
-    void AdvanceChar(int n) { position += n; }
-    bool TryAdvance(char16_t c) {
-        if (PeekChar() != c) return false;
-        AdvanceChar();
-        return true;
-    }
+    void Initialize(Text text) { cs_lexer_cursor_init(&cursor, text.data(), static_cast<int>(text.size())); }
+    int Position() const { return cursor.position; }
+    Text Text_() const { return cursor.length ? Text(cursor.text, static_cast<size_t>(cursor.length)) : Text(); }
+    void Reset(int pos) { cursor.position = pos; }
+    bool IsReallyAtEnd() const { return cs_lexer_at_end(&cursor); }
+    void AdvanceChar(int width = 1) { cs_lexer_advance(&cursor, width); }
+    bool TryAdvance(char16_t c) { return cs_lexer_try_advance(&cursor, c); }
     void AdvancePastNewLine() { AdvanceChar(GetNewLineWidth()); }
     int GetNewLineWidth() const { return GetNewLineWidth(PeekChar(), PeekChar(1)); }
-    static int GetNewLineWidth(char16_t current, char16_t next) {
-        return current == u'\r' && next == u'\n' ? 2 : 1;
-    }
-    /** @brief The current character, then advance; InvalidCharacter (not advancing) at the end. */
-    char16_t NextChar() {
-        char16_t c = PeekChar();
-        if (c != InvalidCharacter || !IsReallyAtEnd()) position++;
-        return c;
-    }
-    char16_t PeekChar() const {
-        return position >= 0 && position < static_cast<int>(text.size()) ? text[static_cast<size_t>(position)]
-                                                                          : InvalidCharacter;
-    }
-    char16_t PeekChar(int delta) const {
-        int p = position + delta;
-        return p >= 0 && p < static_cast<int>(text.size()) ? text[static_cast<size_t>(p)] : InvalidCharacter;
-    }
-    char16_t PreviousChar() const { return position > 0 ? text[static_cast<size_t>(position - 1)] : InvalidCharacter; }
+    static int GetNewLineWidth(char16_t current, char16_t next) { return cs_lexer_newline_width(current, next); }
+    char16_t NextChar() { return cs_lexer_next(&cursor); }
+    char16_t PeekChar(int delta = 0) const { return cs_lexer_peek(&cursor, delta); }
+    char16_t PreviousChar() const { return cs_lexer_previous(&cursor); }
     bool AdvanceIfMatches(Text desired) {
-        for (size_t i = 0; i < desired.size(); i++) {
-            if (PeekChar(static_cast<int>(i)) != desired[i]) return false;
-        }
-        AdvanceChar(static_cast<int>(desired.size()));
-        return true;
+        return cs_lexer_advance_if_matches(&cursor, desired.data(), static_cast<int>(desired.size()));
+    }
+    bool ScanWhitespace() { return cs_lexer_scan_whitespace(&cursor); }
+    int ScanNewLine() { return cs_lexer_scan_newline(&cursor); }
+    void ScanNewLines() { cs_lexer_scan_newlines(&cursor); }
+    void ScanLine(bool stopOnInvalid) { cs_lexer_scan_line(&cursor, stopOnInvalid); }
+    bool ScanBlockComment(char16_t delimiter) { return cs_lexer_scan_block_comment(&cursor, delimiter); }
+    bool ScanConflictBody(bool secondMarker) { return cs_lexer_scan_conflict_body(&cursor, secondMarker); }
+    bool ScanDisabled(bool allowDirectives) { return cs_lexer_scan_disabled(&cursor, allowDirectives); }
+    CsLexerTokenRoute SyntaxToken(int start, bool debugger, CsSyntaxKind &fixed) {
+        return cs_lexer_syntax_token(&cursor, start, debugger, &fixed);
+    }
+    CsSyntaxKind ScanDirectiveToken() { return cs_lexer_scan_directive_token(&cursor); }
+    CsLexerDirectiveTrivia DirectiveTrivia() const { return cs_lexer_directive_trivia(&cursor); }
+    bool ScanNumber(bool debugger, void *context, void (*append)(void *, char16_t),
+                    void (*invalidExponent)(void *), CsLexerNumber &result) {
+        return cs_lexer_scan_number(&cursor, debugger, context, append, invalidExponent, &result);
+    }
+    bool ScanAsciiIdentifier(bool xmlAttribute) { return cs_lexer_scan_ascii_identifier(&cursor, xmlAttribute); }
+    CsLexerStringPrefix StringPrefix() const { return cs_lexer_string_prefix(&cursor); }
+    int ScanRun(char16_t character) { return cs_lexer_scan_run(&cursor, character); }
+    void ScanIdentifier(bool debugger, const CsLexerIdentifierOps &ops, void *context, CsLexerIdentifier &result) {
+        cs_lexer_scan_identifier(&cursor, debugger, &ops, context, &result);
+    }
+    void ScanSyntaxTrivia(bool trailing, bool allowDirectives, bool suppressDocs,
+                          const CsLexerTriviaOps &ops, void *context) {
+        cs_lexer_scan_syntax_trivia(&cursor, trailing, allowDirectives, suppressDocs, &ops, context);
+    }
+    bool RecoverUnexpected(bool escaped, int &badTokenCount) {
+        return cs_lexer_recover_unexpected(&cursor, escaped, &badTokenCount);
+    }
+    bool ScanCrefIdentifier(bool first, const CsLexerCrefIdentifierOps &ops, void *context) {
+        return cs_lexer_scan_cref_identifier(&cursor, first, &ops, context);
+    }
+    void ScanDirectiveTrivia(bool includeNewline, void *context, CsLexerDirectiveTrivia (*scan)(void *),
+                             void (*append)(void *)) {
+        cs_lexer_scan_directive_trivia(&cursor, includeNewline, context, scan, append);
+    }
+    void ScanLiteral(bool directive, const CsLexerLiteralOps &ops, void *context, CsLexerLiteral &result) {
+        cs_lexer_scan_literal(&cursor, directive, &ops, context, &result);
+    }
+    CsLexerEscapeKind ScanEscape(char16_t &decoded) { return cs_lexer_scan_escape(&cursor, &decoded); }
+    void ScanVerbatim(void (*append)(void *, char16_t), void *context, int &prefixWidth, CsLexerLiteral &result) {
+        cs_lexer_scan_verbatim(&cursor, append, context, &prefixWidth, &result);
+    }
+    CsSyntaxKind ScanRawLiteral(bool directive) { return cs_lexer_scan_raw_literal(&cursor, directive); }
+    void ScanInterpolated(bool interpolated, const CsLexerInterpolatedOps &ops, void *context,
+                          CsLexerInterpolatedRanges &result) {
+        cs_lexer_scan_interpolated(&cursor, interpolated, &ops, context, &result);
+    }
+    void ScanInterpolatedContent(CsLexerInterpolatedKind kind, int quotes, bool interpolated,
+                                 const CsLexerInterpolatedContentOps &ops, void *context) {
+        cs_lexer_scan_interpolated_content(&cursor, kind, quotes, interpolated, &ops, context);
+    }
+    void ScanInterpolatedBrace(CsLexerInterpolatedKind kind, int dollars, bool opening,
+                               const CsLexerBraceOps &ops, void *context) {
+        cs_lexer_scan_interpolated_brace(&cursor, kind, dollars, opening, &ops, context);
+    }
+    void ScanInterpolatedHole(CsLexerInterpolatedKind kind, char16_t ending, bool formatAllowed,
+                              const CsLexerHoleOps &ops, void *context, int &colonStart, int &colonEnd) {
+        cs_lexer_scan_interpolated_hole(&cursor, kind, ending, formatAllowed, &ops, context, &colonStart, &colonEnd);
+    }
+    bool IsUnicodeEscape() const { return cs_lexer_is_unicode_escape(&cursor); }
+    char16_t ScanUnicodeEscape(bool peek, char16_t &surrogate, bool &invalid) {
+        return cs_lexer_scan_unicode_escape(&cursor, peek, &surrogate, &invalid);
+    }
+    bool TryXmlEntity(char16_t &decoded, char16_t &surrogate) {
+        return cs_lexer_try_xml_entity(&cursor, &decoded, &surrogate);
+    }
+    void ScanXmlEntity(CsLexerXmlEntity &entity) { cs_lexer_scan_xml_entity(&cursor, &entity); }
+    void ScanXmlToken(CsLexerXmlTextMode mode, bool end, bool delimited, char16_t quote, CsLexerXmlToken &result) {
+        cs_lexer_scan_xml_token(&cursor, mode, end, delimited, quote, &result);
+    }
+    CsSyntaxKind ScanXmlSection(CsLexerXmlTextMode mode, bool end, bool delimited) {
+        return cs_lexer_scan_xml_section(&cursor, mode, end, delimited);
+    }
+    void ScanXmlExterior(CsLexerXmlLocation location, bool delimited, CsLexerXmlExterior &result) {
+        cs_lexer_scan_xml_exterior(&cursor, location, delimited, &result);
+    }
+    void ScanXmlLeading(void *context, bool (*exterior)(void *), void (*whitespace)(void *, bool)) const {
+        cs_lexer_scan_xml_leading(&cursor, context, exterior, whitespace);
+    }
+    bool MatchXml(char16_t expected) { return cs_lexer_xml_match(&cursor, expected); }
+    void ScanCrefToken(bool end, char16_t quote, CsLexerCrefToken &result) {
+        cs_lexer_scan_cref_token(&cursor, end, quote, &result);
+    }
+    CsLexerCrefRecovery RecoverCrefToken(char16_t decoded) { return cs_lexer_recover_cref_token(&cursor, decoded); }
+    CsSyntaxKind ScanXmlCharacter(bool end, char16_t &character) {
+        return cs_lexer_scan_xml_character(&cursor, end, &character);
     }
     Text GetText(int start, int length) const {
-        return text.substr(static_cast<size_t>(start), static_cast<size_t>(length));
+        return Text_().substr(static_cast<size_t>(start), static_cast<size_t>(length));
     }
-    Text GetText(int start) const { return GetText(start, position - start); }
+    Text GetText(int start) const { return GetText(start, Position() - start); }
+
+private:
+    CsLexerCursor cursor{};
+
 };
 
 // --- Lexer (Lexer*.cs, AbstractLexer.cs) ---------------------------------------------------------------
@@ -229,7 +330,12 @@ public:
         bool IsVerbatim = false;
     };
 
-    enum class InterpolatedStringKind { Normal, Verbatim, SingleLineRaw, MultiLineRaw };
+    enum class InterpolatedStringKind {
+        Normal = CS_LEXER_INTERPOLATED_NORMAL,
+        Verbatim = CS_LEXER_INTERPOLATED_VERBATIM,
+        SingleLineRaw = CS_LEXER_INTERPOLATED_SINGLE_RAW,
+        MultiLineRaw = CS_LEXER_INTERPOLATED_MULTI_RAW,
+    };
 
     struct Interpolation {
         TextRange OpenBraceRange;
@@ -385,6 +491,8 @@ protected:
     GreenNode *TryEatToken(SyntaxKind kind);
     void ForceEndOfFile();
     GreenNode *EatToken(SyntaxKind kind);
+    GreenNode *EatTokenWithPolicy(SyntaxKind kind, CsParserEatPolicy policy, bool contextual = false,
+                                  ErrorCode code = ErrorCode::Void);
     GreenNode *EatTokenAsKind(SyntaxKind expected);
     GreenNode *CreateMissingToken(SyntaxKind expected, SyntaxKind actual);
     GreenNode *CreateMissingToken(SyntaxKind expected, ErrorCode code, bool reportError);
@@ -426,7 +534,7 @@ protected:
     }
     static bool IsFeatureEnabled(int /*feature*/ = 0) { return true; }
     bool IsMakingProgress(int &lastTokenPosition, bool assertIfFalse = true);
-    int CurrentTokenPosition() const { return _firstToken + _tokenOffset; }
+    int CurrentTokenPosition() const { return cs_parser_position(&_cursor); }
 
     /** @brief Helpers for diagnostic arguments: an integer, or a token's text. */
     static Text ArgInt(int64_t value);
@@ -451,7 +559,6 @@ private:
     BlendedToken ReadBlendedToken(const BlenderState &from, LexerMode mode);
     GreenNode *FetchCurrentToken();
     void AddNewToken();
-    void AddLexedToken(GreenNode *token);
     void MoveToNextToken();
 
     bool _allowModeReset = false;
@@ -461,11 +568,7 @@ private:
     std::vector<BlendedToken> _blendedTokens;  // used when _allowModeReset
     BlenderState _firstBlender;
     GreenNode *_prevTokenTrailingTrivia = nullptr;
-    int _firstToken = 0;
-    int _tokenOffset = 0;
-    int _tokenCount = 0;
-    int _resetCount = 0;
-    int _resetStart = 0;
+    CsParserCursor _cursor{};
 };
 
 // --- LanguageParser (LanguageParser*.cs) ----------------------------------------------------------------
@@ -521,6 +624,10 @@ public:
         bool IsInAsync = false;
         bool IsInQuery = false;
         bool IsInFieldKeywordContext = false;
+    };
+    struct InterfaceCheckpoint {
+        LanguageParser* parser;
+        std::optional<ResetPoint> point;
     };
     // The members, by translation unit (each .inc declares what its .cpp defines):
 #include "csharp_parser_members_a.inc"  // LanguageParser.cs: compilation unit .. type declarations

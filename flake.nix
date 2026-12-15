@@ -264,7 +264,7 @@
           # because pkgs.ninja is present in nativeBuildInputs; explicit
           # here is one line and doesn't depend on that behavior holding
           # across a nixpkgs bump.
-          cmakeFlags = [ "-DCMAKE_BUILD_TYPE=Release" "-GNinja" ]
+          cmakeFlags = [ "-DCMAKE_BUILD_TYPE=Release" "-DMEP_CXX=ON" "-GNinja" ]
           ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
             # mep-webview's GIO TLS module (the devShell exports the same
             # path as MEP_GIO_MODULES).
@@ -630,6 +630,7 @@
           # for aarch64-darwin); this block is what used to break `nix
           # develop`/direnv there outright.
           ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+            pkgs.tinycc
             pkgs.xeyes
             # BUILD_PERFORMANCE_PLAN.md Round 2 -- CMakeLists.txt
             # auto-detects both (mold preferred, lld independently

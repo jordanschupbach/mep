@@ -1,0 +1,22 @@
+{
+  "steps": [
+    {"method": "image.new", "params": {"width": 8, "height": 6}, "expect": {"buffer_id": 1}, "settle_ms": 400},
+    {"method": "image.fillGradient", "params": {"buffer_id": 1, "color_a": {"r": 17, "g": 17, "b": 34}, "color_b": {"r": 170, "g": 187, "b": 170}}, "expect": {"ok": true}},
+    {"method": "image.exportPng", "params": {"buffer_id": 1, "path": "fixture.png"}},
+    {"checkpoint": "image-editor", "areas": ["image_editor"], "files": ["fixture.png"]},
+    {"method": "file.open", "params": {"path": "fixture.png"}, "settle_ms": 500},
+    {"checkpoint": "image", "areas": ["image"]},
+    {"method": "model.new", "expect": {"buffer_id": 3}},
+    {"method": "model.addPrimitive", "params": {"buffer_id": 3, "kind": "cube"}, "settle_ms": 500},
+    {"checkpoint": "model", "areas": ["model"]},
+    {"method": "sketch.new", "expect": {"buffer_id": 4}},
+    {"method": "sketch.addRectangle", "params": {"buffer_id": 4, "x0": 0, "y0": 0, "x1": 4, "y1": 3}, "settle_ms": 500},
+    {"checkpoint": "sketch", "areas": ["sketch"]},
+    {"method": "cad.new", "expect": {"buffer_id": 5}},
+    {"method": "cad.addSketch", "params": {"buffer_id": 5, "sketch_buffer_id": 4, "name": "Replay rectangle"}},
+    {"method": "cad.addExtrude", "params": {"buffer_id": 5, "sketch": 0, "distance": 2}, "settle_ms": 500},
+    {"checkpoint": "cad", "areas": ["cad"]},
+    {"method": "command.run", "params": {"cmd": "lua local id = mep.view_new(); mep.view_caption('Replay viewer', id); mep.view_time_range(0, 10, id); mep.view_time(4, id)"}, "settle_ms": 500},
+    {"checkpoint": "viewer", "areas": ["viewer"]}
+  ]
+}

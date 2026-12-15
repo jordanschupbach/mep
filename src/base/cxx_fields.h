@@ -27,7 +27,9 @@
 //   Member destructors running afterwards must not free anything again.
 // - None is copyable by construction (no shared buffers); assignment
 //   copies deeply through the C functions.
-// - Elements live in C arrays and move with memmove, so element types
+// - Elements live in C arrays and move with memmove (never called with a
+//   zero count: an empty field's items is NULL, and memmove(NULL, NULL, 0)
+//   is undefined), so element types
 //   must not hold pointers into themselves.
 // - OwnedPtr is an owning slot, not a value type: take a node out of one
 //   with `std::unique_ptr<T> p = std::move(slot);`. `auto p =
@@ -93,6 +95,7 @@ struct StrField {
         return *this;
     }
     StrField &append(std::string_view s) { return *this += s; }
+    StrField &append(std::string_view s, size_t pos, size_t n) { return *this += s.substr(pos, n); }
     StrField &append(size_t n, char ch) {
         for (size_t i = 0; i < n; i++) str_push(c(), ch);
         return *this;
@@ -204,6 +207,12 @@ inline bool operator!=(const StrField &a, std::string_view b) { return a.view() 
 inline bool operator!=(const StrField &a, const char *b) { return a.view() != b; }
 inline bool operator!=(const StrField &a, const std::string &b) { return a.view() != b; }
 inline bool operator!=(const StrField &a, const StrField &b) { return a.view() != b.view(); }
+inline bool operator==(std::string_view a, const StrField &b) { return a == b.view(); }
+inline bool operator==(const char *a, const StrField &b) { return a == b.view(); }
+inline bool operator==(const std::string &a, const StrField &b) { return a == b.view(); }
+inline bool operator!=(std::string_view a, const StrField &b) { return a != b.view(); }
+inline bool operator!=(const char *a, const StrField &b) { return a != b.view(); }
+inline bool operator!=(const std::string &a, const StrField &b) { return a != b.view(); }
 inline bool operator<(const StrField &a, const StrField &b) { return a.view() < b.view(); }
 inline bool operator<(const StrField &a, std::string_view b) { return a.view() < b; }
 inline bool operator<(std::string_view a, const StrField &b) { return a < b.view(); }
@@ -258,6 +267,16 @@ struct StrListField {
     void push_back(const std::string &s) { push_back(std::string_view(s)); }
     void push_back(const char *s) { push_back(std::string_view(s)); }
     void emplace_back(std::string_view s) { push_back(s); }
+    // Inserts `s` before `pos`; returns where it now is.
+    StrField *insert(const StrField *pos, std::string_view s) {
+        const size_t at = len ? static_cast<size_t>(pos - items) : 0;
+        push_back(s);
+        Str moved;
+        std::memcpy(static_cast<void *>(&moved), static_cast<const void *>(items + len - 1), sizeof moved);
+        if ((len - 1 - at) * sizeof(StrField)) std::memmove(static_cast<void *>(items + at + 1), static_cast<const void *>(items + at), (len - 1 - at) * sizeof(StrField));
+        std::memcpy(static_cast<void *>(items + at), static_cast<const void *>(&moved), sizeof moved);
+        return items + at;
+    }
     void pop_back() { str_free(items[--len].c()); }
     void clear() {
         for (size_t i = 0; i < len; i++) str_free(items[i].c());
@@ -272,6 +291,16 @@ struct StrListField {
     StrList *c() { return reinterpret_cast<StrList *>(this); }
     const StrList *c() const { return reinterpret_cast<const StrList *>(this); }
 };
+
+inline bool operator==(const StrListField &a, const std::vector<std::string> &b) {
+    if (a.len != b.size()) return false;
+    for (size_t i = 0; i < a.len; i++)
+        if (a.items[i].view() != b[i]) return false;
+    return true;
+}
+inline bool operator==(const std::vector<std::string> &a, const StrListField &b) { return b == a; }
+inline bool operator!=(const StrListField &a, const std::vector<std::string> &b) { return !(a == b); }
+inline bool operator!=(const std::vector<std::string> &a, const StrListField &b) { return !(b == a); }
 
 // A C {items, len, cap} array field, read and edited like a
 // std::vector<T>. Inserting copies with T's copy constructor and
@@ -347,16 +376,25 @@ template <class T> struct ListField {
         const size_t i = static_cast<size_t>(pos - items);
         T copy(v);
         reserve(len + 1);
-        std::memmove(static_cast<void *>(items + i + 1), static_cast<const void *>(items + i), (len - i) * sizeof(T));
+        if ((len - i) * sizeof(T)) std::memmove(static_cast<void *>(items + i + 1), static_cast<const void *>(items + i), (len - i) * sizeof(T));
         new (static_cast<void *>(items + i)) T(copy);
         len++;
         return items + i;
     }
-    template <class It> T *insert(const T *pos, It first, It last) {
+    T *insert(const T *pos, size_t n, const T &v) {
+        const size_t i = static_cast<size_t>(pos - items);
+        T copy(v);
+        reserve(len + n);
+        if ((len - i) * sizeof(T)) std::memmove(static_cast<void *>(items + i + n), static_cast<const void *>(items + i), (len - i) * sizeof(T));
+        for (size_t k = 0; k < n; k++) new (static_cast<void *>(items + i + k)) T(copy);
+        len += n;
+        return items + i;
+    }
+    template <class It, class = std::enable_if_t<!std::is_integral<It>::value>> T *insert(const T *pos, It first, It last) {
         const size_t i = static_cast<size_t>(pos - items);
         std::vector<T> tmp(first, last);
         reserve(len + tmp.size());
-        std::memmove(static_cast<void *>(items + i + tmp.size()), static_cast<const void *>(items + i), (len - i) * sizeof(T));
+        if ((len - i) * sizeof(T)) std::memmove(static_cast<void *>(items + i + tmp.size()), static_cast<const void *>(items + i), (len - i) * sizeof(T));
         for (size_t k = 0; k < tmp.size(); k++) new (static_cast<void *>(items + i + k)) T(tmp[k]);
         len += tmp.size();
         return items + i;
@@ -365,7 +403,7 @@ template <class T> struct ListField {
     T *erase(const T *first, const T *last) {
         const size_t i = static_cast<size_t>(first - items), n = static_cast<size_t>(last - first);
         for (size_t k = i; k < i + n; k++) items[k].~T();
-        std::memmove(static_cast<void *>(items + i), static_cast<const void *>(items + i + n), (len - i - n) * sizeof(T));
+        if ((len - i - n) * sizeof(T)) std::memmove(static_cast<void *>(items + i), static_cast<const void *>(items + i + n), (len - i - n) * sizeof(T));
         len -= n;
         return items + i;
     }
@@ -398,6 +436,10 @@ template <class T> struct ListField {
 template <class T> inline bool operator==(const ListField<T> &a, const ListField<T> &b) {
     return a.len == b.len && std::equal(a.begin(), a.end(), b.begin());
 }
+template <class T> inline bool operator==(const ListField<T> &a, const std::vector<T> &b) {
+    return a.len == b.size() && std::equal(a.begin(), a.end(), b.begin());
+}
+template <class T> inline bool operator==(const std::vector<T> &a, const ListField<T> &b) { return b == a; }
 
 // One owning pointer slot (C: `T *field;`, freed by the C side), used like
 // a std::unique_ptr<T>: get/->/*, bool, reset, assignment from a
@@ -512,17 +554,36 @@ template <class T> struct OwnedPtrList {
     OwnedPtr<T> *insert(const OwnedPtr<T> *pos, std::unique_ptr<T> &&u) {
         const size_t i = static_cast<size_t>(pos - items);
         reserve(len + 1);
-        std::memmove(static_cast<void *>(items + i + 1), static_cast<const void *>(items + i), (len - i) * sizeof(OwnedPtr<T>));
+        if ((len - i) * sizeof(OwnedPtr<T>)) std::memmove(static_cast<void *>(items + i + 1), static_cast<const void *>(items + i), (len - i) * sizeof(OwnedPtr<T>));
         items[i].p = u.release();
         len++;
         return items + i;
     }
     OwnedPtr<T> *insert(const OwnedPtr<T> *pos, OwnedPtr<T> &&o) { return insert(pos, std::unique_ptr<T>(o.release())); }
+    // A range of unique_ptr<T>&& (std::make_move_iterator over a vector).
+    template <class It> OwnedPtr<T> *insert(const OwnedPtr<T> *pos, It first, It last) {
+        size_t i = static_cast<size_t>(pos - items);
+        const size_t at = i;
+        for (; first != last; ++first) {
+            std::unique_ptr<T> u = *first;
+            insert(items + i, std::move(u));
+            i++;
+        }
+        return items + at;
+    }
+    // Moves every node out (std::vector<std::unique_ptr<T>> v = std::move(list)).
+    operator std::vector<std::unique_ptr<T>>() && {
+        std::vector<std::unique_ptr<T>> out;
+        out.reserve(len);
+        for (size_t k = 0; k < len; k++) out.emplace_back(items[k].release());
+        len = 0;
+        return out;
+    }
     OwnedPtr<T> *erase(const OwnedPtr<T> *pos) { return erase(pos, pos + 1); }
     OwnedPtr<T> *erase(const OwnedPtr<T> *first, const OwnedPtr<T> *last) {
         const size_t i = static_cast<size_t>(first - items), n = static_cast<size_t>(last - first);
         for (size_t k = i; k < i + n; k++) items[k].reset();
-        std::memmove(static_cast<void *>(items + i), static_cast<const void *>(items + i + n), (len - i - n) * sizeof(OwnedPtr<T>));
+        if ((len - i - n) * sizeof(OwnedPtr<T>)) std::memmove(static_cast<void *>(items + i), static_cast<const void *>(items + i + n), (len - i - n) * sizeof(OwnedPtr<T>));
         len -= n;
         return items + i;
     }

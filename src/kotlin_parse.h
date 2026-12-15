@@ -1,75 +1,60 @@
 #ifndef MEP_KOTLIN_PARSE_H
 #define MEP_KOTLIN_PARSE_H
 
-// mep's Kotlin parser: a port of the Kotlin compiler's own lexer (Kotlin.flex)
-// and PSI parser (KotlinParsing, KotlinExpressionParsing) over an emulation of
-// IntelliJ's PsiBuilder (markers, rollback, token remapping, and the
-// whitespace/comment edge binders). It builds the same PSI tree as kotlinc
-// (kotlin_psi.h), with the same ERROR_ELEMENTs: the same messages at the same
-// positions. `just kotlin-parse-check` compares both against the compiler
-// (tools/ts_grammar_diff/KotlinCheck.java) over the corpus and mutants.
+// Interface for a Kotlin PSI parser modeled on KotlinParsing,
+// KotlinExpressionParsing, and IntelliJ's PsiBuilder. The lexer and PSI
+// tree are available separately. The parser entry points have declarations
+// here but do not have implementations yet.
 //
-// Line ends: the PSI works on \n-normalised text. Parse() normalises \r\n and
-// lone \r first; tree offsets are into KtTree::text (the normalised text) and
-// KtTree::ToOriginal maps one back. Line/column of errors are the same in both.
+// The intended parser normalizes CRLF and lone CR to LF before parsing.
+// Offsets in KtTree.text then refer to the normalized text, and
+// kt_tree_to_original maps them back to the input.
 //
-// One difference by design: the JVM parser overflows its stack on deep
-// nesting (kotlinc then reports an exception); this parser stops at a depth
-// of Options::max_depth (default 3,000; 1,000 in sanitizer builds),
-// reports "Nesting too deep for mep's parser (more than N levels)" at the
-// token where it stopped, covers the rest of the input with that error
-// element, and sets KtTree::depth_limited.
+// At max_depth, the parser should emit a nesting error, cover the rest of
+// the input with that error element, and set KtTree.depth_limited.
 //
-// Ported from the Kotlin compiler (JetBrains, Apache License 2.0),
+// Kotlin compiler sources (JetBrains, Apache License 2.0, version 2.4.10):
 // KotlinParser.java, KotlinParsing.java, KotlinExpressionParsing.java,
-// Kotlin.flex, version 2.4.10.
-
-#include <memory>
-#include <string_view>
+// and Kotlin.flex.
 
 #include "kotlin_psi.h"
 
-namespace kt {
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #if defined(__SANITIZE_ADDRESS__)
-constexpr int kDefaultMaxDepth = 1000;
+#define KT_PARSE_DEFAULT_MAX_DEPTH 1000
 #elif defined(__has_feature)
 #if __has_feature(address_sanitizer)
-constexpr int kDefaultMaxDepth = 1000;
-#else
-constexpr int kDefaultMaxDepth = 3000;
+#define KT_PARSE_DEFAULT_MAX_DEPTH 1000
 #endif
-#else
-constexpr int kDefaultMaxDepth = 3000;
 #endif
 
-enum class KtFileKind {
-    File,    // a .kt file (KotlinParsing.parseFile)
-    Script,  // a .kts file (parseScript: top-level statements inside SCRIPT > BLOCK)
-};
+#ifndef KT_PARSE_DEFAULT_MAX_DEPTH
+#define KT_PARSE_DEFAULT_MAX_DEPTH 3000
+#endif
 
-struct KtParseOptions {
-    KtFileKind kind = KtFileKind::File;
-    int max_depth = kDefaultMaxDepth;
-};
+typedef enum KtFileKind {
+    KT_FILE_KIND_FILE,    // .kt
+    KT_FILE_KIND_SCRIPT,  // .kts (top-level statements inside SCRIPT > BLOCK)
+} KtFileKind;
 
-/** @brief Parses Kotlin source. Never returns null; the tree always covers the whole text. */
-std::unique_ptr<KtTree> KtParse(std::string_view source, const KtParseOptions &opts = {});
+typedef struct KtParseOptions {
+    KtFileKind kind;
+    int max_depth;
+} KtParseOptions;
 
-/** @brief KtFileKind::Script for a path ending in .kts, else File (as kotlinc decides). */
-KtFileKind KtKindForPath(std::string_view path);
+#define KT_PARSE_OPTIONS_INIT {KT_FILE_KIND_FILE, KT_PARSE_DEFAULT_MAX_DEPTH}
 
-// --- the lexer, for tools that want tokens -------------------------------------
+/** @brief Fills an empty tree that stays at a fixed address. NULL options select defaults. */
+void kt_parse(StrView source, const KtParseOptions *options, KtTree *tree);
 
-struct KtLexeme {
-    KtType type;
-    uint32_t start;  // byte offset; the token ends where the next one starts
-};
+/** @brief Returns the script kind for a path ending in .kts and the file kind otherwise. */
+KtFileKind kt_kind_for_path(StrView path);
 
-/** @brief Kotlin.flex over \n-normalised text: every token, whitespace and comment included
- *  (zero-width DANGLING_NEWLINE tokens too). The last element is a sentinel {NONE, size}. */
-std::vector<KtLexeme> KtLex(std::string_view text);
-
-}  // namespace kt
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -1075,6 +1075,19 @@ void cad_sketch_diagnosis_free(CadSketchDiagnosis *d) {
     str_free(&d->message);
 }
 
+void cad_sketch_diagnosis_copy(CadSketchDiagnosis *dst, const CadSketchDiagnosis *src) {
+    *dst = *src;
+    dst->free_directions = (CadMatN)CAD_MATN_INIT;
+    cad_matn_copy(&dst->free_directions, &src->free_directions);
+    dst->redundant = (CadInts){NULL, 0, 0};
+    array_resize(&dst->redundant, src->redundant.len);
+    if (src->redundant.len) memcpy(dst->redundant.items, src->redundant.items, src->redundant.len * sizeof(int));
+    dst->conflicting = (CadInts){NULL, 0, 0};
+    array_resize(&dst->conflicting, src->conflicting.len);
+    if (src->conflicting.len) memcpy(dst->conflicting.items, src->conflicting.items, src->conflicting.len * sizeof(int));
+    dst->message = str_from(str_view(&src->message));
+}
+
 static void reset_diagnosis(CadSketchDiagnosis *d) {
     cad_sketch_diagnosis_free(d);
     cad_sketch_diagnosis_init(d);

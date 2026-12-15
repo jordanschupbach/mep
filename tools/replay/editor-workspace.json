@@ -1,0 +1,13 @@
+{
+  "fixtures": {
+    "fixture.txt": "alpha beta\nneedle here\nthird\nfourth\n"
+  },
+  "args": ["fixture.txt"],
+  "steps": [
+    {"checkpoint": "opened", "settle_ms": 700},
+    {"method": "pane.split", "params": {"dir": "vertical"}},
+    {"method": "buffer.setLines", "params": {"buffer_id": 1, "lines": ["alpha beta", "needle here", "replacement", "fourth"]}},
+    {"method": "file.save", "expect": {"ok": true}},
+    {"checkpoint": "saved", "settle_ms": 500, "files": ["fixture.txt"], "session": true, "screenshot": true}
+  ]
+}

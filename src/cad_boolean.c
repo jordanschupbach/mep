@@ -162,7 +162,7 @@ static CadEntityId copy_edge(CopyState *s, CadEntityId e) {
     if (edge != NULL) {
         const CadCurve3 *curve = cad_model_curve_at(s->src, edge->curve);
         if (curve != NULL) {
-            CadCurve3 clone;
+            CadCurve3 clone = {0};  // the copy frees what it replaces, so start empty
             memset(&clone, 0, sizeof clone);  // the copy frees what it overwrites
             cad_curve3_copy(&clone, curve);
             const int index = cad_model_add_curve(s->out, clone);
@@ -217,13 +217,13 @@ static CadEntityId copy_body(const CadModel *src, CadEntityId body_id, CadModel 
                 }
                 array_push(&out_loops, cad_model_add_loop(out, out_coedges.items, out_coedges.len, loop->is_outer));
             }
-            CadSurface clone;
+            CadSurface clone = {0};  // the copy frees what it replaces, so start empty
             memset(&clone, 0, sizeof clone);  // the copy frees what it overwrites
             cad_surface_copy(&clone, surface);
             const int index = cad_model_add_surface(out, clone);
             const CadOrientation orientation = reverse ? cad_orientation_flip(face->orientation) : face->orientation;
             array_push(&out_faces,
-                       cad_model_add_face(out, index, orientation, out_loops.items, out_loops.len, face->name,
+                       cad_model_add_face(out, index, orientation, out_loops.items, out_loops.len, str_cstr(&face->name),
                                           face->tolerance));
         }
         array_push(&out_shells, cad_model_add_shell(out, out_faces.items, out_faces.len,
@@ -417,7 +417,7 @@ static const CadCurve3 *shift_into_domain(const CadSurface *surface, const CadCu
     if (period_u > 0.0) shift_u = -period_u * round((middle.x - 0.5 * (u_lo + u_hi)) / period_u);
     if (period_v > 0.0) shift_v = -period_v * round((middle.y - 0.5 * (v_lo + v_hi)) / period_v);
     if (shift_u == 0.0 && shift_v == 0.0) return pcurve;
-    CadCurve3 moved;
+    CadCurve3 moved = {0};  // the copy frees what it replaces, so start empty
     memset(&moved, 0, sizeof moved);  // the copy frees what it overwrites
     cad_curve3_copy(&moved, pcurve);
     const CadMat4 translation = cad_mat4_translation(cad_v3(shift_u, shift_v, 0.0));
@@ -770,7 +770,7 @@ static void imprint_face(const ImprintContext *ctx, const CadModel *model, CadEn
             array_push(&piece.sample_points, cad_surface_point(surface, uv.x, uv.y));
         }
         piece.from_a = from_a;
-        piece.name = face->name;
+        piece.name = str_cstr(&face->name);
         array_push(ctx->pieces, piece);
     }
     cad_arrangement_regions_free(&regions);
@@ -978,7 +978,7 @@ static CadEntityId build_loop(Stitch *s, const Segments *segments, bool is_outer
         if (found != NULL) {
             edge_id = *found;
         } else {
-            CadCurve3 clone;
+            CadCurve3 clone = {0};  // the copy frees what it replaces, so start empty
             memset(&clone, 0, sizeof clone);  // the copy frees what it overwrites
             cad_curve3_copy(&clone, segment->curve3d);
             const int curve_index = cad_model_add_curve(out, clone);
@@ -1299,7 +1299,7 @@ bool cad_boolean_operation(const CadModel *a_model, CadEntityId a_body, const Ca
             array_clear(&loops);
             array_push(&loops, build_loop(&s, &piece->outer, true));
             for (size_t h = 0; h < piece->holes.len; ++h) array_push(&loops, build_loop(&s, &piece->holes.items[h], false));
-            CadSurface clone;
+            CadSurface clone = {0};  // the copy frees what it replaces, so start empty
             memset(&clone, 0, sizeof clone);  // the copy frees what it overwrites
             cad_surface_copy(&clone, piece->surface);
             const int surface_index = cad_model_add_surface(out, clone);

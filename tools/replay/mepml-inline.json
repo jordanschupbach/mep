@@ -1,0 +1,34 @@
+{
+  "fixtures": {
+    "result.mepml": "# Results\n\n<div style=\"background:#454545;color:#eeeeee;padding:12px\">\n<h2>Embedded HTML</h2>\n<p>Hello <b>bold</b> <i>italic</i> <u>underline</u> β.</p>\n<table border=\"1\"><tr><th>A</th><th>B</th></tr><tr><td rowspan=\"2\">row</td><td>one</td></tr><tr><td>two</td></tr></table>\n<pre>fixed  text</pre>\n</div>\n\n<svg width=\"120\" height=\"60\"><rect width=\"100\" height=\"40\" fill=\"#FF6060\"/><text x=\"5\" y=\"20\">SVG</text></svg>\n\nAfter the block.\n"
+  },
+  "args": [
+    "result.mepml"
+  ],
+  "steps": [
+    {
+      "checkpoint": "inline-html",
+      "settle_ms": 1000
+    },
+    {
+      "method": "ui.type_text",
+      "params": {
+        "text": "G"
+      },
+      "settle_ms": 600
+    },
+    {
+      "checkpoint": "inline-svg"
+    },
+    {
+      "method": "command.run",
+      "params": {
+        "cmd": "MepmlViewToggle"
+      },
+      "settle_ms": 750
+    },
+    {
+      "checkpoint": "view"
+    }
+  ]
+}

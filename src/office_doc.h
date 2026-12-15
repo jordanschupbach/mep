@@ -31,19 +31,35 @@
 // just a stored label -- a font-family *picker* genuinely changes what's
 // drawn, unlike a v1 that would only round-trip the name.
 //
-// The model is C (DocFormat and DocSpan are one type for both languages;
-// the paragraph/table/image/document containers are Office* C structs).
-// The C++ shim at the bottom keeps the old value types (DocParagraph,
-// DocTable, DocImage, OfficeDoc with std::string/std::vector members) for
-// the C++ callers and converts at each call.
+// The model is C, and every struct is one type for both languages
+// (C_MIGRATION_PLAN.md, pattern 2): only a field's type is spelled
+// differently. C sees Str / StrList / {items,len,cap} lists / C enums; C++
+// sees mep_cxx::StrField / StrListField / ListField and the old enum
+// classes, so `doc.paragraphs[i].text` reads as it did. The containers get
+// C++ special members over their C init/copy/free, and DocParagraph,
+// DocTable, DocImage and OfficeDoc are aliases of OfficePara, OfficeTable,
+// OfficeImage and OfficeDocument.
 
 #ifdef __cplusplus
 // The enum-class-typed field stays OfficeFontFamily for C++ (same int
 // representation and values as the C enum C code sees; checked below).
 enum class OfficeFontFamily : int { Sans, Serif, Mono };
+enum class OfficeParaAlign : int { Left, Center, Right, Justify };
+enum class OfficeParaListKind : int { None, Bullet, Numbered };
+#include "base/cxx_fields.h"
 #define MEP_OFFICE_ENUM_FIELD(cxx, c) cxx
+#define MEP_OFFICE_FIELD(cxx, c) cxx
+// C++ special members over the C init/copy/free of a value type.
+#define MEP_OFFICE_VALUE_MEMBERS(T) \
+    T();                            \
+    T(const T &o);                  \
+    T(T &&o) noexcept;              \
+    T &operator=(const T &o);       \
+    T &operator=(T &&o) noexcept;   \
+    ~T();
 #else
 #define MEP_OFFICE_ENUM_FIELD(cxx, c) c
+#define MEP_OFFICE_FIELD(cxx, c) c
 #endif
 
 #ifdef __cplusplus
@@ -119,9 +135,9 @@ typedef struct OfficePara {
     // from the paragraph boundary itself, which is what splits paragraphs
     // in the first place. Neither is authorable via a v1 keybinding, only
     // preserved on round-trip if the source document already had one.
-    Str text;
-    DocSpanList spans;
-    DocAlign align;
+    MEP_OFFICE_FIELD(mep_cxx::StrField, Str) text;
+    MEP_OFFICE_FIELD(mep_cxx::ListField<DocSpan>, DocSpanList) spans;
+    MEP_OFFICE_ENUM_FIELD(OfficeParaAlign, DocAlign) align;
     int heading_level;  // 0 = body text, 1-6 = heading
     // v1: one flat list level, bullet-or-numbered-or-neither -- no real
     // multi-level list-style definitions (matches this file's own
@@ -129,7 +145,7 @@ typedef struct OfficePara {
     // "position within the current run of consecutive Numbered paragraphs"
     // (computed at render/save time, not stored), so inserting/deleting a
     // list item never leaves stale numbers behind.
-    DocListKind list_kind;
+    MEP_OFFICE_ENUM_FIELD(OfficeParaListKind, DocListKind) list_kind;
     // Anchors a table/image (OfficeDocument::tables/images, below) to render
     // immediately after this paragraph -- -1 means none. A paragraph with
     // an anchor may still hold its own text (usually empty, e.g. right
@@ -139,6 +155,11 @@ typedef struct OfficePara {
     // via the normal per-character column motions.
     int table_ref;
     int image_ref;
+#ifdef __cplusplus
+    using Align = OfficeParaAlign;
+    using ListKind = OfficeParaListKind;
+    MEP_OFFICE_VALUE_MEMBERS(OfficePara)
+#endif
 } OfficePara;
 
 typedef struct OfficeParaList {
@@ -157,7 +178,14 @@ void office_para_copy(OfficePara *dst, const OfficePara *src);
 // exclusion). `cells` is always exactly rows*cols, row-major.
 typedef struct OfficeTable {
     int rows, cols;
-    StrList cells;
+    MEP_OFFICE_FIELD(mep_cxx::StrListField, StrList) cells;
+#ifdef __cplusplus
+    MEP_OFFICE_VALUE_MEMBERS(OfficeTable)
+    mep_cxx::StrField &Cell(int r, int c) { return cells[static_cast<size_t>(r) * static_cast<size_t>(cols) + static_cast<size_t>(c)]; }
+    const mep_cxx::StrField &Cell(int r, int c) const {
+        return cells[static_cast<size_t>(r) * static_cast<size_t>(cols) + static_cast<size_t>(c)];
+    }
+#endif
 } OfficeTable;
 
 typedef struct OfficeTableList {
@@ -167,6 +195,11 @@ typedef struct OfficeTableList {
 
 /** @brief The text of cell (r, c), computed from the row-major offset. */
 Str *office_table_cell(const OfficeTable *t, int r, int c);
+/** @brief An empty 0x0 table. */
+void office_table_init(OfficeTable *t);
+void office_table_free(OfficeTable *t);
+/** @brief A deep copy of `src` into `dst` (initialised here). */
+void office_table_copy(OfficeTable *dst, const OfficeTable *src);
 
 // An embedded image: `bytes` is the original encoded (PNG/JPEG/...) file
 // content, decoded on demand into a texture by the renderer (main.cpp),
@@ -176,8 +209,11 @@ Str *office_table_cell(const OfficeTable *t, int r, int c);
 // just to know the aspect ratio. No resize handles/cropping in v1 -- always
 // drawn at its natural size, capped to the pane's content width.
 typedef struct OfficeImage {
-    Str bytes;
+    MEP_OFFICE_FIELD(mep_cxx::StrField, Str) bytes;
     int natural_w, natural_h;
+#ifdef __cplusplus
+    MEP_OFFICE_VALUE_MEMBERS(OfficeImage)
+#endif
 } OfficeImage;
 
 typedef struct OfficeImageList {
@@ -186,13 +222,23 @@ typedef struct OfficeImageList {
 } OfficeImageList;
 
 typedef struct OfficeDocument {
-    OfficeParaList paragraphs;
-    OfficeTableList tables;
-    OfficeImageList images;
-    Str source_format;  // "docx" or "odt", drives which office_save_* to use
+    MEP_OFFICE_FIELD(mep_cxx::ListField<OfficePara>, OfficeParaList) paragraphs;
+    MEP_OFFICE_FIELD(mep_cxx::ListField<OfficeTable>, OfficeTableList) tables;
+    MEP_OFFICE_FIELD(mep_cxx::ListField<OfficeImage>, OfficeImageList) images;
+    MEP_OFFICE_FIELD(mep_cxx::StrField, Str) source_format;  // "docx" or "odt", drives which office_save_* to use
+#ifdef __cplusplus
+    MEP_OFFICE_VALUE_MEMBERS(OfficeDocument)
+#endif
 } OfficeDocument;
 
+void office_image_init(OfficeImage *img);
+void office_image_free(OfficeImage *img);
+/** @brief A deep copy of `src` into `dst` (initialised here). */
+void office_image_copy(OfficeImage *dst, const OfficeImage *src);
+
 void office_doc_init(OfficeDocument *doc);
+/** @brief A deep copy of `src` into `dst` (initialised here). */
+void office_doc_copy(OfficeDocument *dst, const OfficeDocument *src);
 void office_doc_free(OfficeDocument *doc);
 /** @brief Empties `doc` (paragraphs, tables, images, source_format). */
 void office_doc_clear(OfficeDocument *doc);
@@ -556,11 +602,11 @@ bool office_save_rtf(const OfficeDocument *doc, Str *out, Str *error);
 }
 
 // --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// DocFormat and DocSpan are the C structs above; the paragraph, table,
-// image and document value types stay C++ (editor.cpp, main.cpp and
-// mepml_import.cpp hold and edit them), and every function converts to
-// the Office* C types, calls the C function and converts back.
+// The structs above are the model for both languages; what is left here is
+// their C++ special members, the old names as aliases, and the old free
+// functions as wrappers taking std::string / std::vector.
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <utility>
@@ -571,139 +617,57 @@ bool office_save_rtf(const OfficeDocument *doc, Str *out, Str *error);
 
 static_assert(sizeof(OfficeFontFamily) == sizeof(DocFontFamily), "OfficeFontFamily must match DocFontFamily");
 static_assert(static_cast<int>(OfficeFontFamily::Mono) == DOC_FONT_MONO, "OfficeFontFamily must match DocFontFamily");
+static_assert(sizeof(OfficeParaAlign) == sizeof(DocAlign), "OfficeParaAlign must match DocAlign");
+static_assert(static_cast<int>(OfficeParaAlign::Justify) == DOC_ALIGN_JUSTIFY, "OfficeParaAlign must match DocAlign");
+static_assert(sizeof(OfficeParaListKind) == sizeof(DocListKind), "OfficeParaListKind must match DocListKind");
+static_assert(static_cast<int>(OfficeParaListKind::Numbered) == DOC_LIST_NUMBERED, "OfficeParaListKind must match DocListKind");
+static_assert(sizeof(mep_cxx::ListField<DocSpan>) == sizeof(DocSpanList), "ListField must match DocSpanList");
+static_assert(sizeof(mep_cxx::ListField<OfficePara>) == sizeof(OfficeParaList), "ListField must match OfficeParaList");
+static_assert(sizeof(mep_cxx::ListField<OfficeTable>) == sizeof(OfficeTableList), "ListField must match OfficeTableList");
+static_assert(sizeof(mep_cxx::ListField<OfficeImage>) == sizeof(OfficeImageList), "ListField must match OfficeImageList");
+static_assert(sizeof(mep_cxx::StrListField) == sizeof(StrList), "StrListField must match StrList");
 
 inline bool operator==(const DocFormat &a, const DocFormat &b) { return doc_format_eq(&a, &b); }
 inline bool operator!=(const DocFormat &a, const DocFormat &b) { return !doc_format_eq(&a, &b); }
 
-struct DocParagraph {
-    std::string text;
-    std::vector<DocSpan> spans;
-    enum class Align { Left, Center, Right, Justify };
-    Align align = Align::Left;
-    int heading_level = 0;  // 0 = body text, 1-6 = heading
-    enum class ListKind { None, Bullet, Numbered };
-    ListKind list_kind = ListKind::None;
-    int table_ref = -1;
-    int image_ref = -1;
-};
+// Copying assigns through a temporary, so `o` may live inside *this.
+#define MEP_OFFICE_VALUE_DEFINE(T, init, copy, free_)                                         \
+    inline T::T() { init(this); }                                                             \
+    inline T::T(const T &o) { copy(this, &o); }                                               \
+    inline T::T(T &&o) noexcept {                                                             \
+        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(T));     \
+        init(&o);                                                                             \
+    }                                                                                         \
+    inline T &T::operator=(const T &o) {                                                      \
+        if (this != &o) {                                                                     \
+            T tmp(o);                                                                         \
+            *this = std::move(tmp);                                                           \
+        }                                                                                     \
+        return *this;                                                                         \
+    }                                                                                         \
+    inline T &T::operator=(T &&o) noexcept {                                                  \
+        if (this != &o) {                                                                     \
+            free_(this);                                                                      \
+            std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(T)); \
+            init(&o);                                                                         \
+        }                                                                                     \
+        return *this;                                                                         \
+    }                                                                                         \
+    inline T::~T() { free_(this); }
 
-struct DocTable {
-    int rows = 0, cols = 0;
-    std::vector<std::string> cells;
-    std::string &Cell(int r, int c) { return cells[static_cast<size_t>(r) * static_cast<size_t>(cols) + static_cast<size_t>(c)]; }
-    const std::string &Cell(int r, int c) const {
-        return cells[static_cast<size_t>(r) * static_cast<size_t>(cols) + static_cast<size_t>(c)];
-    }
-};
+MEP_OFFICE_VALUE_DEFINE(OfficePara, office_para_init, office_para_copy, office_para_free)
+MEP_OFFICE_VALUE_DEFINE(OfficeTable, office_table_init, office_table_copy, office_table_free)
+MEP_OFFICE_VALUE_DEFINE(OfficeImage, office_image_init, office_image_copy, office_image_free)
+MEP_OFFICE_VALUE_DEFINE(OfficeDocument, office_doc_init, office_doc_copy, office_doc_free)
+#undef MEP_OFFICE_VALUE_DEFINE
+#undef MEP_OFFICE_VALUE_MEMBERS
 
-struct DocImage {
-    std::string bytes;
-    int natural_w = 0, natural_h = 0;
-};
-
-struct OfficeDoc {
-    std::vector<DocParagraph> paragraphs;
-    std::vector<DocTable> tables;
-    std::vector<DocImage> images;
-    std::string source_format;  // "docx" or "odt", drives which Save* to use
-};
+using DocParagraph = OfficePara;
+using DocTable = OfficeTable;
+using DocImage = OfficeImage;
+using OfficeDoc = OfficeDocument;
 
 namespace office_shim {
-
-inline void SpansToC(const std::vector<DocSpan> &v, DocSpanList *l) {
-    l->len = 0;
-    for (const DocSpan &s : v) {
-        if (l->len == l->cap) {
-            l->cap = l->cap ? l->cap * 2 : 8;
-            l->items = static_cast<DocSpan *>(xrealloc(l->items, l->cap * sizeof(DocSpan)));
-        }
-        l->items[l->len++] = s;
-    }
-}
-inline std::vector<DocSpan> SpansFromC(const DocSpanList &l) { return std::vector<DocSpan>(l.items, l.items + l.len); }
-
-/** @brief A C copy of `p` (the caller frees it with office_para_free). */
-inline OfficePara ParaToC(const DocParagraph &p) {
-    OfficePara c;
-    office_para_init(&c);
-    str_set(&c.text, mepc::sv(p.text));
-    SpansToC(p.spans, &c.spans);
-    c.align = static_cast<DocAlign>(p.align);
-    c.heading_level = p.heading_level;
-    c.list_kind = static_cast<DocListKind>(p.list_kind);
-    c.table_ref = p.table_ref;
-    c.image_ref = p.image_ref;
-    return c;
-}
-inline void ParaFromC(const OfficePara &c, DocParagraph &p) {
-    p.text = mepc::to_std(c.text);
-    p.spans = SpansFromC(c.spans);
-    p.align = static_cast<DocParagraph::Align>(c.align);
-    p.heading_level = c.heading_level;
-    p.list_kind = static_cast<DocParagraph::ListKind>(c.list_kind);
-    p.table_ref = c.table_ref;
-    p.image_ref = c.image_ref;
-}
-/** @brief Runs `fn` on a C copy of `p`, then copies the result back. */
-template <class Fn> inline void WithPara(DocParagraph &p, Fn fn) {
-    OfficePara c = ParaToC(p);
-    fn(&c);
-    ParaFromC(c, p);
-    office_para_free(&c);
-}
-
-/** @brief A C copy of `doc` (the caller frees it with office_doc_free). */
-inline OfficeDocument DocToC(const OfficeDoc &doc) {
-    OfficeDocument d;
-    office_doc_init(&d);
-    for (const DocParagraph &p : doc.paragraphs) {
-        OfficePara c = ParaToC(p);
-        if (d.paragraphs.len == d.paragraphs.cap) {
-            d.paragraphs.cap = d.paragraphs.cap ? d.paragraphs.cap * 2 : 8;
-            d.paragraphs.items = static_cast<OfficePara *>(xrealloc(d.paragraphs.items, d.paragraphs.cap * sizeof(OfficePara)));
-        }
-        d.paragraphs.items[d.paragraphs.len++] = c;
-    }
-    for (const DocTable &t : doc.tables) {
-        OfficeTable c = {t.rows, t.cols, mepc::to_strlist(t.cells)};
-        if (d.tables.len == d.tables.cap) {
-            d.tables.cap = d.tables.cap ? d.tables.cap * 2 : 4;
-            d.tables.items = static_cast<OfficeTable *>(xrealloc(d.tables.items, d.tables.cap * sizeof(OfficeTable)));
-        }
-        d.tables.items[d.tables.len++] = c;
-    }
-    for (const DocImage &im : doc.images) {
-        OfficeImage c = {str_from(mepc::sv(im.bytes)), im.natural_w, im.natural_h};
-        if (d.images.len == d.images.cap) {
-            d.images.cap = d.images.cap ? d.images.cap * 2 : 4;
-            d.images.items = static_cast<OfficeImage *>(xrealloc(d.images.items, d.images.cap * sizeof(OfficeImage)));
-        }
-        d.images.items[d.images.len++] = c;
-    }
-    str_set(&d.source_format, mepc::sv(doc.source_format));
-    return d;
-}
-inline void DocFromC(const OfficeDocument &d, OfficeDoc &doc) {
-    doc.paragraphs.assign(d.paragraphs.len, DocParagraph{});
-    for (size_t i = 0; i < d.paragraphs.len; i++) ParaFromC(d.paragraphs.items[i], doc.paragraphs[i]);
-    doc.tables.clear();
-    for (size_t i = 0; i < d.tables.len; i++) {
-        DocTable t;
-        t.rows = d.tables.items[i].rows;
-        t.cols = d.tables.items[i].cols;
-        t.cells = mepc::to_std(d.tables.items[i].cells);
-        doc.tables.push_back(std::move(t));
-    }
-    doc.images.clear();
-    for (size_t i = 0; i < d.images.len; i++) {
-        DocImage im;
-        im.bytes = mepc::to_std(d.images.items[i].bytes);
-        im.natural_w = d.images.items[i].natural_w;
-        im.natural_h = d.images.items[i].natural_h;
-        doc.images.push_back(std::move(im));
-    }
-    doc.source_format = mepc::to_std(d.source_format);
-}
 inline void AssignBytes(const Str &s, std::vector<unsigned char> &out) {
     const unsigned char *p = reinterpret_cast<const unsigned char *>(str_cstr(&s));
     out.assign(p, p + s.len);
@@ -720,67 +684,46 @@ inline DocFormatFlag FlagOf(bool DocFormat::*field) {
     return DOC_FLAG_HAS_HIGHLIGHT;
 }
 inline void ApplyFn(DocFormat *fmt, void *ctx) { (*static_cast<const std::function<void(DocFormat &)> *>(ctx))(*fmt); }
+// The loaders fill a fresh document; `out` is replaced only on success.
 template <class Load> inline bool LoadInto(OfficeDoc &out, std::string &error, Load load) {
     OfficeDocument d;
-    office_doc_init(&d);
     Str err = str_from(mepc::sv(error));
     const bool ok = load(&d, &err);
-    if (ok) DocFromC(d, out);
+    if (ok) out = std::move(d);
     error = mepc::take_std(err);
-    office_doc_free(&d);
     return ok;
 }
-
 }  // namespace office_shim
 
-inline void ApplyDeleteToParagraph(DocParagraph &p, int a, int b) {
-    office_shim::WithPara(p, [&](OfficePara *c) { office_apply_delete(c, a, b); });
-}
+inline void ApplyDeleteToParagraph(DocParagraph &p, int a, int b) { office_apply_delete(&p, a, b); }
 inline void ApplyInsertToParagraph(DocParagraph &p, int col, const std::string &inserted) {
-    office_shim::WithPara(p, [&](OfficePara *c) { office_apply_insert(c, col, mepc::sv(inserted)); });
+    office_apply_insert(&p, col, mepc::sv(inserted));
 }
 inline DocParagraph SplitParagraphAt(DocParagraph &p, int col) {
     DocParagraph second;
-    office_shim::WithPara(p, [&](OfficePara *c) {
-        OfficePara s;
-        office_split_para(c, col, &s);
-        office_shim::ParaFromC(s, second);
-        office_para_free(&s);
-    });
+    office_para_free(&second);
+    office_split_para(&p, col, &second);
     return second;
 }
-inline void MergeParagraphs(DocParagraph &p, const DocParagraph &next) {
-    OfficePara n = office_shim::ParaToC(next);
-    office_shim::WithPara(p, [&](OfficePara *c) { office_merge_paras(c, &n); });
-    office_para_free(&n);
-}
+inline void MergeParagraphs(DocParagraph &p, const DocParagraph &next) { office_merge_paras(&p, &next); }
 inline void ToggleFormatOverRange(DocParagraph &p, int a, int b, bool DocFormat::*field) {
-    office_shim::WithPara(p, [&](OfficePara *c) { office_toggle_format(c, a, b, office_shim::FlagOf(field)); });
+    office_toggle_format(&p, a, b, office_shim::FlagOf(field));
 }
-inline void CoalesceSpans(std::vector<DocSpan> &spans) {
-    DocSpanList l = {nullptr, 0, 0};
-    office_shim::SpansToC(spans, &l);
-    office_coalesce_spans(&l);
-    spans = office_shim::SpansFromC(l);
-    free(l.items);
-}
+inline void CoalesceSpans(mep_cxx::ListField<DocSpan> &spans) { office_coalesce_spans(reinterpret_cast<DocSpanList *>(&spans)); }
 inline DocFormat FormatAt(const DocParagraph &p, int col) {
     DocFormat f;
     office_format_at(p.spans.data(), p.spans.size(), col, &f);
     return f;
 }
 inline void SetFormatFieldOverRange(DocParagraph &p, int a, int b, const std::function<void(DocFormat &)> &apply) {
-    office_shim::WithPara(p, [&](OfficePara *c) {
-        office_set_format_over_range(c, a, b, office_shim::ApplyFn,
-                                     const_cast<void *>(static_cast<const void *>(&apply)));
-    });
+    office_set_format_over_range(&p, a, b, office_shim::ApplyFn, const_cast<void *>(static_cast<const void *>(&apply)));
 }
-inline void SetParagraphAlignment(std::vector<DocParagraph> &paragraphs, int first, int last, DocParagraph::Align align) {
+template <class Paras> inline void SetParagraphAlignment(Paras &paragraphs, int first, int last, DocParagraph::Align align) {
     int lo = 0, hi = -1;
     office_para_range(paragraphs.size(), first, last, &lo, &hi);
     for (int i = lo; i <= hi; i++) paragraphs[static_cast<size_t>(i)].align = align;
 }
-inline void SetParagraphListKind(std::vector<DocParagraph> &paragraphs, int first, int last, DocParagraph::ListKind kind) {
+template <class Paras> inline void SetParagraphListKind(Paras &paragraphs, int first, int last, DocParagraph::ListKind kind) {
     int lo = 0, hi = -1;
     office_para_range(paragraphs.size(), first, last, &lo, &hi);
     for (int i = lo; i <= hi; i++) paragraphs[static_cast<size_t>(i)].list_kind = kind;
@@ -833,32 +776,31 @@ inline bool LoadRtfFromMemory(const unsigned char *bytes, size_t len, OfficeDoc 
     return office_shim::LoadInto(out, error, [&](OfficeDocument *d, Str *err) { return office_load_rtf(bytes, len, d, err); });
 }
 template <class Save> inline bool OfficeShimSave(const OfficeDoc &doc, std::vector<unsigned char> &out, std::string &error, Save save) {
-    OfficeDocument d = office_shim::DocToC(doc);
     Str o = STR_INIT, err = str_from(mepc::sv(error));
-    const bool ok = save(&d, &o, &err);
+    const bool ok = save(&doc, &o, &err);
     if (ok) office_shim::AssignBytes(o, out);
     str_free(&o);
     error = mepc::take_std(err);
-    office_doc_free(&d);
     return ok;
 }
 inline bool SaveDocxToMemory(const OfficeDoc &doc, const std::vector<unsigned char> &original_bytes,
                              std::vector<unsigned char> &out, std::string &error) {
-    return OfficeShimSave(doc, out, error, [&](OfficeDocument *d, Str *o, Str *err) {
+    return OfficeShimSave(doc, out, error, [&](const OfficeDocument *d, Str *o, Str *err) {
         return office_save_docx(d, original_bytes.data(), original_bytes.size(), o, err);
     });
 }
 inline bool SaveOdtToMemory(const OfficeDoc &doc, const std::vector<unsigned char> &original_bytes,
                             std::vector<unsigned char> &out, std::string &error) {
-    return OfficeShimSave(doc, out, error, [&](OfficeDocument *d, Str *o, Str *err) {
+    return OfficeShimSave(doc, out, error, [&](const OfficeDocument *d, Str *o, Str *err) {
         return office_save_odt(d, original_bytes.data(), original_bytes.size(), o, err);
     });
 }
 inline bool SaveRtfToMemory(const OfficeDoc &doc, std::vector<unsigned char> &out, std::string &error) {
-    return OfficeShimSave(doc, out, error, [&](OfficeDocument *d, Str *o, Str *err) { return office_save_rtf(d, o, err); });
+    return OfficeShimSave(doc, out, error, [&](const OfficeDocument *d, Str *o, Str *err) { return office_save_rtf(d, o, err); });
 }
 #endif
 
 #undef MEP_OFFICE_ENUM_FIELD
+#undef MEP_OFFICE_FIELD
 
 #endif  // MEP_OFFICE_DOC_H

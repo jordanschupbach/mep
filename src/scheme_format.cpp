@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
-// Two halves, the same two as lisp_format.cpp's. The whitespace rules work
+// Two halves, the same two as lisp_format.c's. The whitespace rules work
 // on the gaps between the tokens Guile's reader sees (Lex). The
 // indentation is Emacs's, ported function by function from lisp-mode.el
 // (`lisp-indent-region', `lisp-indent-calc-next', `calculate-lisp-indent',
@@ -18,7 +18,7 @@
 // `#;' datum comments its syntax-propertize function marks) over a small
 // model of the Emacs primitives they use -- `parse-partial-sexp',
 // `forward-sexp', `current-column' -- so that the corners come out the way
-// Emacs's do. The engine is lisp_format.cpp's with scheme-mode's syntax
+// Emacs's do. The engine is lisp_format.c's with scheme-mode's syntax
 // table and indent function in place of lisp-mode's and cl-indent's.
 // Comments name the Emacs function each piece stands for.
 

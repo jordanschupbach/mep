@@ -1,6 +1,36 @@
 #ifndef MEP_R_LSP_H
 #define MEP_R_LSP_H
 
+#include "r_lsp_completion.h"
+#include "r_lsp_cursor.h"
+#include "r_lsp_diagnostics.h"
+#include "r_lsp_hover.h"
+#include "r_lsp_navigation.h"
+#include "r_lsp_outline.h"
+#include "r_lsp_signature.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    RAst ast;
+    RScopeTable scopes;
+    RAnalysisDiagnostics diagnostics;
+    const StrView *lines;
+    size_t count;
+} RLspDocument;
+
+// The lines and their storage must outlive the document.
+void r_lsp_document_init(RLspDocument *document, const StrView *lines, size_t count, StrView directory,
+                         bool check_files);
+void r_lsp_document_free(RLspDocument *document);
+RDiagnostics r_lsp_document_diagnostics(const RLspDocument *document);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim
 #include <string>
 #include <vector>
 
@@ -266,51 +296,80 @@ RLspSignature RLspSignatureHelp(const std::vector<std::string> &lines, int line,
 
 // --- Shared vocabulary (exposed for tests, hover and completion) ------
 
-// One function of the R distribution this server knows about, with the
-// formals it takes and a one-line explanation.
-struct RLspFunctionEntry {
-    const char *name;
-    const char *package;  // "base", "stats", "utils", ...
-    const char *params;   // formals exactly as R declares them, "" for none
-    const char *doc;
-};
+#include "r_lsp_vocab.h"
+#include "base/cxx_shim.h"
 
-// A non-function name: a reserved word, a constant, a roxygen tag or an
-// operator, with the one-line explanation hover shows.
-struct RLspVocabEntry {
-    const char *name;
-    const char *detail;
-    const char *doc;
-};
+inline const std::vector<RLspFunctionEntry> &RLspFunctionVocab() {
+    static const auto values = [] {
+        size_t count;
+        const auto *rows = r_lsp_function_vocab(&count);
+        return std::vector<RLspFunctionEntry>(rows, rows + count);
+    }();
+    return values;
+}
 
-/** @brief Every function the server knows, across the base R packages, grouped by topic. */
-const std::vector<RLspFunctionEntry> &RLspFunctionVocab();
-/** @brief Looks up one function by name, or null when it is not one this server knows. */
-const RLspFunctionEntry *RLspFindFunction(const std::string &name);
-/** @brief R's reserved words (`if`, `function`, `repeat`, ...). */
-const std::vector<RLspVocabEntry> &RLspKeywordVocab();
-/** @brief R's constants (`TRUE`, `NULL`, `NA_character_`, `pi`, `letters`, ...). */
-const std::vector<RLspVocabEntry> &RLspConstantVocab();
-/** @brief R's operators, keyed by their exact spelling (`<-`, `%in%`, `|>`, ...). */
-const std::vector<RLspVocabEntry> &RLspOperatorVocab();
-/** @brief The roxygen2 tag vocabulary (names carry no leading `@`). */
-const std::vector<RLspVocabEntry> &RLspRoxygenVocab();
-/** @brief Package names offered after `library(`, base packages first. */
-const std::vector<RLspVocabEntry> &RLspPackageVocab();
-/** @brief Reports whether a package's exports are known to this server (the base distribution's). */
-bool RLspIsBasePackage(const std::string &name);
-/**
- * @brief Reports whether a name is exported by the base R distribution (or is one of its data sets).
- *
- * Backed by the generated table in r_lsp_base_names.cpp, which is the
- * whole export list rather than the documented subset in
- * RLspFunctionVocab(): knowing that `diff` exists is what keeps a real
- * call from being reported as undefined, even where there is no
- * signature to show for it.
- */
-bool RLspIsBaseName(const std::string &name);
-/** @brief Every name RLspIsBaseName() knows, for completion. */
-const std::vector<std::string> &RLspBaseNameList();
+inline const std::vector<RLspVocabEntry> &RLspKeywordVocab() {
+    static const auto values = [] {
+        size_t count;
+        const auto *rows = r_lsp_keyword_vocab(&count);
+        return std::vector<RLspVocabEntry>(rows, rows + count);
+    }();
+    return values;
+}
+
+inline const std::vector<RLspVocabEntry> &RLspConstantVocab() {
+    static const auto values = [] {
+        size_t count;
+        const auto *rows = r_lsp_constant_vocab(&count);
+        return std::vector<RLspVocabEntry>(rows, rows + count);
+    }();
+    return values;
+}
+
+inline const std::vector<RLspVocabEntry> &RLspOperatorVocab() {
+    static const auto values = [] {
+        size_t count;
+        const auto *rows = r_lsp_operator_vocab(&count);
+        return std::vector<RLspVocabEntry>(rows, rows + count);
+    }();
+    return values;
+}
+
+inline const std::vector<RLspVocabEntry> &RLspRoxygenVocab() {
+    static const auto values = [] {
+        size_t count;
+        const auto *rows = r_lsp_roxygen_vocab(&count);
+        return std::vector<RLspVocabEntry>(rows, rows + count);
+    }();
+    return values;
+}
+
+inline const std::vector<RLspVocabEntry> &RLspPackageVocab() {
+    static const auto values = [] {
+        size_t count;
+        const auto *rows = r_lsp_package_vocab(&count);
+        return std::vector<RLspVocabEntry>(rows, rows + count);
+    }();
+    return values;
+}
+
+inline const RLspFunctionEntry *RLspFindFunction(const std::string &name) {
+    const auto *row = r_lsp_find_function(mepc::sv(name));
+    if (!row) return nullptr;
+    size_t count;
+    return &RLspFunctionVocab()[static_cast<size_t>(row - r_lsp_function_vocab(&count))];
+}
+
+inline bool RLspIsBasePackage(const std::string &name) { return r_lsp_is_base_package(mepc::sv(name)); }
+inline bool RLspIsBaseName(const std::string &name) { return r_lsp_is_base_name(mepc::sv(name)); }
+inline const std::vector<std::string> &RLspBaseNameList() {
+    static const auto values = [] {
+        size_t count;
+        const auto *rows = r_lsp_base_names(&count);
+        return std::vector<std::string>(rows, rows + count);
+    }();
+    return values;
+}
 
 // --- Internals shared with the test suite ------------------------------
 
@@ -321,4 +380,5 @@ const std::vector<std::string> &RLspBaseNameList();
  */
 std::vector<std::string> RLspSplitParams(const std::string &params);
 
+#endif  // __cplusplus
 #endif  // MEP_R_LSP_H

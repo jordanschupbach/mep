@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/prolog_lsp_builtins.cpp: the predicates mep-prolog-lsp knows.
+"""Generate src/prolog_lsp_builtins.c: the predicates mep-prolog-lsp knows.
 
     just prolog-lsp-vocab        (= python3 -I tools/gen_prolog_vocab.py)
 
@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-OUT = REPO / 'src' / 'prolog_lsp_builtins.cpp'
+OUT = REPO / 'src' / 'prolog_lsp_builtins.c'
 
 # Libraries a program loads with use_module (not autoloaded), whose exports are listed too.
 EXPLICIT = ['clpfd', 'dcg/basics', 'dcg/high_order', 'yall', 'apply_macros', 'readutil', 'strings', 'optparse',

@@ -34,6 +34,11 @@
 #include "rust_ast.h"
 #include "rust_lex.h"
 #include "rust_parse.h"
+#include "rust_parse_token.h"
+#include "rust_parse_attr.h"
+#include "rust_parse_path.h"
+#include "rust_parse_generics.h"
+#include "rust_parse_recovery.h"
 
 namespace rust {
 namespace detail {
@@ -42,18 +47,41 @@ namespace detail {
 // token_type.rs
 
 enum class TokenType : uint8_t {
-    Eq, Lt, Le, EqEq, Gt, AndAnd, OrOr, Bang, Tilde, Plus, Minus, Star, And, Or, At, Dot, DotDot, DotDotDot,
-    DotDotEq, Comma, Semi, Colon, PathSep, RArrow, FatArrow, Pound, Question, OpenParen, CloseParen, OpenBrace,
-    CloseBrace, OpenBracket, CloseBracket, Eof, Operator, Ident, Lifetime, Path, Type, Const,
-    KwAs, KwAsync, KwAuto, KwAwait, KwBecome, KwBox, KwBreak, KwCatch, KwConst, KwContinue, KwContractEnsures,
-    KwContractRequires, KwCrate, KwDefault, KwDyn, KwElse, KwEnum, KwExtern, KwFinal, KwFn, KwFor, KwGen, KwIf,
-    KwImpl, KwIn, KwLet, KwLoop, KwMacro, KwMacroRules, KwMatch, KwMod, KwMove, KwMut, KwPub, KwRaw, KwRef,
-    KwReturn, KwReuse, KwSafe, KwSelfUpper, KwStatic, KwStruct, KwSuper, KwTrait, KwTry, KwType, KwUnderscore,
-    KwUnsafe, KwUse, KwWhere, KwWhile, KwYield,
-    SymAttSyntax, SymBikeshed, SymClobberAbi, SymInlateout, SymInout, SymIs, SymLabel, SymLateout, SymMayUnwind,
-    SymNomem, SymNoreturn, SymNostack, SymNull, SymOptions, SymOut, SymPin, SymPreservesFlags, SymPure,
-    SymReadonly, SymSym,
-    Count_
+    Eq = RUST_EXPECT_Eq, Lt = RUST_EXPECT_Lt, Le = RUST_EXPECT_Le, EqEq = RUST_EXPECT_EqEq, Gt = RUST_EXPECT_Gt,
+    AndAnd = RUST_EXPECT_AndAnd, OrOr = RUST_EXPECT_OrOr, Bang = RUST_EXPECT_Bang, Tilde = RUST_EXPECT_Tilde,
+    Plus = RUST_EXPECT_Plus, Minus = RUST_EXPECT_Minus, Star = RUST_EXPECT_Star, And = RUST_EXPECT_And, Or =
+    RUST_EXPECT_Or, At = RUST_EXPECT_At, Dot = RUST_EXPECT_Dot, DotDot = RUST_EXPECT_DotDot, DotDotDot =
+    RUST_EXPECT_DotDotDot, DotDotEq = RUST_EXPECT_DotDotEq, Comma = RUST_EXPECT_Comma, Semi = RUST_EXPECT_Semi,
+    Colon = RUST_EXPECT_Colon, PathSep = RUST_EXPECT_PathSep, RArrow = RUST_EXPECT_RArrow, FatArrow =
+    RUST_EXPECT_FatArrow, Pound = RUST_EXPECT_Pound, Question = RUST_EXPECT_Question, OpenParen =
+    RUST_EXPECT_OpenParen, CloseParen = RUST_EXPECT_CloseParen, OpenBrace = RUST_EXPECT_OpenBrace, CloseBrace =
+    RUST_EXPECT_CloseBrace, OpenBracket = RUST_EXPECT_OpenBracket, CloseBracket = RUST_EXPECT_CloseBracket, Eof
+    = RUST_EXPECT_Eof, Operator = RUST_EXPECT_Operator, Ident = RUST_EXPECT_Ident, Lifetime =
+    RUST_EXPECT_Lifetime, Path = RUST_EXPECT_Path, Type = RUST_EXPECT_Type, Const = RUST_EXPECT_Const, KwAs =
+    RUST_EXPECT_KwAs, KwAsync = RUST_EXPECT_KwAsync, KwAuto = RUST_EXPECT_KwAuto, KwAwait = RUST_EXPECT_KwAwait,
+    KwBecome = RUST_EXPECT_KwBecome, KwBox = RUST_EXPECT_KwBox, KwBreak = RUST_EXPECT_KwBreak, KwCatch =
+    RUST_EXPECT_KwCatch, KwConst = RUST_EXPECT_KwConst, KwContinue = RUST_EXPECT_KwContinue, KwContractEnsures =
+    RUST_EXPECT_KwContractEnsures, KwContractRequires = RUST_EXPECT_KwContractRequires, KwCrate =
+    RUST_EXPECT_KwCrate, KwDefault = RUST_EXPECT_KwDefault, KwDyn = RUST_EXPECT_KwDyn, KwElse =
+    RUST_EXPECT_KwElse, KwEnum = RUST_EXPECT_KwEnum, KwExtern = RUST_EXPECT_KwExtern, KwFinal =
+    RUST_EXPECT_KwFinal, KwFn = RUST_EXPECT_KwFn, KwFor = RUST_EXPECT_KwFor, KwGen = RUST_EXPECT_KwGen, KwIf =
+    RUST_EXPECT_KwIf, KwImpl = RUST_EXPECT_KwImpl, KwIn = RUST_EXPECT_KwIn, KwLet = RUST_EXPECT_KwLet, KwLoop =
+    RUST_EXPECT_KwLoop, KwMacro = RUST_EXPECT_KwMacro, KwMacroRules = RUST_EXPECT_KwMacroRules, KwMatch =
+    RUST_EXPECT_KwMatch, KwMod = RUST_EXPECT_KwMod, KwMove = RUST_EXPECT_KwMove, KwMut = RUST_EXPECT_KwMut,
+    KwPub = RUST_EXPECT_KwPub, KwRaw = RUST_EXPECT_KwRaw, KwRef = RUST_EXPECT_KwRef, KwReturn =
+    RUST_EXPECT_KwReturn, KwReuse = RUST_EXPECT_KwReuse, KwSafe = RUST_EXPECT_KwSafe, KwSelfUpper =
+    RUST_EXPECT_KwSelfUpper, KwStatic = RUST_EXPECT_KwStatic, KwStruct = RUST_EXPECT_KwStruct, KwSuper =
+    RUST_EXPECT_KwSuper, KwTrait = RUST_EXPECT_KwTrait, KwTry = RUST_EXPECT_KwTry, KwType = RUST_EXPECT_KwType,
+    KwUnderscore = RUST_EXPECT_KwUnderscore, KwUnsafe = RUST_EXPECT_KwUnsafe, KwUse = RUST_EXPECT_KwUse, KwWhere
+    = RUST_EXPECT_KwWhere, KwWhile = RUST_EXPECT_KwWhile, KwYield = RUST_EXPECT_KwYield, SymAttSyntax =
+    RUST_EXPECT_SymAttSyntax, SymBikeshed = RUST_EXPECT_SymBikeshed, SymClobberAbi = RUST_EXPECT_SymClobberAbi,
+    SymInlateout = RUST_EXPECT_SymInlateout, SymInout = RUST_EXPECT_SymInout, SymIs = RUST_EXPECT_SymIs,
+    SymLabel = RUST_EXPECT_SymLabel, SymLateout = RUST_EXPECT_SymLateout, SymMayUnwind =
+    RUST_EXPECT_SymMayUnwind, SymNomem = RUST_EXPECT_SymNomem, SymNoreturn = RUST_EXPECT_SymNoreturn, SymNostack
+    = RUST_EXPECT_SymNostack, SymNull = RUST_EXPECT_SymNull, SymOptions = RUST_EXPECT_SymOptions, SymOut =
+    RUST_EXPECT_SymOut, SymPin = RUST_EXPECT_SymPin, SymPreservesFlags = RUST_EXPECT_SymPreservesFlags, SymPure
+    = RUST_EXPECT_SymPure, SymReadonly = RUST_EXPECT_SymReadonly, SymSym = RUST_EXPECT_SymSym, Count_ =
+    RUST_EXPECT_Count_,
 };
 std::string token_type_to_string(TokenType t);
 
@@ -74,28 +102,23 @@ struct ExpKw {
 
 class TokenTypeSet {
 public:
-    bool is_empty() const { return lo_ == 0 && hi_ == 0; }
-    void insert(TokenType t) {
-        unsigned i = static_cast<unsigned>(t);
-        if (i < 64)
-            lo_ |= uint64_t{1} << i;
-        else
-            hi_ |= uint64_t{1} << (i - 64);
-    }
-    void clear() { lo_ = hi_ = 0; }
+    bool is_empty() const { return rust_parse_expected_empty(&expected_); }
+    void insert(TokenType t) { rust_parse_expected_insert(&expected_, static_cast<unsigned>(t)); }
+    void clear() { expected_ = {}; }
     bool contains(TokenType t) const {
-        unsigned i = static_cast<unsigned>(t);
-        return i < 64 ? (lo_ >> i) & 1u : (hi_ >> (i - 64)) & 1u;
+        return rust_parse_expected_contains(&expected_, static_cast<unsigned>(t));
     }
     std::vector<TokenType> items() const {
+        uint8_t types[RUST_EXPECT_Count_];
+        size_t count = rust_parse_expected_items(&expected_, types);
         std::vector<TokenType> v;
-        for (unsigned i = 0; i < static_cast<unsigned>(TokenType::Count_); ++i)
-            if (contains(static_cast<TokenType>(i))) v.push_back(static_cast<TokenType>(i));
+        v.reserve(count);
+        for (size_t i = 0; i < count; ++i) v.push_back(static_cast<TokenType>(types[i]));
         return v;
     }
 
 private:
-    uint64_t lo_ = 0, hi_ = 0;
+    RustParseExpected expected_{};
 };
 
 // ---------------------------------------------------------------------------
@@ -121,7 +144,9 @@ constexpr Restrictions R_ALLOW_LET = 1 << 3;
 constexpr Restrictions R_IN_IF_GUARD = 1 << 4;
 constexpr Restrictions R_IS_PAT = 1 << 5;
 
-enum class SemiColonMode : uint8_t { Break, Ignore, Comma };
+enum class SemiColonMode : uint8_t {
+    Break = RUST_RECOVERY_BREAK, Ignore = RUST_RECOVERY_IGNORE, Comma = RUST_RECOVERY_COMMA,
+};
 enum class BlockMode : uint8_t { Break, Ignore };
 enum class ForceCollect : uint8_t { Yes, No };
 enum class AllowConstBlockItems : uint8_t { Yes, No, DoesNotMatter };
@@ -129,7 +154,9 @@ enum class Recovery : uint8_t { Allowed, Forbidden };
 enum class FollowedByType : uint8_t { Yes, No };
 enum class Trailing : uint8_t { No, Yes };
 enum class Case : uint8_t { Sensitive, Insensitive };
-enum class PathStyle : uint8_t { Expr, Pat, Type, Mod };
+enum class PathStyle : uint8_t {
+    Expr = RUST_PATH_Expr, Pat = RUST_PATH_Pat, Type = RUST_PATH_Type, Mod = RUST_PATH_Mod,
+};
 /// pat.rs `Option<Expected>` (None = no expectation).
 enum class Expected : uint8_t { None, ParameterName, ArgumentName, Identifier, BindingPattern };
 enum class RecoverComma : uint8_t { Yes, No };
@@ -178,7 +205,21 @@ enum class UsePreAttrPos : uint8_t { No, Yes };
 
 /// rustc_ast::util::parser::ExprPrecedence
 enum class ExprPrecedence : uint8_t {
-    Jump, Assign, Range, LOr, LAnd, Compare, BitOr, BitXor, BitAnd, Shift, Sum, Product, Cast, Prefix, Unambiguous
+    Jump = RUST_PREC_Jump,
+    Assign = RUST_PREC_Assign,
+    Range = RUST_PREC_Range,
+    LOr = RUST_PREC_LOr,
+    LAnd = RUST_PREC_LAnd,
+    Compare = RUST_PREC_Compare,
+    BitOr = RUST_PREC_BitOr,
+    BitXor = RUST_PREC_BitXor,
+    BitAnd = RUST_PREC_BitAnd,
+    Shift = RUST_PREC_Shift,
+    Sum = RUST_PREC_Sum,
+    Product = RUST_PREC_Product,
+    Cast = RUST_PREC_Cast,
+    Prefix = RUST_PREC_Prefix,
+    Unambiguous = RUST_PREC_Unambiguous
 };
 /// std::ops::Bound<ExprPrecedence>
 struct PrecBound {
@@ -201,7 +242,10 @@ struct PrecBound {
 
 /// rustc_ast::util::parser::AssocOp (with the operator's span when checked).
 struct AssocOp {
-    enum Kind : uint8_t { Binary, AssignOp, Assign, Cast, Range } kind = Binary;
+    enum Kind : uint8_t {
+        Binary = RUST_ASSOC_Binary, AssignOp = RUST_ASSOC_AssignOp, Assign = RUST_ASSOC_Assign,
+        Cast = RUST_ASSOC_Cast, Range = RUST_ASSOC_Range,
+    } kind = Binary;
     BinOpKind bin = BinOpKind::Add;
     AssignOpKind assign = AssignOpKind::AddAssign;
     RangeLimits range = RangeLimits::HalfOpen;
@@ -252,9 +296,7 @@ struct ParserState {
     Token prev_token;
     Restrictions restrictions = R_EMPTY;
     TokenTypeSet expected_token_types;
-    uint32_t pos = 0;  // index of the next token to read
-    uint32_t num_bump_calls = 0;
-    uint32_t break_last_token = 0;
+    RustParseCursor cursor{};
     uint16_t unmatched_angle_bracket_count = 0;
     uint16_t angle_bracket_nesting = 0;
     bool parsing_generics = false;
@@ -341,7 +383,7 @@ public:
     auto look_ahead(size_t dist, F f) const { return f(look_ahead_tok(dist)); }
     bool is_keyword_ahead(size_t dist, std::initializer_list<Kw> kws) const;
     /// Index of the current token in toks_ (meaningless for split tokens).
-    uint32_t cur_index() const { return st_.pos - 1; }
+    uint32_t cur_index() const { return st_.cursor.pos - 1; }
 
     bool may_recover() const { return st_.recovery == Recovery::Allowed; }
     template <class F>

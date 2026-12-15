@@ -3,17 +3,16 @@
 // pattern's Unicode classes with; Unicode data under the Unicode license
 // (https://www.unicode.org/license.txt).
 #pragma once
-#include <cstdint>
+#include "regex_class.h"
 
-namespace tsgen::unicode {
+typedef struct Range { uint32_t lo, hi; } Range;
+typedef struct Table { const char *name; uint32_t offset, count; } Table;
+typedef struct Name { const char *normalized, *canonical; } Name;
+typedef struct Values { const char *property; const Name *names; uint32_t count; } Values;
 
-struct Range { uint32_t lo, hi; };
-struct Table { const char *name; uint32_t offset, count; };
-struct Name { const char *normalized, *canonical; };
-struct Values { const char *property; const Name *names; uint32_t count; };
-struct Fold { uint32_t c; uint32_t offset, count; };
+enum { kAlphabeticIndex = 1, kDecimalNumberIndex = 6, kLetterNumberIndex = 12, kOtherNumberIndex = 24 };
 
-inline constexpr Range kRanges[] = {
+static const Range kRanges[] = {
     {0x41, 0x5A}, {0x61, 0x7A}, {0xB5, 0xB5}, {0xC0, 0xD6}, {0xD8, 0xF6}, {0xF8, 0x1BA},
     {0x1BC, 0x1BF}, {0x1C4, 0x293}, {0x295, 0x2AF}, {0x370, 0x373}, {0x376, 0x377}, {0x37B, 0x37D},
     {0x37F, 0x37F}, {0x386, 0x386}, {0x388, 0x38A}, {0x38C, 0x38C}, {0x38E, 0x3A1}, {0x3A3, 0x3F5},
@@ -4731,7 +4730,7 @@ inline constexpr Range kRanges[] = {
     {0x1FBF0, 0x1FBF9},
 };
 
-inline constexpr Table kGeneralCategory[] = {
+static const Table kGeneralCategory[] = {
     {"Cased_Letter", 0, 145},
     {"Close_Punctuation", 145, 76},
     {"Connector_Punctuation", 221, 6},
@@ -4770,7 +4769,7 @@ inline constexpr Table kGeneralCategory[] = {
     {"Unassigned", 5181, 731},
     {"Uppercase_Letter", 5912, 651},
 };
-inline constexpr Table kScript[] = {
+static const Table kScript[] = {
     {"Adlam", 6563, 3},
     {"Ahom", 6566, 3},
     {"Anatolian_Hieroglyphs", 6569, 1},
@@ -4942,7 +4941,7 @@ inline constexpr Table kScript[] = {
     {"Yi", 7539, 2},
     {"Zanabazar_Square", 7541, 1},
 };
-inline constexpr Table kScriptExtension[] = {
+static const Table kScriptExtension[] = {
     {"Adlam", 7542, 7},
     {"Ahom", 7549, 3},
     {"Anatolian_Hieroglyphs", 7552, 1},
@@ -5114,7 +5113,7 @@ inline constexpr Table kScriptExtension[] = {
     {"Yi", 8872, 7},
     {"Zanabazar_Square", 8879, 1},
 };
-inline constexpr Table kPropertyBool[] = {
+static const Table kPropertyBool[] = {
     {"ASCII_Hex_Digit", 8880, 3},
     {"Alphabetic", 8883, 757},
     {"Bidi_Control", 9640, 4},
@@ -5181,7 +5180,7 @@ inline constexpr Table kPropertyBool[] = {
     {"XID_Continue", 19249, 800},
     {"XID_Start", 20049, 684},
 };
-inline constexpr Table kAge[] = {
+static const Table kAge[] = {
     {"V10_0", 20733, 40},
     {"V11_0", 20773, 59},
     {"V12_0", 20832, 60},
@@ -5210,7 +5209,7 @@ inline constexpr Table kAge[] = {
     {"V8_0", 22362, 59},
     {"V9_0", 22421, 52},
 };
-inline constexpr Table kGraphemeClusterBreak[] = {
+static const Table kGraphemeClusterBreak[] = {
     {"CR", 22473, 1},
     {"Control", 22474, 19},
     {"Extend", 22493, 376},
@@ -5225,7 +5224,7 @@ inline constexpr Table kGraphemeClusterBreak[] = {
     {"V", 23844, 4},
     {"ZWJ", 23848, 1},
 };
-inline constexpr Table kWordBreak[] = {
+static const Table kWordBreak[] = {
     {"ALetter", 23849, 595},
     {"CR", 24444, 1},
     {"Double_Quote", 24445, 1},
@@ -5245,7 +5244,7 @@ inline constexpr Table kWordBreak[] = {
     {"WSegSpace", 24927, 6},
     {"ZWJ", 24933, 1},
 };
-inline constexpr Table kSentenceBreak[] = {
+static const Table kSentenceBreak[] = {
     {"ATerm", 24934, 4},
     {"CR", 24938, 1},
     {"Close", 24939, 45},
@@ -5262,11 +5261,11 @@ inline constexpr Table kSentenceBreak[] = {
     {"Upper", 26751, 657},
 };
 
-inline constexpr Table kPerlWord = {"PERL_WORD", 27408, 796};
-inline constexpr Table kPerlSpace = {"WHITE_SPACE", 28204, 10};
-inline constexpr Table kPerlDecimal = {"DECIMAL_NUMBER", 28214, 71};
+static const Table kPerlWord = {"PERL_WORD", 27408, 796};
+static const Table kPerlSpace = {"WHITE_SPACE", 28204, 10};
+static const Table kPerlDecimal = {"DECIMAL_NUMBER", 28214, 71};
 
-inline constexpr Name kPropertyNames[] = {
+static const Name kPropertyNames[] = {
     {"age", "Age"},
     {"ahex", "ASCII_Hex_Digit"},
     {"alpha", "Alphabetic"},
@@ -5540,7 +5539,7 @@ inline constexpr Name kPropertyNames[] = {
     {"xonfkd", "Expands_On_NFKD"},
 };
 
-inline constexpr Name kValuesAge[] = {
+static const Name kValuesAge[] = {
     {"1.1", "V1_1"},
     {"10.0", "V10_0"},
     {"11.0", "V11_0"},
@@ -5598,7 +5597,7 @@ inline constexpr Name kValuesAge[] = {
     {"v80", "V8_0"},
     {"v90", "V9_0"},
 };
-inline constexpr Name kValuesGeneralCategory[] = {
+static const Name kValuesGeneralCategory[] = {
     {"c", "Other"},
     {"casedletter", "Cased_Letter"},
     {"cc", "Control"},
@@ -5680,7 +5679,7 @@ inline constexpr Name kValuesGeneralCategory[] = {
     {"zp", "Paragraph_Separator"},
     {"zs", "Space_Separator"},
 };
-inline constexpr Name kValuesGraphemeClusterBreak[] = {
+static const Name kValuesGraphemeClusterBreak[] = {
     {"cn", "Control"},
     {"control", "Control"},
     {"cr", "CR"},
@@ -5710,7 +5709,7 @@ inline constexpr Name kValuesGraphemeClusterBreak[] = {
     {"xx", "Other"},
     {"zwj", "ZWJ"},
 };
-inline constexpr Name kValuesScript[] = {
+static const Name kValuesScript[] = {
     {"adlam", "Adlam"},
     {"adlm", "Adlam"},
     {"aghb", "Caucasian_Albanian"},
@@ -6050,7 +6049,7 @@ inline constexpr Name kValuesScript[] = {
     {"zyyy", "Common"},
     {"zzzz", "Unknown"},
 };
-inline constexpr Name kValuesScriptExtensions[] = {
+static const Name kValuesScriptExtensions[] = {
     {"adlam", "Adlam"},
     {"adlm", "Adlam"},
     {"aghb", "Caucasian_Albanian"},
@@ -6390,7 +6389,7 @@ inline constexpr Name kValuesScriptExtensions[] = {
     {"zyyy", "Common"},
     {"zzzz", "Unknown"},
 };
-inline constexpr Name kValuesSentenceBreak[] = {
+static const Name kValuesSentenceBreak[] = {
     {"at", "ATerm"},
     {"aterm", "ATerm"},
     {"cl", "Close"},
@@ -6419,7 +6418,7 @@ inline constexpr Name kValuesSentenceBreak[] = {
     {"upper", "Upper"},
     {"xx", "Other"},
 };
-inline constexpr Name kValuesWordBreak[] = {
+static const Name kValuesWordBreak[] = {
     {"aletter", "ALetter"},
     {"cr", "CR"},
     {"doublequote", "Double_Quote"},
@@ -6462,7 +6461,7 @@ inline constexpr Name kValuesWordBreak[] = {
     {"xx", "Other"},
     {"zwj", "ZWJ"},
 };
-inline constexpr Values kPropertyValues[] = {
+static const Values kPropertyValues[] = {
     {"Age", kValuesAge, 56},
     {"General_Category", kValuesGeneralCategory, 80},
     {"Grapheme_Cluster_Break", kValuesGraphemeClusterBreak, 28},
@@ -6472,7 +6471,7 @@ inline constexpr Values kPropertyValues[] = {
     {"Word_Break", kValuesWordBreak, 41},
 };
 
-inline constexpr Fold kFolds[] = {
+static const TsRegexFold kFolds[] = {
     {0x41, 0, 1},
     {0x42, 1, 1},
     {0x43, 2, 1},
@@ -9412,7 +9411,7 @@ inline constexpr Fold kFolds[] = {
     {0x1E942, 3032, 1},
     {0x1E943, 3033, 1},
 };
-inline constexpr uint32_t kFoldTargets[] = {
+static const uint32_t kFoldTargets[] = {
     0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x6B, 0x212A,
     0x6C, 0x6D, 0x6E, 0x6F, 0x70, 0x71, 0x72, 0x73, 0x17F, 0x74, 0x75, 0x76,
     0x77, 0x78, 0x79, 0x7A, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
@@ -9667,5 +9666,3 @@ inline constexpr uint32_t kFoldTargets[] = {
     0x1E90C, 0x1E90D, 0x1E90E, 0x1E90F, 0x1E910, 0x1E911, 0x1E912, 0x1E913, 0x1E914, 0x1E915, 0x1E916, 0x1E917,
     0x1E918, 0x1E919, 0x1E91A, 0x1E91B, 0x1E91C, 0x1E91D, 0x1E91E, 0x1E91F, 0x1E920, 0x1E921,
 };
-
-}  // namespace tsgen::unicode

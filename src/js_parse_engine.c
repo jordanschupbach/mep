@@ -9,9 +9,9 @@
 #include "base/mem.h"
 #include "js_engine_internal.h"
 
-_Thread_local const Str *g_js_parse_source = NULL;
-_Thread_local int g_js_parse_pos = 0;
-_Thread_local JsAstPool *g_js_ast_pool = NULL;
+MEP_TLS_DEFINE(, const Str *, g_js_parse_source)
+MEP_TLS_DEFINE(, int, g_js_parse_pos)
+MEP_TLS_DEFINE(, JsAstPool *, g_js_ast_pool)
 
 // ---------------------------------------------------------------------
 // AST nodes

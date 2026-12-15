@@ -103,11 +103,8 @@ double cad_loop_signed_area(const CadModel *model, CadEntityId loop, int samples
 }
 
 // --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The builders run on a ModelCView whose p-curve table is swapped for an
-// owned copy, so the C side can append to it; the coedges they point at
-// their new p-curves are the Model's own (the view borrows them). The
-// p-curves appended are then added to the Model, in order, which gives
-// them the indices the coedges were given.
+// The builders run on the Model itself (it is the C CadModel), appending
+// its p-curves and pointing its coedges at them.
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -130,22 +127,8 @@ inline CadPCurveOptions ToC(const PCurveOptions &o) {
 }
 template <class F>
 bool Build(Model *model, std::string *error, F build) {
-    const ModelCView view(*model);
-    CadModel m = *view.get();
-    const std::size_t before = m.pcurves.len;
-    const std::size_t cap = before > 0 ? before : 1;
-    CadCurve3 **table = static_cast<CadCurve3 **>(std::malloc(cap * sizeof(CadCurve3 *)));
-    if (before > 0) std::memcpy(table, m.pcurves.items, before * sizeof(CadCurve3 *));
-    m.pcurves = CadCurvePtrs{table, before, cap};
     Str e = STR_INIT;
-    const bool ok = build(&m, &e);
-    for (std::size_t i = before; i < m.pcurves.len; ++i) {
-        CadCurve3 *made = m.pcurves.items[i];
-        model->AddPCurve(std::shared_ptr<const Curve3>(CurveFromC(*made)));
-        cad_curve3_free(made);
-        std::free(made);
-    }
-    std::free(m.pcurves.items);
+    const bool ok = build(model, &e);
     if (!ok) *error = mepc::to_std(e);
     str_free(&e);
     return ok;

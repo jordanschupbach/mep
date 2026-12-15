@@ -17,11 +17,28 @@
 #include <string>
 #include <vector>
 
+#include "rust_lsp_index_scan.h"
+
 namespace rustlsp {
 
 enum class ItemKind {
-    Module, Struct, Enum, Union, Trait, Impl, Fn, Method, AssocFn, Const, Static, TypeAlias, AssocType,
-    AssocConst, Macro, Field, Variant,
+    Module = RUST_INDEX_Module,
+    Struct = RUST_INDEX_Struct,
+    Enum = RUST_INDEX_Enum,
+    Union = RUST_INDEX_Union,
+    Trait = RUST_INDEX_Trait,
+    Impl = RUST_INDEX_Impl,
+    Fn = RUST_INDEX_Fn,
+    Method = RUST_INDEX_Method,
+    AssocFn = RUST_INDEX_AssocFn,
+    Const = RUST_INDEX_Const,
+    Static = RUST_INDEX_Static,
+    TypeAlias = RUST_INDEX_TypeAlias,
+    AssocType = RUST_INDEX_AssocType,
+    AssocConst = RUST_INDEX_AssocConst,
+    Macro = RUST_INDEX_Macro,
+    Field = RUST_INDEX_Field,
+    Variant = RUST_INDEX_Variant,
 };
 
 const char *ItemKindName(ItemKind k);  // "struct", "method", ...
@@ -92,7 +109,7 @@ void EnsureIndexedFor(const std::string &file);
 /** @brief Adds or re-reads one file. */
 void IndexFile(const std::string &path);
 /** @brief Every indexed file, by canonical path. */
-const std::map<std::string, std::shared_ptr<FileIndex>> &IndexedFiles();
+std::vector<std::shared_ptr<FileIndex>> IndexedFiles();
 /** @brief Bumped whenever the index changes (lookup tables rebuild on it). */
 unsigned IndexGeneration();
 /** @brief An absolute, lexically normal path (symlinks kept). */

@@ -119,7 +119,8 @@ bool cad_nurbs_curve3_interpolate(const CadVec3 *points, size_t count, int degre
 bool cad_nurbs_curve3_approximate(const CadVec3 *points, size_t count, int degree, int control_point_count,
                                   CadParameterization parameterization, CadCurve3 *out);
 void cad_curve3_free(CadCurve3 *c);
-/** @brief A deep copy (the C++ Clone). */
+/** @brief A deep copy (the C++ Clone). Assigns: `dst` must already hold a curve
+ *  (zeroed is fine), because what it held is freed. */
 void cad_curve3_copy(CadCurve3 *dst, const CadCurve3 *src);
 
 // --- The interface ------------------------------------------------------

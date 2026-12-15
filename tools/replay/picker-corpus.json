@@ -1,0 +1,1789 @@
+{
+ "fixtures": {
+  "notes.org": "* Notes\n\n#+begin_src python :results output\nprint(1)\n#+end_src\n",
+  "notes.txt": "line 1 of the notes\nline 2 of the notes\nline 3 of the notes\nline 4 of the notes\nline 5 of the notes\nline 6 of the notes\nline 7 of the notes\nline 8 of the notes\nline 9 of the notes\nline 10 of the notes\nline 11 of the notes\nline 12 of the notes\nline 13 of the notes\nline 14 of the notes\nline 15 of the notes\nline 16 of the notes\nline 17 of the notes\nline 18 of the notes\nline 19 of the notes\nline 20 of the notes\nline 21 of the notes\nline 22 of the notes\nline 23 of the notes\nline 24 of the notes\nline 25 of the notes\nline 26 of the notes\nline 27 of the notes\nline 28 of the notes\nline 29 of the notes\n"
+ },
+ "steps": [
+  {
+   "checkpoint": "start",
+   "settle_ms": 1200
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 800,
+   "params": {
+    "cmd": "lua _G.rs_log = {}; mep.settings_open({\n {key=\"theme\", label=\"Colour scheme\", kind=\"choice\", section=\"Appearance\", hint=\"The colours of everything\", list=true, value=\"dusk\",\n  choices={\"dawn\",\"dusk\",\"night\",\"forest\",\"ocean\"}, labels={\"Dawn\",\"Dusk\",\"Night\",\"\",\"\"}, groups={\"Light\",\"Dark\",\"\",\"Green\",\"\"}},\n {key=\"size\", label=\"Font size\", kind=\"number\", value=\"14\", min=8, max=40, step=1, hint=\"Points\"},\n {key=\"wrap\", label=\"Soft wrap\", kind=\"switch\", value=\"\", hint=\"Wrap long lines\"},\n {key=\"mode\", label=\"Mode\", kind=\"choice\", value=\"b\", choices={\"a\",\"b\",\"a much longer choice\"}},\n {key=\"model\", label=\"Model\", kind=\"choice\", section=\"Assistant\", list=true, allow_custom=true, value=\"m-2\",\n  choices={\"m-1\",\"m-2\",\"m-3\"}, labels={\"Model One\",\"Model Two\",\"Model Three\"}, groups={\"Vendor A\",\"\",\"Vendor B\"}},\n {key=\"name\", label=\"Name\", kind=\"text\", value=\"hello world\"},\n {key=\"prompt\", label=\"System prompt\", kind=\"text\", wide=true, value=\"You are a careful assistant. Answer briefly, cite the file you read, and say so when you are not sure about something.\"},\n {key=\"empty\", label=\"Empty prose\", kind=\"text\", wide=true, value=\"\"},\n}, function(k, v, commit) table.insert(_G.rs_log, k .. \"=\" .. tostring(v) .. \"/\" .. tostring(commit)) end, \"Replay settings\")"
+   }
+  },
+  {
+   "checkpoint": "settings",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "j"
+   }
+  },
+  {
+   "checkpoint": "settings-number",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "j"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "j"
+   }
+  },
+  {
+   "checkpoint": "settings-choice",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 300,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "checkpoint": "settings-choice-cycled",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 200,
+   "params": {
+    "key": "Home"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 300,
+   "params": {
+    "text": "gg"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 80,
+   "params": {
+    "text": "k"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 80,
+   "params": {
+    "text": "k"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 80,
+   "params": {
+    "text": "k"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 80,
+   "params": {
+    "text": "k"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 80,
+   "params": {
+    "text": "k"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 80,
+   "params": {
+    "text": "k"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 80,
+   "params": {
+    "text": "k"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 80,
+   "params": {
+    "text": "k"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 80,
+   "params": {
+    "text": "k"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 80,
+   "params": {
+    "text": "k"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 500,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "checkpoint": "settings-list-open",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 300,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "checkpoint": "settings-list-step",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "o"
+   }
+  },
+  {
+   "checkpoint": "settings-list-filter",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "zzz"
+   }
+  },
+  {
+   "checkpoint": "settings-list-nomatch",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "checkpoint": "settings-list-cancelled",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 120,
+   "params": {
+    "text": "j"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 120,
+   "params": {
+    "text": "j"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 120,
+   "params": {
+    "text": "j"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 120,
+   "params": {
+    "text": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 500,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "x"
+   }
+  },
+  {
+   "checkpoint": "settings-list-custom-filter",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "BackSpace"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "!!"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Left"
+   }
+  },
+  {
+   "checkpoint": "settings-text-edit",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "j"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "End"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 4000,
+   "params": {
+    "text": " More words to wrap the box onto another line."
+   }
+  },
+  {
+   "checkpoint": "settings-wide-edit",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "Up"
+   }
+  },
+  {
+   "checkpoint": "settings-wide-up",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "j"
+   }
+  },
+  {
+   "checkpoint": "settings-wide-empty",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 400,
+   "params": {
+    "x": 640,
+    "y": 200,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "settings-click-row",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.mouse_click",
+   "settle_ms": 400,
+   "params": {
+    "x": 640,
+    "y": 300,
+    "clicks": 1
+   }
+  },
+  {
+   "checkpoint": "settings-click-2",
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 400,
+   "params": {
+    "cmd": "lua mep.notify(table.concat(_G.rs_log, \" \"))"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "q"
+   }
+  },
+  {
+   "checkpoint": "settings-closed",
+   "settle_ms": 300
+  },
+  {
+   "method": "file.open",
+   "settle_ms": 1000,
+   "params": {
+    "path": "notes.org"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 300,
+   "params": {
+    "text": "3G"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 800,
+   "params": {
+    "cmd": "lua mep.org_block_settings()"
+   }
+  },
+  {
+   "checkpoint": "org-settings",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "j"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "j"
+   }
+  },
+  {
+   "checkpoint": "org-settings-j",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Return"
+   }
+  },
+  {
+   "checkpoint": "org-settings-edit",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 300,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "checkpoint": "org-settings-cycle",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "q"
+   }
+  },
+  {
+   "checkpoint": "org-settings-closed",
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 600,
+   "params": {
+    "cmd": "lua mep.float_preview(\"Hunk\", \"@@ -1,3 +1,3 @@\\n context line\\n-removed line\\n+added line\\n+another added\")"
+   }
+  },
+  {
+   "checkpoint": "preview",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 600,
+   "params": {
+    "cmd": "lua mep.float_preview(\"\", \"one line, no title\")"
+   }
+  },
+  {
+   "checkpoint": "preview-untitled",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 800,
+   "params": {
+    "cmd": "lua mep.picker_open(\"Replay picker\", {\"alpha.txt\", \"beta.lua\", {display=\"gamma (spans)\", data=\"g\", spans={{col_start=1, col_end=6, hl=\"Keyword\"}, {col_start=8, col_end=13, hl=\"String\"}}}, \"d\u00e9lta \u00fcn\u00efcode\", \"epsilon\", \"item 6\", \"item 7\", \"item 8\", \"item 9\", \"item 10\", \"item 11\", \"item 12\", \"item 13\", \"item 14\", \"item 15\", \"item 16\", \"item 17\", \"item 18\", \"item 19\", \"item 20\", \"item 21\", \"item 22\", \"item 23\", \"item 24\", \"item 25\", \"item 26\", \"item 27\", \"item 28\", \"item 29\", \"item 30\", \"item 31\", \"item 32\", \"item 33\", \"item 34\", \"item 35\", \"item 36\", \"item 37\", \"item 38\", \"item 39\", \"item 40\", \"item 41\", \"item 42\", \"item 43\", \"item 44\", \"item 45\", \"item 46\", \"item 47\", \"item 48\", \"item 49\", \"item 50\", \"item 51\", \"item 52\", \"item 53\", \"item 54\", \"item 55\", \"item 56\", \"item 57\", \"item 58\", \"item 59\"}, function(d) mep.notify(\"picked \" .. tostring(d)) end)"
+   }
+  },
+  {
+   "checkpoint": "picker",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "a"
+   }
+  },
+  {
+   "checkpoint": "picker-query",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 300,
+   "params": {
+    "key": "BackSpace"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 300,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 300,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "checkpoint": "picker-moved",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 60,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "checkpoint": "picker-scrolled",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 400,
+   "params": {
+    "text": "qqqq"
+   }
+  },
+  {
+   "checkpoint": "picker-nomatch",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 100,
+   "params": {
+    "key": "BackSpace"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 100,
+   "params": {
+    "key": "BackSpace"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 100,
+   "params": {
+    "key": "BackSpace"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 100,
+   "params": {
+    "key": "BackSpace"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 300,
+   "params": {
+    "cmd": "lua mep.picker_set_hint(\"C-a: add   C-d: delete\")"
+   }
+  },
+  {
+   "checkpoint": "picker-hint",
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 300,
+   "params": {
+    "cmd": "lua mep.picker_set_tabs({\"Files\", \"Buffers\", \"Recent\"}, 2)"
+   }
+  },
+  {
+   "checkpoint": "picker-tabs",
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 400,
+   "params": {
+    "cmd": "lua mep.picker_set_preview(\"first line of the preview\\nsecond line with a highlighted word\\n\\n\" .. string.rep(\"a long line that wraps \", 12) .. \"\\nlast\", {{row=2, col_start=8, col_end=12, hl=\"Keyword\"}, {row=2, col_start=20, col_end=31, hl=\"Search\", bg=true}, {row=4, col_start=3, col_end=60, hl=\"String\"}})"
+   }
+  },
+  {
+   "checkpoint": "picker-preview",
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 400,
+   "params": {
+    "cmd": "lua mep.picker_set_preview(\"glyph preview\", nil, \"\\u{2603}\")"
+   }
+  },
+  {
+   "checkpoint": "picker-glyph",
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 300,
+   "params": {
+    "cmd": "lua mep.picker_set_preview(\"\")"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 300,
+   "params": {
+    "cmd": "lua mep.picker_set_hint(\"only mine\", true)"
+   }
+  },
+  {
+   "checkpoint": "picker-hint-replaces",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 600,
+   "params": {
+    "cmd": "lua mep.picker_open(\"Colorscheme\", {{display=\"dusk\", data=\"dusk\"}, {display=\"unknown\", data=\"no-such-theme\"}}, function() end)"
+   }
+  },
+  {
+   "checkpoint": "picker-swatches",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_down",
+   "settle_ms": 150,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 150,
+   "params": {
+    "key": "n"
+   }
+  },
+  {
+   "method": "ui.key_up",
+   "settle_ms": 300,
+   "params": {
+    "key": "Control_L"
+   }
+  },
+  {
+   "checkpoint": "picker-swatches-none",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 500,
+   "params": {
+    "cmd": "lua mep.picker_open(\"Empty picker\", {}, function() end)"
+   }
+  },
+  {
+   "checkpoint": "picker-empty",
+   "settle_ms": 300
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "image.new",
+   "settle_ms": 400,
+   "params": {
+    "width": 24,
+    "height": 16
+   }
+  },
+  {
+   "method": "image.fillGradient",
+   "settle_ms": 300,
+   "params": {
+    "buffer_id": 2,
+    "color_a": {
+     "r": 200,
+     "g": 40,
+     "b": 40
+    },
+    "color_b": {
+     "r": 20,
+     "g": 40,
+     "b": 200
+    }
+   }
+  },
+  {
+   "method": "image.exportPng",
+   "settle_ms": 400,
+   "params": {
+    "buffer_id": 2,
+    "path": "pic.png"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 2500,
+   "params": {
+    "cmd": "lua mep.picker_open(\"Images\", {\"pic.png\"}, function() end, nil, nil, function(d) mep.picker_preview_file(d, 40, true) end); mep.picker_preview_file(\"pic.png\", 40, true)"
+   }
+  },
+  {
+   "checkpoint": "picker-image",
+   "settle_ms": 1500
+  },
+  {
+   "method": "ui.key_press",
+   "settle_ms": 400,
+   "params": {
+    "key": "Escape"
+   }
+  },
+  {
+   "method": "file.open",
+   "settle_ms": 800,
+   "params": {
+    "path": "notes.txt"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 600,
+   "params": {
+    "cmd": "vsplit"
+   }
+  },
+  {
+   "method": "ui.type_text",
+   "settle_ms": 300,
+   "params": {
+    "text": "5j"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 800,
+   "params": {
+    "cmd": "lua mep.file_preview_text(3, \"notes.txt\", \"line one\\n\\tindented with a tab\\nline three\\n\\n\\n\", {{row=1, col_start=1, col_end=5, hl=\"Keyword\"}})"
+   }
+  },
+  {
+   "method": "state.dump",
+   "settle_ms": 200
+  },
+  {
+   "checkpoint": "file-preview-text",
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 2500,
+   "params": {
+    "cmd": "lua mep.file_preview_visual(3, \"pic.png\", \"pic.png\")"
+   }
+  },
+  {
+   "checkpoint": "file-preview-image",
+   "settle_ms": 1500
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 600,
+   "params": {
+    "cmd": "vsplit"
+   }
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 800,
+   "params": {
+    "cmd": "lua mep.file_preview_text(3, \"left.txt\", \"on the left of a pane with room only there\")"
+   }
+  },
+  {
+   "checkpoint": "file-preview-left",
+   "settle_ms": 300
+  },
+  {
+   "method": "command.run",
+   "settle_ms": 400,
+   "params": {
+    "cmd": "lua mep.file_preview_clear()"
+   }
+  },
+  {
+   "checkpoint": "file-preview-cleared",
+   "settle_ms": 300
+  }
+ ]
+}

@@ -1,12 +1,11 @@
-#pragma once
+#ifndef MEP_PYTHON_FORMAT_H
+#define MEP_PYTHON_FORMAT_H
 
 // mep's own in-house Python code formatter -- TODO.org's "python formatter"
 // ("I'd like an inhouse version of a formatter for python ... entirely
 // inhouse"). Nothing here shells out: there is no `black`, no `ruff format`,
-// no Python interpreter and no library linkage anywhere in this file's
-// dependency set (it includes <string> and <vector> and nothing else), the
-// same "keep dependencies to an absolute minimum" ethos as spell.cpp's
-// hand-rolled checker and editor.h's in-house fzf-style FuzzyScore.
+// and no Python interpreter. The C formatter uses the project's base
+// string and array utilities.
 //
 // What it is modeled on is black, because black's output is what a Python
 // buffer is expected to look like: 4-space indents, double quotes, 88-column
@@ -45,81 +44,29 @@
 // original text left untouched. The caller ("gf" via mep.format_python) shows
 // the message and does not write the buffer.
 
-#include <string>
-#include <string_view>
-#include <vector>
+#include "base/str.h"
 
-namespace pyfmt {
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-struct Options {
-    // Column the splitter tries to keep lines within, black's default. A line
-    // with no bracket to split at (or whose own head already overruns) is
-    // still emitted too long -- this is a target, not a hard guarantee.
-    int line_length = 88;
+typedef struct {
+    int line_length, indent_width;
+    bool normalize_strings, normalize_numbers, verify;
+} PythonFormatOptions;
 
-    // Columns per indent level in the output. The *input's* indentation is
-    // only ever read for its nesting structure (see Tokenizer's indent stack),
-    // so a file indented with tabs, 2 spaces or 7 comes out indented with
-    // this regardless.
-    int indent_width = 4;
+typedef struct {
+    bool ok;
+    Str text, error;
+    int error_line;
+} PythonFormatResult;
 
-    // Rewrite string literals to double quotes where that does not add
-    // backslash escapes, drop redundant `u` prefixes and lowercase prefixes.
-    bool normalize_strings = true;
+PythonFormatOptions python_format_defaults(void);
+PythonFormatResult python_format(StrView source, PythonFormatOptions opts);
+PythonFormatResult python_format_realign(StrView source, PythonFormatOptions opts);
+void python_format_result_free(PythonFormatResult *result);
 
-    // Lowercase numeric prefixes/exponent/`j` suffix and uppercase hex digits
-    // (`0XAb1E5` -> `0xAB1e5` is wrong; `0XAb1` -> `0xAB1`, `1E5` -> `1e5`).
-    bool normalize_numbers = true;
-
-    // Re-tokenize the result and compare token streams before returning it.
-    // Leave this on: it is what makes a formatter bug a refusal to format
-    // rather than a silently corrupted buffer. Off only for the tests that
-    // deliberately inspect intermediate output.
-    bool verify = true;
-};
-
-struct Result {
-    // False means nothing should be written back: `text` is empty and `error`
-    // says why (a syntax error the tokenizer tripped on, or a failed
-    // equivalence check).
-    bool ok = false;
-    std::string text;
-    std::string error;
-    // 1-based source line the error was found on, or 0 if it is not tied to
-    // one. Lets the caller put the cursor on the offending line.
-    int error_line = 0;
-};
-
-// Formats `source` (a whole Python file, or any self-contained fragment whose
-// first line is at indent level 0 -- an org `#+begin_src python` block body,
-// already dedented by the caller, is the other real caller). The returned
-// text always ends in exactly one newline when non-empty.
-Result Format(std::string_view source, const Options &opts = Options());
-
-// Re-indents `source` and changes nothing else. Every statement's (and every
-// standalone comment's) own indentation is rewritten as `opts.indent_width`
-// spaces per nesting level; every other byte of the file -- the code itself,
-// the blank lines, continuation lines, the interior of a triple-quoted string,
-// the line endings, a missing final newline -- comes back exactly as it went
-// in. Format() would do this too, but it also rewrites quotes, spacing and
-// line breaks; this is the pass for "my indentation is ragged", which is what
-// a paste from a 2-space or tab-indented source leaves behind. It is what
-// `:set pyindent` runs on save (Editor::RealignPythonIndent).
-//
-// The nesting it re-emits is the nesting the *input* expressed, read exactly
-// as CPython's tokenizer reads it -- so this normalizes an indent grid, it
-// does not repair a broken one. A file whose indentation is ambiguous to
-// CPython ("unindent does not match any outer indentation level") is refused
-// with that same message rather than guessed at, same as any tokenizer error,
-// and `ok` is false with `text` empty whenever the caller must not write back.
-// An indent that merely goes *deeper* than anything opened a block for -- what
-// CPython reports as "unexpected indent" -- is not ambiguous, only wrong, and
-// comes back as a level of its own on the new grid: still wrong, but now
-// visibly so rather than wrong by a stray space or two.
-//
-// Same proof-reading contract as Format: with `opts.verify` on, the output is
-// re-tokenized and refused unless it reproduces the input's token stream *and*
-// its per-statement nesting levels.
-Result RealignIndent(std::string_view source, const Options &opts = Options());
-
-}  // namespace pyfmt
+#ifdef __cplusplus
+}
+#endif
+#endif

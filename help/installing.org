@@ -27,9 +27,13 @@ Everything below assumes you are inside that shell.
 | =just test=         | build and run every test that needs no display     |
 | =just clean=        | remove all build output                            |
 
-For a faster edit/test loop there is =just build-native-dev=, an =-O0= build
-in its own directory that never collides with the release one. Use it for
-iteration, not for anything performance-sensitive.
+On Linux, =just build= compiles the C libraries and objects with TinyCC
+in =build/c-dev=. Run =just test-c= for the C suite or =just test-c
+mep-base-test= for a single test. The Linux Nix shell includes TinyCC.
+
+During the pure C sprint, =just build-native-dev= builds the runnable
+C++ editor with =-O0= in =build/native-dev=. Use the release build for
+performance measurements.
 
 * The command line
 

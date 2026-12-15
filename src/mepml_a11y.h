@@ -24,10 +24,29 @@
 // language server reports it, `mep-mepml a11y FILE check` prints it), and
 // every node knows its source line.
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Initializes out. Release it with a11y_document_free.
+void mepml_accessibility(const MepmlDocument *doc, A11yDocument *out);
+
+#ifdef __cplusplus
+}
+
 namespace mepml {
 
-a11y::Document Accessibility(const Document &doc);
+inline a11y::Document Accessibility(const Document &doc) {
+    shim_detail::CDoc c(doc);
+    struct Owned {
+        A11yDocument doc;
+        ~Owned() { a11y_document_free(&doc); }
+    } native;
+    mepml_accessibility(&c.d, &native.doc);
+    return a11y::shim_detail::FromC(native.doc);
+}
 
 }  // namespace mepml
+#endif
 
 #endif  // MEP_MEPML_A11Y_H

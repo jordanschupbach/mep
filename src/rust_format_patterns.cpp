@@ -2,6 +2,7 @@
 // Ported from rustfmt (rust-lang/rust 1.97.1 src/tools/rustfmt, MIT OR Apache-2.0).
 // See rust_format_internal.h for the conventions.
 #include "rust_format_internal.h"
+#include "rust_format_pattern_core.h"
 
 namespace rustfmt {
 
@@ -22,48 +23,23 @@ namespace {
 // rustc's Span::new (mk_sp): swaps lo and hi when lo > hi.
 Span sp_new(uint32_t lo, uint32_t hi) { return lo > hi ? Span(hi, lo) : Span(lo, hi); }
 
-bool is_short_pattern_inner(const RewriteContext& context, const rust::Pat* pat) {
-    switch (pat->kind) {
-    case rust::PatKind::Missing: panic("is_short_pattern: PatKind::Missing", pat->span.lo);
-    case rust::PatKind::Rest:
-    case rust::PatKind::Never:
-    case rust::PatKind::Wild:
-    case rust::PatKind::Err: return true;
-    case rust::PatKind::Expr: {
-        const rust::Expr* expr = pat->expr;
-        switch (expr->kind) {
-        case rust::ExprKind::Lit: return true;
-        case rust::ExprKind::Unary:
-            if (expr->unop == rust::UnOp::Neg) {
-                if (expr->lhs->kind == rust::ExprKind::Lit) return true;
-                panic("is_short_pattern: unexpected negated pattern expression", expr->span.lo);
-            }
-            panic("is_short_pattern: unexpected pattern expression", expr->span.lo);
-        case rust::ExprKind::ConstBlock:
-        case rust::ExprKind::Path: return context.config->style_edition() <= StyleEdition::E2024;
-        default: panic("is_short_pattern: unexpected pattern expression", expr->span.lo);
-        }
-    }
-    case rust::PatKind::Ident: return pat->sub == nullptr;
-    case rust::PatKind::Struct:
-    case rust::PatKind::MacCall:
-    case rust::PatKind::Slice:
-    case rust::PatKind::Path:
-    case rust::PatKind::Range:
-    case rust::PatKind::Guard: return false;
-    case rust::PatKind::Tuple: return pat->elems.size() <= 1;
-    case rust::PatKind::TupleStruct: return pat->path->segments.size() <= 1 && pat->elems.size() <= 1;
-    case rust::PatKind::Box:
-    case rust::PatKind::Deref:
-    case rust::PatKind::Ref:
-    case rust::PatKind::Paren: return is_short_pattern_inner(context, pat->sub);
-    case rust::PatKind::Or:
-        for (const rust::Pat* p : pat->elems) {
-            if (!is_short_pattern_inner(context, p)) return false;
-        }
-        return true;
-    }
-    return false;
+RustFormatPatternView pattern_view(const void* opaque) {
+    const auto& pat = *static_cast<const rust::Pat*>(opaque);
+    const rust::Expr* expr = pat.kind == rust::PatKind::Expr ? pat.expr : nullptr;
+    return {pat.sub, expr, pat.elems.size(), pat.path ? pat.path->segments.size() : 0,
+            pat.span.lo, expr ? expr->span.lo : 0, static_cast<RustAstPatKind>(pat.kind),
+            expr ? static_cast<RustAstExprKind>(expr->kind) : static_cast<RustAstExprKind>(RUST_AST_EXPR_Err),
+            expr && expr->lhs ? static_cast<RustAstExprKind>(expr->lhs->kind)
+                              : static_cast<RustAstExprKind>(RUST_AST_EXPR_Err),
+            expr && expr->unop == rust::UnOp::Neg};
+}
+
+StrView pattern_text(std::string_view text) { return sv_make(text.data(), text.size()); }
+
+std::string take_pattern_text(Str& out) {
+    std::string result(out.ptr ? out.ptr : "", out.len);
+    str_free(&out);
+    return result;
 }
 
 bool tuple_pat_field_is_dotdot(const TuplePatField& f) {
@@ -108,25 +84,12 @@ RewriteResult rewrite_struct_pat(const rust::QSelf* qself, const rust::Path* pat
     PAT_TRY(fields_str, write_list(item_vec, fmt));
     size_t one_line_width = h_shape ? h_shape->width : 0;
 
-    bool has_trailing_comma = fmt.needs_trailing_separator();
-
     if (ellipsis) {
-        if (contains(fields_str, '\n') || fields_str.size() > one_line_width) {
-            // Add a missing trailing comma.
-            if (!has_trailing_comma) fields_str += ',';
-            fields_str += '\n';
-            fields_str += nested_shape.indent.to_string(*context.config);
-        } else {
-            if (!fields_str.empty()) {
-                // there are preceding struct fields being matched on
-                if (has_trailing_comma) {
-                    fields_str += ' ';
-                } else {
-                    fields_str += ", ";
-                }
-            }
-        }
-        fields_str += "..";
+        std::string indent = nested_shape.indent.to_string(*context.config);
+        Str out = STR_INIT;
+        rust_format_pattern_rest(&out, pattern_text(fields_str), pattern_text(indent), one_line_width,
+                                 fmt.needs_trailing_separator());
+        fields_str = take_pattern_text(out);
     }
 
     // ast::Pat doesn't have attrs so use &[]
@@ -171,7 +134,7 @@ RewriteResult rewrite_tuple_pat(const std::vector<rust::Pat*>& pats, Opt path_st
     (void)wildcard_suffix_len;
 
     bool is_last_pat_dotdot = !pat_vec.empty() && tuple_pat_field_is_dotdot(pat_vec.back());
-    bool add_comma = !path_str && pat_vec.size() == 1 && !is_last_pat_dotdot;
+    bool add_comma = rust_format_tuple_pattern_comma(pat_vec.size(), path_str.has_value(), is_last_pat_dotdot);
     std::string path = path_str.value_or(std::string());
 
     std::vector<OverflowableItem> items;
@@ -192,89 +155,55 @@ RewriteResult rewrite_ident_pat(const RewriteContext& context, const rust::Pat* 
         mut_infix = trim(pm.second);
     }
     std::string_view id_str = rewrite_ident(context, self->ident);
-    const SnippetProvider& sp = *context.snippet_provider;
-    std::string sub_pat;
-    if (const rust::Pat* p = self->sub) {
-        // 2 - `@ `.
-        std::optional<size_t> width = checked_sub(
-            shape.width, mut_prefix.size() + ref_kw.size() + pin_infix.size() + mut_infix.size() + id_str.size() + 2);
-        if (!width) return Err(RewriteError::exceeds(shape.width, spanned(p)));
-        uint32_t lo = sp.span_after(self->span, "@");
-        PAT_TRY(p_str, rewrite_result(context, p, Shape::legacy(*width, shape.indent)));
-        PAT_TRY(r, combine_strs_with_missing_comments(context, "@", p_str, sp_new(lo, p->span.lo), shape, true));
-        sub_pat = std::move(r);
-    }
+    struct Context {
+        const RewriteContext& rewrite;
+        const rust::Pat* sub;
+        Shape shape;
+        RewriteResult failure;
+        std::vector<std::string> text;
 
-    // combine prefix and ref
-    uint32_t first_lo;
-    std::string first;
-    if (!mut_prefix.empty() && !ref_kw.empty()) {
-        uint32_t lo = sp.span_after(self->span, "mut");
-        uint32_t hi = sp.span_before(self->span, "ref");
-        first_lo = sp.span_after(self->span, "ref");
-        PAT_TRY(r, combine_strs_with_missing_comments(context, mut_prefix, ref_kw, sp_new(lo, hi), shape, true));
-        first = std::move(r);
-    } else if (!mut_prefix.empty()) {
-        first_lo = sp.span_after(self->span, "mut");
-        first = std::string(mut_prefix);
-    } else if (!ref_kw.empty()) {
-        first_lo = sp.span_after(self->span, "ref");
-        first = std::string(ref_kw);
-    } else {
-        first_lo = self->span.lo;
-        first = "";
+        bool save(RewriteResult result, StrView* out) {
+            if (!result) {
+                failure = std::move(result);
+                return false;
+            }
+            text.push_back(std::move(*result));
+            *out = pattern_text(text.back());
+            return true;
+        }
+    } state{context, self->sub, shape, Err(RewriteError::unknown()), {}};
+    state.text.reserve(7); // At most one subpattern rewrite and six combinations.
+    static constexpr RustFormatBindingOps ops{
+        [](void* data, uint32_t lo, uint32_t hi, StrView token, bool after) {
+            const auto& provider = *static_cast<Context*>(data)->rewrite.snippet_provider;
+            Span span = sp_new(lo, hi);
+            std::string_view needle(token.ptr, token.len);
+            return after ? provider.span_after(span, needle) : provider.span_before(span, needle);
+        },
+        [](void* data, size_t width, StrView* out) {
+            auto& c = *static_cast<Context*>(data);
+            return c.save(rewrite_result(c.rewrite, c.sub, Shape::legacy(width, c.shape.indent)), out);
+        },
+        [](void* data, StrView left, StrView right, uint32_t lo, uint32_t hi, StrView* out) {
+            auto& c = *static_cast<Context*>(data);
+            return c.save(combine_strs_with_missing_comments(
+                c.rewrite, {left.ptr ? left.ptr : "", left.len}, {right.ptr ? right.ptr : "", right.len},
+                sp_new(lo, hi), c.shape, true), out);
+        },
+    };
+    RustFormatBinding binding{
+        self->span.lo, self->span.hi, self->ident.span.lo, self->ident.span.hi,
+        self->sub ? self->sub->span.lo : 0, pattern_text(mut_prefix), pattern_text(ref_kw),
+        pattern_text(pin_infix), pattern_text(mut_infix), pattern_text(id_str), shape.width, self->sub != nullptr,
+    };
+    StrView output;
+    switch (rust_format_rewrite_binding(binding, &ops, &state, &output)) {
+    case RUST_BINDING_OK: return std::string(output.ptr, output.len);
+    case RUST_BINDING_WIDTH: return Err(RewriteError::exceeds(shape.width, spanned(self->sub)));
+    case RUST_BINDING_PIN: panic("pin_infix necessarily follows a ref", self->span.lo);
+    case RUST_BINDING_REF_MUT: panic("mut_infix necessarily follows a pin or ref", self->span.lo);
+    default: return std::move(state.failure);
     }
-
-    // combine result of above and pin
-    uint32_t second_lo;
-    std::string second;
-    if (!first.empty() && !pin_infix.empty()) {
-        uint32_t lo = sp.span_after(self->span, "ref");
-        uint32_t hi = sp.span_before(self->span, "pin");
-        second_lo = sp.span_after(self->span, "pin");
-        PAT_TRY(r, combine_strs_with_missing_comments(context, first, pin_infix, sp_new(lo, hi), shape, true));
-        second = std::move(r);
-    } else if (!first.empty()) {
-        second_lo = first_lo;
-        second = std::move(first);
-    } else if (!pin_infix.empty()) {
-        panic("pin_infix necessarily follows a ref", self->span.lo);
-    } else {
-        second_lo = self->span.lo;
-        second = "";
-    }
-
-    // combine result of above and const|mut
-    uint32_t third_lo;
-    std::string third;
-    if (!second.empty() && !mut_infix.empty()) {
-        uint32_t lo = sp.span_after(self->span, pin_infix.empty() ? "ref" : "pin");
-        Span end_span = sp_new(second_lo, self->span.hi);
-        uint32_t hi = sp.span_before(end_span, mut_infix);
-        third_lo = sp.span_after(end_span, mut_infix);
-        PAT_TRY(r, combine_strs_with_missing_comments(context, second, mut_infix, sp_new(lo, hi), shape, true));
-        third = std::move(r);
-    } else if (!second.empty()) {
-        third_lo = second_lo;
-        third = std::move(second);
-    } else if (!mut_infix.empty()) {
-        panic("mut_infix necessarily follows a pin or ref", self->span.lo);
-    } else {
-        third_lo = self->span.lo;
-        third = "";
-    }
-
-    std::string next;
-    if (!sub_pat.empty()) {
-        uint32_t hi = sp.span_before(self->span, "@");
-        PAT_TRY(r, combine_strs_with_missing_comments(context, id_str, sub_pat, sp_new(self->ident.span.hi, hi), shape,
-                                                      true));
-        next = std::move(r);
-    } else {
-        next = std::string(id_str);
-    }
-
-    return combine_strs_with_missing_comments(context, third, next, sp_new(third_lo, self->ident.span.lo), shape, true);
 }
 
 }  // namespace
@@ -291,8 +220,18 @@ RewriteResult rewrite_ident_pat(const RewriteContext& context, const rust::Pat* 
 ///     - unary tuple constructor `([small, ntp])`
 ///     - `&[small]`
 bool is_short_pattern(const RewriteContext& context, const rust::Pat* pat, std::string_view pat_str) {
-    // We also require that the pattern is reasonably 'small' with its literal width.
-    return pat_str.size() <= 20 && !contains(pat_str, '\n') && is_short_pattern_inner(context, pat);
+    uint32_t offset = 0;
+    uint8_t status = rust_format_short_pattern(pat, sv_make(pat_str.data(), pat_str.size()),
+        context.config->style_edition() <= StyleEdition::E2024, pattern_view,
+        [](const void* node, size_t index) -> const void* {
+            return static_cast<const rust::Pat*>(node)->elems[index];
+        }, &offset);
+    switch (status) {
+    case RUST_PATTERN_MISSING: panic("is_short_pattern: PatKind::Missing", offset);
+    case RUST_PATTERN_BAD_NEGATED: panic("is_short_pattern: unexpected negated pattern expression", offset);
+    case RUST_PATTERN_BAD_EXPR: panic("is_short_pattern: unexpected pattern expression", offset);
+    default: return status == RUST_PATTERN_SHORT;
+    }
 }
 
 Span spanned(const RangeOperand* x) { return x->span; }
@@ -390,12 +329,10 @@ RewriteResult rewrite_result(const RewriteContext& context, const rust::Pat* x, 
 
 RewriteResult rewrite_range_pat(const RewriteContext& context, Shape shape, const rust::Expr* lhs, const rust::Expr* rhs,
                                 rust::RangeEndKind end_kind, Span end_span, Span span) {
-    std::string infix;
-    switch (end_kind) {
-    case rust::RangeEndKind::IncludedDotDotDot: infix = "..."; break;
-    case rust::RangeEndKind::IncludedDotDotEq: infix = "..="; break;
-    case rust::RangeEndKind::Excluded: infix = ".."; break;
-    }
+    static_assert(static_cast<uint8_t>(rust::RangeEndKind::Excluded) == RUST_PATTERN_RANGE_EXCLUDED);
+    static_assert(static_cast<uint8_t>(rust::RangeEndKind::IncludedDotDotDot) == RUST_PATTERN_RANGE_DOTS);
+    static_assert(static_cast<uint8_t>(rust::RangeEndKind::IncludedDotDotEq) == RUST_PATTERN_RANGE_INCLUDED);
+    std::string infix = rust_format_pattern_range_operator(static_cast<uint8_t>(end_kind));
     // non-default config: spaces_around_ranges
     Span lspan = sp_new(span.lo, end_span.lo);  // span.with_hi(end_kind.span.lo())
     Span rspan = sp_new(end_span.hi, span.hi);  // span.with_lo(end_kind.span.hi())
@@ -421,14 +358,17 @@ RewriteResult rewrite_result(const RewriteContext& context, const rust::PatField
     }
     Shape nested_shape = shape.block_indent(context.config->tab_spaces());
     std::string_view id_str = rewrite_ident(context, x->ident);
-    size_t one_line_width = id_str.size() + 2 + pat_str.size();
-    std::string pat_and_id_str;
-    if (one_line_width <= shape.width) {
-        pat_and_id_str = std::string(id_str) + ": " + pat_str;
-    } else {
+    bool inline_field = rust_format_pattern_field_inline(pattern_text(id_str), pattern_text(pat_str), shape.width);
+    std::string indent;
+    if (!inline_field) {
         PAT_TRY(p2, rewrite_result(context, x->pat, nested_shape));
-        pat_and_id_str = std::string(id_str) + ":\n" + nested_shape.indent.to_string(*context.config) + p2;
+        pat_str = std::move(p2);
+        indent = nested_shape.indent.to_string(*context.config);
     }
+    Str out = STR_INIT;
+    rust_format_spell_pattern_field(&out, pattern_text(id_str), pattern_text(pat_str), pattern_text(indent),
+                                    inline_field);
+    std::string pat_and_id_str = take_pattern_text(out);
     return combine_strs_with_missing_comments(context, attrs_str, pat_and_id_str, sp_new(hi_pos, x->pat->span.lo),
                                               nested_shape, false);
 }
@@ -444,21 +384,11 @@ Span spanned(const TuplePatField* x) {
 }
 
 bool can_be_overflowed_pat(const RewriteContext& context, const TuplePatField* pat, size_t len) {
-    if (pat->dotdot) return false;
-    const rust::Pat* p = pat->pat;
-    switch (p->kind) {
-    case rust::PatKind::Path:
-    case rust::PatKind::Tuple:
-    case rust::PatKind::Struct:
-    case rust::PatKind::TupleStruct: return context.use_block_indent() && len == 1;
-    case rust::PatKind::Ref:
-    case rust::PatKind::Box: {
-        TuplePatField inner{p->sub, false, Span()};
-        return can_be_overflowed_pat(context, &inner, len);
-    }
-    case rust::PatKind::Expr: return can_be_overflowed_expr(context, p->expr, len);
-    default: return false;
-    }
+    return !pat->dotdot && rust_format_pattern_overflow(pat->pat, len, context.use_block_indent(), pattern_view,
+        [](const void* ctx, const void* expr, size_t count) {
+            return can_be_overflowed_expr(*static_cast<const RewriteContext*>(ctx),
+                                          static_cast<const rust::Expr*>(expr), count);
+        }, &context);
 }
 
 }  // namespace rustfmt

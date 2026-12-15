@@ -46,6 +46,30 @@
 // every comment and here-document body; any difference, or a script that
 // does not parse, leaves the text alone and says why.
 
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct BashFormatOptions {
+    StrView indent, default_indent;
+    int case_indent;
+    bool unchecked;
+} BashFormatOptions;
+
+typedef struct BashFormatResult {
+    Str text, error;
+    int error_line;
+    bool ok;
+} BashFormatResult;
+
+BashFormatResult bash_format_script(StrView input, const BashFormatOptions *options);
+void bash_format_result_free(BashFormatResult *result);
+
+#ifdef __cplusplus
+}
+
 #include <string>
 #include <string_view>
 
@@ -75,3 +99,5 @@ struct Result {
 Result Format(std::string_view src, const Options &opt = Options());
 
 }  // namespace bashfmt
+
+#endif  // __cplusplus

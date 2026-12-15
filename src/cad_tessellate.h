@@ -31,6 +31,13 @@
 // per-face (they must be -- each face sees the edge in its own
 // parameters), but the 3D positions are one set of numbers used twice.
 #ifdef __cplusplus
+#include "base/cxx_fields.h"
+#define CAD_TESSELLATE_FIELD(cxx, c) cxx
+#else
+#define CAD_TESSELLATE_FIELD(cxx, c) c
+#endif
+
+#ifdef __cplusplus
 extern "C" {
 #endif
 
@@ -51,17 +58,35 @@ typedef struct CadTessellationOptions {
 // CAD kernel depend on it would couple two subsystems the plan
 // specifically keeps apart. Converting is a copy of three arrays at the
 // call site. A zeroed mesh is empty; cad_tessellation_mesh_free.
+// C++ (cad::TessellationMesh) sees the same struct: each array reads like
+// HEAD's std::vector (Vec3d positions and normals), with value semantics
+// through cad_tessellation_mesh_init/_copy/_free.
 typedef struct CadTessellationMesh {
-    CadVec3s positions;
-    CadVec3s normals;
+    CAD_TESSELLATE_FIELD(mep_cxx::ListField<cad::Vec3d>, CadVec3s) positions;
+    CAD_TESSELLATE_FIELD(mep_cxx::ListField<cad::Vec3d>, CadVec3s) normals;
     // 3 per triangle, indices into positions.
-    CadInts indices;
+    CAD_TESSELLATE_FIELD(mep_cxx::ListField<int>, CadInts) indices;
     // Which face each triangle came from, so a viewer can colour or pick
     // by face and a diagnostic can say where a bad triangle came from.
-    CadEntityIds triangle_face;
+    CAD_TESSELLATE_FIELD(mep_cxx::ListField<int>, CadEntityIds) triangle_face;
+#ifdef __cplusplus
+    CAD_VALUE_MEMBERS(CadTessellationMesh)
+    int VertexCount() const { return static_cast<int>(positions.size()); }
+    int TriangleCount() const { return static_cast<int>(indices.size() / 3); }
+    // The C mesh: this struct.
+    const CadTessellationMesh &View() const { return *this; }
+    inline double SignedVolume() const;
+    inline bool IsClosed() const;
+#endif
 } CadTessellationMesh;
 
+/** @brief An empty mesh. */
+void cad_tessellation_mesh_init(CadTessellationMesh *mesh);
 void cad_tessellation_mesh_free(CadTessellationMesh *mesh);
+/** @brief A deep copy of `src` into `dst` (which is initialised here). */
+void cad_tessellation_mesh_copy(CadTessellationMesh *dst, const CadTessellationMesh *src);
+/** @brief Appends `src`'s vertices and triangles to `dst`, its indices offset by dst's vertex count. */
+void cad_tessellation_mesh_append(CadTessellationMesh *dst, const CadTessellationMesh *src);
 int cad_tessellation_mesh_vertex_count(const CadTessellationMesh *mesh);
 int cad_tessellation_mesh_triangle_count(const CadTessellationMesh *mesh);
 // Signed volume of the mesh, by the divergence theorem over its
@@ -105,6 +130,13 @@ bool cad_tessellate_model(const CadModel *model, const CadTessellationOptions *o
 
 #include "base/cxx_shim.h"
 
+static_assert(sizeof(mep_cxx::ListField<cad::Vec3d>) == sizeof(CadVec3s), "ListField must match CadVec3s");
+static_assert(sizeof(mep_cxx::ListField<int>) == sizeof(CadEntityIds), "ListField must match CadEntityIds");
+
+CAD_VALUE_DEFS(CadTessellationMesh, cad_tessellation_mesh)
+inline double CadTessellationMesh::SignedVolume() const { return cad_tessellation_mesh_signed_volume(this); }
+inline bool CadTessellationMesh::IsClosed() const { return cad_tessellation_mesh_is_closed(this); }
+
 namespace cad {
 
 struct TessellationOptions {
@@ -114,63 +146,26 @@ struct TessellationOptions {
     Tolerance tolerance;
 };
 
-struct TessellationMesh {
-    std::vector<Vec3d> positions;
-    std::vector<Vec3d> normals;
-    std::vector<int> indices;
-    std::vector<EntityId> triangle_face;
-
-    int VertexCount() const { return static_cast<int>(positions.size()); }
-    int TriangleCount() const { return static_cast<int>(indices.size() / 3); }
-
-    // A borrowed C view of the vectors (Vec3d and CadVec3 share a layout).
-    CadTessellationMesh View() const {
-        CadTessellationMesh m;
-        m.positions = CadVec3s{const_cast<CadVec3 *>(reinterpret_cast<const CadVec3 *>(positions.data())),
-                               positions.size(), positions.size()};
-        m.normals = CadVec3s{const_cast<CadVec3 *>(reinterpret_cast<const CadVec3 *>(normals.data())),
-                             normals.size(), normals.size()};
-        m.indices = CadInts{const_cast<int *>(indices.data()), indices.size(), indices.size()};
-        m.triangle_face = CadEntityIds{const_cast<CadEntityId *>(triangle_face.data()), triangle_face.size(),
-                                       triangle_face.size()};
-        return m;
-    }
-    double SignedVolume() const {
-        const CadTessellationMesh m = View();
-        return cad_tessellation_mesh_signed_volume(&m);
-    }
-    bool IsClosed() const {
-        const CadTessellationMesh m = View();
-        return cad_tessellation_mesh_is_closed(&m);
-    }
-};
+using TessellationMesh = ::CadTessellationMesh;
 
 namespace tessellate_detail {
 inline CadTessellationOptions ToC(const TessellationOptions &o) {
     return CadTessellationOptions{o.chord_tolerance, o.angle_tolerance, o.max_triangles_per_face,
                                   cad::ToC(o.tolerance)};
 }
+// HEAD appended to `out`: the C fills a fresh mesh, which is appended.
 template <class F>
 bool Run(const Model &model, TessellationMesh *out, std::string *error, F tessellate) {
     const ModelCView view(model);
-    CadTessellationMesh mesh{};
+    TessellationMesh mesh;
     Str e = str_from(mepc::sv(*error));
     const bool ok = tessellate(view.get(), &mesh, &e);
-    const int base = out->VertexCount();
-    for (std::size_t i = 0; i < mesh.positions.len; ++i) out->positions.push_back(cad::FromC(mesh.positions.items[i]));
-    for (std::size_t i = 0; i < mesh.normals.len; ++i) out->normals.push_back(cad::FromC(mesh.normals.items[i]));
-    for (std::size_t i = 0; i < mesh.indices.len; ++i) out->indices.push_back(base + mesh.indices.items[i]);
-    out->triangle_face.insert(out->triangle_face.end(), mesh.triangle_face.items,
-                              mesh.triangle_face.items + mesh.triangle_face.len);
+    cad_tessellation_mesh_append(out, &mesh);
     *error = mepc::take_std(e);
-    cad_tessellation_mesh_free(&mesh);
     return ok;
 }
 }  // namespace tessellate_detail
 
-// Tessellates one face. Its edges are tessellated for it, which is
-// correct but gives no sharing and therefore no watertightness across
-// faces.
 inline bool TessellateFace(const Model &model, EntityId face, const TessellationOptions &options,
                            TessellationMesh *out, std::string *error) {
     const CadTessellationOptions o = tessellate_detail::ToC(options);

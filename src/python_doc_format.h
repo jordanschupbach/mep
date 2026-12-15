@@ -1,14 +1,21 @@
-#pragma once
+#ifndef MEP_PYTHON_DOC_FORMAT_H
+#define MEP_PYTHON_DOC_FORMAT_H
 
-#include <string>
+#include "base/str.h"
 
-// Display formatting for Python hover documentation (plain docstrings,
-// NumPy/Google/reST sections, and Markdown). Reflows prose and list items,
-// retaining code blocks, doctest output, tables, and significant indentation.
-// Long code lines remain intact; the popup clips them and focused navigation
-// can pan across them. This never edits the source document.
-std::string FormatPythonDoc(const std::string &text, int width = 72);
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-// Same budget for formatting and rendering, allowing 40px screen margin and
-// 20px popup padding. Unknown/headless font metrics retain the requested width.
-int PythonDocColumns(int requested, int screen_width, float char_width);
+// Reflow hover documentation while retaining code blocks, doctests, tables,
+// and significant indentation. The caller owns the result.
+Str python_doc_format(StrView text, int width);
+
+// Formatting width in columns, allowing 40px screen margin and 20px padding.
+int python_doc_columns(int requested, int screen_width, float char_width);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

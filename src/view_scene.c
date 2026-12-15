@@ -23,10 +23,37 @@ static void set_error(Str *error, const char *text) {
     if (error != NULL) str_set(error, sv_from_cstr(text));
 }
 
-static void item_free(ViewItem *item) {
+void view_label_init(ViewLabel *label) {
+    memset(label, 0, sizeof *label);
+    label->color[0] = 235;
+    label->color[1] = 235;
+    label->color[2] = 240;
+    label->color[3] = 255;
+}
+
+void view_label_free(ViewLabel *label) { str_free(&label->text); }
+
+void view_label_copy(ViewLabel *dst, const ViewLabel *src) {
+    *dst = *src;
+    dst->text = str_from(str_view(&src->text));
+}
+
+void view_item_init(ViewItem *item) {
+    fem_render_mesh_init(&item->mesh);
+    item->name = (Str)STR_INIT;
+}
+
+void view_item_free(ViewItem *item) {
     fem_render_mesh_free(&item->mesh);
     str_free(&item->name);
 }
+
+void view_item_copy(ViewItem *dst, const ViewItem *src) {
+    fem_render_mesh_copy(&dst->mesh, &src->mesh);
+    dst->name = str_from(str_view(&src->name));
+}
+
+static void item_free(ViewItem *item) { view_item_free(item); }
 
 // Appends a fresh item named `name` and returns it.
 static ViewItem *push_item(ViewScene *scene, StrView name) {
@@ -79,6 +106,20 @@ void view_scene_free(ViewScene *scene) {
     str_free(&scene->units);
     str_free(&scene->caption);
     view_scene_init(scene);
+}
+
+void view_scene_copy(ViewScene *dst, const ViewScene *src) {
+    *dst = *src;
+    dst->items = (ViewItems){NULL, 0, 0};
+    if (src->items.len > 0) array_reserve(&dst->items, src->items.len);
+    for (size_t i = 0; i < src->items.len; ++i) view_item_copy(&dst->items.items[i], &src->items.items[i]);
+    dst->items.len = src->items.len;
+    dst->labels = (ViewLabels){NULL, 0, 0};
+    if (src->labels.len > 0) array_reserve(&dst->labels, src->labels.len);
+    for (size_t i = 0; i < src->labels.len; ++i) view_label_copy(&dst->labels.items[i], &src->labels.items[i]);
+    dst->labels.len = src->labels.len;
+    dst->units = str_from(str_view(&src->units));
+    dst->caption = str_from(str_view(&src->caption));
 }
 
 bool view_scene_empty(const ViewScene *scene) { return scene->items.len == 0 && scene->labels.len == 0; }

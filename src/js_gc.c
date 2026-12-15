@@ -127,7 +127,10 @@ typedef struct GcHeap {
     JsStackSeg *current;
 } GcHeap;
 
-static _Thread_local GcHeap g_heap;
+MEP_TLS_DEFINE(static, GcHeap, g_heap)
+#ifdef __TINYC__
+#define g_heap (*g_heap_slot())
+#endif
 
 static GcHeap *heap(void) {
     GcHeap *h = &g_heap;

@@ -190,7 +190,8 @@ CadSurface cad_offset_surface_make(CadSurface *base, double distance);
 /** @brief A heap copy of `c` (or NULL for NULL), for the derived surfaces to own. */
 CadCurve3 *cad_curve3_new_copy(const CadCurve3 *c);
 void cad_surface_free(CadSurface *s);
-/** @brief A deep copy (the C++ Clone). */
+/** @brief A deep copy (the C++ Clone). Assigns: `dst` must already hold a surface
+ *  (zeroed is fine), because what it held is freed. */
 void cad_surface_copy(CadSurface *dst, const CadSurface *src);
 
 // --- The interface ----------------------------------------------------------

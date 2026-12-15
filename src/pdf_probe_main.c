@@ -349,8 +349,8 @@ static int cmd_search(const Args *a, const Input *in) {
     printf("matches\t%zu\n", matches.len);
     for (size_t i = 0; i < matches.len; i++) {
         const PdfTextHit *m = &matches.items[i];
-        for (size_t k = 0; k < m->rects.len; k++) {
-            const PdfTextRect *r = &m->rects.items[k];
+        for (size_t k = 0; k < m->rects_pt.len; k++) {
+            const PdfTextRect *r = &m->rects_pt.items[k];
             printf("hit\t%d\t%.3f\t%.3f\t%.3f\t%.3f\n", m->page, r->left, r->bottom, r->right, r->top);
         }
     }

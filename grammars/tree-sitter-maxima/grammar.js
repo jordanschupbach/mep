@@ -5,7 +5,7 @@
  * A drop-in for the node names of stewsat/tree-sitter-maxima (the grammar
  * mep loaded before; it has no license, so nothing of it is copied here),
  * written from Maxima's own reader (src/nparse.lisp): the operator binding
- * powers are Maxima's, read out of a live image, as in src/maxima_ast.cpp.
+ * powers are Maxima's, read out of a live image, as in src/maxima_lex.c.
  *
  * Maxima's reader is a Pratt parser: an operator has a left binding power
  * (lbp: how hard it pulls the expression on its left) and a right one (rbp:
@@ -26,7 +26,7 @@
 /// <reference types="tree-sitter-cli/dsl" />
 // @ts-check
 
-// [operator, lbp, rbp] -- src/maxima_ast.cpp's kOperators.
+// [operator, lbp, rbp] -- the built-in table in src/maxima_lex.c.
 const INFIX = [
   ['::=', 180, 20],
   [':=', 180, 20],

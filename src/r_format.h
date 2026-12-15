@@ -21,10 +21,34 @@
 // cannot parse comes back unchanged with `ok == false` and the offending
 // line in `error`, and even a file it *can* parse is re-tokenized after
 // formatting and compared against the input token-for-token (see
-// r_format.cpp's Signature) -- a mismatch means a formatter bug, and the
+// r_format_tokens_equivalent) -- a mismatch means a formatter bug, and the
 // original text is returned rather than a mangled buffer.
 
-#include <string>
+#include "base/str.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    int width, indent;
+} RFFormatOptions;
+
+typedef struct {
+    bool ok;
+    Str text, error;
+    int error_line;
+} RFFormatResult;
+
+/* A null options pointer selects width 80 and indentation 2.
+ * The caller owns the result's text and error. */
+RFFormatResult r_format(StrView source, const RFFormatOptions *options);
+
+#ifdef __cplusplus
+}
+
+#include "base/cxx_shim.h"
+
 
 namespace rfmt {
 
@@ -51,6 +75,12 @@ struct Result {
 
 // Formats a whole R source file. `src` may use either line ending; the
 // result always uses "\n" and ends with exactly one.
-Result Format(const std::string &src, const Options &opts = Options());
+inline Result Format(const std::string &src, const Options &opts = Options()) {
+    const RFFormatOptions options{opts.width, opts.indent};
+    RFFormatResult result = r_format(mepc::sv(src), &options);
+    return {result.ok, mepc::take_std(result.text), mepc::take_std(result.error), result.error_line};
+}
 
 }  // namespace rfmt
+
+#endif

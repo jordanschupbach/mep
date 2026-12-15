@@ -16,6 +16,7 @@
 // Malloc'd resources a cell owns (a MepRegex, a CanvasGradient's stops)
 // live in small finalized cells (JsRegexBox, JsGradientBox).
 
+#include "base/tls.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -467,7 +468,10 @@ void js_enumerable_keys(const JsObject *obj, JsPtrs *out);
 JsValue js_make_array(const JsValue *values, size_t n);
 /** @brief The `this` a native was called with (natives take only their arguments). */
 JsValue js_native_this(void);
-extern _Thread_local const JsValue *g_js_native_this;
+MEP_TLS_DECLARE(const JsValue *, g_js_native_this);
+#ifdef __TINYC__
+#define g_js_native_this (*g_js_native_this_slot())
+#endif
 JsValue js_make_list_iterator(JsVals *values);
 JsValue js_new_regexp(JsObject *prototype, StrView pattern, StrView flags, bool defer_errors, bool *threw, Str *err);
 void js_date_to_iso(Str *out, double ms);
@@ -833,10 +837,19 @@ static inline StrView js_ast_name(const JsAst *n) { return str_view(&n->name); }
 
 // Where the parser currently is, stamped onto each node it creates so a
 // runtime error can quote the source it came from.
-extern _Thread_local const Str *g_js_parse_source;
-extern _Thread_local int g_js_parse_pos;
+MEP_TLS_DECLARE(const Str *, g_js_parse_source);
+#ifdef __TINYC__
+#define g_js_parse_source (*g_js_parse_source_slot())
+#endif
+MEP_TLS_DECLARE(int, g_js_parse_pos);
+#ifdef __TINYC__
+#define g_js_parse_pos (*g_js_parse_pos_slot())
+#endif
 // Where nodes are allocated (the active runtime's pool).
-extern _Thread_local JsAstPool *g_js_ast_pool;
+MEP_TLS_DECLARE(JsAstPool *, g_js_ast_pool);
+#ifdef __TINYC__
+#define g_js_ast_pool (*g_js_ast_pool_slot())
+#endif
 
 typedef struct JsParser JsParser;
 JsParser *js_parser_new(StrView src);
@@ -939,8 +952,14 @@ void js_timers_erase(JsInterp *interp, size_t at);
 
 // The document being scripted and its interpreter, for DOM natives that
 // have to call back into script (click() -> listeners) or retire nodes.
-extern _Thread_local JsInterp *g_js_active_interp;
-extern _Thread_local HtmlDoc *g_js_active_doc;
+MEP_TLS_DECLARE(JsInterp *, g_js_active_interp);
+#ifdef __TINYC__
+#define g_js_active_interp (*g_js_active_interp_slot())
+#endif
+MEP_TLS_DECLARE(HtmlDoc *, g_js_active_doc);
+#ifdef __TINYC__
+#define g_js_active_doc (*g_js_active_doc_slot())
+#endif
 
 // Steady/system clocks in nanoseconds (std::chrono's two clocks); the
 // differential harness replaces them to make timers deterministic.
@@ -983,7 +1002,10 @@ typedef JsCompletion (*JsCoroutineBody)(void *ctx);
 JsCoroutine *js_coroutine_new(JsCoroutineBody body, void *ctx);
 void js_resume_coroutine(JsInterp *interp, JsCoroutine *co);
 void js_suspend_coroutine(JsCoroutine *co);
-extern _Thread_local JsCoroutine *g_js_current_coroutine;
+MEP_TLS_DECLARE(JsCoroutine *, g_js_current_coroutine);
+#ifdef __TINYC__
+#define g_js_current_coroutine (*g_js_current_coroutine_slot())
+#endif
 bool js_coroutine_is_async(const JsCoroutine *co);
 JsValue js_coroutine_sent(const JsCoroutine *co, int *mode);
 void js_coroutine_send(JsCoroutine *co, JsValue value, int mode);

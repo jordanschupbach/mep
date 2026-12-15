@@ -10,7 +10,7 @@
 
 #include "base/array.h"
 #include "base/map.h"
-#include "base/sort.h"
+#include "base/mem.h"
 #include "base/str.h"
 #include "mepml_doc.h"
 #include "mepml_doc_internal.h"
@@ -1435,12 +1435,56 @@ bool mepml_is_block_element(StrView name) {
     return false;
 }
 
-static int span_cmp(const void *a, const void *c, void *ctx) {
-    (void)ctx;
-    const MepmlSpan *x = (const MepmlSpan *)a, *y = (const MepmlSpan *)c;
-    if (x->line != y->line) return x->line < y->line ? -1 : 1;
-    if (x->col_start != y->col_start) return x->col_start < y->col_start ? -1 : 1;
-    return 0;
+// The spans in (line, col_start) order, equal ones as they came: what
+// sort_stable by those does, but on 12-byte keys rather than the spans,
+// merging the runs the spans arrive in (a highlight emits them nearly in
+// order: a handful of runs for thousands of spans).
+typedef struct SpanKey {
+    int line, col;
+    unsigned idx;
+} SpanKey;
+static bool span_key_le(const SpanKey *x, const SpanKey *y) { return x->line != y->line ? x->line < y->line : x->col <= y->col; }
+static void sort_spans(MepmlSpan *a, size_t n) {
+    size_t i = 1;
+    while (i < n && (a[i - 1].line != a[i].line ? a[i - 1].line < a[i].line : a[i - 1].col_start <= a[i].col_start)) i++;
+    if (i >= n) return;  // in order already
+    SpanKey *k = (SpanKey *)xmalloc(xmul(n, sizeof *k)), *t = (SpanKey *)xmalloc(xmul(n, sizeof *t));
+    for (size_t j = 0; j < n; j++) {
+        k[j].line = a[j].line;
+        k[j].col = a[j].col_start;
+        k[j].idx = (unsigned)j;
+    }
+    // The runs' starts, then n.
+    MepmlSizes runs = {NULL, 0, 0};
+    array_push(&runs, (size_t)0);
+    for (size_t j = 1; j < n; j++)
+        if (!span_key_le(&k[j - 1], &k[j])) array_push(&runs, j);
+    array_push(&runs, n);
+    // Merge neighbouring runs until one is left; on a tie the left run's
+    // key goes first, which keeps equal spans in order.
+    while (runs.len > 2) {
+        size_t w = 0;
+        for (size_t r = 0; r + 1 < runs.len; r += 2) {
+            const size_t lo = runs.items[r], mid = runs.items[r + 1], hi = r + 2 < runs.len ? runs.items[r + 2] : mid;
+            size_t x = lo, y = mid, o = lo;
+            while (x < mid && y < hi) t[o++] = span_key_le(&k[x], &k[y]) ? k[x++] : k[y++];
+            while (x < mid) t[o++] = k[x++];
+            while (y < hi) t[o++] = k[y++];
+            runs.items[w++] = lo;
+        }
+        runs.items[w++] = n;
+        runs.len = w;
+        SpanKey *swap = k;
+        k = t;
+        t = swap;
+    }
+    free(runs.items);
+    free(t);
+    MepmlSpan *sorted = (MepmlSpan *)xmalloc(xmul(n, sizeof *sorted));
+    for (size_t j = 0; j < n; j++) sorted[j] = a[k[j].idx];
+    memcpy(a, sorted, n * sizeof *a);
+    free(sorted);
+    free(k);
 }
 
 // The element a block is in the highlight's tree (`context` may make the
@@ -1532,7 +1576,7 @@ void mepml_highlight(const MepmlDocument *doc, MepmlElementPaths *paths, MepmlIn
         if (block_nodes) block_nodes->items[bi] = em.node;
         block_spans(&em, b);
     }
-    sort_stable(out->items + first_span, out->len - first_span, sizeof(MepmlSpan), span_cmp, NULL);
+    sort_spans(out->items + first_span, out->len - first_span);
     free(open.items);
     intmap_free(&em.memo);
     mepml_element_paths_free(&local);

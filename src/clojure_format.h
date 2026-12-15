@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MEP_CLOJURE_FORMAT_H
+#define MEP_CLOJURE_FORMAT_H
 
 // mep's own Clojure formatter: the builtin behind `gf` in a .clj/.cljs/
 // .cljc/.edn/.bb buffer (mep.format_clojure) and behind mep-clojure-lsp's
@@ -26,19 +27,27 @@
 // its tokens compared with the input's; a file that does not read, or a
 // result that differs anywhere but in whitespace, is left alone.
 
-#include <string>
-#include <string_view>
+#include <stdbool.h>
 
-namespace cljfmt {
+#include "base/str.h"
 
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
-};
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct CljFormatResult {
+    bool ok;
+    Str text;        // the formatted text; the input unchanged when !ok
+    Str error;
+    int error_line;  // 1-based; 0 when not tied to a line
+} CljFormatResult;
 
 /** @brief Formats Clojure source; on failure `ok` is false and `text` is the input unchanged. */
-Result Format(std::string_view src);
+CljFormatResult clj_format(StrView src);
+void clj_format_result_free(CljFormatResult *result);
 
-}  // namespace cljfmt
+#ifdef __cplusplus
+}
+#endif
+
+#endif  // MEP_CLOJURE_FORMAT_H

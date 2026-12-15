@@ -67,7 +67,7 @@ nafems.compare("sigma_yy at A, mid-plane", probe.probes[1].value / 1e6, 92.7, "M
 
 -- The slab's own error, stated rather than absorbed. A 0.1 m slab is
 -- about a percent stiffer in this measure than the zero-thickness limit,
--- and src/fem_nafems_test.cpp gets at the limit by sweeping the
+-- and src/fem_nafems_test.c gets at the limit by sweeping the
 -- thickness and extrapolating. The example does not sweep -- it is one
 -- part with one thickness -- so the residue is named instead of being
 -- reported as the solver's.

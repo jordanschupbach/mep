@@ -26,7 +26,6 @@
 // error from the lexer is a crystal::SyntaxError, as there.
 
 #include <cstdint>
-#include <deque>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -39,6 +38,8 @@
 #include <vector>
 
 #include "crystal_ast.h"
+#include "crystal_format_layout.h"
+#include "crystal_format_text.h"
 #include "crystal_parser.h"
 #include "crystal_syntax.h"
 
@@ -55,9 +56,12 @@ struct FormatBug : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-using VarScopes = std::vector<std::unordered_set<std::string>>;
+struct FormatterStorage : CrystalFormatState {
+    explicit FormatterStorage(std::string_view source);
+    ~FormatterStorage();
+};
 
-class Formatter {
+class Formatter : private FormatterStorage {
 public:
     /** @brief Formatter.format: parses `source` and formats it (throws SyntaxError / FormatBug). */
     static std::string FormatSource(std::string_view source);
@@ -71,85 +75,28 @@ public:
     bool skip_space_or_newline(bool last = false, bool at_least_one = false, bool next_comes_end = false);
     void write_indent() { write_indent(indent_); }
 
-    std::set<int> no_rstrip_lines;
-    VarScopes vars;
-    int inside_lib = 0;
-    int inside_enum = 0;
-    int inside_struct_or_union = 0;
-    int indent_ = 0;
-    int subformat_nesting = 0;
+    using CrystalFormatState::inside_lib;
+    using CrystalFormatState::inside_enum;
+    using CrystalFormatState::inside_struct_or_union;
+    using CrystalFormatState::indent_;
+    using CrystalFormatState::subformat_nesting;
 
 private:
-    struct AlignInfo {
-        uint64_t id;
-        int line;
-        int start_column;
-        int middle_column;
-        int end_column;
-        bool number;
-        int size() const { return end_column - start_column; }
-    };
-    struct CommentInfo {
-        int start_line;
-        int end_line;
-        bool needs_newline = true;
-        bool needs_format;
-    };
-    struct HeredocFix {
-        int start_line;
-        int end_line;
-        int difference;
-    };
-    struct HeredocInfo {
-        Node *node;
-        Token token;
-        int line;
-        int column;
-        int indent;
-        int string_continuation;
-    };
+    static void add_align(CrystalFormatAlignArray& array, const CrystalFormatAlignInfo& info) {
+        crystal_format_add_align(&array, &info);
+    }
+    void declare_var(std::string_view name) { crystal_format_scope_add(this, sv_make(name.data(), name.size())); }
+    using AlignInfo = CrystalFormatAlignInfo;
+    using HeredocFix = CrystalFormatHeredocFix;
     // A literal's element: a node, a hash entry or a named tuple entry.
     using HashEntry = std::pair<Node *, Node *>;
     using NamedEntry = std::pair<std::string, Node *>;
 
-    std::string source_;  // the lexer reads this copy
     crystal::Lexer lexer_;
     crystal::Ast synth_;  // nodes the formatter makes up (Call.new(...) and the like)
-    std::deque<HeredocInfo> heredoc_infos_;
-    std::vector<int> comment_columns_;  // kNoColumn: nil
     static constexpr int kNoColumn = -1000000000;
-    int line_ = 0;
-    int column_ = 0;
     Token *tok_;
-    std::string output_;
-    std::string line_output_;
-    bool wrote_newline_ = false;
-    bool wrote_double_newlines_ = false;
-    bool wrote_comment_ = false;
     crystal::MacroState macro_state_;
-    int inside_macro_ = 0;
-    int inside_cond_ = 0;
-    int implicit_exception_handler_indent_ = 0;
-    std::string last_write_;
-    bool exp_needs_indent_ = true;
-    int inside_def_ = 0;
-    int paren_count_ = 0;
-    std::vector<AlignInfo> when_infos_;
-    std::vector<AlignInfo> hash_infos_;
-    std::vector<AlignInfo> assign_infos_;
-    std::vector<CommentInfo> doc_comments_;
-    std::optional<CommentInfo> current_doc_comment_;
-    std::unordered_set<const Node *> hash_in_same_line_;
-    bool shebang_ = false;
-    std::vector<HeredocFix> heredoc_fixes_;
-    std::optional<int> assign_length_;
-    Node *current_hash_ = nullptr;
-    bool last_is_heredoc_ = false;
-    bool last_arg_is_skip_ = false;
-    int string_continuation_ = 0;
-    int inside_call_or_assign_ = 0;
-    bool passed_backslash_newline_ = false;
-    bool consuming_heredocs_ = false;
 
     // --- made-up nodes --------------------------------------------------------------
     Node *make(NodeKind k) { return synth_.make(k); }
@@ -160,13 +107,13 @@ private:
 
     // --- visitors (crystal_format_visit.cpp / crystal_format_call.cpp) ----------------
     bool visit(Node *node);
+    bool visit_simple_node(Node* node);
+    bool visit_builtin_call(Node* node);
     bool visit_expressions(Node *node);
     bool assign_p(Node *exp);
     int assign_length(Node *exp);
-    std::pair<Node *, int> find_assign_chunk(const std::vector<Node *> &expressions, Node *last, size_t i);
+    std::pair<Node *, int> find_assign_chunk(const std::vector<Node *> &expressions, size_t i);
     bool needs_two_lines_p(Node *node, Node *next_node);
-    bool abstract_def_p(Node *node);
-    bool needs_two_lines_p(Node *node);
     bool visit_string_literal(Node *node);
     void write_sanitized_string_body(bool escape);
     bool visit_string_interpolation(Node *node, Token *token, int line, int column, int old_indent,
@@ -176,12 +123,13 @@ private:
     void format_regex_modifiers();
     bool space_slash_newline_p();
     bool space_newline_p();
+    bool space_then(uint32_t expected);
     bool visit_array_literal(Node *node);
     template <typename T>
     void format_literal_elements(const std::vector<T> &elements, Tok prefix, Tok suffix);
     void accept_element(Node *node) { accept(node); }
-    void accept_element(const HashEntry &entry) { format_hash_entry(current_hash_, entry); }
-    void accept_element(const NamedEntry &entry) { format_named_tuple_entry(current_hash_, entry); }
+    void accept_element(const HashEntry &entry) { format_hash_entry(static_cast<Node*>(current_hash_), entry); }
+    void accept_element(const NamedEntry &entry) { format_named_tuple_entry(static_cast<Node*>(current_hash_), entry); }
     static bool element_is_nop(Node *node) { return node->is(NodeKind::Nop); }
     static bool element_is_nop(const HashEntry &) { return false; }
     static bool element_is_nop(const NamedEntry &) { return false; }
@@ -194,11 +142,13 @@ private:
     void format_hash_entry(Node *hash, const HashEntry &entry);
     bool visit_named_tuple_literal(Node *node);
     void format_named_tuple_entry(Node *hash, const NamedEntry &entry);
+    void format_collection_entry(Node* hash, Node* key, const std::string* name, Node* value);
     void format_named_argument_name(const std::string &name);
     void finish_list(Tok suffix, bool has_newlines, bool found_comment, bool found_first_newline,
                      bool write_space_at_end);
     bool check_hash_info(Node *hash, const Node *key, int start_line, int start_column, int middle_column);
-    bool visit_range_literal(Node *node);
+    bool visit_joined_expression(Node* node, Node* left, Node* right, Node* tail = nullptr);
+    static const CrystalTypeTokenOps type_token_ops_;
     bool check_open_paren();
     void check_close_paren();
     bool visit_path(Node *node);
@@ -239,14 +189,14 @@ private:
     std::optional<std::string> macro_literal_contents(Node *node);
     bool only_macro_literal_p(Node *node);
     void extract_macro_literal_contents(Node *node, std::string &io);
-    std::string subformat(const std::string &source, std::set<int> *no_rstrip_lines_out);
+    std::string subformat(const std::string &source, int preserve_offset);
     bool visit_arg(Node *node);
     void reset_macro_state();
     bool visit_splat(Node *node, Tok token);
     bool visit_proc_notation(Node *node);
-    bool visit_read_instance_var(Node *node);
 
     bool visit_call(Node *node);
+    bool format_setter(Node* node, int indent, Tok index);
     std::tuple<bool, bool, int> format_call_args(Node *node, bool has_parentheses, int base_indent);
     std::tuple<bool, bool, int> format_args(const std::vector<Node *> &args, bool has_parentheses,
                                             const std::vector<Node *> *named_args, Node *block_arg,
@@ -258,6 +208,7 @@ private:
                                                    bool do_consume_newlines);
     std::tuple<bool, bool, int> format_named_args(const std::vector<Node *> &args,
                                                   const std::vector<Node *> &named_args, int needed_indent);
+    bool format_argument_separator(bool named, bool positional, int indent);
     bool format_block_arg(Node *block_arg, int needed_indent);
     void finish_args(bool has_parentheses, bool has_newlines, bool ends_with_newline, bool found_comment, int column);
     void format_parenthesized_args(const std::vector<Node *> &args, const std::vector<Node *> *named_args = nullptr);
@@ -265,12 +216,12 @@ private:
     void format_block(Node *node, bool needs_space);
     void clear_object(Node *node);
     Node *format_block_args(const std::vector<Node *> &args, Node *node);
-    void format_block_arg();
     Node *remove_to_skip(Node *node, int to_skip);
     bool format_binary(Node *node, Tok token, Tok alternative);
     bool visit_not(Node *node);
     bool visit_assign(Node *node);
     bool visit_op_assign(Node *node);
+    void format_assignment_value(Node* value, bool after_equals, bool check_align);
     void accept_assign_value_after_equals(Node *value, bool check_align = false);
     void accept_assign_value(Node *value, bool check_align = false);
     bool check_assign_length(Node *exp);
@@ -280,6 +231,7 @@ private:
     bool visit_annotation_def(Node *node);
     bool visit_class_def(Node *node);
     void format_type_vars(Node *node);
+    bool format_declaration(Node *node, Keyword keyword, Node *base, int *depth);
     bool visit_c_struct_or_union_def(Node *node);
     bool visit_lib_def(Node *node);
     bool visit_enum_def(Node *node);
@@ -287,16 +239,16 @@ private:
     bool visit_uninitialized_var(Node *node);
     bool format_control_expression(Node *node, Keyword keyword);
     int opening_curly_brace_count();
-    int leading_tuple_depth(Node *exp);
     bool visit_yield(Node *node);
     bool visit_case(Node *node);
-    bool format_when(Node *case_node, Node *node, bool is_last, bool align_number);
+    bool format_when(Node *case_node, Node *node, bool align_number);
     bool visit_select(Node *node);
     bool visit_annotation(Node *node);
     bool visit_multi_assign(Node *node);
     void format_multi_assign_values(const std::vector<Node *> &values);
     bool visit_exception_handler(Node *node);
-    bool format_alias_or_typedef(Node *node, Keyword keyword, Node *value);
+    bool format_type_binding(Node *node, Keyword keyword, Node *value);
+    void format_proc_args(const std::vector<Node*>& args, bool literal);
     bool visit_proc_pointer(Node *node);
     bool visit_proc_literal(Node *node);
     bool visit_external_var(Node *node);
@@ -331,6 +283,8 @@ private:
     void slash_is_regex() { lexer_.slash_is_regex_on(); }
     void slash_is_not_regex() { lexer_.slash_is_not_regex(); }
     bool skip_space_write_line();
+    static const CrystalStatementSpaceOps statement_space_ops_;
+    static const CrystalWhitespaceOps whitespace_ops_;
     void skip_semicolon();
     bool skip_semicolon_or_space();
     void skip_semicolon_or_space_or_newline();
@@ -356,14 +310,8 @@ private:
     void decrement_line();
     void increment_lines(int count);
     void fix_heredocs(std::vector<std::string> &lines);
-    static int leading_space_count(const std::string &line, int max_count);
-    void align_infos(std::vector<std::string> &lines, const std::vector<AlignInfo> &align_infos);
-    std::pair<const AlignInfo *, int> find_last_info(const std::vector<AlignInfo> &align_infos, const AlignInfo *base,
-                                                     size_t i);
-    void align_info(std::vector<std::string> &lines, const AlignInfo &info, int max_size);
+    void align_infos(std::vector<std::string> &lines, const CrystalFormatAlignArray &align_infos);
     void align_comments(std::vector<std::string> &lines);
-    int find_max_column(size_t base, int max);
-    static std::string align_comment(const std::string &line, int comment_column, int max_column);
     void format_doc_comments(std::vector<std::string> &lines);
     void write_keyword(Keyword keyword);
     void write_keyword(const char *before, Keyword keyword);
@@ -412,26 +360,22 @@ auto Formatter::indent2(F &&f) -> decltype(f()) {
 
 template <typename F>
 auto Formatter::indent_at(int indent, F &&f) -> decltype(f()) {
-    const int old_indent = indent_;
-    indent_ = indent;
+    const int old_indent = crystal_format_enter_indent(this, indent);
     if constexpr (std::is_void_v<decltype(f())>) {
         f();
-        passed_backslash_newline_ = false;
-        indent_ = old_indent;
+        crystal_format_leave_indent(this, old_indent, true);
     } else {
         auto value = f();
-        passed_backslash_newline_ = false;
-        indent_ = old_indent;
+        crystal_format_leave_indent(this, old_indent, true);
         return value;
     }
 }
 
 template <typename F>
 void Formatter::no_indent_do(F &&f) {
-    const int old_indent = indent_;
-    indent_ = 0;
+    const int old_indent = crystal_format_enter_indent(this, 0);
     f();
-    indent_ = old_indent;
+    crystal_format_leave_indent(this, old_indent, false);
 }
 
 template <typename F>

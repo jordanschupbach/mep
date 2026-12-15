@@ -14,6 +14,9 @@
 // newline everywhere rustc's CRLF->LF normalisation would make it one.
 #pragma once
 
+#include "rust_lex_keyword.h"
+#include "rust_lex_token.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -45,24 +48,50 @@ struct Span {
     bool operator!=(const Span& o) const { return !(*this == o); }
 };
 
-enum class Edition : uint8_t { E2015, E2018, E2021, E2024 };
+enum class Edition : uint8_t { E2015 = RUST_EDITION_E2015, E2018 = RUST_EDITION_E2018,
+                               E2021 = RUST_EDITION_E2021, E2024 = RUST_EDITION_E2024 };
 
 /// Token kinds: rustc_ast::token::TokenKind without the macro-expansion-only
 /// kinds (NtIdent, NtLifetime, invisible delimiters).
 enum class Tok : uint8_t {
     // Expression-operator symbols.
-    Eq, Lt, Le, EqEq, Ne, Ge, Gt, AndAnd, OrOr, Bang, Tilde, Plus, Minus, Star, Slash, Percent, Caret,
-    And, Or, Shl, Shr, PlusEq, MinusEq, StarEq, SlashEq, PercentEq, CaretEq, AndEq, OrEq, ShlEq, ShrEq,
+    Eq = RUST_TOK_Eq, Lt = RUST_TOK_Lt, Le = RUST_TOK_Le, EqEq = RUST_TOK_EqEq, Ne = RUST_TOK_Ne, Ge =
+    RUST_TOK_Ge, Gt = RUST_TOK_Gt, AndAnd = RUST_TOK_AndAnd, OrOr = RUST_TOK_OrOr, Bang = RUST_TOK_Bang, Tilde
+    = RUST_TOK_Tilde, Plus = RUST_TOK_Plus, Minus = RUST_TOK_Minus, Star = RUST_TOK_Star, Slash =
+    RUST_TOK_Slash, Percent = RUST_TOK_Percent, Caret = RUST_TOK_Caret,
+    And = RUST_TOK_And, Or = RUST_TOK_Or, Shl = RUST_TOK_Shl, Shr = RUST_TOK_Shr, PlusEq = RUST_TOK_PlusEq,
+    MinusEq = RUST_TOK_MinusEq, StarEq = RUST_TOK_StarEq, SlashEq = RUST_TOK_SlashEq, PercentEq =
+    RUST_TOK_PercentEq, CaretEq = RUST_TOK_CaretEq, AndEq = RUST_TOK_AndEq, OrEq = RUST_TOK_OrEq, ShlEq =
+    RUST_TOK_ShlEq, ShrEq = RUST_TOK_ShrEq,
     // Structural symbols.
-    At, Dot, DotDot, DotDotDot, DotDotEq, Comma, Semi, Colon, PathSep, RArrow, LArrow, FatArrow, Pound,
-    Dollar, Question, SingleQuote,
-    OpenParen, CloseParen, OpenBrace, CloseBrace, OpenBracket, CloseBracket,
+    At = RUST_TOK_At, Dot = RUST_TOK_Dot, DotDot = RUST_TOK_DotDot, DotDotDot = RUST_TOK_DotDotDot, DotDotEq =
+    RUST_TOK_DotDotEq, Comma = RUST_TOK_Comma, Semi = RUST_TOK_Semi, Colon = RUST_TOK_Colon, PathSep =
+    RUST_TOK_PathSep, RArrow = RUST_TOK_RArrow, LArrow = RUST_TOK_LArrow, FatArrow = RUST_TOK_FatArrow, Pound
+    = RUST_TOK_Pound,
+    Dollar = RUST_TOK_Dollar, Question = RUST_TOK_Question, SingleQuote = RUST_TOK_SingleQuote,
+    OpenParen = RUST_TOK_OpenParen, CloseParen = RUST_TOK_CloseParen, OpenBrace = RUST_TOK_OpenBrace,
+    CloseBrace = RUST_TOK_CloseBrace, OpenBracket = RUST_TOK_OpenBracket, CloseBracket =
+    RUST_TOK_CloseBracket,
     // Literals and names.
-    Literal, Ident, Lifetime, DocComment,
-    Eof,
+    Literal = RUST_TOK_Literal, Ident = RUST_TOK_Ident, Lifetime = RUST_TOK_Lifetime, DocComment =
+    RUST_TOK_DocComment,
+    Eof = RUST_TOK_Eof,
 };
 
-enum class LitKind : uint8_t { Bool, Byte, Char, Integer, Float, Str, StrRaw, ByteStr, ByteStrRaw, CStr, CStrRaw, Err };
+enum class LitKind : uint8_t {
+    Bool = RUST_LIT_Bool,
+    Byte = RUST_LIT_Byte,
+    Char = RUST_LIT_Char,
+    Integer = RUST_LIT_Integer,
+    Float = RUST_LIT_Float,
+    Str = RUST_LIT_Str,
+    StrRaw = RUST_LIT_StrRaw,
+    ByteStr = RUST_LIT_ByteStr,
+    ByteStrRaw = RUST_LIT_ByteStrRaw,
+    CStr = RUST_LIT_CStr,
+    CStrRaw = RUST_LIT_CStrRaw,
+    Err = RUST_LIT_Err
+};
 
 /// rustc_ast::tokenstream::Spacing of a token relative to the next one.
 enum class Spacing : uint8_t { Alone, Joint, JointHidden };
@@ -72,24 +101,37 @@ enum class Delim : uint8_t { Paren, Brace, Bracket };
 /// Identifiers with a meaning to the parser, in rustc_span's `kw` order so the
 /// range predicates (`is_used_keyword` ...) carry over. `None` is any other name.
 enum class Kw : uint8_t {
-    None,
+    None = RUST_KW_None,
     // Special reserved identifiers.
-    Underscore,
+    Underscore = RUST_KW_Underscore,
     // Used keywords (always).
-    As, Break, Const, Continue, Crate, Else, Enum, Extern, False, Fn, For, If, Impl, In, Let, Loop, Match, Mod,
-    Move, Mut, Pub, Ref, Return, SelfLower, SelfUpper, Static, Struct, Super, Trait, True, Type, Unsafe, Use,
-    Where, While,
+    As = RUST_KW_As, Break = RUST_KW_Break, Const = RUST_KW_Const, Continue = RUST_KW_Continue, Crate =
+    RUST_KW_Crate, Else = RUST_KW_Else, Enum = RUST_KW_Enum, Extern = RUST_KW_Extern, False = RUST_KW_False, Fn
+    = RUST_KW_Fn, For = RUST_KW_For, If = RUST_KW_If, Impl = RUST_KW_Impl, In = RUST_KW_In, Let = RUST_KW_Let,
+    Loop = RUST_KW_Loop, Match = RUST_KW_Match, Mod = RUST_KW_Mod,
+    Move = RUST_KW_Move, Mut = RUST_KW_Mut, Pub = RUST_KW_Pub, Ref = RUST_KW_Ref, Return = RUST_KW_Return,
+    SelfLower = RUST_KW_SelfLower, SelfUpper = RUST_KW_SelfUpper, Static = RUST_KW_Static, Struct =
+    RUST_KW_Struct, Super = RUST_KW_Super, Trait = RUST_KW_Trait, True = RUST_KW_True, Type = RUST_KW_Type,
+    Unsafe = RUST_KW_Unsafe, Use = RUST_KW_Use,
+    Where = RUST_KW_Where, While = RUST_KW_While,
     // Unused keywords (always).
-    Abstract, Become, Box, Do, Final, Macro, Override, Priv, Typeof, Unsized, Virtual, Yield,
+    Abstract = RUST_KW_Abstract, Become = RUST_KW_Become, Box = RUST_KW_Box, Do = RUST_KW_Do, Final =
+    RUST_KW_Final, Macro = RUST_KW_Macro, Override = RUST_KW_Override, Priv = RUST_KW_Priv, Typeof =
+    RUST_KW_Typeof, Unsized = RUST_KW_Unsized, Virtual = RUST_KW_Virtual, Yield = RUST_KW_Yield,
     // Edition-dependent used keywords (2018+).
-    Async, Await, Dyn,
+    Async = RUST_KW_Async, Await = RUST_KW_Await, Dyn = RUST_KW_Dyn,
     // Edition-dependent unused keywords: gen (2024+), try (2018+).
-    Gen, Try,
+    Gen = RUST_KW_Gen, Try = RUST_KW_Try,
     // Weak keywords.
-    Auto, Builtin, Catch, ContractEnsures, ContractRequires, Default, MacroRules, Raw, Reuse, Safe, Union, Yeet,
+    Auto = RUST_KW_Auto, Builtin = RUST_KW_Builtin, Catch = RUST_KW_Catch, ContractEnsures =
+    RUST_KW_ContractEnsures, ContractRequires = RUST_KW_ContractRequires, Default = RUST_KW_Default, MacroRules
+    = RUST_KW_MacroRules, Raw = RUST_KW_Raw, Reuse = RUST_KW_Reuse, Safe = RUST_KW_Safe, Union = RUST_KW_Union,
+    Yeet = RUST_KW_Yeet,
     // Other symbols the parser compares names against (`sym::...`), not keywords.
-    SymIs, SymPin, SymOffsetOf, SymFieldOf, SymNull, SymCfgSelect, SymUnsafeBinderCast, SymWrapBinder,
-    SymUnwrapBinder, SymBikeshed,
+    SymIs = RUST_KW_SymIs, SymPin = RUST_KW_SymPin, SymOffsetOf = RUST_KW_SymOffsetOf, SymFieldOf =
+    RUST_KW_SymFieldOf, SymNull = RUST_KW_SymNull, SymCfgSelect = RUST_KW_SymCfgSelect, SymUnsafeBinderCast =
+    RUST_KW_SymUnsafeBinderCast, SymWrapBinder = RUST_KW_SymWrapBinder,
+    SymUnwrapBinder = RUST_KW_SymUnwrapBinder, SymBikeshed = RUST_KW_SymBikeshed,
 };
 
 const char* kw_str(Kw k);

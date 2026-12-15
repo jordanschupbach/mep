@@ -123,7 +123,7 @@ ported, and *compiled out* rather than failing at runtime:
   counterpart of the Linux ALSA backend.
 - *Generators and ~async~/~await~ in the embedded JS engine*, which run
   each body on its own stack via ~ucontext~. Windows fibers map onto
-  that directly; see ~js_engine.cpp~'s note.
+  that directly; see ~js_engine_internal.h~'s note.
 - *Embedding other programs' windows* (~exec-gui~ blocks) and the agent
   API's synthetic input — X11-specific, the same gap macOS has.
 - *Collaboration* needs OpenSSL for the WebSocket handshake. If CMake
@@ -252,7 +252,17 @@ whole surface is in [[file:docs/lua-api.org][docs/lua-api.org]].
 
 #+begin_src sh :eval no
 just run                # build and launch
-just build-native-dev   # -O0 build in build/native-dev, for fast iteration
+just build              # TinyCC editor in build/c-dev/mep plus all C objects
+just clean-build        # delete all of build/ and rebuild the TinyCC development targets
+just clean-run          # clean-build with TinyCC and launch build/c-dev/mep
+just build-c mep_c      # build just the C library and its dependencies
+just bench-build-c      # median of 3 clean and no-op builds per target group
+just bench-build-c 5 mep_core  # benchmark one target in an isolated build tree
+just build-c-tests      # compile and link the C unit tests
+just test-c             # build and run the C suite
+just test-c mep-base-test mep-fish-lsp-test  # build and run only these tests
+just build-cxx          # optional C++ formatters, language servers and tests in build/cxx
+just build-native-dev   # native debug build in build/native-dev
 just test               # windowless unit tests
 just test-gui           # the tests that drive a real window
 just bench              # performance suite, results in bench_results/
@@ -260,10 +270,15 @@ just lint               # clang-tidy + cppcheck + include-what-you-use
 just readme             # build README.mepml's exports, refresh README.org
 #+end_src
 
-Tests and benchmarks are ~EXCLUDE_FROM_ALL~, so an ordinary build
-produces only ~mep~, ~mep-mcp~, ~mep-collabd~, ~mep-org-lsp~,
-~mep-r-lsp~, ~mep-python-lsp~, ~mep-cpp-lsp~, ~mep-c-lsp~ and
-~mep-maxima-lsp~. Start at
+On Linux, enter ~nix develop~ for TinyCC and Ninja. ~just build~ and
+~just build-c~ share ~build/c-dev~ with ~just test-c~. Use ~TCC~ to
+specify a TinyCC binary and ~JOBS~ to set parallelism. The C build checks
+the C files in mixed targets without linking those programs. Run the editor with
+~./build/c-dev/mep~. Use ~just pure-c~ to build only the editor and its
+dependencies. CMake defaults to ~MEP_CXX=OFF~. Both modes use the C editor
+core. Mail and the standalone HTML pane are awaiting C ports.
+
+Start at
 [[file:docs/architecture.org][docs/architecture.org]] for the layout of the source tree.
 
 This README is written in mepml, mep's own document format: ~README.mepml~

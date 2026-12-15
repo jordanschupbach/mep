@@ -6,13 +6,20 @@
 
 #include <algorithm>
 #include <cctype>
-#include <functional>
-#include <map>
-#include <set>
+#include <exception>
+#include <filesystem>
+#include <sys/stat.h>
 #include <unordered_map>
 
 #include "crystal_lsp_analysis.h"
-#include "crystal_lsp_stdlib.h"
+#include "crystal_lsp_diagnostics.h"
+#include "crystal_lsp_format.h"
+#include "crystal_lsp_folds.h"
+#include "crystal_lsp_positions.h"
+#include "crystal_lsp_outline.h"
+#include "crystal_lsp_completion.h"
+#include "crystal_lsp_type_text.h"
+#include "crystal_lsp_stdlib_lookup.h"
 #include "crystal_syntax.h"
 
 using namespace crlsp;
@@ -21,75 +28,28 @@ namespace {
 
 // --- the standard library ----------------------------------------------------------------
 
-struct StdIndex {
-    std::unordered_map<std::string, const CrystalStdType *> types_by_base;  // "Array" -> Array(T)
-    std::unordered_map<std::string, const CrystalStdType *> types_by_name;  // "Array(T)" -> it
-    std::unordered_map<std::string, std::pair<size_t, size_t>> methods_by_owner;
-    std::unordered_map<std::string, std::vector<const CrystalStdConst *>> consts_by_owner;
-    const CrystalStdMethod *methods = nullptr;
-    size_t method_count = 0;
-    const CrystalStdType *types = nullptr;
-    size_t type_count = 0;
+// --- what is known about a method ------------------------------------------------------------
+
+struct RenderedText {
+    Str text{};
+    ~RenderedText() { str_free(&text); }
+    std::string Copy() const { return {str_cstr(&text), text.len}; }
 };
 
-const StdIndex &Std() {
-    static const StdIndex idx = [] {
-        StdIndex s;
-        s.types = CrystalStdTypes(&s.type_count);
-        for (size_t i = 0; i < s.type_count; i++) {
-            const CrystalStdType *t = &s.types[i];
-            s.types_by_name[t->name] = t;
-            const std::string base = BaseType(t->name);
-            if (!s.types_by_base.count(base)) s.types_by_base[base] = t;
-        }
-        s.methods = CrystalStdMethods(&s.method_count);
-        size_t i = 0;
-        while (i < s.method_count) {
-            size_t j = i;
-            while (j < s.method_count && std::string(s.methods[j].owner) == s.methods[i].owner) j++;
-            s.methods_by_owner[s.methods[i].owner] = {i, j};
-            i = j;
-        }
-        size_t nc = 0;
-        const CrystalStdConst *consts = CrystalStdConsts(&nc);
-        for (size_t k = 0; k < nc; k++) s.consts_by_owner[consts[k].owner].push_back(&consts[k]);
-        return s;
-    }();
-    return idx;
-}
+std::string_view NameView(StrView view) { return {view.ptr ? view.ptr : "", view.len}; }
 
-std::vector<std::string> SplitComma(const std::string &s) {
-    std::vector<std::string> out;
-    std::string cur;
-    int depth = 0;
-    for (char c : s) {
-        if (c == '(' || c == '[' || c == '{') depth++;
-        if (c == ')' || c == ']' || c == '}') depth--;
-        if (c == ',' && depth == 0) {
-            out.push_back(cur);
-            cur.clear();
-            continue;
-        }
-        cur += c;
+StrView TextView(std::string_view text) { return sv_make(text.data(), text.size()); }
+
+std::vector<std::string> CopyDocumentLines(const StrList* lines) {
+    std::vector<std::string> text;
+    if (!lines) {
+        text.emplace_back();
+        return text;
     }
-    if (!cur.empty()) out.push_back(cur);
-    for (std::string &x : out) {
-        while (!x.empty() && x.front() == ' ') x.erase(x.begin());
-        while (!x.empty() && x.back() == ' ') x.pop_back();
-    }
-    return out;
+    text.reserve(lines->len);
+    for (size_t i = 0; i < lines->len; ++i) text.emplace_back(NameView(str_view(&lines->items[i])));
+    return text;
 }
-
-// The stdlib type a (base) name refers to.
-const CrystalStdType *StdType(const std::string &name) {
-    const StdIndex &s = Std();
-    auto it = s.types_by_name.find(name);
-    if (it != s.types_by_name.end()) return it->second;
-    auto jt = s.types_by_base.find(BaseType(name));
-    return jt == s.types_by_base.end() ? nullptr : jt->second;
-}
-
-// --- what is known about a method ------------------------------------------------------------
 
 struct MethodInfo {
     std::string name;
@@ -104,24 +64,18 @@ struct MethodInfo {
     CrRange range;
 };
 
-std::string ParamsOf(const std::string &signature) {
-    const size_t open = signature.find('(');
-    if (open == std::string::npos) return "";
-    int depth = 0;
-    for (size_t i = open; i < signature.size(); i++) {
-        if (signature[i] == '(') depth++;
-        if (signature[i] == ')' && --depth == 0) return signature.substr(open + 1, i - open - 1);
-    }
-    return signature.substr(open + 1);
+std::string ParamsOf(const std::string& signature) {
+    const auto params = crystal_lsp_signature_params(sv_make(signature.data(), signature.size()));
+    return {params.ptr ? params.ptr : "", params.len};
 }
 
 MethodInfo FromStd(const CrystalStdMethod &m) {
     MethodInfo mi;
     mi.name = m.name;
-    std::string args = m.args;
-    mi.signature = std::string(m.kind == 2 ? "macro " : "def ") + (m.kind == 1 ? "self." : "") + m.name + args;
-    if (*m.ret) mi.signature += std::string(" : ") + m.ret;
-    mi.params = ParamsOf(args);
+    RenderedText signature;
+    crystal_std_method_signature(&signature.text, &m);
+    mi.signature = signature.Copy();
+    mi.params = ParamsOf(m.args);
     mi.ret = m.ret;
     mi.doc = m.doc;
     mi.owner = m.owner;
@@ -146,122 +100,78 @@ MethodInfo FromDef(const Def &d, const std::string &path) {
     return mi;
 }
 
-MethodInfo FromProject(const CrProjectDef &d) {
-    MethodInfo mi;
-    mi.name = d.name;
-    mi.signature = d.signature;
-    mi.params = ParamsOf(d.signature);
-    mi.ret = d.ret;
-    mi.doc = d.doc;
-    mi.owner = d.owner;
-    mi.class_method = d.class_method;
-    mi.is_macro = d.kind == "macro";
-    mi.path = d.path;
-    mi.range = d.range;
-    return mi;
+MethodInfo FromProject(const CrystalProjectDefinition& def) {
+    MethodInfo method;
+    method.name = NameView(def.name);
+    method.signature = NameView(def.signature);
+    method.params = ParamsOf(method.signature);
+    method.ret = NameView(def.ret);
+    method.doc = NameView(def.doc);
+    method.owner = NameView(def.owner);
+    method.class_method = def.class_method;
+    method.is_macro = sv_eq_cstr(def.kind, "macro");
+    method.path = NameView(def.path);
+    const auto& range = def.range;
+    method.range = {range.start_line, range.start_col, range.end_line, range.end_col};
+    return method;
 }
 
-bool IsMethodKind(const std::string &k) { return k == "def" || k == "macro" || k == "getter" || k == "setter" || k == "fun"; }
-bool IsTypeKind(const std::string &k) {
-    return k == "class" || k == "struct" || k == "module" || k == "enum" || k == "lib" || k == "alias" ||
-           k == "annotation" || k == "union";
-}
-
-std::string LastSegment(const std::string &path) {
-    const size_t p = path.rfind("::");
-    return p == std::string::npos ? path : path.substr(p + 2);
-}
-
-// A type's ancestors as far as the file, the project and the stdlib say (nearest first, itself included).
-std::vector<std::string> Ancestors(const std::string &type, const Analysis &a, const CrProject *project, int depth = 0) {
-    std::vector<std::string> out = {type};
-    if (depth > 6 || type.empty()) return out;
-    std::string super;
-    std::vector<std::string> includes;
-    std::string kind;
-    for (const Def &d : a.defs) {
-        if (IsTypeKind(d.kind) && LastSegment(type) == d.name) {
-            kind = d.kind;
-            if (!d.superclass.empty()) super = d.superclass;
-            includes.insert(includes.end(), d.includes.begin(), d.includes.end());
-        }
-    }
-    if (project) {
-        for (const CrProjectDef &d : project->defs) {
-            if (IsTypeKind(d.kind) && LastSegment(type) == d.name) {
-                if (kind.empty()) kind = d.kind;
-                if (super.empty() && !d.superclass.empty()) super = d.superclass;
-                includes.insert(includes.end(), d.includes.begin(), d.includes.end());
-            }
-        }
-    }
-    for (const std::string &inc : includes) {
-        for (const std::string &x : Ancestors(BaseType(inc), a, project, depth + 1)) out.push_back(x);
-    }
-    if (!super.empty()) {
-        for (const std::string &x : Ancestors(BaseType(super), a, project, depth + 1)) out.push_back(x);
-    } else if (const CrystalStdType *t = StdType(type)) {
-        for (const std::string &x : SplitComma(t->ancestors)) out.push_back(x);
-    } else if (kind == "class") {
-        out.push_back("Reference");
-        out.push_back("Object");
-    } else if (kind == "struct") {
-        out.push_back("Struct");
-        out.push_back("Value");
-        out.push_back("Object");
-    }
-    return out;
+bool IsMethodKind(std::string_view kind) {
+    return crystal_lsp_method_kind(sv_make(kind.data(), kind.size()));
 }
 
 // The methods of a type (instance or class side), nearest definition first.
-std::vector<MethodInfo> MembersOf(const std::string &type_in, bool class_side, const Analysis &a,
-                                  const CrProject *project) {
+std::vector<MethodInfo> LookupMethods(const Analysis& a, const CrystalProjectDefinitions* project, const CrystalMethodQuery& query,
+                                      bool named) {
     std::vector<MethodInfo> out;
-    std::set<std::string> seen;
-    const std::string type = BaseType(type_in);
-    const StdIndex &s = Std();
-    for (const std::string &anc : Ancestors(type, a, project)) {
-        const std::string base = BaseType(anc);
-        for (const Def &d : a.defs) {
-            if (!IsMethodKind(d.kind) || d.kind == "fun") continue;
-            if (BaseType(d.owner) != base && LastSegment(BaseType(d.owner)) != LastSegment(base)) continue;
-            if (d.class_method != class_side && d.kind != "macro") continue;
-            if (seen.insert(d.name).second) out.push_back(FromDef(d, ""));
-        }
-        if (project) {
-            for (const CrProjectDef &d : project->defs) {
-                if (!IsMethodKind(d.kind) || d.kind == "fun") continue;
-                if (LastSegment(BaseType(d.owner)) != LastSegment(base)) continue;
-                if (d.class_method != class_side && d.kind != "macro") continue;
-                if (seen.insert(d.name).second) out.push_back(FromProject(d));
+    struct Context {
+        const Analysis& analysis;
+        const CrystalProjectDefinitions* project;
+        std::vector<MethodInfo>& result;
+    } context{a, project, out};
+    static constexpr CrystalMemberSearchOps ops{
+        [](const void* data, bool from_project, size_t index) {
+            const auto& state = *static_cast<const Context*>(data);
+            if (from_project) {
+                const auto& def = state.project->items[index];
+                return CrystalAncestorDefinition{def.name, def.kind, def.superclass, def.owner, def.includes.len,
+                                                  def.class_method};
             }
-        }
-        const CrystalStdType *t = StdType(anc);
-        if (!t) continue;
-        auto it = s.methods_by_owner.find(t->name);
-        if (it == s.methods_by_owner.end()) continue;
-        for (size_t i = it->second.first; i < it->second.second; i++) {
-            const CrystalStdMethod &m = s.methods[i];
-            const bool cls = m.kind == 1;
-            if (cls != class_side && m.kind != 2) continue;
-            if (seen.insert(m.name).second || true) {
-                // Overloads are kept (signature help shows them); completion dedups by name.
-                out.push_back(FromStd(m));
-            }
-        }
-    }
-    if (class_side && !seen.count("new")) {
-        MethodInfo mi;
-        mi.name = "new";
-        mi.signature = "def self.new";
-        out.push_back(mi);
-    }
+            const auto& def = state.analysis.defs[index];
+            return CrystalAncestorDefinition{TextView(def.name), TextView(def.kind), TextView(def.superclass),
+                                              TextView(def.owner), def.includes.size(), def.class_method};
+        },
+        [](const void* data, bool from_project, size_t definition, size_t index) {
+            const auto& state = *static_cast<const Context*>(data);
+            if (from_project) return str_view(&state.project->items[definition].includes.items[index]);
+            return TextView(state.analysis.defs[definition].includes[index]);
+        },
+        [](void* data, bool from_project, size_t index) {
+            auto& state = *static_cast<Context*>(data);
+            state.result.push_back(from_project ? FromProject(state.project->items[index])
+                                                : FromDef(state.analysis.defs[index], ""));
+        },
+        [](void* data, const CrystalStdMethod* method) {
+            static_cast<Context*>(data)->result.push_back(FromStd(*method));
+        },
+        [](void* data) {
+            auto& method = static_cast<Context*>(data)->result.emplace_back();
+            method.name = "new";
+            method.signature = "def self.new";
+        },
+    };
+    const size_t project_count = project ? project->len : 0;
+    if (named) crystal_lsp_methods_for(query, a.defs.size(), project_count, &ops, &context);
+    else crystal_lsp_members(query.type, query.class_side, a.defs.size(), project_count, &ops, &context);
     return out;
+}
+
+std::vector<MethodInfo> MembersOf(const std::string& type, bool class_side, const Analysis& a, const CrystalProjectDefinitions* project) {
+    return LookupMethods(a, project, {{}, TextView(type), false, false, class_side}, false);
 }
 
 // --- the cursor's context ----------------------------------------------------------------
 
-bool IdentByte(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<unsigned char>(c) >= 0x80; }
 
 struct CursorWord {
     int start = 0, end = 0;  // byte columns of the identifier being typed
@@ -271,74 +181,29 @@ struct CursorWord {
 };
 
 CursorWord WordAt(const std::string &s, int col) {
-    CursorWord w;
-    int c = std::min(col, static_cast<int>(s.size()));
-    int b = c;
-    while (b > 0 && IdentByte(s[static_cast<size_t>(b - 1)])) b--;
-    w.start = b;
-    int e = c;
-    while (e < static_cast<int>(s.size()) && IdentByte(s[static_cast<size_t>(e)])) e++;
-    if (e < static_cast<int>(s.size()) && (s[static_cast<size_t>(e)] == '?' || s[static_cast<size_t>(e)] == '!')) e++;
-    w.end = e;
-    w.prefix = s.substr(static_cast<size_t>(b), static_cast<size_t>(c - b));
-    int p = b - 1;
-    while (p >= 0 && s[static_cast<size_t>(p)] == '@') {
-        w.before = '@';
-        w.start = p;
-        p--;
-    }
-    if (w.before != '@' && p >= 0) {
-        if (s[static_cast<size_t>(p)] == '.') {
-            w.before = '.';
-            w.before_col = p;
-        } else if (s[static_cast<size_t>(p)] == ':' && p > 0 && s[static_cast<size_t>(p - 1)] == ':') {
-            w.before = ':';
-            w.before_col = p - 1;
-        }
-    }
-    return w;
-}
-
-// The text of the expression ending just before `end` on a line: `a.b(1).c`, `@x`, `Foo::Bar`, `"s"`.
-std::string ReceiverText(const std::string &s, int end) {
-    int i = end;
-    int depth = 0;
-    while (i > 0) {
-        const char c = s[static_cast<size_t>(i - 1)];
-        if (c == ')' || c == ']' || c == '}') {
-            depth++;
-        } else if (c == '(' || c == '[' || c == '{') {
-            if (depth == 0) break;
-            depth--;
-        } else if (c == '"' && depth == 0) {
-            // A string literal: back to its opening quote.
-            int j = i - 2;
-            while (j >= 0 && s[static_cast<size_t>(j)] != '"') j--;
-            i = std::max(j, 0);
-            continue;
-        } else if (depth == 0 && !(IdentByte(c) || c == '.' || c == ':' || c == '@' || c == '?' || c == '!')) {
-            break;
-        }
-        i--;
-    }
-    return s.substr(static_cast<size_t>(i), static_cast<size_t>(end - i));
+    const auto word = crystal_lsp_cursor_word(sv_make(s.data(), s.size()), col);
+    return {word.start, word.end,
+            s.substr(static_cast<size_t>(word.prefix_start), static_cast<size_t>(word.prefix_end - word.prefix_start)),
+            word.before, word.before_col};
 }
 
 // Locals visible at a position: the cursor's scope up through blocks, bound before it.
 std::vector<const Local *> VisibleLocals(const Analysis &a, int line, int col) {
-    std::vector<const Local *> out;
-    std::set<std::string> seen;
-    int s = ScopeAt(a, line, col);
-    while (s >= 0) {
-        const Scope &sc = a.scopes[static_cast<size_t>(s)];
-        for (const auto &kv : sc.vars) {
-            const Local &l = a.locals[static_cast<size_t>(kv.second)];
-            if (Before(line, col, l.def_range.start_line, l.def_range.start_col)) continue;
-            if (seen.insert(l.name).second) out.push_back(&l);
-        }
-        if (sc.kind != ScopeKind::Block && sc.kind != ScopeKind::Proc) break;
-        s = sc.parent;
-    }
+    std::vector<const Local*> out;
+    struct Context {
+        const Analysis& analysis;
+        std::vector<const Local*>& result;
+    } context{a, out};
+    crystal_lsp_visible_bindings(ScopeAt(a, line, col), line, col, [](const void* data, int index) {
+        return static_cast<const Context*>(data)->analysis.scopes[static_cast<size_t>(index)].Bindings();
+    }, [](const void* data, int index) {
+        const auto& local = static_cast<const Context*>(data)->analysis.locals[static_cast<size_t>(index)];
+        return CrystalBindingLocal{sv_make(local.name.data(), local.name.size()),
+                                   local.def_range.start_line, local.def_range.start_col};
+    }, [](void* data, int index) {
+        auto& state = *static_cast<Context*>(data);
+        state.result.push_back(&state.analysis.locals[static_cast<size_t>(index)]);
+    }, &context);
     return out;
 }
 
@@ -353,26 +218,49 @@ std::string LocalType(const Analysis &a, const Local &l) {
     return "";
 }
 
-std::string IvarType(const Analysis &a, const std::string &owner, const std::string &ivar) {
-    for (const NameOcc &o : a.names) {
-        if (o.kind != NameKind::InstanceVar || o.name != ivar || !o.node) continue;
-        if (!owner.empty() && o.owner != owner) continue;
-        if (o.node->is(NodeKind::TypeDeclaration)) return TypeText(o.node->declared_type);
-    }
-    for (const Def &d : a.defs) {
-        if (d.kind == "getter" && "@" + d.name == ivar && (owner.empty() || d.owner == owner) && !d.ret.empty()) {
-            return d.ret;
-        }
-    }
-    for (const NameOcc &o : a.names) {
-        if (o.kind != NameKind::InstanceVar || o.name != ivar || !o.node || !o.write) continue;
-        if (!owner.empty() && o.owner != owner) continue;
-        if (o.node->is(NodeKind::Assign)) {
-            const std::string t = InferType(a, o.node->value_node);
-            if (!t.empty()) return t;
-        }
-    }
-    return "";
+struct NameOcc {
+    NameKind kind = NameKind::Call;
+    std::string_view name, owner;
+    const Node* node = nullptr;
+};
+
+
+NameOcc ReadName(const CrystalNameOccurrence& row) {
+    const auto& occurrence = row.name;
+    return {static_cast<NameKind>(occurrence.kind), NameView(occurrence.name), NameView(occurrence.owner),
+            static_cast<const Node*>(row.node)};
+}
+
+std::string IvarType(const Analysis &a, std::string_view owner, std::string_view ivar) {
+    struct Context {
+        const Analysis& analysis;
+        std::string rendered;
+    } context{a, {}};
+    static constexpr CrystalMemberTypeOps ops{
+        [](const void* data, size_t index) {
+            const auto& def = static_cast<const Context*>(data)->analysis.defs[index];
+            const auto view = [](const std::string& text) { return sv_make(text.data(), text.size()); };
+            return CrystalMemberDefinition{view(def.kind), view(def.name), view(def.owner), view(def.ret)};
+        },
+        [](void* data, const void* node, StrView* type) {
+            const auto* declaration = static_cast<const Node*>(node);
+            if (!declaration->is(NodeKind::TypeDeclaration)) return false;
+            auto& state = *static_cast<Context*>(data);
+            state.rendered = TypeText(declaration->declared_type);
+            *type = sv_make(state.rendered.data(), state.rendered.size());
+            return true;
+        },
+        [](void* data, const void* node) {
+            const auto* assignment = static_cast<const Node*>(node);
+            if (!assignment->is(NodeKind::Assign)) return StrView{};
+            auto& state = *static_cast<Context*>(data);
+            state.rendered = InferType(state.analysis, assignment->value_node);
+            return sv_make(state.rendered.data(), state.rendered.size());
+        },
+    };
+    const auto type = crystal_lsp_ivar_type(&a.names, a.defs.size(), sv_make(owner.data(), owner.size()),
+                                           sv_make(ivar.data(), ivar.size()), &ops, &context);
+    return std::string(NameView(type));
 }
 
 struct ReceiverType {
@@ -381,342 +269,234 @@ struct ReceiverType {
 };
 
 std::string MethodRet(const std::string &type, const std::string &name, bool class_side, const Analysis &a,
-                      const CrProject *project) {
-    for (const MethodInfo &m : MembersOf(type, class_side, a, project)) {
-        if (m.name != name) continue;
-        if (m.ret == "self" || m.ret == "self?") return type + (m.ret == "self?" ? "?" : "");
-        if (m.name == "new" && class_side) return type;
-        if (!m.ret.empty() && !(m.ret.size() == 1 && std::isupper(static_cast<unsigned char>(m.ret[0])))) return m.ret;
-        return "";
-    }
-    if (name == "new" && class_side) return type;
-    return "";
+                      const CrystalProjectDefinitions* project) {
+    const auto methods = MembersOf(type, class_side, a, project);
+    RenderedText output;
+    crystal_lsp_method_return(&output.text, TextView(type), TextView(name), class_side, methods.size(),
+        [](const void* data, size_t index) {
+            const auto& method = (*static_cast<const std::vector<MethodInfo>*>(data))[index];
+            return CrystalMethodReturn{TextView(method.name), TextView(method.ret)};
+        }, &methods);
+    return output.Copy();
 }
 
 ReceiverType ResolveReceiver(const Analysis &a, const std::string &text_in, int line, int col,
-                             const CrProject *project) {
-    ReceiverType r;
-    std::string text = text_in;
-    if (text.empty()) return r;
-    // Split the chain at top-level dots.
-    std::vector<std::string> parts;
-    std::string cur;
-    int depth = 0;
-    bool in_str = false;
-    for (char c : text) {
-        if (c == '"') in_str = !in_str;
-        if (!in_str) {
-            if (c == '(' || c == '[' || c == '{') depth++;
-            if (c == ')' || c == ']' || c == '}') depth--;
-            if (c == '.' && depth == 0) {
-                parts.push_back(cur);
-                cur.clear();
-                continue;
-            }
-        }
-        cur += c;
-    }
-    parts.push_back(cur);
-    auto strip_args = [](std::string s) {
-        const size_t p = s.find_first_of("( ");
-        if (p != std::string::npos) s = s.substr(0, p);
-        return s;
-    };
-    std::string first = parts[0];
-    std::string type;
-    bool class_side = false;
-    if (first.empty()) return r;
-    if (first[0] == '"') {
-        type = "String";
-    } else if (first[0] == '[') {
-        type = "Array";
-    } else if (first[0] == '{') {
-        type = "Hash";
-    } else if (first[0] == ':') {
-        type = "Symbol";
-    } else if (first[0] == '\'') {
-        type = "Char";
-    } else if (std::isdigit(static_cast<unsigned char>(first[0]))) {
-        type = first.find('.') != std::string::npos ? "Float64" : "Int32";
-    } else if (std::isupper(static_cast<unsigned char>(first[0]))) {
-        type = strip_args(first);
-        class_side = true;
-    } else if (first[0] == '@') {
-        type = IvarType(a, EnclosingOwner(a, line, col), strip_args(first));
-    } else {
-        const std::string name = strip_args(first);
-        if (name == "self") {
-            type = EnclosingOwner(a, line, col);
-        } else {
-            for (const Local *l : VisibleLocals(a, line, col)) {
-                if (l->name == name) type = LocalType(a, *l);
-            }
-            if (type.empty()) {
-                const std::string owner = EnclosingOwner(a, line, col);
-                type = MethodRet(owner.empty() ? "" : owner, name, false, a, project);
+                             const CrystalProjectDefinitions* project) {
+    struct Context {
+        const Analysis& analysis;
+        const CrystalProjectDefinitions* project;
+        int line, column;
+    } context{a, project, line, col};
+    static constexpr CrystalReceiverOps ops{
+        [](void* data, Str* output, StrView first, bool member) {
+            const auto& state = *static_cast<const Context*>(data);
+            const auto& analysis = state.analysis;
+            const auto name_view = NameView(first);
+            std::string type;
+            if (member) {
+                type = IvarType(analysis, EnclosingOwner(analysis, state.line, state.column), name_view);
+            } else if (name_view == "self") {
+                type = EnclosingOwner(analysis, state.line, state.column);
+            } else {
+                for (const Local* local : VisibleLocals(analysis, state.line, state.column)) {
+                    if (local->name == name_view) type = LocalType(analysis, *local);
+                }
                 if (type.empty()) {
-                    for (const Def &d : a.defs) {
-                        if (d.name == name && !d.ret.empty() && IsMethodKind(d.kind)) type = d.ret;
+                    type = MethodRet(EnclosingOwner(analysis, state.line, state.column), std::string(name_view),
+                                     false, analysis, state.project);
+                }
+                if (type.empty()) {
+                    for (const Def& def : analysis.defs) {
+                        if (def.name == name_view && !def.ret.empty() && IsMethodKind(def.kind)) type = def.ret;
                     }
                 }
                 if (type.empty()) {
-                    const StdIndex &s = Std();
-                    auto it = s.methods_by_owner.find("");
-                    if (it != s.methods_by_owner.end()) {
-                        for (size_t i = it->second.first; i < it->second.second; i++) {
-                            if (s.methods[i].name == name && *s.methods[i].ret) {
-                                type = s.methods[i].ret;
-                                break;
-                            }
+                    size_t count;
+                    const auto* methods = crystal_std_owner_methods(SV_LIT(""), &count);
+                    for (size_t i = 0; i < count; ++i) {
+                        if (methods[i].name == name_view && *methods[i].ret) {
+                            type = methods[i].ret;
+                            break;
                         }
                     }
                 }
             }
-        }
-    }
-    for (size_t i = 1; i < parts.size() && !type.empty(); i++) {
-        const std::string m = strip_args(parts[i]);
-        if (m == "class") {
-            class_side = true;
-            continue;
-        }
-        type = MethodRet(BaseType(type), m, class_side, a, project);
-        class_side = false;
-    }
-    r.type = type;
-    r.class_side = class_side;
-    return r;
+            str_append(output, TextView(type));
+        },
+        [](void* data, Str* output, StrView type, StrView method, bool class_side) {
+            const auto& state = *static_cast<const Context*>(data);
+            const auto result = MethodRet(std::string(NameView(type)), std::string(NameView(method)),
+                                          class_side, state.analysis, state.project);
+            str_append(output, TextView(result));
+        },
+    };
+    RenderedText type;
+    const bool class_side = crystal_lsp_resolve_receiver(&type.text, TextView(text_in), &ops, &context);
+    return {type.Copy(), class_side};
 }
 
-const char *const kKeywords[] = {
-    "abstract", "alias", "annotation", "as", "as?", "asm", "begin", "break", "case", "class", "def", "do", "else",
-    "elsif", "end", "ensure", "enum", "extend", "false", "for", "fun", "if", "in", "include", "instance_sizeof",
-    "is_a?", "lib", "macro", "module", "next", "nil", "nil?", "of", "out", "pointerof", "private", "protected",
-    "require", "rescue", "responds_to?", "return", "select", "self", "sizeof", "struct", "super", "then", "true",
-    "type", "typeof", "uninitialized", "union", "unless", "until", "when", "while", "with", "yield",
-};
 
-CrLspKind KindFor(const std::string &k) {
-    if (k == "class") return CrLspKind::Class;
-    if (k == "struct" || k == "union") return CrLspKind::Struct;
-    if (k == "module" || k == "lib") return CrLspKind::Module;
-    if (k == "enum") return CrLspKind::Enum;
-    if (k == "const") return CrLspKind::Constant;
-    if (k == "member") return CrLspKind::EnumMember;
-    if (k == "getter" || k == "setter") return CrLspKind::Property;
-    if (k == "macro") return CrLspKind::Function;
-    if (k == "alias" || k == "annotation") return CrLspKind::Interface;
-    return CrLspKind::Method;
+CrystalMethodText DescribeMethod(const MethodInfo& method) {
+    return {TextView(method.signature), TextView(method.owner), TextView(method.doc)};
 }
 
-std::string MethodDoc(const MethodInfo &m) {
-    std::string s = "```crystal\n" + m.signature + "\n```";
-    if (!m.owner.empty()) s += "\n\n*" + m.owner + "*";
-    if (!m.doc.empty()) s += "\n\n" + m.doc;
-    return s;
+std::string MethodDoc(const MethodInfo& method) {
+    RenderedText rendered;
+    crystal_lsp_method_doc(&rendered.text, DescribeMethod(method));
+    return rendered.Copy();
 }
 
 }  // namespace
 
 // --- the project ----------------------------------------------------------------------------
 
-void CrProjectAddFile(CrProject *project, const std::string &path, const std::vector<std::string> &lines) {
-    project->defs.erase(std::remove_if(project->defs.begin(), project->defs.end(),
-                                       [&](const CrProjectDef &d) { return d.path == path; }),
-                        project->defs.end());
-    std::unique_ptr<Analysis> a = Analyze(lines);
-    // Includes per type (from `include M` in its body).
-    std::map<std::string, std::vector<std::string>> includes;
-    std::function<void(Node *, const std::string &)> walk = [&](Node *n, const std::string &owner) {
-        if (!n) return;
-        if (n->is(NodeKind::Include) && n->name_node) includes[owner].push_back(TypeText(n->name_node));
-        if (n->is(NodeKind::Expressions)) {
-            for (Node *e : n->exps) walk(e, owner);
-        } else if (n->is(NodeKind::ClassDef) || n->is(NodeKind::ModuleDef)) {
-            const std::string t = TypeText(n->name_node);
-            walk(n->body, owner.empty() ? t : owner + "::" + t);
-        } else if (n->is(NodeKind::VisibilityModifier)) {
-            walk(n->exp, owner);
-        }
+namespace {
+
+void IndexProjectDocument(CrystalProjectDefinitions* project, StrView path, const std::vector<std::string>& lines) {
+    const auto analysis = Analyze(lines);
+    static constexpr CrystalProjectIncludeOps ops{
+        [](const void* data) {
+            const auto& node = *static_cast<const Node*>(data);
+            return CrystalProjectNode{static_cast<CrystalNodeKind>(node.kind), node.name_node,
+                node.is(NodeKind::VisibilityModifier) ? node.exp : node.body, node.exps.size()};
+        },
+        [](const void* data, size_t index) -> const void* { return static_cast<const Node*>(data)->exps[index]; },
+        [](Str* output, const void* data) {
+            const auto text = TypeText(static_cast<const Node*>(data));
+            str_append(output, TextView(text));
+        },
     };
-    walk(a->root, "");
-    for (const Def &d : a->defs) {
-        CrProjectDef p;
-        p.kind = d.kind == "member" ? "const" : d.kind;
-        p.owner = d.owner;
-        p.name = d.name;
-        p.signature = d.signature;
-        p.doc = d.doc;
-        p.ret = d.ret;
-        p.superclass = d.superclass;
-        p.class_method = d.class_method;
-        p.path = path;
-        p.range = d.range;
-        if (IsTypeKind(d.kind)) {
-            const std::string full = d.owner.empty() ? d.name : d.owner + "::" + d.name;
-            p.includes = includes[full];
-        }
-        project->defs.push_back(p);
-    }
+    crystal_lsp_project_index(project, path, analysis->root, &ops,
+        analysis->defs.size(), [](const void* data, size_t index) {
+            const auto& def = static_cast<const Analysis*>(data)->defs[index];
+            const auto& range = def.range;
+            return CrystalProjectDefinition{TextView(def.kind), TextView(def.owner), TextView(def.name),
+                TextView(def.signature), TextView(def.doc), TextView(def.ret), TextView(def.superclass),
+                {}, def.class_method, {range.start_line, range.start_col, range.end_line, range.end_col}, {}};
+        }, analysis.get());
+}
+
+}  // namespace
+
+void crystal_lsp_project_document(CrystalProjectDefinitions* definitions, StrView path, const StrList* lines) {
+    IndexProjectDocument(definitions, path, CopyDocumentLines(lines));
+}
+
+void CrProjectAddFile(CrProject* project, const std::string& path, const std::vector<std::string>& lines) {
+    IndexProjectDocument(&project->defs, TextView(path), lines);
 }
 
 // --- completion -----------------------------------------------------------------------------
 
-std::vector<CrLspCompletionItem> CrLspCompletions(const std::vector<std::string> &lines, int line, int col,
-                                                  const CrProject *project) {
-    std::vector<CrLspCompletionItem> out;
-    if (line < 0 || line >= static_cast<int>(lines.size())) return out;
+namespace {
+
+void EmitCompletions(const std::vector<std::string>& lines, int line, int col, const CrystalProjectDefinitions* project,
+                     CrystalCompletionEmit emit, void* output) {
+    if (line < 0 || line >= static_cast<int>(lines.size())) return;
     const std::string &s = lines[static_cast<size_t>(line)];
     const CursorWord w = WordAt(s, col);
     std::unique_ptr<Analysis> a = Analyze(lines);
-    std::set<std::string> seen;
-
-    auto add = [&](const std::string &label, CrLspKind kind, const std::string &detail, const std::string &doc,
-                   const char *sort) {
-        if (label.rfind(w.prefix, 0) != 0) return;
-        if (!seen.insert(label).second) return;
-        CrLspCompletionItem it;
-        it.label = label;
-        it.insert_text = label;
-        it.kind = kind;
-        it.detail = detail;
-        it.documentation = doc;
-        it.replace_start = w.before == '@' ? w.start : w.start;
-        it.replace_end = std::min(col, static_cast<int>(s.size()));
-        it.sort_text = std::string(sort) + label;
-        out.push_back(it);
+    struct CompletionOutput {
+        CrystalCompletion value{};
+        ~CompletionOutput() { crystal_completion_free(&value); }
+    } completion;
+    crystal_completion_init(&completion.value, sv_make(w.prefix.data(), w.prefix.size()),
+        w.start, std::min(col, static_cast<int>(s.size())), emit, output);
+    struct Context {
+        const Analysis& analysis;
+        const CrystalProjectDefinitions* project;
+        const std::string& text;
+        const CursorWord& word;
+        CrystalCompletionEmit emit;
+        void* output;
+        int line, col;
+    } context{*a, project, s, w, emit, output, line, col};
+    static constexpr CrystalCompletionOps ops{
+        [](const void* data, size_t index) {
+            const auto& def = static_cast<const Context*>(data)->analysis.defs[index];
+            return CrystalCompletionDefinition{TextView(def.name), TextView(def.kind), TextView(def.owner),
+                                                TextView(def.signature), TextView(def.doc)};
+        },
+        [](void* data, CrystalCompletion* output, StrView expression) {
+            const auto& state = *static_cast<const Context*>(data);
+            const auto receiver = ResolveReceiver(state.analysis, std::string(NameView(expression)), state.line,
+                                                  state.col, state.project);
+            if (receiver.type.empty()) return false;
+            for (const auto& method : MembersOf(receiver.type, receiver.class_side, state.analysis, state.project)) {
+                if (!method.name.empty() && !std::isalpha(static_cast<unsigned char>(method.name[0])) &&
+                    method.name[0] != '_') continue;
+                const auto doc = MethodDoc(method);
+                crystal_completion_add(output, {TextView(method.name), TextView(method.signature), TextView(doc),
+                    method.path == "<stdlib>" ? SV_LIT("2") : SV_LIT("1"),
+                    static_cast<int>(method.is_macro ? CrLspKind::Function : CrLspKind::Method)});
+            }
+            return true;
+        },
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            const auto owner = EnclosingOwner(state.analysis, state.line, state.col);
+            const int start = state.word.start;
+            const std::string_view text = state.text;
+            const auto typed = text.substr(static_cast<size_t>(start), static_cast<size_t>(state.col - start));
+            struct MemberOutput {
+                const Context& context;
+                std::string_view owner;
+            } members{state, owner};
+            crystal_lsp_member_completions(&state.analysis.names, TextView(owner), TextView(typed),
+                [](void* context_data, StrView label) {
+                    const auto& member = *static_cast<const MemberOutput*>(context_data);
+                    const auto& query = member.context;
+                    const auto type = IvarType(query.analysis, member.owner, NameView(label));
+                    query.emit(query.output, {label, TextView(type), {}, {}, static_cast<int>(CrLspKind::Field)}, {},
+                               query.word.start, query.col);
+                }, &members);
+        },
+        [](void* data, CrystalCompletion* output) {
+            const auto& state = *static_cast<const Context*>(data);
+            for (const Local* local : VisibleLocals(state.analysis, state.line, state.col)) {
+                const auto type = LocalType(state.analysis, *local);
+                crystal_completion_add(output, {TextView(local->name), TextView(type), {}, SV_LIT("0"),
+                                                  static_cast<int>(CrLspKind::Variable)});
+            }
+            const auto owner = EnclosingOwner(state.analysis, state.line, state.col);
+            if (owner.empty()) return;
+            for (const auto& method : MembersOf(owner, false, state.analysis, state.project)) {
+                if (method.path == "<stdlib>" || method.name.empty() ||
+                    !std::isalpha(static_cast<unsigned char>(method.name[0]))) continue;
+                const auto doc = MethodDoc(method);
+                crystal_completion_add(output, {TextView(method.name), TextView(method.signature), TextView(doc),
+                    SV_LIT("1"), static_cast<int>(method.is_macro ? CrLspKind::Function : CrLspKind::Method)});
+            }
+        },
     };
+    crystal_completion_collect(&completion.value, TextView(s), w.before, w.before_col, a->defs.size(),
+                               project, &ops, &context);
+}
 
-    if (w.before == '.') {
-        const std::string recv = ReceiverText(s, w.before_col);
-        const ReceiverType rt = ResolveReceiver(*a, recv, line, col, project);
-        if (!rt.type.empty()) {
-            for (const MethodInfo &m : MembersOf(rt.type, rt.class_side, *a, project)) {
-                if (!m.name.empty() && !std::isalpha(static_cast<unsigned char>(m.name[0])) && m.name[0] != '_') continue;
-                add(m.name, m.is_macro ? CrLspKind::Function : CrLspKind::Method, m.signature, MethodDoc(m),
-                    m.path == "<stdlib>" ? "2" : "1");
-            }
-            return out;
-        }
-        // Unknown receiver: every method name the file, the project and the stdlib know.
-        for (const Def &d : a->defs) {
-            if (IsMethodKind(d.kind) && d.kind != "fun") add(d.name, KindFor(d.kind), d.signature, d.doc, "1");
-        }
-        if (project) {
-            for (const CrProjectDef &d : project->defs) {
-                if (IsMethodKind(d.kind) && d.kind != "fun") add(d.name, KindFor(d.kind), d.signature, d.doc, "2");
-            }
-        }
-        const StdIndex &st = Std();
-        for (size_t i = 0; i < st.method_count; i++) {
-            const CrystalStdMethod &m = st.methods[i];
-            if (*m.owner && m.kind == 0 && std::isalpha(static_cast<unsigned char>(m.name[0]))) {
-                add(m.name, CrLspKind::Method, FromStd(m).signature, m.doc, "3");
-            }
-        }
-        return out;
-    }
+}  // namespace
 
-    if (w.before == ':') {
-        // `A::` -- what A contains.
-        int b = w.before_col;
-        int i = b;
-        while (i > 0 && (IdentByte(s[static_cast<size_t>(i - 1)]) || s[static_cast<size_t>(i - 1)] == ':')) i--;
-        const std::string container = s.substr(static_cast<size_t>(i), static_cast<size_t>(b - i));
-        const std::string last = LastSegment(container);
-        for (const Def &d : a->defs) {
-            if (LastSegment(d.owner) == last && (IsTypeKind(d.kind) || d.kind == "const" || d.kind == "member")) {
-                add(d.name, KindFor(d.kind), d.signature, d.doc, "1");
-            }
-        }
-        if (project) {
-            for (const CrProjectDef &d : project->defs) {
-                if (LastSegment(d.owner) == last && (IsTypeKind(d.kind) || d.kind == "const")) {
-                    add(d.name, KindFor(d.kind), d.signature, d.doc, "2");
-                }
-            }
-        }
-        const StdIndex &st = Std();
-        for (size_t k = 0; k < st.type_count; k++) {
-            const std::string n = st.types[k].name;
-            if (n.rfind(container + "::", 0) == 0 && n.find("::", container.size() + 2) == std::string::npos) {
-                add(n.substr(container.size() + 2), KindFor(st.types[k].kind), st.types[k].kind, st.types[k].doc, "3");
-            }
-        }
-        if (const CrystalStdType *t = StdType(container)) {
-            auto it = st.consts_by_owner.find(t->name);
-            if (it != st.consts_by_owner.end()) {
-                for (const CrystalStdConst *c : it->second) add(c->name, CrLspKind::Constant, c->value, c->doc, "3");
-            }
-        }
-        return out;
-    }
+void crystal_lsp_document_completion(const StrList* lines, int line, int column, const CrystalProjectDefinitions* project,
+                                     CrystalCompletionEmit emit, void* context) {
+    EmitCompletions(CopyDocumentLines(lines), line, column, project, emit, context);
+}
 
-    if (w.before == '@') {
-        const std::string owner = EnclosingOwner(*a, line, col);
-        const std::string typed = s.substr(static_cast<size_t>(w.start), static_cast<size_t>(col - w.start));
-        for (const NameOcc &o : a->names) {
-            if ((o.kind == NameKind::InstanceVar || o.kind == NameKind::ClassVar) && o.owner == owner &&
-                o.name.rfind(typed, 0) == 0 && o.name != typed) {
-                CrLspCompletionItem it;
-                it.label = o.name;
-                it.insert_text = o.name;
-                it.kind = CrLspKind::Field;
-                it.detail = IvarType(*a, owner, o.name);
-                it.replace_start = w.start;
-                it.replace_end = col;
-                if (seen.insert(o.name).second) out.push_back(it);
-            }
-        }
-        return out;
-    }
-
-    // Plain: locals, the enclosing type's methods, the file's and project's, types, stdlib, keywords.
-    for (const Local *l : VisibleLocals(*a, line, col)) {
-        add(l->name, CrLspKind::Variable, LocalType(*a, *l), "", "0");
-    }
-    const std::string owner = EnclosingOwner(*a, line, col);
-    if (!owner.empty()) {
-        for (const MethodInfo &m : MembersOf(owner, false, *a, project)) {
-            if (m.path != "<stdlib>" && !m.name.empty() && (std::isalpha(static_cast<unsigned char>(m.name[0])))) {
-                add(m.name, m.is_macro ? CrLspKind::Function : CrLspKind::Method, m.signature, MethodDoc(m), "1");
-            }
-        }
-    }
-    for (const Def &d : a->defs) {
-        if ((IsMethodKind(d.kind) && d.owner.empty()) || IsTypeKind(d.kind) || d.kind == "const") {
-            add(d.name, KindFor(d.kind), d.signature, d.doc, "1");
-        }
-    }
-    if (project) {
-        for (const CrProjectDef &d : project->defs) {
-            if ((IsMethodKind(d.kind) && d.owner.empty()) || (IsTypeKind(d.kind) && d.owner.empty())) {
-                add(d.name, KindFor(d.kind), d.signature, d.doc, "2");
-            }
-        }
-    }
-    const StdIndex &st = Std();
-    auto it = st.methods_by_owner.find("");
-    if (it != st.methods_by_owner.end()) {
-        for (size_t i = it->second.first; i < it->second.second; i++) {
-            const CrystalStdMethod &m = st.methods[i];
-            if (std::isalpha(static_cast<unsigned char>(m.name[0]))) {
-                add(m.name, m.kind == 2 ? CrLspKind::Function : CrLspKind::Function, FromStd(m).signature,
-                    MethodDoc(FromStd(m)), "3");
-            }
-        }
-    }
-    // Object's own macros (getter, property, record...) inside a type.
-    if (!w.prefix.empty()) {
-        for (size_t k = 0; k < st.type_count; k++) {
-            const std::string n = st.types[k].name;
-            if (n.find("::") == std::string::npos) {
-                add(BaseType(n), KindFor(st.types[k].kind), st.types[k].kind, st.types[k].doc, "4");
-            }
-        }
-    }
-    for (const char *kw : kKeywords) add(kw, CrLspKind::Keyword, "keyword", "", "5");
-    return out;
+std::vector<CrLspCompletionItem> CrLspCompletions(const std::vector<std::string>& lines, int line, int col,
+                                                  const CrProject* project) {
+    std::vector<CrLspCompletionItem> result;
+    EmitCompletions(lines, line, col, project ? &project->defs : nullptr, [](void* data, CrystalCompletionCandidate candidate,
+                                                 StrView sort, int start, int end) {
+        auto& output = *static_cast<std::vector<CrLspCompletionItem>*>(data);
+        auto& item = output.emplace_back();
+        item.label = NameView(candidate.label);
+        item.insert_text = item.label;
+        item.kind = static_cast<CrLspKind>(candidate.kind);
+        item.detail = NameView(candidate.detail);
+        item.documentation = NameView(candidate.documentation);
+        item.replace_start = start;
+        item.replace_end = end;
+        item.sort_text = NameView(sort);
+    }, &result);
+    return result;
 }
 
 // --- what is under the cursor --------------------------------------------------------------
@@ -724,93 +504,39 @@ std::vector<CrLspCompletionItem> CrLspCompletions(const std::vector<std::string>
 namespace {
 
 struct Target {
-    enum Kind { None, Local, Name } kind = None;
+    enum Kind { None = CRYSTAL_TARGET_NONE, Local = CRYSTAL_TARGET_LOCAL, Name = CRYSTAL_TARGET_NAME } kind = None;
     int local = -1;
-    const NameOcc *name = nullptr;
+    const CrystalNameOccurrence* name = nullptr;
     CrRange range;
 };
 
 Target TargetAt(const Analysis &a, int line, int col) {
-    Target t;
-    for (const auto &lo : a.local_occs) {
-        if (Contains(lo.first, line, col)) {
-            t.kind = Target::Local;
-            t.local = lo.second;
-            t.range = lo.first;
-            return t;
-        }
+    const auto target = crystal_lsp_cursor_target(line, col, a.local_occs.len, a.names.len,
+        [](const void* data, size_t index) {
+            return static_cast<const Analysis*>(data)->local_occs.items[index].reference.range;
+        }, [](const void* data, size_t index) {
+            return static_cast<const Analysis*>(data)->names.items[index].name.reference.range;
+        }, &a);
+    const auto& range = target.range;
+    const CrRange selected{range.start_line, range.start_col, range.end_line, range.end_col};
+    switch (target.kind) {
+    case CRYSTAL_TARGET_LOCAL: return {Target::Local, a.local_occs.items[target.index].local, nullptr, selected};
+    case CRYSTAL_TARGET_NAME: return {Target::Name, -1, &a.names.items[target.index], selected};
+    case CRYSTAL_TARGET_NONE: return {};
     }
-    // The smallest name occurrence containing the cursor.
-    const NameOcc *best = nullptr;
-    for (const NameOcc &o : a.names) {
-        if (!Contains(o.range, line, col)) continue;
-        if (!best || Before(best->range.start_line, best->range.start_col, o.range.start_line, o.range.start_col)) {
-            best = &o;
-        }
-    }
-    if (best) {
-        t.kind = Target::Name;
-        t.name = best;
-        t.range = best->range;
-    }
-    return t;
+    return {};
 }
 
 // The methods a call or def name may refer to.
-std::vector<MethodInfo> MethodsFor(const Analysis &a, const NameOcc &o, const CrProject *project) {
-    std::vector<MethodInfo> out;
-    const Node *n = o.node;
-    if (o.kind == NameKind::Call && n && n->obj) {
-        std::string type;
-        bool class_side = false;
-        if (n->obj->is(NodeKind::Path) || n->obj->is(NodeKind::Generic)) {
-            type = TypeText(n->obj);
-            class_side = true;
-        } else {
-            type = InferType(a, n->obj);
-        }
-        if (!type.empty()) {
-            for (const MethodInfo &m : MembersOf(type, class_side, a, project)) {
-                if (m.name == o.name) out.push_back(m);
-            }
-            if (!out.empty()) return out;
-        }
-        // Unknown receiver: every method of that name the file and the project define.
-        for (const Def &d : a.defs) {
-            if (IsMethodKind(d.kind) && d.name == o.name) out.push_back(FromDef(d, ""));
-        }
-        if (project) {
-            for (const CrProjectDef &d : project->defs) {
-                if (IsMethodKind(d.kind) && d.name == o.name) out.push_back(FromProject(d));
-            }
-        }
-        return out;
-    }
-    // No receiver (or a def's own name): the enclosing type's, then the top level's.
-    if (!o.owner.empty()) {
-        for (const MethodInfo &m : MembersOf(o.owner, o.kind == NameKind::DefName && n && n->receiver, a, project)) {
-            if (m.name == o.name) out.push_back(m);
-        }
-        if (!out.empty()) return out;
-    }
-    for (const Def &d : a.defs) {
-        if (IsMethodKind(d.kind) && d.name == o.name && (d.owner.empty() || o.kind == NameKind::DefName)) {
-            out.push_back(FromDef(d, ""));
-        }
-    }
-    if (project) {
-        for (const CrProjectDef &d : project->defs) {
-            if (IsMethodKind(d.kind) && d.name == o.name && d.owner.empty()) out.push_back(FromProject(d));
-        }
-    }
-    const StdIndex &st = Std();
-    auto it = st.methods_by_owner.find("");
-    if (it != st.methods_by_owner.end()) {
-        for (size_t i = it->second.first; i < it->second.second; i++) {
-            if (st.methods[i].name == o.name) out.push_back(FromStd(st.methods[i]));
-        }
-    }
-    return out;
+std::vector<MethodInfo> MethodsFor(const Analysis &a, const NameOcc &o, const CrystalProjectDefinitions* project) {
+    const Node* node = o.node;
+    const bool receiver = o.kind == NameKind::Call && node && node->obj;
+    const bool definition = o.kind == NameKind::DefName;
+    const bool class_side = receiver ? node->obj->is(NodeKind::Path) || node->obj->is(NodeKind::Generic)
+                                     : definition && node && node->receiver;
+    const std::string type = receiver ? (class_side ? TypeText(node->obj) : InferType(a, node->obj))
+                                      : std::string(o.owner);
+    return LookupMethods(a, project, {TextView(o.name), TextView(type), receiver, definition, class_side}, true);
 }
 
 struct TypeInfo {
@@ -820,154 +546,124 @@ struct TypeInfo {
     CrRange range;
 };
 
-TypeInfo TypeFor(const Analysis &a, const std::string &name, const std::string &owner, const CrProject *project) {
-    TypeInfo ti;
-    const std::string last = LastSegment(name);
-    // The file's: prefer one nested where the name is written.
-    const Def *best = nullptr;
-    for (const Def &d : a.defs) {
-        if ((IsTypeKind(d.kind) || d.kind == "const" || d.kind == "member") && d.name == last) {
-            const std::string full = d.owner.empty() ? d.name : d.owner + "::" + d.name;
-            if (!best || full == name || (owner.size() && full == owner + "::" + name)) best = &d;
-        }
-    }
-    if (best) {
-        ti.found = true;
-        ti.text = "```crystal\n" + best->signature + "\n```";
-        if (!best->owner.empty()) ti.text += "\n\n*" + best->owner + "*";
-        if (!best->doc.empty()) ti.text += "\n\n" + best->doc;
-        ti.range = best->range;
-        return ti;
-    }
-    if (project) {
-        for (const CrProjectDef &d : project->defs) {
-            if ((IsTypeKind(d.kind) || d.kind == "const") && d.name == last) {
-                ti.found = true;
-                ti.text = "```crystal\n" + d.signature + "\n```";
-                if (!d.doc.empty()) ti.text += "\n\n" + d.doc;
-                ti.path = d.path;
-                ti.range = d.range;
-                return ti;
-            }
-        }
-    }
-    std::string n = name;
-    if (n.rfind("::", 0) == 0) n = n.substr(2);
-    if (const CrystalStdType *t = StdType(n)) {
-        if (BaseType(t->name) == BaseType(n) || LastSegment(BaseType(t->name)) == last) {
-            ti.found = true;
-            ti.text = std::string("```crystal\n") + t->kind + " " + t->name;
-            if (*t->superclass) ti.text += std::string(" < ") + t->superclass;
-            ti.text += "\n```";
-            if (*t->doc) ti.text += std::string("\n\n") + t->doc;
-            ti.path = "<stdlib>";
-            return ti;
-        }
-    }
-    return ti;
+TypeInfo TypeFor(const Analysis& a, std::string_view name, std::string_view owner, const CrystalProjectDefinitions* project) {
+    struct Context {
+        const Analysis& analysis;
+        const CrystalProjectDefinitions* project;
+    } context{a, project};
+    RenderedText rendered;
+    const auto found = crystal_lsp_type_lookup(&rendered.text, TextView(name), TextView(owner),
+        a.defs.size(), project ? project->len : 0, [](const void* data, bool from_project, size_t index) {
+            const auto& state = *static_cast<const Context*>(data);
+            const auto view = [](const auto& def, StrView path) {
+                const auto& range = def.range;
+                return CrystalTypeDefinition{TextView(def.name), TextView(def.owner), TextView(def.kind),
+                    TextView(def.signature), TextView(def.doc), path,
+                    {range.start_line, range.start_col, range.end_line, range.end_col}};
+            };
+            if (!from_project) return view(state.analysis.defs[index], SV_LIT(""));
+            const auto& def = state.project->items[index];
+            return CrystalTypeDefinition{def.name, def.owner, def.kind, def.signature, def.doc, def.path, def.range};
+        }, &context);
+    if (!found.found) return {};
+    const auto& range = found.range;
+    return {true, rendered.Copy(), std::string(NameView(found.path)),
+            {range.start_line, range.start_col, range.end_line, range.end_col}};
 }
 
 }  // namespace
 
 // --- hover -------------------------------------------------------------------------------------
 
-CrLspHoverInfo CrLspHover(const std::vector<std::string> &lines, int line, int col, const CrProject *project) {
-    CrLspHoverInfo h;
-    std::unique_ptr<Analysis> a = Analyze(lines);
-    const Target t = TargetAt(*a, line, col);
-    if (t.kind == Target::Local) {
-        const Local &l = a->locals[static_cast<size_t>(t.local)];
-        const std::string type = LocalType(*a, l);
-        h.found = true;
-        h.range = t.range;
-        h.text = "```crystal\n" + l.name + (type.empty() ? "" : " : " + type) + "\n```\n\n" +
-                 (l.is_block_param ? "block parameter" : l.is_param ? "parameter" : "local variable");
-        return h;
+namespace {
+
+bool EmitHover(const std::vector<std::string>& lines, int line, int col, const CrystalProjectDefinitions* project,
+               CrystalNavigationEmit emit, void* output, CrRange* selected = nullptr) {
+    const auto analysis = Analyze(lines);
+    const auto target = TargetAt(*analysis, line, col);
+    const auto kind = static_cast<CrystalTargetKind>(target.kind);
+    struct Context {
+        const Analysis& analysis;
+        const CrystalProjectDefinitions* project;
+        const Target& target;
+        std::string type;
+        std::vector<MethodInfo> methods;
+    } context{*analysis, project, target, {}, {}};
+    static constexpr CrystalHoverOps ops{
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            const auto& local = state.analysis.locals[static_cast<size_t>(state.target.local)];
+            state.type = LocalType(state.analysis, local);
+            return CrystalHoverLocal{TextView(local.name), TextView(state.type), local.is_param, local.is_block_param};
+        },
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            state.methods = MethodsFor(state.analysis, ReadName(*state.target.name), state.project);
+            return state.methods.size();
+        },
+        [](const void* data, size_t index) {
+            return DescribeMethod(static_cast<const Context*>(data)->methods[index]);
+        },
+        [](void* data, Str* output) {
+            const auto& state = *static_cast<const Context*>(data);
+            const auto& target_name = state.target.name->name;
+            const auto info = TypeFor(state.analysis, NameView(target_name.name), NameView(target_name.owner),
+                                      state.project);
+            if (info.found) str_append(output, TextView(info.text));
+            return info.found;
+        },
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            const auto& target_name = state.target.name->name;
+            state.type = IvarType(state.analysis, NameView(target_name.owner), NameView(target_name.name));
+            return TextView(state.type);
+        },
+    };
+    RenderedText rendered;
+    if (selected && kind != CRYSTAL_TARGET_NONE) *selected = target.range;
+    if (!crystal_lsp_hover_text(&rendered.text, kind, target.name ? &target.name->name : nullptr, &ops, &context)) {
+        return false;
     }
-    if (t.kind != Target::Name) return h;
-    const NameOcc &o = *t.name;
-    h.range = t.range;
-    if (o.kind == NameKind::Call || o.kind == NameKind::DefName) {
-        std::vector<MethodInfo> ms = MethodsFor(*a, o, project);
-        if (ms.empty()) return h;
-        h.found = true;
-        h.text = "```crystal\n";
-        for (size_t i = 0; i < ms.size() && i < 6; i++) h.text += ms[i].signature + "\n";
-        h.text += "```";
-        if (!ms[0].owner.empty()) h.text += "\n\n*" + ms[0].owner + "*";
-        for (const MethodInfo &m : ms) {
-            if (!m.doc.empty()) {
-                h.text += "\n\n" + m.doc;
-                break;
-            }
-        }
-        return h;
-    }
-    if (o.kind == NameKind::Path) {
-        const TypeInfo ti = TypeFor(*a, o.name, o.owner, project);
-        if (!ti.found) return h;
-        h.found = true;
-        h.text = ti.text;
-        return h;
-    }
-    if (o.kind == NameKind::InstanceVar || o.kind == NameKind::ClassVar) {
-        const std::string type = IvarType(*a, o.owner, o.name);
-        h.found = true;
-        h.text = "```crystal\n" + o.name + (type.empty() ? "" : " : " + type) + "\n```\n\n" +
-                 (o.kind == NameKind::InstanceVar ? "instance variable" : "class variable") +
-                 (o.owner.empty() ? "" : " of " + o.owner);
-        return h;
-    }
-    return h;
+    const auto& range = target.range;
+    emit(output, {range.start_line, range.start_col, range.end_line, range.end_col}, str_view(&rendered.text));
+    return true;
+}
+
+}  // namespace
+
+bool crystal_lsp_document_hover(const StrList* lines, int line, int column, const CrystalProjectDefinitions* project,
+                                CrystalNavigationEmit emit, void* context) {
+    return EmitHover(CopyDocumentLines(lines), line, column, project, emit, context);
+}
+
+CrLspHoverInfo CrLspHover(const std::vector<std::string>& lines, int line, int col, const CrProject* project) {
+    CrLspHoverInfo result;
+    result.found = EmitHover(lines, line, col, project ? &project->defs : nullptr, [](void* data, CrystalDiagRange, StrView text) {
+        static_cast<CrLspHoverInfo*>(data)->text = NameView(text);
+    }, &result, &result.range);
+    return result;
 }
 
 // --- signature help -------------------------------------------------------------------------
 
-CrLspSignatureHelp CrLspSignatures(const std::vector<std::string> &lines, int line, int col, const CrProject *project) {
-    CrLspSignatureHelp sh;
-    if (line < 0 || line >= static_cast<int>(lines.size())) return sh;
-    // Back to the unclosed '(' of the call the cursor is in.
-    int l = line;
-    int c = std::min(col, static_cast<int>(lines[static_cast<size_t>(l)].size())) - 1;
-    int depth = 0;
-    int commas = 0;
-    bool found = false;
-    for (int guard = 0; guard < 4000 && l >= 0; guard++) {
-        const std::string &s = lines[static_cast<size_t>(l)];
-        if (c < 0) {
-            l--;
-            if (l < 0 || line - l > 20) break;
-            c = static_cast<int>(lines[static_cast<size_t>(l)].size()) - 1;
-            continue;
-        }
-        const char ch = s[static_cast<size_t>(c)];
-        if (ch == ')' || ch == ']' || ch == '}') {
-            depth++;
-        } else if (ch == '(' || ch == '[' || ch == '{') {
-            if (depth == 0) {
-                if (ch == '(') found = true;
-                break;
-            }
-            depth--;
-        } else if (ch == ',' && depth == 0) {
-            commas++;
-        }
-        c--;
-    }
-    if (!found || c <= 0) return sh;
-    const std::string &s = lines[static_cast<size_t>(l)];
-    int e = c;
-    int b = e;
-    while (b > 0 && (IdentByte(s[static_cast<size_t>(b - 1)]) || s[static_cast<size_t>(b - 1)] == '?' ||
-                     s[static_cast<size_t>(b - 1)] == '!')) {
-        b--;
-    }
-    const std::string name = s.substr(static_cast<size_t>(b), static_cast<size_t>(e - b));
-    if (name.empty()) return sh;
+namespace {
+
+bool EmitSignatures(const std::vector<std::string>& lines, int line, int col, const CrystalProjectDefinitions* project,
+                    CrystalSignatureBegin begin, CrystalSignaturePart parameter, void* output,
+                    int* active_signature, int* active_parameter) {
+    CrystalSignatureSite site;
+    if (!crystal_lsp_signature_site(lines.size(), [](const void* data, size_t index) {
+        const auto& text = (*static_cast<const std::vector<std::string>*>(data))[index];
+        return sv_make(text.data(), text.size());
+    }, &lines, line, col, &site)) return false;
+    const std::string name(site.name.ptr, site.name.len);
+    const int l = site.line;
+    const int b = site.name_start;
+    const int commas = site.commas;
     std::unique_ptr<Analysis> a = Analyze(lines);
     std::vector<MethodInfo> ms;
-    if (b > 0 && s[static_cast<size_t>(b - 1)] == '.') {
-        const std::string recv = ReceiverText(s, b - 1);
+    if (site.has_receiver) {
+        const std::string recv(site.receiver.ptr ? site.receiver.ptr : "", site.receiver.len);
         const ReceiverType rt = ResolveReceiver(*a, recv, l, b, project);
         if (!rt.type.empty()) {
             for (const MethodInfo &m : MembersOf(rt.type, rt.class_side, *a, project)) {
@@ -984,304 +680,465 @@ CrLspSignatureHelp CrLspSignatures(const std::vector<std::string> &lines, int li
             }
         }
     } else {
+        const auto owner = EnclosingOwner(*a, l, b);
         NameOcc o;
-        o.kind = NameKind::Call;
         o.name = name;
-        o.owner = EnclosingOwner(*a, l, b);
+        o.owner = owner;
         ms = MethodsFor(*a, o, project);
     }
-    if (ms.empty()) return sh;
-    sh.found = true;
-    int best = -1;
-    for (const MethodInfo &m : ms) {
-        CrLspSignature sig;
-        sig.label = m.signature;
-        sig.documentation = m.doc;
-        for (const std::string &p : SplitComma(m.params)) sig.params.push_back(p);
-        if (best < 0 && static_cast<int>(sig.params.size()) > commas) best = static_cast<int>(sh.signatures.size());
-        sh.signatures.push_back(sig);
-        if (sh.signatures.size() >= 12) break;
-    }
-    sh.active_signature = best < 0 ? 0 : best;
-    sh.active_param = commas;
-    return sh;
-}
-
-// --- symbols, folds ----------------------------------------------------------------------------
-
-std::vector<CrLspSymbol> CrLspSymbols(const std::vector<std::string> &lines) {
-    std::vector<CrLspSymbol> out;
-    std::unique_ptr<Analysis> a = Analyze(lines);
-    std::map<int, int> index;  // def index -> symbol index
-    for (size_t i = 0; i < a->defs.size(); i++) {
-        const Def &d = a->defs[i];
-        CrLspSymbol sym;
-        sym.name = d.kind == "def" && d.class_method ? "self." + d.name : d.name;
-        sym.detail = d.signature;
-        if (d.kind == "class") sym.kind = CrLspSymbolKind::Class;
-        else if (d.kind == "struct" || d.kind == "union") sym.kind = CrLspSymbolKind::Struct;
-        else if (d.kind == "module") sym.kind = CrLspSymbolKind::Module;
-        else if (d.kind == "enum") sym.kind = CrLspSymbolKind::Enum;
-        else if (d.kind == "lib") sym.kind = CrLspSymbolKind::Namespace;
-        else if (d.kind == "const") sym.kind = CrLspSymbolKind::Constant;
-        else if (d.kind == "member") sym.kind = CrLspSymbolKind::EnumMember;
-        else if (d.kind == "getter" || d.kind == "setter") sym.kind = CrLspSymbolKind::Property;
-        else if (d.kind == "macro" || d.kind == "fun") sym.kind = CrLspSymbolKind::Function;
-        else if (d.kind == "alias" || d.kind == "annotation") sym.kind = CrLspSymbolKind::Interface;
-        else if (d.name == "initialize") sym.kind = CrLspSymbolKind::Constructor;
-        else if (!d.name.empty() && !std::isalpha(static_cast<unsigned char>(d.name[0])) && d.name[0] != '_') sym.kind = CrLspSymbolKind::Operator;
-        else sym.kind = d.owner.empty() ? CrLspSymbolKind::Function : CrLspSymbolKind::Method;
-        sym.range = d.full_range;
-        sym.sel_range = d.range;
-        if (Before(sym.sel_range.start_line, sym.sel_range.start_col, sym.range.start_line, sym.range.start_col) ||
-            Before(sym.range.end_line, sym.range.end_col, sym.sel_range.end_line, sym.sel_range.end_col)) {
-            sym.range = sym.sel_range;
-        }
-        auto it = index.find(d.parent);
-        sym.parent = it == index.end() ? -1 : it->second;
-        index[static_cast<int>(i)] = static_cast<int>(out.size());
-        out.push_back(sym);
-    }
-    return out;
-}
-
-std::vector<CrLspFold> CrLspFolds(const std::vector<std::string> &lines) {
-    std::vector<CrLspFold> out;
-    std::unique_ptr<Analysis> a = Analyze(lines);
-    std::set<std::pair<int, int>> seen;
-    std::function<void(Node *)> walk = [&](Node *n) {
-        if (!n) return;
-        switch (n->kind) {
-            case NodeKind::Def: case NodeKind::ClassDef: case NodeKind::ModuleDef: case NodeKind::EnumDef:
-            case NodeKind::LibDef: case NodeKind::Macro: case NodeKind::Block: case NodeKind::If: case NodeKind::Unless:
-            case NodeKind::Case: case NodeKind::Select: case NodeKind::While: case NodeKind::Until:
-            case NodeKind::ExceptionHandler: case NodeKind::ArrayLiteral: case NodeKind::HashLiteral:
-            case NodeKind::NamedTupleLiteral: case NodeKind::TupleLiteral: case NodeKind::CStructOrUnionDef:
-            case NodeKind::ProcLiteral: case NodeKind::StringInterpolation: case NodeKind::When:
-            case NodeKind::Call: case NodeKind::Annotation: {
-                const CrRange r = a->NodeRange(n);
-                if (n->kind == NodeKind::If && n->ternary) break;
-                if (r.end_line > r.start_line) {
-                    int end = r.end_line;
-                    // Leave a closing `end`/`}` line visible.
-                    if (end < static_cast<int>(lines.size())) {
-                        const std::string &e = lines[static_cast<size_t>(end)];
-                        const size_t f = e.find_first_not_of(" \t");
-                        if (f != std::string::npos && (e.compare(f, 3, "end") == 0 || e[f] == '}' || e[f] == ']' || e[f] == ')')) {
-                            end--;
-                        }
-                    }
-                    if (end > r.start_line && seen.insert({r.start_line, end}).second) {
-                        out.push_back(CrLspFold{r.start_line, end, ""});
-                    }
-                }
-                break;
-            }
-            default:
-                break;
-        }
-        std::vector<Node *> kids = {n->obj, n->exp, n->cond, n->then_, n->else_, n->body, n->target, n->value_node,
-                                    n->left, n->right, n->block, n->block_arg, n->def_, n->ensure_, n->default_value};
-        for (Node *k : kids) walk(k);
-        for (Node *k : n->exps) walk(k);
-        for (Node *k : n->exps2) walk(k);
-        for (Node *k : n->args) walk(k);
-        for (Node *k : n->named_args) walk(k->value_node);
-        for (auto &e : n->entries) walk(e.second);
-        for (auto &e : n->named_entries) walk(e.second);
+    if (ms.empty()) return false;
+    struct Context {
+        const std::vector<MethodInfo>& methods;
+        CrystalSignatureBegin begin;
+        CrystalSignaturePart parameter;
+        void* output;
+    } context{ms, begin, parameter, output};
+    static constexpr CrystalSignatureOps ops{
+        [](const void* data, size_t index) {
+            const auto& method = static_cast<const Context*>(data)->methods[index];
+            return CrystalSignatureRow{TextView(method.signature), TextView(method.doc), TextView(method.params)};
+        },
+        [](void* data, StrView label, StrView documentation) {
+            const auto& state = *static_cast<const Context*>(data);
+            state.begin(state.output, label, documentation);
+        },
+        [](void* data, StrView value) {
+            const auto& state = *static_cast<const Context*>(data);
+            state.parameter(state.output, value);
+        },
     };
-    walk(a->root);
-    // Runs of comment lines.
-    int run = -1;
-    for (int i = 0; i <= static_cast<int>(lines.size()); i++) {
-        bool comment = false;
-        if (i < static_cast<int>(lines.size())) {
-            const std::string &s = lines[static_cast<size_t>(i)];
-            const size_t f = s.find_first_not_of(" \t");
-            comment = f != std::string::npos && s[f] == '#';
-        }
-        if (comment && run < 0) run = i;
-        if (!comment && run >= 0) {
-            if (i - 1 > run) out.push_back(CrLspFold{run, i - 1, "comment"});
-            run = -1;
-        }
-    }
-    std::sort(out.begin(), out.end(), [](const CrLspFold &x, const CrLspFold &y) {
-        return x.start_line < y.start_line || (x.start_line == y.start_line && x.end_line > y.end_line);
-    });
-    return out;
-}
-
-// --- navigation ---------------------------------------------------------------------------------
-
-CrLspLocation CrLspDefinition(const std::vector<std::string> &lines, int line, int col, const CrProject *project) {
-    CrLspLocation loc;
-    std::unique_ptr<Analysis> a = Analyze(lines);
-    const Target t = TargetAt(*a, line, col);
-    if (t.kind == Target::Local) {
-        loc.found = true;
-        loc.range = a->locals[static_cast<size_t>(t.local)].def_range;
-        return loc;
-    }
-    if (t.kind != Target::Name) return loc;
-    const NameOcc &o = *t.name;
-    if (o.kind == NameKind::Call || o.kind == NameKind::DefName) {
-        for (const MethodInfo &m : MethodsFor(*a, o, project)) {
-            if (m.path == "<stdlib>") continue;
-            loc.found = true;
-            loc.path = m.path;
-            loc.range = m.range;
-            return loc;
-        }
-        return loc;
-    }
-    if (o.kind == NameKind::Path) {
-        const TypeInfo ti = TypeFor(*a, o.name, o.owner, project);
-        if (ti.found && ti.path != "<stdlib>") {
-            loc.found = true;
-            loc.path = ti.path;
-            loc.range = ti.range;
-        }
-        return loc;
-    }
-    if (o.kind == NameKind::InstanceVar || o.kind == NameKind::ClassVar) {
-        for (const NameOcc &x : a->names) {
-            if (x.kind == o.kind && x.name == o.name && x.owner == o.owner && (x.is_def || x.write)) {
-                loc.found = true;
-                loc.range = x.range;
-                return loc;
-            }
-        }
-    }
-    return loc;
-}
-
-namespace {
-
-std::vector<CrLspReference> RefsOf(const Analysis &a, const Target &t) {
-    std::vector<CrLspReference> out;
-    if (t.kind == Target::Local) {
-        for (const Occurrence &o : a.locals[static_cast<size_t>(t.local)].occs) {
-            out.push_back(CrLspReference{o.range, o.def, o.write});
-        }
-        return out;
-    }
-    if (t.kind != Target::Name) return out;
-    const NameOcc &o = *t.name;
-    std::set<std::pair<int, int>> seen;
-    for (const NameOcc &x : a.names) {
-        bool same = false;
-        if (o.kind == NameKind::Call || o.kind == NameKind::DefName) {
-            same = (x.kind == NameKind::Call || x.kind == NameKind::DefName) && x.name == o.name;
-        } else if (o.kind == NameKind::Path) {
-            same = x.kind == NameKind::Path && LastSegment(x.name) == LastSegment(o.name);
-        } else {
-            same = x.kind == o.kind && x.name == o.name && x.owner == o.owner;
-        }
-        if (!same) continue;
-        // A path's occurrence: just its last segment.
-        CrRange r = x.range;
-        if (x.kind == NameKind::Path && r.start_line == r.end_line) {
-            const std::string seg = LastSegment(o.name);
-            r.start_col = std::max(r.start_col, r.end_col - static_cast<int>(seg.size()));
-        }
-        if (!seen.insert({r.start_line, r.start_col}).second) continue;
-        out.push_back(CrLspReference{r, x.is_def, x.write});
-    }
-    return out;
+    *active_signature = crystal_lsp_render_signatures(ms.size(), commas, &ops, &context);
+    *active_parameter = commas;
+    return true;
 }
 
 }  // namespace
 
-std::vector<CrLspReference> CrLspReferences(const std::vector<std::string> &lines, int line, int col) {
-    std::unique_ptr<Analysis> a = Analyze(lines);
-    return RefsOf(*a, TargetAt(*a, line, col));
+bool crystal_lsp_document_signatures(const StrList* lines, int line, int column, const CrystalProjectDefinitions* project,
+                                     CrystalSignatureBegin begin, CrystalSignaturePart parameter, void* context,
+                                     int* active_signature, int* active_parameter) {
+    return EmitSignatures(CopyDocumentLines(lines), line, column, project,
+                          begin, parameter, context, active_signature, active_parameter);
 }
 
-CrLspRenameTarget CrLspPrepareRename(const std::vector<std::string> &lines, int line, int col) {
-    CrLspRenameTarget r;
-    std::unique_ptr<Analysis> a = Analyze(lines);
-    const Target t = TargetAt(*a, line, col);
-    if (t.kind == Target::Local) {
-        r.found = true;
-        r.range = t.range;
-        r.placeholder = a->locals[static_cast<size_t>(t.local)].name;
-        return r;
-    }
-    if (t.kind != Target::Name) return r;
-    const NameOcc &o = *t.name;
-    bool defined_here = false;
-    if (o.kind == NameKind::InstanceVar || o.kind == NameKind::ClassVar) {
-        defined_here = true;
-    } else {
-        for (const Def &d : a->defs) {
-            if (d.name == LastSegment(o.name) && (o.kind == NameKind::Path ? IsTypeKind(d.kind) || d.kind == "const"
-                                                                            : IsMethodKind(d.kind))) {
-                defined_here = true;
-            }
-        }
-    }
-    if (!defined_here) return r;
-    r.found = true;
-    r.range = t.range;
-    if (o.kind == NameKind::Path && r.range.start_line == r.range.end_line) {
-        const std::string seg = LastSegment(o.name);
-        r.range.start_col = std::max(r.range.start_col, r.range.end_col - static_cast<int>(seg.size()));
-        r.placeholder = seg;
-    } else {
-        r.placeholder = o.name;
-    }
-    return r;
+CrLspSignatureHelp CrLspSignatures(const std::vector<std::string>& lines, int line, int col, const CrProject* project) {
+    CrLspSignatureHelp result;
+    result.found = EmitSignatures(lines, line, col, project ? &project->defs : nullptr, [](void* data, StrView label, StrView documentation) {
+        auto& row = static_cast<CrLspSignatureHelp*>(data)->signatures.emplace_back();
+        row.label = NameView(label);
+        row.documentation = NameView(documentation);
+    }, [](void* data, StrView value) {
+        static_cast<CrLspSignatureHelp*>(data)->signatures.back().params.emplace_back(NameView(value));
+    }, &result, &result.active_signature, &result.active_param);
+    return result;
 }
 
-std::vector<CrLspTextEdit> CrLspRename(const std::vector<std::string> &lines, int line, int col,
-                                       const std::string &new_name_in, std::string *error) {
-    std::vector<CrLspTextEdit> edits;
-    const CrLspRenameTarget target = CrLspPrepareRename(lines, line, col);
-    if (!target.found) {
-        *error = "nothing to rename here (a local, an instance variable, or a method or type this file defines)";
-        return edits;
-    }
-    std::unique_ptr<Analysis> a = Analyze(lines);
-    const Target t = TargetAt(*a, line, col);
-    std::string new_name = new_name_in;
-    auto ident = [](const std::string &s, bool upper) {
-        if (s.empty()) return false;
-        const auto c0 = static_cast<unsigned char>(s[0]);
-        if (upper ? !std::isupper(c0) : !(std::islower(c0) || c0 == '_')) return false;
-        for (size_t i = 1; i < s.size(); i++) {
-            const char c = s[i];
-            if (!(IdentByte(c) || ((c == '?' || c == '!' || c == '=') && i + 1 == s.size() && !upper))) return false;
-        }
-        return true;
+// --- symbols, folds ----------------------------------------------------------------------------
+
+namespace {
+
+void EmitOutline(const std::vector<std::string>& lines, CrystalOutlineEmit emit, void* output) {
+    const auto analysis = Analyze(lines);
+    struct Context {
+        const Analysis& analysis;
+        CrystalOutlineEmit emit;
+        void* output;
+    } context{*analysis, emit, output};
+    crystal_lsp_outline(analysis->defs.size(), [](const void* data, size_t index) {
+        const auto& def = static_cast<const Context*>(data)->analysis.defs[index];
+        const auto range = [](CrRange value) {
+            return CrystalDiagRange{value.start_line, value.start_col, value.end_line, value.end_col};
+        };
+        return CrystalOutlineDefinition{TextView(def.kind), TextView(def.name), TextView(def.owner), TextView(def.signature),
+                                        range(def.full_range), range(def.range), def.parent, def.class_method};
+    }, [](void* data, CrystalOutlineSymbol symbol) {
+        const auto& state = *static_cast<const Context*>(data);
+        state.emit(state.output, symbol);
+    }, &context);
+}
+
+}  // namespace
+
+void crystal_lsp_document_outline(const StrList* lines, CrystalOutlineEmit emit, void* context) {
+    EmitOutline(CopyDocumentLines(lines), emit, context);
+}
+
+std::vector<CrLspSymbol> CrLspSymbols(const std::vector<std::string>& lines) {
+    std::vector<CrLspSymbol> out;
+    EmitOutline(lines, [](void* data, CrystalOutlineSymbol symbol) {
+        const auto range = [](CrystalDiagRange value) {
+            return CrRange{value.start_line, value.start_col, value.end_line, value.end_col};
+        };
+        static_cast<std::vector<CrLspSymbol>*>(data)->push_back({
+            std::string(NameView(symbol.name)), std::string(NameView(symbol.detail)),
+            static_cast<CrLspSymbolKind>(symbol.kind), range(symbol.range), range(symbol.selection), symbol.parent,
+        });
+    }, &out);
+    return out;
+}
+
+namespace {
+
+void EmitFolds(const std::vector<std::string>& lines, CrystalFoldEmit emit, void* output) {
+    const auto analysis = Analyze(lines);
+    struct Context {
+        const Analysis& analysis;
+        const std::vector<std::string>& lines;
+        CrystalFoldEmit emit;
+        void* output;
+    } context{*analysis, lines, emit, output};
+    static constexpr CrystalFoldOps ops{
+        [](const void* data, size_t index) {
+            const auto& line = static_cast<const Context*>(data)->lines[index];
+            return sv_make(line.data(), line.size());
+        },
+        [](const void* node) {
+            const auto* n = static_cast<const Node*>(node);
+            return CrystalFoldNode{static_cast<CrystalNodeKind>(n->kind), n->ternary};
+        },
+        [](const void* data, const void* node, int* start, int* end) {
+            const auto range = static_cast<const Context*>(data)->analysis.NodeRange(static_cast<const Node*>(node));
+            *start = range.start_line;
+            *end = range.end_line;
+        },
+        [](const void* node, CrystalFoldVisit visit, void* data) {
+            const auto* n = static_cast<const Node*>(node);
+            const Node* children[] = {n->obj, n->exp, n->cond, n->then_, n->else_, n->body, n->target,
+                                      n->value_node, n->left, n->right, n->block, n->block_arg, n->def_,
+                                      n->ensure_, n->default_value};
+            for (const auto* child : children) visit(data, child);
+            for (const auto* child : n->exps) visit(data, child);
+            for (const auto* child : n->exps2) visit(data, child);
+            for (const auto* child : n->args) visit(data, child);
+            for (const auto* child : n->named_args) visit(data, child->value_node);
+            for (const auto& entry : n->entries) visit(data, entry.second);
+            for (const auto& entry : n->named_entries) visit(data, entry.second);
+        },
+        [](void* data, int start, int end, bool comment) {
+            const auto& state = *static_cast<const Context*>(data);
+            state.emit(state.output, start, end, comment);
+        },
     };
-    bool ok = false;
-    if (t.kind == Target::Local) {
-        ok = ident(new_name, false) && new_name.back() != '?' && new_name.back() != '!' && new_name.back() != '=';
-    } else if (t.name->kind == NameKind::InstanceVar || t.name->kind == NameKind::ClassVar) {
-        const std::string sigil = t.name->kind == NameKind::InstanceVar ? "@" : "@@";
-        if (new_name.rfind(sigil, 0) != 0) new_name = sigil + new_name;
-        ok = ident(new_name.substr(sigil.size()), false);
-    } else if (t.name->kind == NameKind::Path) {
-        ok = ident(new_name, true);
-    } else {
-        ok = ident(new_name, false);
+    crystal_lsp_folds(analysis->root, static_cast<int>(lines.size()), &ops, &context);
+}
+
+}  // namespace
+
+void crystal_lsp_document_folds(const StrList* lines, CrystalFoldEmit emit, void* context) {
+    EmitFolds(CopyDocumentLines(lines), emit, context);
+}
+
+std::vector<CrLspFold> CrLspFolds(const std::vector<std::string>& lines) {
+    std::vector<CrLspFold> result;
+    EmitFolds(lines, [](void* context, int start, int end, bool comment) {
+        static_cast<std::vector<CrLspFold>*>(context)->push_back({start, end, comment ? "comment" : ""});
+    }, &result);
+    return result;
+}
+
+// --- navigation ---------------------------------------------------------------------------------
+
+namespace {
+
+bool EmitDefinition(const std::vector<std::string>& lines, int line, int col, const CrystalProjectDefinitions* project,
+                    CrystalNavigationEmit emit, void* output) {
+    const auto analysis = Analyze(lines);
+    const auto target = TargetAt(*analysis, line, col);
+    struct Context {
+        const Analysis& analysis;
+        const CrystalProjectDefinitions* project;
+        const Target& target;
+        std::vector<MethodInfo> methods;
+        TypeInfo type;
+    } context{*analysis, project, target, {}, {}};
+    static constexpr CrystalDefinitionOps ops{
+        [](void* data) {
+            const auto& state = *static_cast<const Context*>(data);
+            const auto& range = state.analysis.locals[static_cast<size_t>(state.target.local)].def_range;
+            return CrystalDiagRange{range.start_line, range.start_col, range.end_line, range.end_col};
+        },
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            state.methods = MethodsFor(state.analysis, ReadName(*state.target.name), state.project);
+            return state.methods.size();
+        },
+        [](const void* data, size_t index) {
+            const auto& method = static_cast<const Context*>(data)->methods[index];
+            const auto& range = method.range;
+            return CrystalTypeLookup{true, TextView(method.path),
+                                     {range.start_line, range.start_col, range.end_line, range.end_col}};
+        },
+        [](void* data) {
+            auto& state = *static_cast<Context*>(data);
+            const auto& name = state.target.name->name;
+            state.type = TypeFor(state.analysis, NameView(name.name), NameView(name.owner), state.project);
+            const auto& range = state.type.range;
+            return CrystalTypeLookup{state.type.found, TextView(state.type.path),
+                                     {range.start_line, range.start_col, range.end_line, range.end_col}};
+        },
+    };
+    const auto found = crystal_lsp_definition_target(static_cast<CrystalTargetKind>(target.kind),
+        target.name ? &target.name->name : nullptr, &analysis->names, &ops, &context);
+    if (!found.found) return false;
+    emit(output, found.range, found.path);
+    return true;
+}
+
+}  // namespace
+
+bool crystal_lsp_document_definition(const StrList* lines, int line, int column, const CrystalProjectDefinitions* project,
+                                     CrystalNavigationEmit emit, void* context) {
+    return EmitDefinition(CopyDocumentLines(lines), line, column, project, emit, context);
+}
+
+CrLspLocation CrLspDefinition(const std::vector<std::string>& lines, int line, int col, const CrProject* project) {
+    CrLspLocation result;
+    result.found = EmitDefinition(lines, line, col, project ? &project->defs : nullptr, [](void* data, CrystalDiagRange range, StrView path) {
+        auto& location = *static_cast<CrLspLocation*>(data);
+        location.path = NameView(path);
+        location.range = {range.start_line, range.start_col, range.end_line, range.end_col};
+    }, &result);
+    return result;
+}
+
+namespace {
+
+CrystalLocalOccurrenceChain TargetLocals(const Analysis& analysis, const Target& target) {
+    return target.kind == Target::Local ? analysis.locals[static_cast<size_t>(target.local)].occs
+                                       : CrystalLocalOccurrenceChain{};
+}
+
+void EmitReferences(const std::vector<std::string>& lines, int line, int col,
+                    CrystalReferenceEmit emit, void* context) {
+    const auto analysis = Analyze(lines);
+    const auto target = TargetAt(*analysis, line, col);
+    crystal_lsp_collect_references(target.name ? &target.name->name : nullptr, &analysis->names,
+        &analysis->local_occs, TargetLocals(*analysis, target), emit, context);
+}
+
+}  // namespace
+
+void crystal_lsp_document_references(const StrList* lines, int line, int column,
+                                     CrystalReferenceEmit emit, void* context) {
+    EmitReferences(CopyDocumentLines(lines), line, column, emit, context);
+}
+
+std::vector<CrLspReference> CrLspReferences(const std::vector<std::string>& lines, int line, int col) {
+    std::vector<CrLspReference> result;
+    EmitReferences(lines, line, col, [](void* data, CrystalReference reference) {
+        const auto& range = reference.range;
+        static_cast<std::vector<CrLspReference>*>(data)->push_back({
+            {range.start_line, range.start_col, range.end_line, range.end_col}, reference.definition, reference.write,
+        });
+    }, &result);
+    return result;
+}
+
+namespace {
+
+CrLspRenameTarget PrepareRename(const Analysis& analysis, const Target& target) {
+    if (target.kind == Target::Local) {
+        return {true, target.range, analysis.locals[static_cast<size_t>(target.local)].name};
     }
-    if (!ok) {
-        *error = "'" + new_name_in + "' is not a valid name here";
-        return edits;
-    }
-    for (const CrLspReference &r : RefsOf(*a, t)) {
-        CrRange range = r.range;
-        // An @ivar occurrence covers the sigil; a getter's name (`getter x`) does not: keep the sigil there.
-        std::string text = new_name;
-        if (t.kind == Target::Name && t.name->kind == NameKind::InstanceVar && range.start_line < static_cast<int>(lines.size())) {
-            const std::string &s = lines[static_cast<size_t>(range.start_line)];
-            if (range.start_col < static_cast<int>(s.size()) && s[static_cast<size_t>(range.start_col)] != '@') {
-                text = new_name.substr(1);
-            }
-        }
-        edits.push_back(CrLspTextEdit{range, text});
+    if (target.kind != Target::Name) return {};
+    CrystalDiagRange range;
+    StrView placeholder;
+    if (!crystal_lsp_prepare_named_rename(target.name->name, analysis.defs.size(),
+            [](const void* data, size_t index) {
+                const auto& def = static_cast<const Analysis*>(data)->defs[index];
+                return CrystalRenameDefinition{sv_make(def.name.data(), def.name.size()),
+                                               sv_make(def.kind.data(), def.kind.size())};
+            }, &analysis, &range, &placeholder)) return {};
+    return {true, {range.start_line, range.start_col, range.end_line, range.end_col},
+            std::string(placeholder.ptr, placeholder.len)};
+}
+
+}  // namespace
+
+CrLspRenameTarget CrLspPrepareRename(const std::vector<std::string>& lines, int line, int col) {
+    const auto analysis = Analyze(lines);
+    return PrepareRename(*analysis, TargetAt(*analysis, line, col));
+}
+
+bool crystal_lsp_document_prepare_rename(const StrList* lines, int line, int column,
+                                        CrystalRenameEdit emit, void* context) {
+    const auto target = CrLspPrepareRename(CopyDocumentLines(lines), line, column);
+    if (!target.found) return false;
+    const auto& range = target.range;
+    emit(context, {range.start_line, range.start_col, range.end_line, range.end_col}, TextView(target.placeholder));
+    return true;
+}
+
+namespace {
+
+CrystalRenameStatus EmitRename(const std::vector<std::string>& lines, int line, int col, StrView requested,
+                               CrystalRenameEdit emit, void* output) {
+    const auto analysis = Analyze(lines);
+    const auto target = TargetAt(*analysis, line, col);
+    if (!PrepareRename(*analysis, target).found) return CRYSTAL_RENAME_NO_TARGET;
+    struct Context {
+        const std::vector<std::string>& lines;
+        CrystalRenameEdit emit;
+        void* output;
+    } context{lines, emit, output};
+    const bool valid = crystal_lsp_rename_edits(requested, target.name ? &target.name->name : nullptr,
+        &analysis->names, &analysis->local_occs, TargetLocals(*analysis, target), lines.size(),
+        [](const void* data, size_t index) { return TextView(static_cast<const Context*>(data)->lines[index]); },
+        [](void* data, CrystalDiagRange range, StrView replacement) {
+            const auto& state = *static_cast<const Context*>(data);
+            state.emit(state.output, range, replacement);
+        }, &context);
+    return valid ? CRYSTAL_RENAME_OK : CRYSTAL_RENAME_INVALID_NAME;
+}
+
+}  // namespace
+
+CrystalRenameStatus crystal_lsp_document_rename(const StrList* lines, int line, int column, StrView requested,
+                                                CrystalRenameEdit emit, void* context) {
+    return EmitRename(CopyDocumentLines(lines), line, column, requested, emit, context);
+}
+
+std::vector<CrLspTextEdit> CrLspRename(const std::vector<std::string>& lines, int line, int col,
+                                     const std::string& new_name, std::string* error) {
+    std::vector<CrLspTextEdit> edits;
+    const auto status = EmitRename(lines, line, col, TextView(new_name), [](void* data, CrystalDiagRange range,
+                                                                            StrView replacement) {
+        static_cast<std::vector<CrLspTextEdit>*>(data)->push_back({
+            {range.start_line, range.start_col, range.end_line, range.end_col}, std::string(NameView(replacement)),
+        });
+    }, &edits);
+    if (status != CRYSTAL_RENAME_OK) {
+        RenderedText message;
+        crystal_lsp_rename_error(&message.text, status, TextView(new_name));
+        *error = message.Copy();
     }
     return edits;
+}
+
+std::vector<CrLspTextEdit> CrLspFormat(const std::vector<std::string>& lines) {
+    CrLspFormatEdit edit;
+    const bool changed = crystal_lsp_format(lines.size(), [](const void* data, size_t index) {
+        const auto& text = (*static_cast<const std::vector<std::string>*>(data))[index];
+        return sv_make(text.data(), text.size());
+    }, &lines, &edit);
+    if (!changed) return {};
+    struct Replacement {
+        Str& text;
+        ~Replacement() { str_free(&text); }
+    } replacement{edit.replacement};
+    CrLspTextEdit result;
+    result.range.start_line = static_cast<int>(edit.start_line);
+    result.range.end_line = static_cast<int>(edit.end_line);
+    result.new_text.assign(replacement.text.ptr ? replacement.text.ptr : "", replacement.text.len);
+    return {std::move(result)};
+}
+
+namespace {
+StrView diagnostic_text(std::string_view text) { return sv_make(text.data(), text.size()); }
+
+CrystalDiagRange diagnostic_range(CrRange range) {
+    return {range.start_line, range.start_col, range.end_line, range.end_col};
+}
+
+std::string copy_diagnostic_text(StrView text) { return {text.ptr ? text.ptr : "", text.len}; }
+}  // namespace
+
+namespace {
+
+void EmitDiagnostics(const std::vector<std::string>& lines, StrView path, CrystalDiagnosticEmit emit, void* context) {
+    const auto analysis = Analyze(lines);
+    const Analysis& a = *analysis;
+    struct Diagnostics {
+        const std::vector<std::string>& lines;
+        const Analysis& analysis;
+        CrystalDiagnosticEmit emit;
+        void* context;
+        std::exception_ptr error;
+    } state{lines, a, emit, context, {}};
+    static constexpr CrystalDiagOps ops{
+        [](void* data, size_t i) { return diagnostic_text(static_cast<Diagnostics*>(data)->lines[i]); },
+        [](void* data, size_t i) {
+            const auto& [range, text] = static_cast<Diagnostics*>(data)->analysis.warnings[i];
+            return CrystalDiagSite{diagnostic_range(range), diagnostic_text(text)};
+        },
+        [](void* data, size_t i) {
+            const auto& scope = static_cast<Diagnostics*>(data)->analysis.scopes[i];
+            return CrystalDiagScope{scope.parent, scope.has_macro,
+                                    scope.kind == ScopeKind::Block || scope.kind == ScopeKind::Proc};
+        },
+        [](void* data, size_t i) {
+            const Local& local = static_cast<Diagnostics*>(data)->analysis.locals[i];
+            return CrystalDiagLocal{{diagnostic_range(local.def_range), diagnostic_text(local.name)},
+                                    local.scope, local.occs.reads, local.bind_kind, local.is_param,
+                                    local.is_block_param, local.abstract_owner};
+        },
+        [](void* data, size_t i) {
+            const auto& [range, text] = static_cast<Diagnostics*>(data)->analysis.shadows[i];
+            return CrystalDiagSite{diagnostic_range(range), diagnostic_text(text)};
+        },
+        [](void* data, size_t i) {
+            return diagnostic_range(static_cast<Diagnostics*>(data)->analysis.unreachable_ranges[i]);
+        },
+        [](void* data, size_t i) {
+            const auto& parsed = static_cast<Diagnostics*>(data)->analysis;
+            const Node* node = parsed.require_nodes[i];
+            return CrystalDiagSite{diagnostic_range(parsed.NodeRange(node)), diagnostic_text(node->value)};
+        },
+        [](const char* file) {
+            struct stat status;
+            return ::stat(file, &status) == 0;
+        },
+        [](const char* file) {
+            std::error_code ec;
+            return std::filesystem::is_directory(file, ec);
+        },
+        [](void* data, CrystalDiagnostic diagnostic) {
+            auto& context = *static_cast<Diagnostics*>(data);
+            if (context.error) return;
+            try {
+                context.emit(context.context, diagnostic);
+            } catch (...) {
+                context.error = std::current_exception();
+            }
+        },
+    };
+    CrystalDiagInput input{lines.size(), a.warnings.size(), a.scopes.size(), a.locals.size(), a.shadows.size(),
+                           a.unreachable_ranges.size(), a.require_nodes.size(), a.ok,
+                           a.error_line, a.error_col, diagnostic_text(a.error)};
+    crystal_lsp_diagnostics(input, path, &ops, &state);
+    if (state.error) std::rethrow_exception(state.error);
+}
+
+}  // namespace
+
+void crystal_lsp_document_diagnostics(const StrList* lines, StrView path, CrystalDiagnosticEmit emit, void* context) {
+    EmitDiagnostics(CopyDocumentLines(lines), path, emit, context);
+}
+
+std::vector<CrLspDiagnostic> CrLspDiagnostics(const std::vector<std::string>& lines, const std::string& path) {
+    std::vector<CrLspDiagnostic> output;
+    EmitDiagnostics(lines, TextView(path), [](void* data, CrystalDiagnostic diagnostic) {
+        const auto& range = diagnostic.range;
+        static_cast<std::vector<CrLspDiagnostic>*>(data)->push_back({
+            {range.start_line, range.start_col, range.end_line, range.end_col},
+            static_cast<CrLspSeverity>(diagnostic.severity), copy_diagnostic_text(diagnostic.code),
+            copy_diagnostic_text(diagnostic.message), diagnostic.unnecessary,
+        });
+    }, &output);
+    return output;
+}
+
+std::string CrLspFormatDiagnostic(const std::string& path, const CrLspDiagnostic& diagnostic) {
+    struct Text {
+        Str value{};
+        ~Text() { str_free(&value); }
+    } text;
+    crystal_lsp_format_diagnostic(&text.value, diagnostic_text(path),
+        {diagnostic_range(diagnostic.range), static_cast<CrystalDiagSeverity>(diagnostic.severity),
+         diagnostic_text(diagnostic.code), diagnostic_text(diagnostic.message), diagnostic.unnecessary});
+    return copy_diagnostic_text(str_view(&text.value));
+}
+
+bool CrLspDiagnosticFails(const CrLspDiagnostic& diagnostic) {
+    return crystal_lsp_diagnostic_fails(static_cast<CrystalDiagSeverity>(diagnostic.severity));
 }

@@ -17,7 +17,12 @@ StrView str_view(const Str *s) { return sv_make(str_cstr(s), s->len); }
 
 bool sv_eq(StrView a, StrView b) { return a.len == b.len && (a.len == 0 || memcmp(a.ptr, b.ptr, a.len) == 0); }
 
-bool sv_eq_cstr(StrView a, const char *b) { return sv_eq(a, sv_from_cstr(b)); }
+bool sv_eq_cstr(StrView a, const char *b) {
+    // (No strlen: a mismatch, or b's end, settles it at the first byte.)
+    for (size_t i = 0; i < a.len; i++)
+        if (b[i] == '\0' || b[i] != a.ptr[i]) return false;
+    return b[a.len] == '\0';
+}
 
 static char ascii_lower(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c; }
 static char ascii_upper(char c) { return (c >= 'a' && c <= 'z') ? (char)(c - 'a' + 'A') : c; }

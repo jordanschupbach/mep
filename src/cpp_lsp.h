@@ -1,18 +1,30 @@
 #ifndef MEP_CPP_LSP_H
 #define MEP_CPP_LSP_H
 
+#include "cpp_lsp_completion.h"
+#include "cpp_lsp_file_diagnostics.h"
+#include "cpp_lsp_fold.h"
+#include "cpp_lsp_hover.h"
+#include "cpp_lsp_navigation.h"
+#include "cpp_lsp_signature.h"
+#include "cpp_lsp_symbols.h"
+#include "cpp_lsp_vocab.h"
+
+#ifdef __cplusplus
+// --- C++ shim ---------------------------------------------------------
+
 #include <string>
 #include <vector>
 
 // The analysis half of mep's own C++ language server (the wire half is
-// cpp_lsp_server.cpp, the `mep-cpp-lsp` binary; kBuiltinLsp's `cpp_ls`
+// cpp_lsp_server.c, the `mep-cpp-lsp` binary; kBuiltinLsp's `cpp_ls`
 // registry entry in main.cpp is what spawns it). The syntax tree
 // everything here answers from is cpp_ast.h's.
 //
 // Deliberately raylib-free and I/O-light, for the same reason org_lsp.h
 // and python_lsp.h are: every feature is a pure function over plain
 // std::string lines, so it is testable without a GL context, without a
-// language-server client and without a process (cpp_lsp_test.cpp drives
+// language-server client and without a process (cpp_lsp_test.c drives
 // all of it directly). The one exception is the filesystem lookup behind
 // CppLspOptions::check_files -- resolving `#include "sibling.h"` to a
 // file next to the document, and listing a directory for include
@@ -27,7 +39,7 @@
 //     resolves a system include. `#include <vector>` tells this server
 //     that the standard library is in play and nothing more: `std::`
 //     completions come from a curated table compiled into the binary
-//     (cpp_lsp_vocab.cpp), never from having read <vector>.
+//     (cpp_lsp_vocab.c), never from having read <vector>.
 //   - **No type checking, and there never will be one here.** A checker
 //     that cannot see the types it is checking would be wrong far more
 //     often than right. What is reported instead is what a careful
@@ -111,27 +123,6 @@ struct CppLspDiagnostic {
 std::vector<CppLspDiagnostic> CppLspDiagnostics(const std::vector<std::string> &lines, const CppLspOptions &opts);
 
 // --- Completion -------------------------------------------------------
-
-// LSP CompletionItemKind, only the handful this server actually emits.
-enum class CppLspKind {
-    Text = 1,
-    Method = 2,
-    Function = 3,
-    Constructor = 4,
-    Field = 5,
-    Variable = 6,
-    Class = 7,
-    Module = 9,
-    Property = 10,
-    Value = 12,
-    Enum = 13,
-    Keyword = 14,
-    File = 17,
-    EnumMember = 20,
-    Constant = 21,
-    Struct = 22,
-    TypeParameter = 25,
-};
 
 struct CppLspCompletionItem {
     // What the list shows.
@@ -302,29 +293,14 @@ CppLspSignature CppLspSignatureHelp(const std::vector<std::string> &lines, int l
 
 // --- Shared vocabulary (exposed for tests, hover and completion) ------
 
-// One entry of the server's built-in C++ vocabulary: a keyword, a
-// standard-library name, a header or a member, with the short annotation
-// a completion list shows (`detail`, a signature where there is one) and
-// the sentence hover shows (`doc`).
-struct CppLspVocabEntry {
-    const char *name;
-    const char *detail;
-    const char *doc;
-};
+inline bool CppLspIsKnownName(const std::string &name) {
+    return cpp_lsp_is_known_name(sv_make(name.data(), name.size()));
+}
+inline std::string CppLspHeaderForName(const std::string &name) {
+    const auto header = cpp_lsp_header_for_name(sv_make(name.data(), name.size()));
+    return header.len ? std::string(header.ptr, header.len) : std::string();
+}
 
-/** @brief The reserved-keyword vocabulary. */
-const std::vector<CppLspVocabEntry> &CppLspKeywordVocab();
-/** @brief The standard-library name vocabulary (`std::vector`, `std::sort`, `size_t`, ...), without the `std::`. */
-const std::vector<CppLspVocabEntry> &CppLspStdVocab();
-/** @brief The preprocessor-directive vocabulary, offered after a `#`. */
-const std::vector<CppLspVocabEntry> &CppLspDirectiveVocab();
-/** @brief The standard-header vocabulary, offered inside `#include <...>`. */
-const std::vector<CppLspVocabEntry> &CppLspHeaderVocab();
-/** @brief A standard type's members ("std::string", "std::vector", ...), or nullptr when there is no table for it. */
-const std::vector<CppLspVocabEntry> *CppLspTypeMembers(const std::string &type);
-/** @brief Reports whether a name is one this server knows from the standard library or the language itself. */
-bool CppLspIsKnownName(const std::string &name);
-/** @brief The header a standard name lives in ("vector" for `std::vector`), or "" when unknown. */
-std::string CppLspHeaderForName(const std::string &name);
+#endif  // __cplusplus
 
 #endif  // MEP_CPP_LSP_H

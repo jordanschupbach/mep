@@ -55,7 +55,7 @@ Beyond the file itself, the server reads
   autoloads or programs commonly load (=lists=, =apply=, =aggregate=,
   =strings=, =clpfd=, =dcg/basics= ...): about 1,100 predicates with
   their mode lines and one-line summaries, generated from SWI-Prolog
-  10.0.2 and its manual into =src/prolog_lsp_builtins.cpp=
+  10.0.2 and its manual into =src/prolog_lsp_builtins.c=
   (=just prolog-lsp-vocab= regenerates it);
 - every Prolog file (=.pro=, =.prolog=, =.plt=, and a =.pl= that reads as
   Prolog) under the workspace folder(s) the editor opens it with

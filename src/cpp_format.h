@@ -3,10 +3,9 @@
 // mep's own in-house C++ code formatter -- TODO.org's "c++ formatter" ("I'd
 // like an inhouse version of a formatter for c++ ... entirely inhouse").
 // Nothing here shells out: there is no clang-format, no libclang, no LLVM and
-// no compiler invocation anywhere in this file's dependency set (the .cpp
-// includes <string>, <vector>, <algorithm> and <cctype> and nothing else),
+// no compiler invocation anywhere in this formatter's dependency set,
 // the same "keep dependencies to an absolute minimum" ethos as spell.cpp's
-// hand-rolled checker, r_format.cpp and python_format.cpp.
+// hand-rolled checker, r_format.cpp and python_format.c.
 //
 // What it is modeled on is clang-format, because clang-format's output is
 // what a C++ buffer is expected to look like -- and specifically the dialect
@@ -90,81 +89,104 @@
 // because whichever way it guesses the same tokens come out in the same order
 // and the verifier proves it.
 
-#include <string>
-#include <string_view>
-#include <vector>
+#include "base/str.h"
 
-namespace cppfmt {
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-struct Options {
+typedef struct CppFormatOptions {
     // Column the splitter tries to keep lines within. A line with nothing to
     // split at (a very long string literal, a `//` comment, a preprocessor
     // directive) is still emitted too long -- this is a target, not a hard
     // guarantee.
-    int column_limit = 100;
+    int column_limit;
 
     // Columns per indent level. The input's own columns are read only to
     // preserve blank lines, to keep a short construct on the line it was
     // written on, and to tell a wrapped trailing comment from a standalone
     // one -- never to carry indentation over -- so a file indented with
     // tabs, 2 spaces or 7 comes out indented with this.
-    int indent_width = 4;
+    int indent_width;
 
     // Extra columns for a continuation line that could not be aligned under
     // its open bracket (clang-format's ContinuationIndentWidth).
-    int continuation_indent = 4;
+    int continuation_indent;
 
     // Columns between code and a trailing `//` comment on the same line. Two
     // is what mep's own source uses; clang-format's LLVM preset uses one.
-    int spaces_before_trailing_comment = 2;
+    int spaces_before_trailing_comment;
 
     // Line a run of trailing `//` comments up in one column, the way
     // clang-format's AlignTrailingComments does. A comment written hanging to
     // the right of its own statement -- the continuation of a trailing
     // comment that ran over -- joins the run above it; one written at the
     // statement's own indent does not.
-    bool align_trailing_comments = true;
+    bool align_trailing_comments;
 
     // Consecutive blank lines are collapsed to at most this many. Blank
     // lines the author put at the edges of a block are kept, the way
     // clang-format's LLVM preset keeps them; only its Google preset strips
     // them, and stripping them is an opinion about the code rather than
     // about its layout.
-    int max_empty_lines = 1;
+    int max_empty_lines;
 
     // Indent the contents of `namespace x { ... }`. Off is clang-format's
     // NamespaceIndentation: None and what mep's own source does.
-    bool indent_namespaces = false;
+    bool indent_namespaces;
 
     // Indent `case`/`default` one level inside the switch block, with their
     // statements one level further (clang-format's IndentCaseLabels: true).
     // Off puts the labels at the switch block's own indent.
-    bool indent_case_labels = true;
+    bool indent_case_labels;
 
     // Re-lex the result and compare token streams before returning it. Leave
     // this on: it is what makes a formatter bug a refusal to format rather
     // than a silently corrupted buffer. Off only for tests that deliberately
     // inspect intermediate output.
-    bool verify = true;
+    bool verify;
+} CppFormatOptions;
+
+typedef struct CppFormatResult {
+    bool ok;
+    Str text;
+    Str error;
+    int error_line;
+} CppFormatResult;
+
+#define CPP_FORMAT_OPTIONS_DEFAULT {100, 4, 4, 2, true, 1, false, true, true}
+
+/** @brief Formats source. The caller owns the result's text and error strings. */
+CppFormatResult cpp_format(StrView source, CppFormatOptions options);
+
+#ifdef __cplusplus
+}
+
+#include <string>
+#include <string_view>
+
+#include "base/cxx_shim.h"
+
+namespace cppfmt {
+
+struct Options : CppFormatOptions {
+    Options() : CppFormatOptions CPP_FORMAT_OPTIONS_DEFAULT {}
 };
 
 struct Result {
-    // False means nothing should be written back: `text` is empty and `error`
-    // says why (something the lexer could not read, or a failed equivalence
-    // check).
     bool ok = false;
     std::string text;
     std::string error;
-    // 1-based source line the error was found on, or 0 if it is not tied to
-    // one. Lets the caller put the cursor on the offending line.
     int error_line = 0;
 };
 
-// Formats `source` -- a whole translation unit or header, or any
-// self-contained fragment starting at indent level 0 (an org
-// `#+begin_src cpp` block body, already dedented by the caller, is the other
-// real caller). The returned text always ends in exactly one newline when
-// non-empty.
-Result Format(std::string_view source, const Options &opts = Options());
+inline Result Format(std::string_view source, const Options &opts = {}) {
+    const CppFormatResult result = cpp_format(mepc::sv(source), opts);
+    mepc::OwnedStr text, error;
+    *text.get() = result.text;
+    *error.get() = result.error;
+    return {result.ok, text.str(), error.str(), result.error_line};
+}
 
 }  // namespace cppfmt
+#endif

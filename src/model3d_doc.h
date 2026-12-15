@@ -1,466 +1,471 @@
 #ifndef MEP_MODEL3D_DOC_H
 #define MEP_MODEL3D_DOC_H
 
+// The 3D modeler's document: a Scene of meshes, textures, objects and
+// lights, plain CPU-side data usable and testable without a GL context.
+// Loading (OBJ/glTF/IQM/VOX/M3D through the gfx importers) and the
+// procedural primitives reach into gfx internally as one-shot utilities --
+// the vertex arrays are copied out into the structs below and the gfx
+// model/mesh unloaded immediately; nothing here stores a GPU handle. The UI
+// is the only place a scene's meshes become GPU-resident.
+//
+// Shared with C++ as one struct per type (C_MIGRATION_PLAN.md, pattern 2):
+// C++ names them MeshData, Vec3f, Vec2f, TextureData, RgbaColorF,
+// Object3D, Light and Scene, sees std::string/std::vector-shaped field
+// wrappers, value semantics over the C init/copy/free, and the member
+// functions it always had (forwarding to the model3d_* functions below).
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "base/defaults.h"
+#include "base/str.h"
+
+#ifdef __cplusplus
 #include <string>
 #include <vector>
 
-// Deliberately kept free of raylib *types* in this public interface, same
-// reasoning as ImageDoc/HtmlDoc (see their own header comments): a Scene is
-// plain CPU-side data, usable and testable without a GL context. Unlike
-// ImageDoc, LoadModel3DFile/AddPrimitiveToScene (model3d_doc.cpp) reach into
-// raylib *internally* as a one-shot import/generation utility -- raylib is
-// the only parser available in this codebase for OBJ/glTF/IQM/VOX/M3D and
-// the only source of tested procedural mesh generation (par_shapes-backed
-// GenMesh*), so re-deriving either from scratch has no payoff. Both
-// functions load via raylib's own Model/Mesh types, copy the vertex arrays
-// out into the plain structs below, and unload the raylib Model immediately
-// -- nothing here ever stores a raylib handle. main.cpp is the only place a
-// Scene's MeshData turns into a GPU-resident raylib Model for drawing
-// (mirrors ImageDoc -> Texture2D, one level up in MODEL3D.md's Model3D-
-// Session's own gpu cache).
+#include "base/cxx_fields.h"
+// The enum-class-typed fields stay enum classes for C++ (same int
+// representation and values as the C enums C code sees).
+enum class PrimitiveKind : int { None, Cube, Sphere, Cylinder, Cone, Plane, Torus, Wedge, Imported };
+// Which per-object texture slot a texture is assigned to
+// (model.setTextureMap's "kind" param) -- Albedo is the original
+// texture_index; Normal/Roughness/Metallic are the PBR maps.
+enum class TextureMapKind : int { Albedo, Normal, Roughness, Metallic };
+enum class LightType : int { Directional, Point };
+#define MEP_MODEL3D_FIELD(cxx, c) cxx
+#define MEP_MODEL3D_VALUE_MEMBERS(T) \
+    T();                             \
+    T(const T &o);                   \
+    T(T &&o) noexcept;               \
+    T &operator=(const T &o);        \
+    T &operator=(T &&o) noexcept;    \
+    ~T();
+#else
+#define MEP_MODEL3D_FIELD(cxx, c) c
+#endif
 
-// One mesh's CPU-side geometry: parallel arrays indexed by vertex, plus a
-// flat triangle index list. `normals`/`texcoords` may be empty (some OBJ
-// files, and every procedurally generated primitive with no need for UVs)
-// -- main.cpp's GPU upload generates flat per-triangle normals on the fly
-// if `normals` is empty, and treats a missing `texcoords` as all-zero.
-struct MeshData {
-    std::string name;
-    std::vector<float> positions;       // 3 floats/vertex
-    std::vector<float> normals;         // 3 floats/vertex, or empty
-    std::vector<float> texcoords;       // 2 floats/vertex, or empty
-    std::vector<unsigned int> indices;  // 3 indices per triangle
+#ifdef __cplusplus
+extern "C" {
+#endif
 
+typedef enum Model3DPrimitiveKind {
+    MODEL3D_PRIM_NONE,
+    MODEL3D_PRIM_CUBE,
+    MODEL3D_PRIM_SPHERE,
+    MODEL3D_PRIM_CYLINDER,
+    MODEL3D_PRIM_CONE,
+    MODEL3D_PRIM_PLANE,
+    MODEL3D_PRIM_TORUS,
+    MODEL3D_PRIM_WEDGE,
+    MODEL3D_PRIM_IMPORTED
+} Model3DPrimitiveKind;
+
+typedef enum Model3DLightType { MODEL3D_LIGHT_DIRECTIONAL, MODEL3D_LIGHT_POINT } Model3DLightType;
+
+typedef struct Model3DFloats {
+    float *items;
+    size_t len, cap;
+} Model3DFloats;
+
+typedef struct Model3DIndices {
+    unsigned int *items;
+    size_t len, cap;
+} Model3DIndices;
+
+typedef struct Model3DInts {
+    int *items;
+    size_t len, cap;
+} Model3DInts;
+
+typedef struct Model3DBytes {
+    unsigned char *items;
+    size_t len, cap;
+} Model3DBytes;
+
+// One mesh's CPU-side geometry (MeshData in C++): parallel arrays indexed
+// by vertex, plus a flat triangle index list. `normals`/`texcoords` may be
+// empty (some OBJ files, and every procedural primitive with no need for
+// UVs) -- the GPU upload generates flat per-triangle normals if `normals`
+// is empty, and treats a missing `texcoords` as all-zero.
+typedef struct Model3DMesh {
+    MEP_MODEL3D_FIELD(mep_cxx::StrField, Str) name;
+    MEP_MODEL3D_FIELD(mep_cxx::ListField<float>, Model3DFloats) positions;       // 3 floats/vertex
+    MEP_MODEL3D_FIELD(mep_cxx::ListField<float>, Model3DFloats) normals;         // 3 floats/vertex, or empty
+    MEP_MODEL3D_FIELD(mep_cxx::ListField<float>, Model3DFloats) texcoords;       // 2 floats/vertex, or empty
+    MEP_MODEL3D_FIELD(mep_cxx::ListField<unsigned int>, Model3DIndices) indices;  // 3 indices per triangle
+#ifdef __cplusplus
+    MEP_MODEL3D_VALUE_MEMBERS(Model3DMesh)
     int VertexCount() const { return static_cast<int>(positions.size() / 3); }
     int TriangleCount() const { return static_cast<int>(indices.size() / 3); }
-
-    // Removes the given vertices (by index, duplicates/out-of-range values
-    // ignored) along with every triangle that referenced any of them --
-    // deliberately just leaves a hole rather than attempting to
-    // retriangulate/fill it (a "dissolve vertex" that patches the
-    // surrounding faces back together is a real, harder follow-up, not
-    // this pass's scope). Remaining vertices and triangles are compacted
-    // and re-indexed in their original relative order, so there are no
-    // gaps in the resulting arrays.
     void RemoveVertices(const std::vector<int> &vertex_indices);
-
-    // Welds the given vertices (by index, duplicates/out-of-range values
-    // ignored; a no-op if fewer than 2 distinct valid indices are given)
-    // into a single vertex at their averaged position/normal/texcoord,
-    // kept at the lowest of the given indices. Every triangle referencing
-    // any of the merged-away vertices is remapped to point at the kept
-    // vertex instead; any triangle that becomes degenerate as a result
-    // (two or more of its three corners now the same vertex) is dropped
-    // rather than kept as a zero-area triangle. Remaining vertices and
-    // triangles are compacted/re-indexed same as RemoveVertices, so there
-    // are no gaps afterward. This is a "weld", not real edge-collapse
-    // topology -- it doesn't attempt to detect or avoid creating
-    // duplicate/overlapping triangles beyond dropping exact degenerates.
     void MergeVertices(const std::vector<int> &vertex_indices);
-
-    // Recomputes every vertex's normal as the normalized sum of the
-    // (unnormalized, so implicitly area-weighted) face normals of every
-    // triangle that references it -- the standard "smooth" recalculation.
-    // There's no separate flat/per-face mode: that would need splitting
-    // each shared vertex into one copy per adjacent face, which is out of
-    // scope here. A vertex referenced by zero triangles (degenerate/
-    // orphaned data) gets a {0,0,1} fallback rather than being left
-    // whatever it was. No-op if the mesh has no triangles.
-    //
-    // This exists purely to fix up normals gone stale after vertex
-    // edits (move/delete/merge, see their own comments) for tools that
-    // actually read them on export -- Blender, glTF viewers with real
-    // lighting -- since this app's own renderer never references vertex
-    // normals at all (raylib's default shaders don't), so it has zero
-    // visible effect in-app.
     void RecalculateNormals();
-
-    // "Face" here means every triangle whose all 3 corners are in
-    // `vertex_indices` -- this app's established stand-in for real
-    // face-selection tooling (see MergeVertices' own box-select-driven
-    // workflow note in MODEL3D.md). Centroid-subdivides each such
-    // triangle: adds one new vertex at the triangle's centroid (position/
-    // normal/texcoord all averaged from its 3 corners, same "average now,
-    // RecalculateNormals fixes it up properly later" convention as
-    // MergeVertices) and replaces the triangle with 3 new ones fanning
-    // out to it. A triangle with fewer than all 3 corners selected is
-    // left untouched. Returns the newly-created centroid vertex indices,
-    // one per subdivided triangle, in the order their triangles were
-    // encountered (empty if no triangle was fully selected).
     std::vector<int> SubdivideFaces(const std::vector<int> &vertex_indices);
-
-    // Extrudes the selected face (see SubdivideFaces' own note on what
-    // "face" means here) by `distance` along its own geometrically-
-    // derived normal (the area-weighted sum of every selected triangle's
-    // own cross-product normal -- NOT read from `normals`, which may be
-    // stale or absent). Every vertex used by a selected triangle is
-    // duplicated and offset along that direction; the selected triangles
-    // are re-pointed at the duplicates (lifting the "cap" into place)
-    // while the original vertices stay put and get connected to the new
-    // ring by a wall quad (2 triangles) per *boundary* edge of the
-    // selected group -- an edge shared between two selected triangles
-    // (the group's own internal edges, e.g. a face's diagonal) is left
-    // alone, not walled. A vertex that's also used by a triangle outside
-    // the selection (e.g. a cube's adjacent side face sharing a top
-    // corner) naturally stays attached there too, since only the
-    // duplicate moves -- this is what makes "extrude one face of a cube"
-    // work without any special-casing. Extrusion respects actual mesh
-    // *connectivity*, not spatial adjacency: raylib's own generated
-    // primitives have unwelded per-face vertices (MergeVertices' own
-    // note), so selecting an entire unwelded cube's vertices extrudes
-    // each of its 6 disconnected faces independently -- weld first (see
-    // MergeVertices) if that's not what's wanted. No-op (returns an empty
-    // vector, touches nothing) if no triangle is fully selected, or if
-    // the selected group is degenerate (zero-area, no sane normal to
-    // extrude along). Returns the new "cap" vertex indices on success (in
-    // ascending original-vertex order), so a caller can immediately
-    // select/move the just-extruded face.
     std::vector<int> ExtrudeFaces(const std::vector<int> &vertex_indices, float distance);
-
-    // "Dissolve" one vertex: removes it *and* patches the surrounding
-    // faces back together, unlike RemoveVertices' own deliberately-left
-    // hole. Only works cleanly on a proper interior/manifold vertex --
-    // one whose incident triangles form a single closed fan around it,
-    // i.e. walking each triangle's "opposite edge" (the two corners other
-    // than this vertex, in the same rotational order the triangle already
-    // had, so winding is preserved) traces exactly one cycle through
-    // every incident triangle. When that holds, the incident triangles
-    // are replaced by a simple fan triangulation of that ring (pivoting
-    // on the ring's first vertex) -- not a "nicest possible" retriangulation,
-    // just a correct, hole-free one; a very non-convex ring can produce a
-    // visibly thin sliver triangle or two. When it doesn't hold (a mesh-
-    // boundary vertex, a non-manifold fan, or a vertex with no incident
-    // triangles at all) this silently falls back to a plain RemoveVertices
-    // -- same "leaves a hole" behavior as that function -- rather than
-    // risk a malformed retriangulation. Returns false only if
-    // vertex_index is out of range; true otherwise, whichever path was
-    // taken.
     bool DissolveVertex(int vertex_index);
-
-    // Insets the selected face (see SubdivideFaces' own note on what
-    // "face" means here): every vertex used by a fully-selected triangle
-    // is duplicated and moved toward the face group's own centroid (the
-    // average position of every vertex the group uses) by `amount`, a
-    // fraction clamped to [0,1] -- 0 leaves the duplicate exactly where
-    // the original was (a degenerate, zero-width inset), 1 collapses it
-    // onto the centroid. The selected triangles are re-pointed at the
-    // duplicates (shrinking the "cap" in place, with no lift along any
-    // normal -- unlike ExtrudeFaces, which moves along one), and a wall
-    // quad connects the untouched original ring to the new shrunk one
-    // along each boundary edge of the group, same convention as
-    // ExtrudeFaces. Returns the new cap vertex indices (empty if no
-    // triangle was fully selected), so the result can be chained straight
-    // into ExtrudeFaces for a raised-platform-with-border look (inset,
-    // then extrude the returned cap).
     std::vector<int> InsetFaces(const std::vector<int> &vertex_indices, float amount);
-
-    // Appends one new, isolated vertex at (x,y,z) -- no triangle
-    // references it, so it won't render until connected via MakeFace or
-    // similar (this is the deliberate counterpart to that: building
-    // genuinely new geometry from scratch, rather than subdividing/
-    // extruding/insetting existing triangles). If the mesh already has
-    // normals/texcoords, the new vertex gets a default {0,0,1} normal /
-    // {0,0} texcoord so the parallel arrays stay the same length as
-    // positions -- RecalculateNormals can fix the normal up properly once
-    // the vertex is actually part of a face. Takes raw floats rather than
-    // Vec3f since that struct isn't declared until after MeshData in this
-    // header. Returns the new vertex's index.
     int AddVertex(float x, float y, float z);
-
-    // Creates new triangle(s) connecting existing vertices -- Blender's
-    // own "Make Edge/Face" (F key) in spirit. Filters `vertex_indices` to
-    // distinct, valid ones first (order preserved), then fan-triangulates
-    // from the first one: 3 vertices become 1 new triangle, 4 become 2, a
-    // pentagon 3, exactly the same fan shape SubdivideFaces' own centroid
-    // uses, just connecting *existing* vertices directly with no new one
-    // added. No new vertices, and no check for whether the resulting
-    // triangle(s) duplicate or overlap ones that already exist -- winding
-    // (and so which side ends up "front") follows the given vertex order.
-    // Returns false (a no-op) if fewer than 3 distinct valid vertices
-    // remain after filtering.
     bool MakeFace(const std::vector<int> &vertex_indices);
-
-    // Automatically welds every group of vertices whose positions are all
-    // mutually within `threshold` (clamped to >= 0) of each other --
-    // Blender's own "Merge by Distance"/"Remove Doubles" -- rather than
-    // requiring the caller to already know which vertex indices are
-    // duplicates (see MergeVertices' own note on raylib's generated
-    // primitives always shipping unwelded per-face duplicates at every
-    // shared corner: this is the "just fix all of them" version of that).
-    // Grouping is transitive through a chain of close-enough pairs (so 3
-    // nearly-collinear points can end up one group even if the two
-    // endpoints alone exceed threshold), not a single global any-to-any
-    // cluster. Each group is welded to its averaged position/normal/
-    // texcoord, kept at its lowest vertex index, same convention as
-    // MergeVertices; a triangle that becomes degenerate as a result is
-    // dropped, same as MergeVertices. threshold=0 welds only exact
-    // (bit-identical) position duplicates. Vertices with no near neighbor
-    // are left completely alone. Returns how many vertices were removed
-    // (0 if nothing was within threshold of anything else).
     int MergeByDistance(float threshold);
-
-    // Reverses every triangle's winding (swaps its 2nd and 3rd corners)
-    // and negates every vertex normal -- flips which side of the mesh
-    // renders as "front". The fix for geometry that came out inside-out,
-    // e.g. a MakeFace call given vertices in the wrong order, or some
-    // imported files. Operates on the whole mesh, not a selection --
-    // there's no per-triangle "flip just this face" in this pass (that
-    // would need real face-selection tooling, this app's own recurring
-    // gap). No-op if the mesh has no triangles.
     void FlipNormals();
-};
+#endif
+} Model3DMesh;
 
-struct Vec3f {
-    float x = 0.0f, y = 0.0f, z = 0.0f;
-};
+typedef struct Model3DVec3 {
+    float x MEP_DEFAULT(0.0f), y MEP_DEFAULT(0.0f), z MEP_DEFAULT(0.0f);
+} Model3DVec3;
 
-// A lathe profile point (CHESS_SET_BENCHMARK_PLAN.md Phase 2) -- radius
-// from the Y axis and height along it, NOT a generic 2D point (there's no
-// other 2D-point use in this file to share the name/shape with).
-struct Vec2f {
-    float radius = 0.0f, height = 0.0f;
-};
+// One point of a lathe profile: distance from the revolve axis and height.
+typedef struct Model3DVec2 {
+    float radius MEP_DEFAULT(0.0f), height MEP_DEFAULT(0.0f);
+} Model3DVec2;
 
-// One texture's CPU-side pixel data, always normalized to RGBA8 (4
-// bytes/pixel) regardless of the source file's format -- mirrors
-// MeshData's own "raylib decodes it, we copy the raw bytes out and own
-// them from then on" convention, so main.cpp's GPU upload path never has
-// to branch on source format.
-struct TextureData {
-    std::string name;
-    int width = 0;
-    int height = 0;
-    std::vector<unsigned char> pixels;  // RGBA8, width*height*4 bytes
-};
+// One texture's CPU-side pixels (TextureData in C++), RGBA8, width*height*4.
+typedef struct Model3DTexture {
+    MEP_MODEL3D_FIELD(mep_cxx::StrField, Str) name;
+    int width;
+    int height;
+    MEP_MODEL3D_FIELD(mep_cxx::ListField<unsigned char>, Model3DBytes) pixels;
+#ifdef __cplusplus
+    MEP_MODEL3D_VALUE_MEMBERS(Model3DTexture)
+#endif
+} Model3DTexture;
 
-// 0..1 float color (glTF's native range) -- distinct from editor.h's
-// RgbaColor (0..255 bytes, used by the raster image editor) since this
-// module's only consumer of color is the glTF exporter, which wants floats
-// either way; converted to/from 0..255 only at the Lua/RPC boundary.
-struct RgbaColorF {
-    float r = 0.0f, g = 0.0f, b = 0.0f, a = 1.0f;
-};
+typedef struct Model3DColor {
+    float r MEP_DEFAULT(0.0f), g MEP_DEFAULT(0.0f), b MEP_DEFAULT(0.0f), a MEP_DEFAULT(1.0f);
+} Model3DColor;
 
-// What generated `mesh_index` for an object -- lets the Inspector label an
-// object usefully ("Cube", "Imported: chair.obj") without re-deriving it
-// from the mesh name, and lets a future "regenerate at a new size" feature
-// (not in this pass) know which primitives are safe to regenerate.
-enum class PrimitiveKind { None, Cube, Sphere, Cylinder, Cone, Plane, Torus, Wedge, Imported };
+// One object in the scene (Object3D in C++): a reference to a mesh plus its
+// own transform and material. `id` is stable (assigned by
+// model3d_scene_add_object, never reused); `mesh_index` is -1 for an empty
+// group node; `parent` is another object's id or -1. The texture indices
+// index the scene's textures (-1 = none); rotation is Euler XYZ degrees.
+typedef struct Model3DObject {
+    int id;
+    MEP_MODEL3D_FIELD(mep_cxx::StrField, Str) name;
+    int mesh_index;
+    MEP_MODEL3D_FIELD(PrimitiveKind, Model3DPrimitiveKind) kind;
+    Model3DVec3 position;
+    Model3DVec3 rotation_deg;
+    Model3DVec3 scale;
+    Model3DColor color;
+    int texture_index;
+    int normal_map_index;
+    int roughness_map_index;
+    int metallic_map_index;
+    float roughness;
+    float metallic;
+    bool visible;
+    int parent;
+#ifdef __cplusplus
+    MEP_MODEL3D_VALUE_MEMBERS(Model3DObject)
+#endif
+} Model3DObject;
 
-// Which of Object3D's texture slots Editor::Model3DSetTexture targets
-// (CHESS_SET_BENCHMARK_PLAN.md Phase 1) -- mirrors PrimitiveKind's own
-// string-mapped-by-agent_rpc.cpp convention (RequireTextureMapKind).
-enum class TextureMapKind { Albedo, Normal, Roughness, Metallic };
+// A scene light (Light in C++): directional (direction) or point
+// (position, range). Ids share the scene's object id counter.
+typedef struct Model3DLight {
+    int id;
+    MEP_MODEL3D_FIELD(mep_cxx::StrField, Str) name;
+    MEP_MODEL3D_FIELD(LightType, Model3DLightType) type;
+    Model3DVec3 position;
+    Model3DVec3 direction;
+    Model3DColor color;
+    float intensity;
+    float range;
+    bool visible;
+#ifdef __cplusplus
+    MEP_MODEL3D_VALUE_MEMBERS(Model3DLight)
+#endif
+} Model3DLight;
 
-// One node in the scene. Deliberately flat, not a real parent/child scene
-// graph: `parent` is an optional object id used only for the Outliner's
-// nesting display and group-move semantics (mep_model_set_transform never
-// walks it) -- an imported glTF file's own node hierarchy is flattened into
-// this list at import time (transforms baked, one Object3D per mesh
-// primitive), the same tradeoff raylib's own LoadModel already makes.
-struct Object3D {
-    int id = 0;
-    std::string name;
-    int mesh_index = -1;  // index into Scene::meshes, or -1 for an empty group node
-    PrimitiveKind kind = PrimitiveKind::None;
-    Vec3f position;
-    Vec3f rotation_deg;  // Euler XYZ, degrees, applied X then Y then Z
-    Vec3f scale{1.0f, 1.0f, 1.0f};
-    RgbaColorF color{0.8f, 0.8f, 0.8f, 1.0f};
-    // Index into Scene::textures, or -1 for no texture (flat `color` only,
-    // the only material option before this field existed). When set, this
-    // is glTF's baseColorTexture -- sampled and then tinted by `color`,
-    // same as the renderer's default shading does (texelColor * colDiffuse
-    // * lighting).
-    int texture_index = -1;
-    // Basic-PBR material slots (CHESS_SET_BENCHMARK_PLAN.md Phase 1) --
-    // each *_map_index is an index into Scene::textures (-1 = none, same
-    // convention as texture_index above); `roughness`/`metallic` are the
-    // scalar used directly when the matching map is absent, or as a
-    // uniform fallback value the shader reads unconditionally (see
-    // SetModel3DObjectMaterial, main.cpp). Populated from glTF's own
-    // native metallic-roughness material model on import
-    // (backend_native_model_gltf.cpp) where present; every other
-    // importer/primitive leaves these at their defaults (a plausible
-    // semi-matte, non-metal material, not "no data").
-    int normal_map_index = -1;
-    int roughness_map_index = -1;
-    int metallic_map_index = -1;
-    float roughness = 0.5f;
-    float metallic = 0.0f;
-    bool visible = true;
-    int parent = -1;
-};
+typedef struct Model3DMeshList {
+    Model3DMesh *items;
+    size_t len, cap;
+} Model3DMeshList;
 
-// A light in the scene (MULTILIGHT_ANIMATION_PLAN.md Part A) -- real
-// scene content, undo-aware via the same whole-Scene-snapshot mechanism
-// as Object3D, not a session-only view setting. `direction` matches the
-// renderer's own existing `uLightDir` convention exactly: world-space,
-// pointing FROM the surface TOWARD the light (not the direction light
-// travels). `range` only affects Point lights (simple linear falloff --
-// see backend_native_renderer3d.cpp's own comment on why this isn't
-// inverse-square/physically-based).
-enum class LightType { Directional, Point };
-struct Light {
-    int id = 0;
-    std::string name;
-    LightType type = LightType::Directional;
-    Vec3f position;                     // Point lights only
-    Vec3f direction{0.4f, 0.8f, 0.5f};   // Directional lights only; default matches the renderer's old hardcoded key light
-    RgbaColorF color{1.0f, 1.0f, 1.0f, 1.0f};
-    float intensity = 1.0f;
-    float range = 10.0f;  // Point lights only
-    bool visible = true;
-};
+typedef struct Model3DTextureList {
+    Model3DTexture *items;
+    size_t len, cap;
+} Model3DTextureList;
 
-// A full scene: the CPU-side, raylib-free model behind editor.h's
-// Model3DSession. Copyable and comparison-free by design -- Model3DSession's
-// undo/redo stack is a `std::vector<Scene>` of whole-scene snapshots
-// (full-copy convention, mirroring OfficeSession/SheetSession's own
-// std::vector<std::vector<...>> undo stacks), not a diff/patch structure.
-struct Scene {
-    std::vector<MeshData> meshes;
-    std::vector<TextureData> textures;
-    std::vector<Object3D> objects;
-    // Lights (MULTILIGHT_ANIMATION_PLAN.md Part A). Empty is a real,
-    // common, fully-supported state -- the renderer falls back to its
-    // own single hardcoded key light when this is empty, so every scene
-    // built before this field existed (including every saved .gltf file)
-    // keeps rendering exactly as before.
-    std::vector<Light> lights;
-    // Shared by AddObject and AddLight -- one monotonic id space for
-    // everything selectable/addressable in the scene, so an object and a
-    // light can never collide even though they're stored in separate
-    // vectors.
-    int next_object_id = 1;
-    std::string source_path;  // path this was imported/opened from, if any; empty for a new blank scene
+typedef struct Model3DObjectList {
+    Model3DObject *items;
+    size_t len, cap;
+} Model3DObjectList;
 
-    // Appends `obj` (its `id` field is overwritten with a freshly allocated
-    // one) and returns that id.
-    int AddObject(Object3D obj);
-    Object3D *FindObject(int id);
-    const Object3D *FindObject(int id) const;
-    // Same shape as AddObject/FindObject/RemoveObject above, for lights.
-    int AddLight(Light light);
-    Light *FindLight(int id);
-    const Light *FindLight(int id) const;
+typedef struct Model3DLightList {
+    Model3DLight *items;
+    size_t len, cap;
+} Model3DLightList;
+
+typedef struct Model3DVec3List {
+    Model3DVec3 *items;
+    size_t len, cap;
+} Model3DVec3List;
+
+// A whole scene (Scene in C++). Meshes may be shared by several objects;
+// `source_path` is where it was imported/opened from ("" for a new one).
+typedef struct Model3DScene {
+    MEP_MODEL3D_FIELD(mep_cxx::ListField<Model3DMesh>, Model3DMeshList) meshes;
+    MEP_MODEL3D_FIELD(mep_cxx::ListField<Model3DTexture>, Model3DTextureList) textures;
+    MEP_MODEL3D_FIELD(mep_cxx::ListField<Model3DObject>, Model3DObjectList) objects;
+    MEP_MODEL3D_FIELD(mep_cxx::ListField<Model3DLight>, Model3DLightList) lights;
+    int next_object_id;
+    MEP_MODEL3D_FIELD(mep_cxx::StrField, Str) source_path;
+#ifdef __cplusplus
+    MEP_MODEL3D_VALUE_MEMBERS(Model3DScene)
+    int AddObject(Model3DObject obj);
+    Model3DObject *FindObject(int id);
+    const Model3DObject *FindObject(int id) const;
+    int AddLight(Model3DLight light);
+    Model3DLight *FindLight(int id);
+    const Model3DLight *FindLight(int id) const;
     bool RemoveLight(int id);
-    // Removes the object with this id. Does NOT remove its mesh from
-    // `meshes` (another object may share it) or reparent its children --
-    // callers needing cascade-delete of children do that themselves.
     bool RemoveObject(int id);
     int TotalTriangleCount() const;
-    // All descendants of `object_id` (children, grandchildren, ...), not
-    // including `object_id` itself -- a plain linear-scan walk down
-    // `Object3D::parent` links, visited-set guarded so a corrupted/cyclic
-    // parent chain can't infinite-loop. Used both for cycle prevention when
-    // reparenting (a node can't become its own descendant's child) and for
-    // "move the group" semantics (translating a parent also translates
-    // everything this returns).
     std::vector<int> Descendants(int object_id) const;
-    // Ensures `object_id`'s mesh is exclusively its own, cloning it into a
-    // new Scene::meshes slot first if any *other* object currently shares
-    // the same mesh_index (radial arrays/mirrored duplicates/multi-object
-    // imports commonly do) -- vertex-level edits mutate a MeshData in
-    // place, which would otherwise silently deform every object sharing
-    // it, not just the one being edited. A no-op (just returns the
-    // existing index) when already single-user. Returns -1 if object_id
-    // doesn't exist or has no mesh (mesh_index -1, an empty group node).
     int EnsureUniqueMesh(int object_id);
-};
-
-// Loads a 3D model file (.obj/.gltf/.glb/.iqm/.vox/.m3d) via raylib's
-// LoadModel, extracting every sub-mesh's CPU vertex data into `out->meshes`
-// and adding one Object3D per sub-mesh (a multi-mesh OBJ/glTF file becomes
-// multiple objects, matching how raylib's own Model already separates
-// them -- rmodels.c: "every [glTF] primitive loaded as a separate mesh").
-// Native-only (raylib's LoadModel takes a filesystem path, no in-memory
-// variant for these formats). Returns false and sets *error on a missing
-// file, an unsupported/corrupt format, or a model with zero meshes.
-bool LoadModel3DFile(const std::string &path, Scene *out, std::string *error);
-
-// Generates one procedural primitive mesh (raylib's par_shapes-backed
-// GenMeshCube/Sphere/Cylinder/Cone/Plane/Torus, extracted to plain arrays
-// the same way LoadModel3DFile extracts imported meshes), appends it to
-// `scene->meshes`, adds a matching Object3D, and returns the new object's
-// id. Returns -1 (no-op) for PrimitiveKind::None or ::Imported.
-int AddPrimitiveToScene(Scene *scene, PrimitiveKind kind);
-
-// Revolves `profile` (radius/height pairs, bottom to top, at least 2
-// points) around the Y axis into a new welded/indexed mesh + Object3D,
-// added to `scene` the same way AddPrimitiveToScene's fixed shapes are
-// (CHESS_SET_BENCHMARK_PLAN.md Phase 2 -- the primitive missing for
-// chess pieces' turned silhouettes). `segments` is the number of
-// angular divisions (e.g. 16-32 for a smooth turned look); `cap_top`/
-// `cap_bottom` fan-triangulate the top/bottom ring closed (a no-op where
-// that ring's radius is already ~0, i.e. the profile already tapers to a
-// point there). Returns the new object's id, or -1 if `profile` has
-// fewer than 2 points or `segments` < 3.
-int AddLatheToScene(Scene *scene, const std::vector<Vec2f> &profile, int segments, bool cap_top, bool cap_bottom);
-
-// Adds a new object built from an arbitrary hand-authored (or externally
-// generated) vertex/triangle list -- the primitive/lathe generators above
-// only ever produce a fixed family of shapes; this is the escape hatch
-// for anything else (CHESS_SET_BENCHMARK_PLAN.md Phase 8, added when a
-// knight's asymmetric horse-head silhouette turned out to need real
-// custom geometry no amount of primitive-combining or lathe-revolving
-// could produce). `positions` is one entry per vertex; `indices` is a
-// flat triangle list, 3 indices per triangle, each an index into
-// `positions` -- exactly `MeshData::indices`'s own convention, so a
-// caller that already has flat position/index arrays (e.g. decoded
-// straight from RPC JSON) doesn't need to repack them into anything
-// fancier. Normals are computed automatically via
-// `MeshData::RecalculateNormals()` (smooth, area-weighted) -- callers
-// don't supply their own. `texcoords` is optional (default empty) --
-// flat, 2 floats/vertex (u,v per vertex), exactly `MeshData::texcoords`'s
-// own convention, same as `indices` already is for triangles: pass it
-// when the mesh should sample a wrapped texture like any other object;
-// omit it and the object falls back to a solid color/roughness/metallic
-// from its own material, same as any object with texture_index left at
-// -1 (Phase 8's own knight head started this way, before UV support
-// existed here, and still works either way). Returns the new object's
-// id, or -1 if `positions` is empty, `indices` isn't a multiple of 3,
-// any index is out of range, or `texcoords` is non-empty but isn't
-// exactly 2 floats per vertex.
-int AddCustomMeshToScene(Scene *scene, const std::vector<Vec3f> &positions, const std::vector<unsigned int> &indices,
-                          const std::string &name, const std::vector<float> &texcoords = {});
-
-// Human-readable pivot/dimensions description for a primitive kind, kept in
-// sync with what AddPrimitiveToScene actually generates (single source of
-// truth for both the `model.primitiveInfo` RPC method and MEP_AGENT_API.md's
-// pivot table -- added after MODEL3D.md Phase 1.5 flagged this info as
-// documented but not queryable at runtime). Returns false (leaving the
-// outputs untouched) for PrimitiveKind::None/::Imported, which
-// AddPrimitiveToScene doesn't generate geometry for.
-bool DescribePrimitiveKind(PrimitiveKind kind, std::string *out_pivot, std::string *out_dimensions);
-
-// Loads an image file (PNG/JPG/BMP/GIF -- whatever gfx::LoadImage's
-// backend decodes, see STB_IMAGE_REMOVAL_PLAN.md) via gfx::LoadImage,
-// normalizes it to RGBA8, copies the pixel bytes out into a new
-// TextureData (extraction pattern mirrors ExtractMeshFromRaylib -- the
-// backend decodes, we own the raw bytes from then on), appends it to
-// `scene->textures`, and returns its index.
-// A pure CPU decode -- unlike LoadModel3DFile/AddPrimitiveToScene, this
-// needs no GL context, so it's safe to call from a plain RPC/Lua handler
-// with no live viewport. Returns -1 and sets *error on a missing file or
-// unsupported/corrupt format.
-int LoadTextureIntoScene(Scene *scene, const std::string &path, std::string *error);
-
-// Serializes `scene` as glTF 2.0 JSON: one buffer (all mesh vertex/index
-// data concatenated, base64-encoded inline as a data URI -- no external
-// .bin sidecar file to keep track of), one glTF mesh+material per visible
-// Object3D (so each object's own base color survives even when several
-// objects share a Scene::meshes entry), one flat node per object. Pure
-// text output with no raylib dependency at all, unlike the import side --
-// native-only for this pass regardless (see MODEL3D.md), but the format
-// choice is what would make a later wasm text-write-bridge save path
-// possible. Returns false and sets *error on a write failure.
-bool SaveModel3DGltf(const Scene &scene, const std::string &path, std::string *error);
-
-// Case-insensitive extension check for the model formats this module
-// imports directly via raylib (obj, gltf, glb, iqm, vox, m3d). Does NOT
-// include .blend, which needs the separate Blender-CLI conversion path --
-// see model3d_blend_import.h's IsBlendPath.
-bool IsModel3DPath(const std::string &path);
-
 #endif
+} Model3DScene;
+
+// -- Value types --
+void model3d_mesh_init(Model3DMesh *m);
+void model3d_mesh_free(Model3DMesh *m);
+/** @brief A deep copy of `src` into `dst` (initialised here). */
+void model3d_mesh_copy(Model3DMesh *dst, const Model3DMesh *src);
+void model3d_texture_init(Model3DTexture *t);
+void model3d_texture_free(Model3DTexture *t);
+void model3d_texture_copy(Model3DTexture *dst, const Model3DTexture *src);
+/** @brief The defaults: no mesh, unit scale, light grey, no textures, roughness 0.5, visible, no parent. */
+void model3d_object_init(Model3DObject *o);
+void model3d_object_free(Model3DObject *o);
+void model3d_object_copy(Model3DObject *dst, const Model3DObject *src);
+/** @brief The defaults: a white directional light (0.4, 0.8, 0.5), intensity 1, range 10, visible. */
+void model3d_light_init(Model3DLight *l);
+void model3d_light_free(Model3DLight *l);
+void model3d_light_copy(Model3DLight *dst, const Model3DLight *src);
+/** @brief An empty scene; ids start at 1. */
+void model3d_scene_init(Model3DScene *s);
+void model3d_scene_free(Model3DScene *s);
+void model3d_scene_copy(Model3DScene *dst, const Model3DScene *src);
+
+// -- Mesh editing (each the C++ MeshData method of the same name) --
+
+// Removes the given vertices (duplicates/out-of-range ignored) along with
+// every triangle that referenced any of them -- leaves a hole. Remaining
+// vertices and triangles are compacted in their original relative order.
+void model3d_mesh_remove_vertices(Model3DMesh *m, const int *vertices, size_t n);
+// Welds the given vertices (a no-op with fewer than 2 distinct valid ones)
+// into one at their averaged position/normal/texcoord, kept at the lowest
+// index; triangles that become degenerate are dropped, then compacted.
+void model3d_mesh_merge_vertices(Model3DMesh *m, const int *vertices, size_t n);
+// Area-weighted smooth per-vertex normals from the triangles; a vertex no
+// triangle uses gets (0,0,1). A no-op for an empty mesh.
+void model3d_mesh_recalculate_normals(Model3DMesh *m);
+// Splits every triangle whose three corners are all selected into three
+// around a new centroid vertex; the centroids' indices go to `*out`.
+void model3d_mesh_subdivide_faces(Model3DMesh *m, const int *vertices, size_t n, Model3DInts *out);
+// Extrudes the fully-selected triangles along their area-weighted normal
+// by `distance`, walling the group's boundary edges; the new cap vertices
+// (ascending) go to `*out`, nothing for an empty/degenerate selection.
+void model3d_mesh_extrude_faces(Model3DMesh *m, const int *vertices, size_t n, float distance, Model3DInts *out);
+// Removes one vertex and fan-retriangulates its ring when it is a clean
+// interior vertex (else just removes it); false only when out of range.
+bool model3d_mesh_dissolve_vertex(Model3DMesh *m, int vertex);
+// Insets the fully-selected triangles toward their group's centroid by
+// `amount` (clamped to [0,1]), walling the boundary; new vertices to `*out`.
+void model3d_mesh_inset_faces(Model3DMesh *m, const int *vertices, size_t n, float amount, Model3DInts *out);
+/** @brief Appends a vertex (normal (0,0,1), texcoord (0,0) where those arrays exist); its index. */
+int model3d_mesh_add_vertex(Model3DMesh *m, float x, float y, float z);
+/** @brief Fan-triangulates the distinct valid vertices in order; false with fewer than 3. */
+bool model3d_mesh_make_face(Model3DMesh *m, const int *vertices, size_t n);
+/** @brief Welds every group of vertices within `threshold` (transitively); how many were removed. */
+int model3d_mesh_merge_by_distance(Model3DMesh *m, float threshold);
+/** @brief Reverses every triangle's winding and negates the normals. */
+void model3d_mesh_flip_normals(Model3DMesh *m);
+
+// -- Scene --
+/** @brief Takes `obj` (left initialised and empty), giving it the next id; that id. */
+int model3d_scene_add_object(Model3DScene *s, Model3DObject *obj);
+Model3DObject *model3d_scene_find_object(const Model3DScene *s, int id);
+bool model3d_scene_remove_object(Model3DScene *s, int id);
+int model3d_scene_add_light(Model3DScene *s, Model3DLight *light);
+Model3DLight *model3d_scene_find_light(const Model3DScene *s, int id);
+bool model3d_scene_remove_light(Model3DScene *s, int id);
+/** @brief Every object under `object_id` (children, then grandchildren...), into `*out`. */
+void model3d_scene_descendants(const Model3DScene *s, int object_id, Model3DInts *out);
+/** @brief Gives the object a mesh of its own (cloning a shared one); its mesh index, or -1. */
+int model3d_scene_ensure_unique_mesh(Model3DScene *s, int object_id);
+int model3d_scene_total_triangles(const Model3DScene *s);
+
+// -- Files and builders --
+/** @brief Appends `path`'s meshes (one object each) to `out` with their materials/textures and saved lights. */
+bool model3d_load_file(StrView path, Model3DScene *out, Str *error);
+/** @brief Adds a unit primitive (mesh + object); the object's id, or -1 for None/Imported. */
+int model3d_add_primitive(Model3DScene *scene, Model3DPrimitiveKind kind);
+/** @brief Revolves `profile` (bottom to top) around Y into a welded mesh; the object's id, or -1. */
+int model3d_add_lathe(Model3DScene *scene, const Model3DVec2 *profile, size_t n, int segments, bool cap_top, bool cap_bottom);
+/** @brief A mesh from explicit triangles (texcoords optional: 2 per position); the object's id, or -1 if invalid. */
+int model3d_add_custom_mesh(Model3DScene *scene, const Model3DVec3 *positions, size_t npositions, const unsigned int *indices,
+                            size_t nindices, StrView name, const float *texcoords, size_t ntexcoords);
+/** @brief A primitive's pivot and dimensions in words; false for None/Imported. */
+bool model3d_describe_primitive(Model3DPrimitiveKind kind, const char **pivot, const char **dimensions);
+/** @brief Decodes an image file into a new scene texture; its index, or -1 with *error set. */
+int model3d_load_texture(Model3DScene *scene, StrView path, Str *error);
+/** @brief Writes the scene as a self-contained .gltf (embedded buffers/PNGs, lights in extras.mep_lights). */
+bool model3d_save_gltf(const Model3DScene *scene, StrView path, Str *error);
+/** @brief The file holds a JSON glTF document (writing it to `*out`); see model3d_save_gltf. */
+void model3d_gltf_text(const Model3DScene *scene, Str *out);
+/** @brief Case-insensitive .obj/.gltf/.glb/.iqm/.vox/.m3d extension check. */
+bool model3d_is_path(StrView path);
+
+#ifdef __cplusplus
+}
+
+// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
+#include <cstring>
+
+#include "base/cxx_shim.h"
+
+using MeshData = Model3DMesh;
+using Vec3f = Model3DVec3;
+using Vec2f = Model3DVec2;
+using TextureData = Model3DTexture;
+using RgbaColorF = Model3DColor;
+using Object3D = Model3DObject;
+using Light = Model3DLight;
+using Scene = Model3DScene;
+
+static_assert(sizeof(PrimitiveKind) == sizeof(Model3DPrimitiveKind), "PrimitiveKind must match");
+static_assert(sizeof(LightType) == sizeof(Model3DLightType), "LightType must match");
+static_assert(sizeof(mep_cxx::ListField<float>) == sizeof(Model3DFloats), "ListField must match");
+static_assert(sizeof(mep_cxx::ListField<Model3DMesh>) == sizeof(Model3DMeshList), "ListField must match");
+
+#define MEP_MODEL3D_VALUE_DEFS(T, prefix)                                                    \
+    inline T::T() { prefix##_init(this); }                                                   \
+    inline T::T(const T &o) { prefix##_copy(this, &o); }                                    \
+    inline T::T(T &&o) noexcept {                                                            \
+        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o);     \
+        prefix##_init(&o);                                                                   \
+    }                                                                                        \
+    inline T &T::operator=(const T &o) {                                                     \
+        if (this != &o) {                                                                    \
+            prefix##_free(this);                                                             \
+            prefix##_copy(this, &o);                                                         \
+        }                                                                                    \
+        return *this;                                                                        \
+    }                                                                                        \
+    inline T &T::operator=(T &&o) noexcept {                                                 \
+        if (this != &o) {                                                                    \
+            prefix##_free(this);                                                             \
+            std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o); \
+            prefix##_init(&o);                                                               \
+        }                                                                                    \
+        return *this;                                                                        \
+    }                                                                                        \
+    inline T::~T() { prefix##_free(this); }
+MEP_MODEL3D_VALUE_DEFS(Model3DMesh, model3d_mesh)
+MEP_MODEL3D_VALUE_DEFS(Model3DTexture, model3d_texture)
+MEP_MODEL3D_VALUE_DEFS(Model3DObject, model3d_object)
+MEP_MODEL3D_VALUE_DEFS(Model3DLight, model3d_light)
+MEP_MODEL3D_VALUE_DEFS(Model3DScene, model3d_scene)
+#undef MEP_MODEL3D_VALUE_DEFS
+
+namespace model3d_shim {
+inline std::vector<int> TakeInts(Model3DInts &l) {
+    std::vector<int> out(l.items, l.items + l.len);
+    std::free(l.items);
+    return out;
+}
+}  // namespace model3d_shim
+
+inline void Model3DMesh::RemoveVertices(const std::vector<int> &v) { model3d_mesh_remove_vertices(this, v.data(), v.size()); }
+inline void Model3DMesh::MergeVertices(const std::vector<int> &v) { model3d_mesh_merge_vertices(this, v.data(), v.size()); }
+inline void Model3DMesh::RecalculateNormals() { model3d_mesh_recalculate_normals(this); }
+inline std::vector<int> Model3DMesh::SubdivideFaces(const std::vector<int> &v) {
+    Model3DInts out = {nullptr, 0, 0};
+    model3d_mesh_subdivide_faces(this, v.data(), v.size(), &out);
+    return model3d_shim::TakeInts(out);
+}
+inline std::vector<int> Model3DMesh::ExtrudeFaces(const std::vector<int> &v, float distance) {
+    Model3DInts out = {nullptr, 0, 0};
+    model3d_mesh_extrude_faces(this, v.data(), v.size(), distance, &out);
+    return model3d_shim::TakeInts(out);
+}
+inline bool Model3DMesh::DissolveVertex(int vertex_index) { return model3d_mesh_dissolve_vertex(this, vertex_index); }
+inline std::vector<int> Model3DMesh::InsetFaces(const std::vector<int> &v, float amount) {
+    Model3DInts out = {nullptr, 0, 0};
+    model3d_mesh_inset_faces(this, v.data(), v.size(), amount, &out);
+    return model3d_shim::TakeInts(out);
+}
+inline int Model3DMesh::AddVertex(float x, float y, float z) { return model3d_mesh_add_vertex(this, x, y, z); }
+inline bool Model3DMesh::MakeFace(const std::vector<int> &v) { return model3d_mesh_make_face(this, v.data(), v.size()); }
+inline int Model3DMesh::MergeByDistance(float threshold) { return model3d_mesh_merge_by_distance(this, threshold); }
+inline void Model3DMesh::FlipNormals() { model3d_mesh_flip_normals(this); }
+
+inline int Model3DScene::AddObject(Model3DObject obj) { return model3d_scene_add_object(this, &obj); }
+inline Model3DObject *Model3DScene::FindObject(int id) { return model3d_scene_find_object(this, id); }
+inline const Model3DObject *Model3DScene::FindObject(int id) const { return model3d_scene_find_object(this, id); }
+inline int Model3DScene::AddLight(Model3DLight light) { return model3d_scene_add_light(this, &light); }
+inline Model3DLight *Model3DScene::FindLight(int id) { return model3d_scene_find_light(this, id); }
+inline const Model3DLight *Model3DScene::FindLight(int id) const { return model3d_scene_find_light(this, id); }
+inline bool Model3DScene::RemoveLight(int id) { return model3d_scene_remove_light(this, id); }
+inline bool Model3DScene::RemoveObject(int id) { return model3d_scene_remove_object(this, id); }
+inline int Model3DScene::TotalTriangleCount() const { return model3d_scene_total_triangles(this); }
+inline std::vector<int> Model3DScene::Descendants(int object_id) const {
+    Model3DInts out = {nullptr, 0, 0};
+    model3d_scene_descendants(this, object_id, &out);
+    return model3d_shim::TakeInts(out);
+}
+inline int Model3DScene::EnsureUniqueMesh(int object_id) { return model3d_scene_ensure_unique_mesh(this, object_id); }
+
+/**
+ * @brief Loads an OBJ/glTF/GLB/IQM/VOX/M3D file, appending one object per mesh (with its material) to `out`.
+ * @return false (with *error set) if nothing could be loaded.
+ */
+inline bool LoadModel3DFile(const std::string &path, Scene *out, std::string *error) {
+    Str e = STR_INIT;
+    const bool ok = model3d_load_file(mepc::sv(path), out, &e);
+    if (!ok && error) *error = mepc::to_std(e);
+    str_free(&e);
+    return ok;
+}
+inline int AddPrimitiveToScene(Scene *scene, PrimitiveKind kind) {
+    return model3d_add_primitive(scene, static_cast<Model3DPrimitiveKind>(kind));
+}
+inline int AddLatheToScene(Scene *scene, const std::vector<Vec2f> &profile, int segments, bool cap_top, bool cap_bottom) {
+    return model3d_add_lathe(scene, profile.data(), profile.size(), segments, cap_top, cap_bottom);
+}
+inline int AddCustomMeshToScene(Scene *scene, const std::vector<Vec3f> &positions, const std::vector<unsigned int> &indices,
+                                const std::string &name, const std::vector<float> &texcoords = {}) {
+    return model3d_add_custom_mesh(scene, positions.data(), positions.size(), indices.data(), indices.size(), mepc::sv(name),
+                                   texcoords.data(), texcoords.size());
+}
+inline bool DescribePrimitiveKind(PrimitiveKind kind, std::string *out_pivot, std::string *out_dimensions) {
+    const char *pivot = "", *dims = "";
+    if (!model3d_describe_primitive(static_cast<Model3DPrimitiveKind>(kind), &pivot, &dims)) return false;
+    *out_pivot = pivot;
+    *out_dimensions = dims;
+    return true;
+}
+inline int LoadTextureIntoScene(Scene *scene, const std::string &path, std::string *error) {
+    Str e = STR_INIT;
+    const int index = model3d_load_texture(scene, mepc::sv(path), &e);
+    if (index < 0 && error) *error = mepc::to_std(e);
+    str_free(&e);
+    return index;
+}
+inline bool SaveModel3DGltf(const Scene &scene, const std::string &path, std::string *error) {
+    Str e = STR_INIT;
+    const bool ok = model3d_save_gltf(&scene, mepc::sv(path), &e);
+    if (!ok && error) *error = mepc::to_std(e);
+    str_free(&e);
+    return ok;
+}
+inline bool IsModel3DPath(const std::string &path) { return model3d_is_path(mepc::sv(path)); }
+#endif
+
+#endif  // MEP_MODEL3D_DOC_H

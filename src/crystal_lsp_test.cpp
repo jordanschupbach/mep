@@ -9,13 +9,11 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
-#include <fstream>
-#include <sstream>
 #include <string>
 #include <vector>
 
 #include "crystal_lsp.h"
+#include "crystal_lsp_test_driver.h"
 #include "crystal_parser.h"
 
 namespace {
@@ -67,41 +65,23 @@ bool HasLabel(const std::vector<CrLspCompletionItem> &items, const std::string &
     return false;
 }
 
-int ParseFiles(int argc, char **argv) {
-    int status = 0;
-    for (int k = 2; k < argc; k++) {
-        std::ifstream in(argv[k], std::ios::binary);
-        std::stringstream ss;
-        ss << in.rdbuf();
-        const std::string src = ss.str();
-        crystal::Ast ast;
-        crystal::ParseResult r = crystal::Parse(src, ast, argv[k]);
-        std::string out = std::string("=== ") + argv[k] + "\n";
-        if (r.ok) {
-            out += crystal::DumpAst(r.root);
-        } else {
-            std::string m = r.error;
-            const size_t nl = m.find('\n');
-            if (nl != std::string::npos) m = m.substr(0, nl);
-            out += r.error_line == 0 ? "ERROR ?:? " + m + "\n"
-                                     : "ERROR " + std::to_string(r.error_line) + ":" +
-                                           std::to_string(r.error_column) + " " + m + "\n";
-            status = 1;
-        }
-        for (const std::string &w : r.warnings) {
-            const size_t c = w.find(": ");
-            out += "WARNING " + w.substr(0, c) + " " + w.substr(c + 2) + "\n";
-        }
-        std::fwrite(out.data(), 1, out.size(), stdout);
-    }
-    return status;
-}
-
 }  // namespace
 
-int main(int argc, char **argv) {
-    if (argc > 1 && std::strcmp(argv[1], "--parse") == 0) return ParseFiles(argc, argv);
+bool crystal_parser_test_parse(StrView source, const char* path, const CrystalParserTestOutput* ops, void* context) {
+    crystal::Ast ast;
+    const auto result = crystal::Parse({source.ptr ? source.ptr : "", source.len}, ast, path);
+    const auto view = [](const std::string& text) { return sv_make(text.data(), text.size()); };
+    if (result.ok) {
+        const auto tree = crystal::DumpAst(result.root);
+        ops->tree(context, view(tree));
+    } else {
+        ops->error(context, view(result.error), result.error_line, result.error_column);
+    }
+    for (const auto& warning : result.warnings) ops->warning(context, view(warning));
+    return result.ok;
+}
 
+int crystal_lsp_test_fixtures() {
     // --- the parser: the compiler's own errors --------------------------------------
     int line = 0, col = 0;
     CHECK(ParseError("def foo\n  1\n") == "expecting identifier 'end', not 'EOF'");

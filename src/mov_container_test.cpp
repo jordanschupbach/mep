@@ -1,7 +1,7 @@
 // ANIMATION_VIDEO_PLAN.md Phase 3 coverage for mov_container.h:
 // WriteMovFile -> OpenMovFile -> ReadMovFrameJpeg round-tripped against
 // synthetic JPEG frames from jpeg_codec.h's Encode (already covered on
-// its own by jpeg_encoder_test.cpp), confirming frame count/dimensions/
+// its own by jpeg_encoder_test.c), confirming frame count/dimensions/
 // fps and an exact byte-for-byte match on every frame's stored bytes,
 // plus that each stored frame still decodes. Opt-in sample dump (pass a
 // directory as argv[1]) so a real .mov can be inspected/played outside

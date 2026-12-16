@@ -13,10 +13,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ZigVocabEntry {
     const char *name;  // "@memcpy", "std.mem.eql", "std.ArrayList.append"
     const char *kind;  // builtin | fn | type | const | var
@@ -43,25 +39,3 @@ const ZigBuiltinInfo *zig_vocab_find_builtin(StrView name);
 /** @brief The vocabulary entry named exactly `name`, or NULL. */
 const ZigVocabEntry *zig_vocab_find(StrView name);
 
-#ifdef __cplusplus
-}
-
-// --- C++ shim
-#include <string_view>
-
-namespace zig_lsp {
-using VocabEntry = ZigVocabEntry;
-using BuiltinInfo = ZigBuiltinInfo;
-inline constexpr auto &kVocab = zig_vocab_entries;
-inline constexpr auto &kVocabCount = zig_vocab_count;
-inline constexpr auto &kBuiltins = zig_builtin_entries;
-inline constexpr auto &kBuiltinCount = zig_builtin_count;
-
-inline const BuiltinInfo *findBuiltin(std::string_view name) {
-    return zig_vocab_find_builtin(sv_make(name.data(), name.size()));
-}
-inline const VocabEntry *findVocab(std::string_view name) {
-    return zig_vocab_find(sv_make(name.data(), name.size()));
-}
-}  // namespace zig_lsp
-#endif

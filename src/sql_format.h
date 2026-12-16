@@ -3,12 +3,12 @@
 
 // mep's SQL formatter (`gf` in a .sql buffer: mep.format_sql, and
 // mep-sql-lsp's textDocument/formatting). SQLite's dialect, read with
-// sql_ast.h's tokenizer and parser.
+// sql_parse.h's tokenizer and parser.
 //
 // The layout is the common "one clause per line" style that sqlfluff's
 // default rules and pgFormatter both produce:
 //
-//   - keywords upper case (Options::upper_keywords = false keeps their case);
+//   - keywords upper case (options.upper_keywords = false keeps their case);
 //     identifiers, strings and comments are never changed;
 //   - each clause on its own line at the statement's indent: SELECT, FROM,
 //     each JOIN (its ON / USING on the same line when it fits, else indented
@@ -30,29 +30,22 @@
 // Format never returns text it has not checked: the result is re-tokenized
 // and must have the same tokens as the input (comments included) apart from
 // whitespace and the case of keywords, and must parse with exactly the same
-// errors. A script with a syntax error is refused (Result::ok false, with
+// errors. A script with a syntax error is refused (result.ok false, with
 // SQLite's message and its line) and the buffer is left alone.
 
-#include <string>
-
-namespace sqlfmt {
-
-struct Options {
-    int indent_width = 4;
-    bool use_tabs = false;
-    int width = 80;
-    bool upper_keywords = true;
-};
-
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;    // why it was refused
-    int error_line = -1;  // 0-based line of the error, -1 when none applies
-};
-
-Result Format(const std::string &text, const Options &opts = Options());
-
-}  // namespace sqlfmt
-
-#endif  // MEP_SQL_FORMAT_H
+#include "base/str.h"
+typedef struct {
+    int indent_width;
+    bool use_tabs;
+    int width;
+    bool upper_keywords;
+} SqlFormatOptions;
+#define SQL_FORMAT_DEFAULTS {4, false, 80, true}
+typedef struct {
+    bool ok;
+    Str text, error;
+    int error_line;
+} SqlFormatResult;
+SqlFormatResult sql_format(StrView text, SqlFormatOptions options);
+void sql_format_result_free(SqlFormatResult *r);
+#endif

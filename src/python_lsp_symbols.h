@@ -3,10 +3,6 @@
 
 #include "python_lsp_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     StrView name;
     Str detail;
@@ -19,7 +15,4 @@ typedef ARRAY(PythonSymbol) PythonSymbols;
 PythonSymbols python_lsp_symbols(PythonLspSource source, const PyNode *module);
 void python_lsp_symbols_free(PythonSymbols *symbols);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

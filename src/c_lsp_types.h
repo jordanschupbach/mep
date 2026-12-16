@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "c_ast_node.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CLspTypes {
     StrMap tags;
     StrMap aliases;
@@ -28,7 +24,4 @@ bool c_lsp_has_typedef(const CLspTypes *types, StrView name);
 // Initialize out to a resolved copy. It must be empty and distinct from input.
 void c_lsp_resolve_typedef(const CLspTypes *types, const CType *input, CType *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

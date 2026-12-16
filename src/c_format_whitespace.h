@@ -3,10 +3,6 @@
 
 #include "c_format_replacements.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CFmtTabStyle {
     CFMT_TAB_NEVER,
     CFMT_TAB_FOR_INDENTATION,
@@ -143,9 +139,5 @@ void cfmt_whitespace_record(CFmtWhitespaceChanges *changes, CFmtWhitespaceChange
 void cfmt_whitespace_changes_free(CFmtWhitespaceChanges *changes);
 CFmtReplacements cfmt_whitespace_generate(StrView source, CFmtWhitespaceChanges *changes,
                                           CFmtWhitespaceStyle style, CFmtWhitespaceDescribe describe);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

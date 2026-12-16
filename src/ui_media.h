@@ -20,10 +20,6 @@
 #include "gfx/types.h"
 #include "org_doc.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Height of the video pane's transport bar (play/pause button, scrub bar,
 // status text) -- shared with DrawPane's own catch-all pane-focus click
 // region, which must leave this strip alone.
@@ -68,9 +64,5 @@ void ui_media_youtube_ui_text(StrView s, Str *out);
 
 /** @brief `s` cut with "..." (byte by byte) to fit `max_w` at `font_size`; "" when max_w <= 0. */
 void ui_media_youtube_fit_text(StrView s, float max_w, float font_size, Str *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_UI_MEDIA_H

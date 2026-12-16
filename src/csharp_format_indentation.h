@@ -6,10 +6,6 @@
 #include "csharp_format_intervals.h"
 #include "csharp_format_operations.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CsFormatIndentationEntry CsFormatIndentationEntry;
 
 typedef struct CsFormatIndentation {
@@ -34,9 +30,5 @@ int cs_format_indentation_at(const CsFormatIndentation* state, int position, int
                               const CsFormatIndentationOps* ops);
 void cs_format_relative_indents(const CsFormatIndentation* state, void* context,
                                  void (*visit)(void*, const CsFormatIndent*));
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

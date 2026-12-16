@@ -1,6 +1,6 @@
 // Windowless test for sheet_view.c: the display-order model (filter +
-// sort + frozen header rows), the geometry both Editor::ResizeSheetViewport
-// and main.cpp's grid renderer read, the column stats, find-in-grid, and
+// sort + frozen header rows), the geometry both ed_resize_sheet_viewport
+// and the UI's grid renderer read, the column stats, find-in-grid, and
 // the apply-order-to-data rewrite. CHECK(), never assert(): the Release
 // build strips assert() entirely.
 //

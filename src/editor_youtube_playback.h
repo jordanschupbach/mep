@@ -28,10 +28,6 @@ typedef enum YoutubePlaybackResult {
     YOUTUBE_PLAYBACK_ENDED
 } YoutubePlaybackResult;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void youtube_playback_stop(YoutubePlayback *playback);
 void youtube_playback_free(YoutubePlayback *playback);
 void youtube_playback_clear_frame(YoutubePlayback *playback);
@@ -43,8 +39,4 @@ void youtube_playback_toggle_pause(YoutubePlayback *playback, double now);
 void youtube_playback_set_volume(YoutubePlayback *playback, float volume);
 void youtube_playback_toggle_mute(YoutubePlayback *playback);
 
-#ifdef __cplusplus
-}
-
-#endif
 #endif

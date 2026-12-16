@@ -17,6 +17,8 @@ static void print_tokens(StrView source) {
 static int process_files(SqlServerMode mode, int count, char *const *paths) {
     bool failed = false, unreadable = false;
     Str input = STR_INIT;
+    SqlServerDatabaseCache cache;
+    sql_server_database_cache_init(&cache);
     for (int i = 0; i < count; ++i) {
         const char *path = paths[i];
         FILE *stream = mode == SQL_SERVER_LINT && sv_eq_cstr(sv_from_cstr(path), "-")
@@ -32,7 +34,7 @@ static int process_files(SqlServerMode mode, int count, char *const *paths) {
         if (stream != stdin) fclose(stream);
         switch (mode) {
         case SQL_SERVER_LINT:
-            if (sql_server_lint_file(str_view(&input), path)) failed = true;
+            if (sql_server_lint_file(&cache, str_view(&input), path)) failed = true;
             break;
         case SQL_SERVER_CHUNKS:
             sql_server_print_chunks(str_view(&input));
@@ -45,6 +47,7 @@ static int process_files(SqlServerMode mode, int count, char *const *paths) {
         }
     }
     str_free(&input);
+    sql_server_database_cache_free(&cache);
     return unreadable ? 2 : failed ? 1 : 0;
 }
 

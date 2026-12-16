@@ -8,8 +8,8 @@
 ;; with `scheme-indent-function' and the `scheme-indent-function'
 ;; properties scheme.el puts on `let', `lambda', `define-record-type'...
 ;; -- with `indent-tabs-mode' off, plus the whitespace rules mep's own
-;; formatter (src/scheme_format.cpp) adds, and writes the result to OUT,
-;; or to stdout. This is what `schemefmt::Format' is measured against on
+;; formatter (src/scheme_format.c) adds, and writes the result to OUT,
+;; or to stdout. This is what `scheme_format' is measured against on
 ;; the corpus (`just format-compare scheme').
 ;;
 ;; With MEP_ORACLE_RAW=1 in the environment only Emacs's own

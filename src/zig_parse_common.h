@@ -3,10 +3,6 @@
 
 #include "zig_parse_state.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum ZigPayloadKind {
     ZIG_PAYLOAD_SIMPLE,
     ZIG_PAYLOAD_POINTER,
@@ -32,7 +28,4 @@ bool zig_parse_error_expression(ZigParseState *parser, ZigNodeIndex *out);
 /* Returns false after consuming an anytype or varargs parameter. */
 bool zig_parse_parameter_prefix(ZigParseState *parser);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

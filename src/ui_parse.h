@@ -9,19 +9,11 @@
 
 #include <stdbool.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief strtof with std::stof's failure cases; `*out` is untouched on failure. */
 bool ui_parse_float(const char *s, float *out);
 /** @brief strtol (base 10) with std::stoi's failure cases, including values outside int. */
 bool ui_parse_int(const char *s, int *out);
 /** @brief strtol (base 10) with std::stol's failure cases. */
 bool ui_parse_long(const char *s, long *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_UI_PARSE_H

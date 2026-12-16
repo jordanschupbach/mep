@@ -5,10 +5,6 @@
 #include "c_format_indent_state.h"
 #include "c_format_whitespace_runtime.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtContinuationState {
     CFmtIndentState fields;
     CFmtIndentStack stack;
@@ -31,9 +27,5 @@ bool cfmt_continuation_can_break(const CFmtContinuationState *state);
 bool cfmt_continuation_must_break(const CFmtContinuation *indent, const CFmtContinuationState *state);
 unsigned cfmt_continuation_add(const CFmtContinuation *indent, CFmtContinuationState *state, bool newline,
                                bool dry_run, unsigned extra_spaces);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

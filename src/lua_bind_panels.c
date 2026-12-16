@@ -2,7 +2,7 @@
 // panel, the inline suggestion (ghost text), the file tree's rows,
 // project and URL lookups, the status bar's active todo, debugger and
 // terminal-send queries, quick jump matches, snippets' expansion, the font
-// size and frame statistics (the C++ editor through editor_bridge.h).
+// size and frame statistics (the editor through editor_bridge.h).
 
 #include "lua_bind_panels.h"
 
@@ -58,7 +58,7 @@ static void panels_read_strings(lua_State *L, int idx, StrList *out) {
 }
 
 // mep.dap_breakpoint_lines(filename) -> array of 1-indexed line numbers
-// (Editor::DapBreakpointLines) -- kBuiltinDap's mep.dap_start (main.cpp)
+// (ed_dap_breakpoint_lines) -- kBuiltinDap's mep.dap_start (builtin_lua.c)
 // wraps each into a DAP {line = ...} object for the setBreakpoints
 // request, once its own 'initialized' notification handler fires.
 /**
@@ -75,7 +75,7 @@ int l_dap_breakpoint_lines(lua_State *L) {
 }
 
 // mep.termsend_candidates() -> array of terminal buffer ids currently
-// shown by a pane in the active tab (Editor::TermsendCandidates) -- what
+// shown by a pane in the active tab (ed_termsend_candidates) -- what
 // kBuiltinTermSend's registration prompt offers as its default.
 /**
  * @brief Implements mep.termsend_candidates(): lists terminal buffer ids currently shown by a pane in the active tab.
@@ -111,7 +111,7 @@ int l_active_todo_set(lua_State *L) {
 
 // mep.svg_view_toggle() -> bool | nil: the current .svg buffer flipped
 // between the image viewer's picture and its source text
-// (Editor::SvgToggleView; :SvgViewToggle). True when it now shows the
+// (ed_svg_toggle_view; :SvgViewToggle). True when it now shows the
 // picture, false the source, nil when the buffer is not an SVG file.
 /**
  * @brief Implements mep.svg_view_toggle(): flips the current SVG buffer between picture and source.
@@ -128,7 +128,7 @@ int l_svg_view_toggle(lua_State *L) {
 // mep.set_completion_keyword_triggers(filetype, words): the statement-
 // leading keywords (`{'import', 'from'}` for Python) after which the
 // completion popup queries its source with no prefix typed yet -- see
-// Editor::SetCompletionKeywordTriggers. An empty/absent `words` clears
+// ed_set_completion_keyword_triggers. An empty/absent `words` clears
 // the filetype's entry, restoring the plain 2+-character rule.
 /**
  * @brief Implements mep.set_completion_keyword_triggers(filetype, words): registers the statement keywords that trigger completion with no prefix.
@@ -200,7 +200,7 @@ int l_snippet_parse(lua_State *L) {
 // $XDG_DATA_HOME/mep/projects.json as {"projects": [path, ...]} natively,
 // or via the `just run-wasm` loopback bridge under wasm (no real filesystem/env
 // vars in that sandbox to compute the path from) -- see
-// Editor::ListProjects/AddProject/RemoveProject for the platform split.
+// ed_list_projects/ed_add_project/ed_remove_project for the platform split.
 /**
  * @brief Implements mep.project_list(): lists the persisted project-root paths.
  * @param L Lua state.
@@ -233,7 +233,7 @@ static void tree_row_add(void *ctx, StrView path, StrView name, bool is_dir, int
 
 // mep.tree_build_rows(root, expanded_list, show_hidden, ignored_list) ->
 // array of {path=, name=, is_dir=, depth=, expanded=}: see
-// Editor::BuildFileTreeRows. `expanded_list`/`ignored_list` are plain
+// ed_build_file_tree_rows. `expanded_list`/`ignored_list` are plain
 // arrays of path strings (the caller's own mep_tree_expanded/
 // mep_tree_ignored tables, flattened via `for k in pairs(t) do ... end`
 // since Lua set-membership tables aren't naturally iterable as C arrays).
@@ -284,7 +284,7 @@ static void push_or_nil(lua_State *L, Str *s) {
     str_free(s);
 }
 
-// mep.project_readme_path(dir) -> path or nil: see Editor::ProjectReadmePath.
+// mep.project_readme_path(dir) -> path or nil: see ed_project_readme_path.
 /**
  * @brief Implements mep.project_readme_path(dir): finds a directory's README file, if any.
  * @param L Lua state; arg 1 is the directory path.
@@ -298,7 +298,7 @@ int l_project_readme_path(lua_State *L) {
     return 1;
 }
 
-// mep.url_under_cursor() -> string or nil: see Editor::UrlUnderCursor.
+// mep.url_under_cursor() -> string or nil: see ed_url_under_cursor.
 // Bound directly, no wrapper.
 /**
  * @brief Implements mep.url_under_cursor(): returns the URL under the cursor, if any.
@@ -312,8 +312,8 @@ int l_url_under_cursor(lua_State *L) {
     return 1;
 }
 
-// mep.list_urls_scan() -> array of URL strings: see Editor::ListUrls.
-// kBuiltinTextTools' own mep.list_urls (main.cpp) wraps this with the
+// mep.list_urls_scan() -> array of URL strings: see ed_list_urls.
+// kBuiltinTextTools' own mep.list_urls (builtin_lua.c) wraps this with the
 // picker.
 /**
  * @brief Implements mep.list_urls_scan(): scans the current buffer for URLs.
@@ -389,7 +389,7 @@ static void strlist_insert_front_empty(StrList *list) {
 // a drop-down's live preview, where a value is being tried on rather than
 // chosen, so moving over 20 colour schemes re-tints the UI 20 times and
 // writes settings.json none. The Lua side owns both, so nothing about
-// which options exist or how they are stored lives in C++.
+// which options exist or how they are stored lives in C.
 //
 // The second group of fields is presentation, and all of it is optional:
 //   list          pick from a list that opens over the panel, instead of
@@ -407,7 +407,7 @@ static void strlist_insert_front_empty(StrList *list) {
 //                 width, for a value that is prose rather than a word
 //
 // The widget is the one org blocks use for their header arguments (see
-// Editor::BeginSettingsPanel): dropdowns cycled with Ctrl-N/Ctrl-P,
+// ed_begin_settings_panel): dropdowns cycled with Ctrl-N/Ctrl-P,
 // stepped numbers, text fields, section headings and a per-row hint.
 /**
  * @brief Implements mep.settings_open(specs, on_change): opens the typed-settings popup on mep's preferences.
@@ -491,8 +491,8 @@ int l_settings_open(lua_State *L) {
 }
 
 // --- Inline suggestion / "ghost text" (kBuiltinCopilot) ---------------
-// See SetInlineSuggestion's comment (editor.h). These are the whole
-// C++ surface the Copilot module needs: everything protocol-shaped
+// These (over ed_set_inline_suggestion and friends) are the whole C
+// surface the Copilot module needs: everything protocol-shaped
 // (which server, which request, what the response means) stays in Lua.
 
 // mep.set_inline_suggestion(text [, row, col]): show `text` dimmed at the
@@ -579,10 +579,10 @@ int l_quick_jump_matches(lua_State *L) {
 }
 
 // mep.font_size() -> the current editor pixel font size (g_font_size,
-// main.cpp -- Ctrl+=/Ctrl+- adjust it). kBuiltinOrgLatex uses this to pick
+// pure_c/main.c -- Ctrl+=/Ctrl+- adjust it). kBuiltinOrgLatex uses this to pick
 // a rasterization DPI that keeps a rendered fragment's glyphs visually
 // close to surrounding buffer text, and to replicate LineHeight()'s own
-// `font_size + 6` formula for its own slot-count math (editor.cpp has no
+// `font_size + 6` formula for its own slot-count math (the editor core has no
 // pixel/font-metric knowledge of its own to do this instead).
 /**
  * @brief Implements mep.font_size(): returns the current editor pixel font size.
@@ -601,7 +601,7 @@ int l_font_size(lua_State *L) {
 }
 
 // mep.frame_stats(): {work=, hooks=, draw=, swap=, frames=} for the last
-// complete frame, in ms (Editor::FrameStats) -- the benchmark harness's view
+// complete frame, in ms (editor_last_frame_stats) -- the benchmark harness's view
 // of what a frame cost, independent of vsync and idle throttling.
 int l_frame_stats(lua_State *L) {
     double ms[4];

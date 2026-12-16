@@ -3,10 +3,6 @@
 
 #include <stdbool.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CFmtSearchDecision {
     CFMT_SEARCH_EITHER,
     CFMT_SEARCH_CONTINUE,
@@ -25,9 +21,5 @@ typedef struct CFmtLineSearch {
 
 // The caller owns cloned states and keeps their addresses stable for the search.
 unsigned cfmt_search_line(const CFmtLineSearch *search, void *initial, bool dry_run);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -3,10 +3,6 @@
 
 #include "ruby_lsp_target.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct { bool found; RubySourceRange range; Str text; } RubyNavigationHover;
 typedef struct { StrView path; RubySourceRange range; } RubyNavigationLocation;
 typedef ARRAY(RubyNavigationLocation) RubyNavigationLocations;
@@ -20,7 +16,4 @@ RubyOccurrences ruby_navigation_references(const RubyInferOps *doc, const RubyTa
 RubyRenameRanges ruby_navigation_rename(const RubyInferOps *doc, const RubyTarget *target, StrView name, Str *error);
 void ruby_navigation_rename_free(RubyRenameRanges *ranges);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

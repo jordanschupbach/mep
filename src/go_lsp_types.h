@@ -3,10 +3,6 @@
 
 #include "go_lsp_analysis.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoLspTypeRef {
     GoAstNode *expr;
     StrView package;  // empty for a type written in this file
@@ -38,7 +34,4 @@ void go_lsp_members_free(GoLspMembers *members);
 GoAstPos go_lsp_selector_declaration(const GoLspAnalysis *analysis, const GoLspRef *ref);
 Str go_lsp_decl_text(const GoLspAnalysis *analysis, const GoLspSym *sym);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

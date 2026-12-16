@@ -5,10 +5,6 @@
 #include "octave_ast.h"
 #include "octave_lexer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OctaveScope {
     StrMap variables;
     ARRAY(int) commands;
@@ -33,9 +29,5 @@ bool octave_scope_name_function(OctaveScopes *scopes, StrView name, StrView file
                                 bool qualify_with_file, bool check, bool reject_duplicates);
 /** Returns the first conflicting command token, or -1. */
 int octave_scope_command_conflict(const OctaveScopes *scopes, const OctaveAst *ast, const OctaveTokenBuffer *tokens);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

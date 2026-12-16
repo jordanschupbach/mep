@@ -278,23 +278,18 @@ Both are on the restore lists below.
 
 ## Features cut from the pure-C build (restore list)
 
-- Mail and the HTML/web pane (S2). Replace `editor_mail_stub.c`,
-  `editor_html_stub.c`, and `lua_bind_html_stub.c` with the editor commands,
-  bindings, and pane rendering when these features return.
+- Mail and standalone HTML (S2) returned in the follow-up C migration.
+  The editor, Lua and UI implementations replaced all four temporary
+  stubs. See the integration checks in C_MIGRATION_PLAN.md.
 
-- `mep.format_rust`, `format_crystal`, `format_csharp`, `format_scheme`,
-  `format_bash`, `format_sql` (S1): stubs in
-  `src/pure_c/lua_bind_format_stubs.c`. Restoring one means porting its
-  engine (or finishing the Bash port) and moving its binding into
-  `lua_bind_format.c`.
+- SQL, Scheme and Bash returned during the main migration, including their
+  editor bindings and tests. Rust, Crystal and C# still use
+  `src/pure_c/lua_bind_format_stubs.c`.
 
-## Tests to restore
+## Editor tests restored during the main migration
 
-The following sources still depend on the retired C++ Editor class.
-Port them to the C API and the hooks in `src/bench/editor_ui_stubs.c`.
-The C editor smoke test covers part of this behavior.
-
-- `mep-editor-fold-test` (`src/editor_fold_test.cpp`)
-- `mep-editor-reload-test` (`src/editor_reload_test.cpp`)
-- `mep-editor-text-object-test` (`src/editor_text_object_test.cpp`)
-- `mep-editor-block-settings-test` (`src/editor_block_settings_test.cpp`)
+On 2026-12-15 the four disabled tests returned as C programs. Both
+TinyCC and the native Debug build passed `mep-editor-fold-test`,
+`mep-editor-reload-test`, `mep-editor-text-object-test`, and
+`mep-editor-block-settings-test`. They use the C editor, the shared
+windowless hooks and a per-process scratch directory.

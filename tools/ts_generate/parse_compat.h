@@ -5,10 +5,6 @@
 #include "rule_view.h"
 #include "token_conflicts.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TsParseActionKind {
     TS_PARSE_ACCEPT, TS_PARSE_SHIFT, TS_PARSE_SHIFT_EXTRA, TS_PARSE_RECOVER, TS_PARSE_REDUCE,
 } TsParseActionKind;
@@ -53,9 +49,5 @@ typedef struct TsParseCompat {
 
 bool ts_parse_states_conflict(void *context, size_t left, size_t right, const size_t *groups);
 bool ts_parse_successors_differ(void *context, size_t left, size_t right, const size_t *groups);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

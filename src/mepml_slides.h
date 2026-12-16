@@ -7,13 +7,7 @@
 #include "mepml_doc.h"
 
 // PowerPoint (.pptx) and LibreOffice Impress (.odp) exports of a mepml
-// document's slides (mepml_slides.c). Their C++ callers reach them as
-// mepml::WritePptx / WriteOdp / SetMathPictureRenderer, declared in
-// mepml_convert.h as wrappers over these.
-
-#ifdef __cplusplus
-extern "C" {
-#endif
+// document's slides (mepml_slides.c).
 
 // A picture of a TeX equation: PNG bytes and the size it is set at, in
 // points. A .pptx's display equations carry one for the readers that
@@ -38,9 +32,5 @@ void mepml_set_math_picture_renderer(MepmlMathPictureFn fn, void *ctx);
 // the file cannot be written.
 bool mepml_write_pptx(const MepmlDocument *doc, StrView path, StrView base_dir, Str *error);
 bool mepml_write_odp(const MepmlDocument *doc, StrView path, StrView base_dir, Str *error);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_MEPML_SLIDES_H

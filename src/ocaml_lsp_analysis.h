@@ -8,10 +8,6 @@
 #include "ocaml_lsp_navigation.h"
 #include "ocaml_lsp_syntax.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OcamlHover {
     OcamlNavigationRange range;
     Str text;
@@ -49,7 +45,4 @@ Str ocaml_analysis_documentation(const OcamlDocument *document, StrView name);
 OcamlSymbols ocaml_analysis_symbols(const OcamlDocument *document);
 OcamlSyntaxFolds ocaml_analysis_folds(const OcamlDocument *document);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

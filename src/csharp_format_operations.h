@@ -5,11 +5,7 @@
 
 #include "csharp_text_span.h"
 
-typedef enum {
-    CS_FORMAT_PRESERVE_LINES,
-    CS_FORMAT_FORCE_LINES,
-    CS_FORMAT_FORCE_LINES_IF_SINGLE
-} CsFormatLineMode;
+typedef enum { CS_FORMAT_PRESERVE_LINES, CS_FORMAT_FORCE_LINES, CS_FORMAT_FORCE_LINES_IF_SINGLE } CsFormatLineMode;
 
 typedef enum {
     CS_FORMAT_PRESERVE_SPACES,
@@ -36,83 +32,43 @@ enum {
     CS_FORMAT_DISABLE = 0x20,
 };
 
-#ifdef __cplusplus
-namespace csharp { struct SyntaxNode; }
-
-using CsFormatToken = const csharp::SyntaxNode*;
-
-namespace csfmt {
-enum class NewLinesOption : int {
-    PreserveLines = CS_FORMAT_PRESERVE_LINES,
-    ForceLines = CS_FORMAT_FORCE_LINES,
-    ForceLinesIfOnSingleLine = CS_FORMAT_FORCE_LINES_IF_SINGLE,
-};
-enum class SpacesOption : int {
-    PreserveSpaces = CS_FORMAT_PRESERVE_SPACES,
-    DefaultSpacesIfOnSingleLine = CS_FORMAT_DEFAULT_SPACES_IF_SINGLE,
-    ForceSpacesIfOnSingleLine = CS_FORMAT_FORCE_SPACES_IF_SINGLE,
-    ForceSpaces = CS_FORMAT_FORCE_SPACES,
-    DynamicSpaceToIndentationIfOnSingleLine = CS_FORMAT_DYNAMIC_SPACES_IF_SINGLE,
-};
-}
-#define CS_FORMAT_LINE_OPTION csfmt::NewLinesOption
-#define CS_FORMAT_SPACE_OPTION csfmt::SpacesOption
-#define CS_FORMAT_DEFAULT(value) = value
-#else
-typedef const struct CsFormatSyntaxNode* CsFormatToken;
-#define CS_FORMAT_LINE_OPTION int
-#define CS_FORMAT_SPACE_OPTION int
-#define CS_FORMAT_DEFAULT(value)
-#endif
-
+typedef const struct CsPositionedNode *CsFormatToken;
 typedef struct CsFormatLines {
-    bool valid CS_FORMAT_DEFAULT(false);
-    int line CS_FORMAT_DEFAULT(0);
-    CS_FORMAT_LINE_OPTION option CS_FORMAT_DEFAULT(csfmt::NewLinesOption::PreserveLines);
+    bool valid;
+    int line;
+    int option;
 } CsFormatLines;
 
 typedef struct CsFormatSpaces {
-    bool valid CS_FORMAT_DEFAULT(false);
-    int space CS_FORMAT_DEFAULT(0);
-    CS_FORMAT_SPACE_OPTION option CS_FORMAT_DEFAULT(csfmt::SpacesOption::PreserveSpaces);
+    bool valid;
+    int space;
+    int option;
 } CsFormatSpaces;
 
 typedef struct CsFormatIndent {
-    CsFormatToken base_token CS_FORMAT_DEFAULT(nullptr);
+    CsFormatToken base_token;
     CsTextSpan span;
-    int option CS_FORMAT_DEFAULT(0);
-    CsFormatToken start_token CS_FORMAT_DEFAULT(nullptr);
-    CsFormatToken end_token CS_FORMAT_DEFAULT(nullptr);
-    bool is_relative CS_FORMAT_DEFAULT(false);
-    int delta CS_FORMAT_DEFAULT(0);
+    int option;
+    CsFormatToken start_token;
+    CsFormatToken end_token;
+    bool is_relative;
+    int delta;
 } CsFormatIndent;
 
 typedef struct CsFormatSuppress {
     CsTextSpan span;
-    int option CS_FORMAT_DEFAULT(0);
-    CsFormatToken start_token CS_FORMAT_DEFAULT(nullptr);
-    CsFormatToken end_token CS_FORMAT_DEFAULT(nullptr);
+    int option;
+    CsFormatToken start_token;
+    CsFormatToken end_token;
 } CsFormatSuppress;
 
 typedef struct CsFormatAnchor {
-    CsFormatToken anchor_token CS_FORMAT_DEFAULT(nullptr);
+    CsFormatToken anchor_token;
     CsTextSpan span;
-    CsFormatToken end_token CS_FORMAT_DEFAULT(nullptr);
+    CsFormatToken end_token;
 } CsFormatAnchor;
 
-#undef CS_FORMAT_LINE_OPTION
-#undef CS_FORMAT_SPACE_OPTION
-#undef CS_FORMAT_DEFAULT
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-int cs_format_compare_indents(const CsFormatIndent* first, const CsFormatIndent* second);
-unsigned cs_format_active_suppression(const CsFormatSuppress* operation, bool same_line);
-
-#ifdef __cplusplus
-}
-#endif
+int cs_format_compare_indents(const CsFormatIndent *first, const CsFormatIndent *second);
+unsigned cs_format_active_suppression(const CsFormatSuppress *operation, bool same_line);
 
 #endif

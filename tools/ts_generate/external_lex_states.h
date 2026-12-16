@@ -3,10 +3,6 @@
 
 #include "token_set.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsExternalLexStates {
     size_t *by_internal;
     ARRAY(TsTokenSet) states;
@@ -18,9 +14,5 @@ void ts_external_lex_init(TsExternalLexStates *table, size_t terminal_count, con
                           size_t external_count);
 void ts_external_lex_free(TsExternalLexStates *table);
 size_t ts_external_lex_add_state(TsExternalLexStates *table, const TsTokenSet *tokens);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

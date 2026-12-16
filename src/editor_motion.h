@@ -3,10 +3,6 @@
 
 #include "editor_buffer_core.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct MotionPosition {
     int row, col;
 } MotionPosition;
@@ -73,9 +69,5 @@ bool editor_motion_resolve(const BufferCore *buffer, const Pane *pane, char comm
                            int count, MotionPosition *target, bool *linewise, bool *inclusive);
 bool editor_motion_find(const BufferCore *buffer, char command, MotionPosition from, char character,
                         int count, MotionPosition *target);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

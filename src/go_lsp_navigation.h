@@ -3,10 +3,6 @@
 
 #include "go_lsp_analysis.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoLspReferenceRange {
     GoLspSourceRange range;
     bool definition;
@@ -57,7 +53,4 @@ void go_lsp_outline_free(GoLspOutline *outline);
 void go_lsp_folds(const GoLspAnalysis *analysis, GoLspFoldRanges *out);
 void go_lsp_fold_ranges_free(GoLspFoldRanges *ranges);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

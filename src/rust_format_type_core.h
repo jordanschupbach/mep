@@ -4,10 +4,6 @@
 #include "rust_format_shape.h"
 #include "rust_format_text.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef bool (*RustFormatBoundLifetimeAt)(const void* context, size_t index);
 bool rust_format_bounds_ordered(size_t count, RustFormatBoundLifetimeAt lifetime, const void* context);
 bool rust_format_bound_extendable(StrView text, bool lifetime);
@@ -84,9 +80,5 @@ uint8_t rust_format_assoc_constraint(Str* out, StrView name, bool args, bool equ
 void rust_format_where_left(Str* out, StrView binder, StrView type, StrView colon, bool equality);
 void rust_format_where_attach(Str* out, StrView attrs, StrView predicate, StrView indent,
                               size_t count, size_t inline_width, bool doc);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -5,10 +5,6 @@
 #include "fortran_parse_statement.h"
 #include "fortran_parse_structure.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranParsedSourceStmt {
     Str label;
     FortranSourcePos label_pos, pos, end;
@@ -54,7 +50,4 @@ typedef struct FortranParsedSource {
 void fortran_source_read(const StrList *lines, FortranReaderOptions options, FortranParsedSource *source);
 void fortran_source_free(FortranParsedSource *source);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

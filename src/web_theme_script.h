@@ -37,16 +37,8 @@
 // (a whole subtree, since a class can restyle its descendants), and the
 // whole page once more when it has loaded (late style sheets).
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // A macro rather than a pointer variable: the same meaning in C and C++,
 // and nothing to warn about in a translation unit that does not use it.
 #define kWebThemeScript kEmbed_web_theme_js
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_WEB_THEME_SCRIPT_H

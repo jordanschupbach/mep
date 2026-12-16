@@ -5,10 +5,6 @@
 #include "lex_dfa.h"
 #include "render_lex_metadata.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsRenderLexEdge {
     const TsCharSet *characters;
     size_t target;
@@ -42,9 +38,5 @@ typedef struct TsRenderCharsetName {
 
 // Each output string is initialized by the caller.
 void ts_render_charset_names(const TsRenderCharsetName *sets, size_t count, Str *names);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

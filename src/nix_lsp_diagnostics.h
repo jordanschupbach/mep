@@ -5,10 +5,6 @@
 #include "nix_lsp_text.h"
 #include "nix_parse.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum NixDiagnosticSeverity {
     NIX_DIAGNOSTIC_ERROR = 1,
     NIX_DIAGNOSTIC_WARNING = 2,
@@ -34,7 +30,4 @@ void nix_lsp_diagnostics_free(NixDiagnostics *diagnostics);
 bool nix_lsp_diagnostic_fails(NixDiagnosticSeverity severity);
 Str nix_lsp_format_diagnostic(StrView path, const NixDiagnostic *diagnostic);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

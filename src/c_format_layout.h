@@ -4,10 +4,6 @@
 #include "c_format.h"
 #include "c_format_replacements.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtLayoutSink {
     void *context;
     bool (*begin_run)(void *context, size_t predicted, size_t token_count);
@@ -18,7 +14,4 @@ typedef struct CFmtLayoutSink {
 // source range failure, distinct from an early stop requested by the sink.
 bool cfmt_layout_runs(StrView source, const CFmtOptions *options, bool use_crlf, CFmtLayoutSink sink);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

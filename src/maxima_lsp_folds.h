@@ -3,10 +3,6 @@
 
 #include "maxima_parser.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct MxLspFold {
     int start_line, end_line;
     bool comment;
@@ -18,7 +14,4 @@ typedef ARRAY(MxLspFold) MxLspFolds;
 MxLspFolds mx_lsp_folds(const MxDocument *doc);
 void mx_lsp_folds_free(MxLspFolds *folds);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

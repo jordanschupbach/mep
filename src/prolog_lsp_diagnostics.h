@@ -4,10 +4,6 @@
 #include "prolog_lsp_source.h"
 #include "prolog_lsp_decl.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     int line, col, end_line, end_col;
     const char *code;
@@ -21,7 +17,4 @@ Str prolog_lsp_format_diagnostic(StrView path, int line, int col, int severity, 
 bool prolog_lsp_diagnostic_fails(int severity);
 void prolog_lsp_tree_diagnostics_free(PrologDiagnostics *diagnostics);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

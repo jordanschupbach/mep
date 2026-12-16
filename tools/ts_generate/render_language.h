@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsRenderLanguage {
     StrView name, keyword;
     size_t abi, states, large_states, lexer_states, symbols, aliases, tokens, external_tokens;
@@ -16,9 +12,5 @@ typedef struct TsRenderLanguage {
 
 void ts_render_language_header(const TsRenderLanguage *language, Str *out);
 void ts_render_language_export(const TsRenderLanguage *language, Str *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

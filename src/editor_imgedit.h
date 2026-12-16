@@ -5,17 +5,7 @@
 #include "base/str.h"
 #include <stdbool.h>
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#define MEP_IMGEDIT_FIELD(cxx, c) cxx
-#define MEP_IMGEDIT_DEFAULT(value) = value
-enum class ImageEditorTool : int {
-    Pencil, Eraser, Line, Rectangle, Ellipse, Bucket, Eyedropper, Pan, SelectRect, SelectEllipse, Lasso, Move
-};
-enum class ImageEditorSelectionKind : int { None, Rect, Ellipse, Lasso };
-#else
-#define MEP_IMGEDIT_FIELD(cxx, c) c
-#define MEP_IMGEDIT_DEFAULT(value)
+
 typedef enum ImageEditorTool {
     IMAGE_TOOL_PENCIL, IMAGE_TOOL_ERASER, IMAGE_TOOL_LINE, IMAGE_TOOL_RECTANGLE, IMAGE_TOOL_ELLIPSE,
     IMAGE_TOOL_BUCKET, IMAGE_TOOL_EYEDROPPER, IMAGE_TOOL_PAN, IMAGE_TOOL_SELECT_RECT, IMAGE_TOOL_SELECT_ELLIPSE,
@@ -24,15 +14,9 @@ typedef enum ImageEditorTool {
 typedef enum ImageEditorSelectionKind {
     IMAGE_SELECTION_NONE, IMAGE_SELECTION_RECT, IMAGE_SELECTION_ELLIPSE, IMAGE_SELECTION_LASSO
 } ImageEditorSelectionKind;
-#endif
 
 typedef struct RgbaColor {
-    unsigned char r MEP_IMGEDIT_DEFAULT(0), g MEP_IMGEDIT_DEFAULT(0), b MEP_IMGEDIT_DEFAULT(0), a MEP_IMGEDIT_DEFAULT(255);
-#ifdef __cplusplus
-    bool operator==(const RgbaColor &other) const {
-        return r == other.r && g == other.g && b == other.b && a == other.a;
-    }
-#endif
+    unsigned char r /* default: 0 */, g /* default: 0 */, b /* default: 0 */, a /* default: 255 */;
 } RgbaColor;
 
 typedef struct ImageEditorPoint {
@@ -46,22 +30,14 @@ typedef ARRAY(RgbaColor) ImageEditorColors;
 typedef struct ImageEditorSelection {
     ImageEditorSelectionKind kind;
     int x0, y0, x1, y1;
-    MEP_IMGEDIT_FIELD(mep_cxx::ListField<ImageEditorPoint>, ImageEditorPoints) lasso_points;
+    ImageEditorPoints lasso_points;
 } ImageEditorSelection;
 
 typedef struct ImageEditorLayer {
-    MEP_IMGEDIT_FIELD(mep_cxx::StrField, Str) name;
-    MEP_IMGEDIT_FIELD(mep_cxx::ListField<unsigned char>, ImageEditorPixels) pixels;
+    Str name;
+    ImageEditorPixels pixels;
     bool visible;
     float opacity;
-#ifdef __cplusplus
-    ImageEditorLayer();
-    ~ImageEditorLayer();
-    ImageEditorLayer(const ImageEditorLayer &other);
-    ImageEditorLayer &operator=(const ImageEditorLayer &other);
-    ImageEditorLayer(ImageEditorLayer &&other) noexcept;
-    ImageEditorLayer &operator=(ImageEditorLayer &&other) noexcept;
-#endif
 } ImageEditorLayer;
 
 typedef ARRAY(ImageEditorLayer) ImageEditorLayers;
@@ -71,13 +47,13 @@ typedef struct ImageEditorSession {
     int buffer_id;
     bool active;
     int width, height;
-    MEP_IMGEDIT_FIELD(mep_cxx::ListField<ImageEditorLayer>, ImageEditorLayers) layers;
+    ImageEditorLayers layers;
     int active_layer;
 
     ImageEditorTool tool;
     int brush_size;
     RgbaColor primary_color, secondary_color;
-    MEP_IMGEDIT_FIELD(mep_cxx::ListField<RgbaColor>, ImageEditorColors) recent_colors;
+    ImageEditorColors recent_colors;
 
     int pan_x, pan_y, viewport_w, viewport_h;
     float zoom;
@@ -87,12 +63,8 @@ typedef struct ImageEditorSession {
     int stroke_start_x, stroke_start_y, last_x, last_y;
     bool show_grid;
     ImageEditorSelection selection;
-    MEP_IMGEDIT_FIELD(mep_cxx::ListField<unsigned char>, ImageEditorPixels) composite;
+    ImageEditorPixels composite;
     bool dirty;
-#ifdef __cplusplus
-    ImageEditorSession();
-    ~ImageEditorSession();
-#endif
 } ImageEditorSession;
 
 typedef enum ImageEditorInputAction {
@@ -119,14 +91,8 @@ typedef struct ImageEditorPanDrag {
     int start_pan_x, start_pan_y;
 } ImageEditorPanDrag;
 
-#undef MEP_IMGEDIT_FIELD
-#undef MEP_IMGEDIT_DEFAULT
 
 struct EditorState;
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 void editor_imgedit_layer_init(ImageEditorLayer *layer);
 void editor_imgedit_layer_free(ImageEditorLayer *layer);
@@ -179,33 +145,5 @@ void editor_imgedit_composite(ImageEditorSession *sess);
 bool editor_imgedit_selection_contains(const ImageEditorSelection *sel, int px, int py);
 void editor_imgedit_selection_bounds(const ImageEditorSelection *sel, int width, int height,
                                      int *out_x0, int *out_y0, int *out_x1, int *out_y1);
-
-#ifdef __cplusplus
-}
-
-inline ImageEditorLayer::ImageEditorLayer() { editor_imgedit_layer_init(this); }
-inline ImageEditorLayer::~ImageEditorLayer() { editor_imgedit_layer_free(this); }
-inline ImageEditorLayer::ImageEditorLayer(const ImageEditorLayer &other) : ImageEditorLayer() {
-    editor_imgedit_layer_copy(this, &other);
-}
-inline ImageEditorLayer &ImageEditorLayer::operator=(const ImageEditorLayer &other) {
-    editor_imgedit_layer_copy(this, &other);
-    return *this;
-}
-inline ImageEditorLayer::ImageEditorLayer(ImageEditorLayer &&other) noexcept : ImageEditorLayer() {
-    editor_imgedit_layer_move(this, &other);
-}
-inline ImageEditorLayer &ImageEditorLayer::operator=(ImageEditorLayer &&other) noexcept {
-    editor_imgedit_layer_move(this, &other);
-    return *this;
-}
-inline ImageEditorSession::ImageEditorSession() { editor_imgedit_init(this); }
-inline ImageEditorSession::~ImageEditorSession() { editor_imgedit_free(this); }
-
-static_assert(sizeof(mep_cxx::ListField<ImageEditorLayer>) == sizeof(ImageEditorLayers));
-static_assert(sizeof(mep_cxx::ListField<ImageEditorPoint>) == sizeof(ImageEditorPoints));
-static_assert(sizeof(mep_cxx::ListField<unsigned char>) == sizeof(ImageEditorPixels));
-static_assert(sizeof(mep_cxx::ListField<RgbaColor>) == sizeof(ImageEditorColors));
-#endif
 
 #endif

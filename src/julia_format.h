@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JuliaFormatOptions {
     int width, indent;
 } JuliaFormatOptions;
@@ -21,7 +17,4 @@ typedef struct JuliaFormatResult {
 void julia_format(StrView source, const JuliaFormatOptions *options, JuliaFormatResult *result);
 void julia_format_free(JuliaFormatResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranLookupTarget { const void *doc; int symbol; } FortranLookupTarget;
 typedef struct FortranLookupModule { const void *doc; int scope; } FortranLookupModule;
 typedef struct FortranLookupScope {
@@ -47,7 +43,4 @@ FortranLookupTarget fortran_lookup_in(const FortranLookupOps *ops, const void *d
 void fortran_module_exports(const FortranLookupOps *ops, const void *doc, StrView module, const void *hidden,
                             FortranLookupExport emit, void *ctx);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

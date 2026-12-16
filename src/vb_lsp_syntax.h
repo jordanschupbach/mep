@@ -3,10 +3,6 @@
 
 #include "vb_lsp_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct VbSyntaxDiagnostic {
     int line, col, end_line, end_col;
     const char *code;
@@ -27,9 +23,5 @@ Str vb_lsp_format_diagnostic(StrView path, int line, int col, int severity, StrV
 bool vb_lsp_diagnostic_fails(int severity);
 /* Release the result with array_free. */
 VbSyntaxFolds vb_lsp_syntax_folds(const VbLspSource *source);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

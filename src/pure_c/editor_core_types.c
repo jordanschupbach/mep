@@ -644,10 +644,9 @@ void nb_kernel_spec_list_copy(NbKernelSpecArray *dst, const NbKernelSpecArray *s
 
 // --- The fields ---------------------------------------------------------------
 
-// Construction order (Editor::Editor, src/editor.cpp): the EditorState base
+// Construction order (ed_init, formerly Editor::Editor): the EditorState base
 // (editor_state_init), then these members' default initialisers
-// (ed_core_fields_init), then the constructor body -- which stays with the
-// translator of Editor::Editor (ed_init):
+// (ed_core_fields_init), then the constructor body -- which is ed_init's own:
 //     editor_buffer_table_append(e, <new BufferCore>);
 //     ed_bootstrap_initial_project(e);
 //     ed_apply_theme(e, SV_LIT("mep-dark"));
@@ -773,8 +772,8 @@ static void release_callback(void **ctx, ClosureFreeFn *ctx_free) {
     *ctx_free = NULL;
 }
 
-// Destruction (Editor::~Editor): its body runs first -- that stays with the
-// translator of ~Editor (ed_free), including editor_mepml_guis_free(e),
+// Destruction (ed_free, formerly Editor::~Editor): its body runs first --
+// that is ed_free's own, including editor_mepml_guis_free(e),
 // which must run before gui_backend_ goes here, and ShutdownMedia and the
 // *_free_all calls -- then the members (this function), then
 // ~EditorState (editor_collab_free ... editor_buffer_table_free, also

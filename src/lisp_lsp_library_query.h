@@ -4,10 +4,6 @@
 #include "lisp_lsp_package.h"
 #include "lisp_lsp_library_view.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LispLibQuery {
     LispLibraryRefs refs;
     LispLibCachedIndex *entry;
@@ -32,7 +28,4 @@ bool lisp_lib_is_class(LispLibSourceKind kind);
 LispLibMethodChoice lisp_lib_choose_method(const LispLibView *view, const LispLibraryRefs *refs,
                                          const LispReaderTree *tree, StrView pkg, StrView name, int node);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

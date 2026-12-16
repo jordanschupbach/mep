@@ -4,15 +4,9 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-enum class JuliaKind : uint16_t {};
-enum class JuliaDiagnosticLevel : uint8_t { Error, Warning };
-extern "C" {
-#else
 typedef uint16_t JuliaKind;
 typedef uint8_t JuliaDiagnosticLevel;
 enum { JULIA_DIAG_ERROR, JULIA_DIAG_WARNING };
-#endif
 
 typedef struct JuliaSyntaxHead {
     JuliaKind kind;
@@ -39,9 +33,6 @@ typedef struct JuliaGreenNode {
     uint32_t offset, span;
     uint32_t end;  // index after this node and its descendants
     bool leaf;
-#ifdef __cplusplus
-    JuliaSyntaxHead head() const { return {kind, flags}; }
-#endif
 } JuliaGreenNode;
 
 typedef ARRAY(JuliaGreenNode) JuliaGreenTree;
@@ -67,7 +58,4 @@ void julia_diagnostics_sort(JuliaDiagnostics *diags);
 bool julia_diagnostics_any_error(const JuliaDiagnostics *diags);
 void julia_diagnostics_free(JuliaDiagnostics *diags);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

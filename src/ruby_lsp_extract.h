@@ -3,10 +3,6 @@
 
 #include "ruby_lsp_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     RUBY_DEF_MODULE, RUBY_DEF_CLASS, RUBY_DEF_METHOD,
     RUBY_DEF_CONSTANT, RUBY_DEF_ATTR, RUBY_DEF_ALIAS,
@@ -27,7 +23,4 @@ typedef ARRAY(RubySourceDefinition *) RubyDefinitions;
 RubyDefinitions ruby_source_definitions(StrView source, TSNode root);
 void ruby_source_definitions_free(RubyDefinitions *definitions);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

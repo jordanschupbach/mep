@@ -8,10 +8,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GapVocabEntry {
     const char *name;
     const char *kind;  // the manual's: Func, Oper, Attr, Prop, Filt, Var, Meth, InfoClass, Constr, Fam, Coll, Repr
@@ -26,9 +22,5 @@ extern const size_t kGapVocabSize;
 /** @brief Every global name bound after starting GAP with its default packages, sorted (strcmp). */
 extern const char *const kGapGlobals[];
 extern const size_t kGapGlobalsSize;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_GAP_LSP_VOCAB_H

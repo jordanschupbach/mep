@@ -25,16 +25,11 @@
 // tokens as the input; otherwise Format refuses. Formatting its own output
 // changes nothing.
 
-#include "base/defaults.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct PerlFormatOptions {
-    int width MEP_DEFAULT(100);
-    int indent MEP_DEFAULT(0);
+    int width /* default: 100 */;
+    int indent /* default: 0 */;
 } PerlFormatOptions;
 
 typedef struct PerlFormatResult {
@@ -47,30 +42,3 @@ void perl_format(StrView source, const PerlFormatOptions *options, PerlFormatRes
 int perl_detect_indent(StrView source);
 void perl_format_result_free(PerlFormatResult *result);
 
-#ifdef __cplusplus
-}
-
-// --- C++ shim
-#include <string>
-#include <string_view>
-
-namespace perlfmt {
-
-using Options = PerlFormatOptions;
-
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
-};
-
-/** @brief Formats Perl source; on failure `ok` is false and `text` is the input unchanged. */
-Result Format(std::string_view src, const Options &opts = {});
-
-/** @brief The indentation step the file uses (2, 3, 4, 8, ...), 0 when no line is indented. */
-int DetectIndent(std::string_view src);
-
-}  // namespace perlfmt
-
-#endif  // __cplusplus

@@ -3,10 +3,6 @@
 
 #include "gap_lsp_bindings.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GapNativeRange {
     int line, col, end_line, end_col;
 } GapNativeRange;
@@ -29,7 +25,4 @@ GapNativeRenameTarget gap_lsp_prepare_rename(const GapNativeParse *parse, const 
 bool gap_lsp_rename(const GapNativeParse *parse, const GapBindings *bindings, uint32_t offset, StrView name,
                     GapRangeEmit emit, void *ctx, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

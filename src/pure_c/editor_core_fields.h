@@ -1,7 +1,7 @@
 // Included inside EditorState for the C editor in both build modes.
 // Plain declarations only. The field types come from editor_core_types.h.
 //
-// Order is editor.h's (declaration line in brackets). Default member
+// Order is the old C++ editor.h's (declaration line in brackets). Default member
 // initialisers are applied by ed_core_fields_init (editor_core_types.c);
 // a field without a note starts zeroed/empty. ed_core_fields_free releases
 // all of them. Map value types are given as `key -> value`; "(owned *)"
@@ -194,7 +194,7 @@ StrList search_history_;
 // [11017]
 Str search_history_saved_;
 // [11024] std::unordered_map<char, Register>: (unsigned char)name -> Register (owned *).
-// NOTE: the C++ order (editor_register_count/_at in editor_bridge.cpp walk
+// NOTE: the C++ order (editor_register_count/_at in editor_bridge.c walk
 // it) was libstdc++'s bucket order; IntMap's is insertion order.
 IntMap registers_;
 // [11028]

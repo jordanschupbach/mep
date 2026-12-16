@@ -13,17 +13,9 @@
 #include "base/str.h"
 #include "mepml_doc.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // (Inline: the parsers call these per character. The checker compiles
 // this header as C++ too, where C casts warn.)
-#ifdef __cplusplus
-#define MEPML__CAST(T, x) static_cast<T>(x)
-#else
 #define MEPML__CAST(T, x) ((T)(x))
-#endif
 static inline bool mepml__is_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 static inline bool mepml__is_digit(char c) { return c >= '0' && c <= '9'; }
 // ASCII letters.
@@ -114,9 +106,5 @@ void mepml__parse_raw(const StrView *lines, size_t n, bool preserve_citation_fie
 // The document-wide pass mepml_parse ends with (mepml_doc_parse.c): the
 // commands, footnote numbers, cite order and the diagnostics about them.
 void mepml__finish(MepmlDocument *doc);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_MEPML_DOC_INTERNAL_H

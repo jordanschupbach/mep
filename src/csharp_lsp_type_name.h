@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CsLspTypeName {
     Str name;
     ARRAY(struct CsLspTypeName) args;
@@ -64,9 +60,5 @@ bool cs_lsp_bcl_type_in_namespace(StrView full_name, StrView namespace_name);
 void cs_lsp_method_type_params(StrView signature, StrView name, StrList* output);
 bool cs_lsp_extension_receiver(StrView parameters, bool from_bcl, StrView* receiver);
 void cs_lsp_visible_namespaces(StrView namespace_name, const StrView* imports, size_t count, StrList* output);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -3,10 +3,6 @@
 
 #include "json.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TclLspMethod {
     TCL_LSP_UNKNOWN,
     TCL_LSP_IGNORE,
@@ -32,13 +28,12 @@ typedef enum TclLspMethod {
 
 TclLspMethod tcl_lsp_method(StrView method);
 
-typedef struct TclLspWireDocument TclLspWireDocument;
+typedef struct TclLspDocumentState TclLspWireDocument;
 
 void tcl_lsp_wire_initialize(const JsonValue *params);
 void tcl_lsp_wire_set_paths(const StrList *paths);
 void tcl_lsp_wire_uri_path(StrView uri, Str *out);
 TclLspWireDocument *tcl_lsp_wire_document_new(StrView uri, StrView source);
-void tcl_lsp_wire_split_lines(StrView source, StrList *lines);
 void tcl_lsp_wire_document_free(TclLspWireDocument *doc);
 JsonValue tcl_lsp_wire_diagnostics(const TclLspWireDocument *doc);
 typedef struct {
@@ -95,9 +90,5 @@ int tcl_lsp_cli_lint(int count, char **paths);
 int tcl_lsp_cli_doc(int count, char **args);
 int tcl_lsp_cli_exercise(int count, char **paths);
 int tcl_lsp_cli_parse_report(const char *path);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -4,8 +4,8 @@
 // like an inhouse version of a formatter for c++ ... entirely inhouse").
 // Nothing here shells out: there is no clang-format, no libclang, no LLVM and
 // no compiler invocation anywhere in this formatter's dependency set,
-// the same "keep dependencies to an absolute minimum" ethos as spell.cpp's
-// hand-rolled checker, r_format.cpp and python_format.c.
+// the same "keep dependencies to an absolute minimum" ethos as spell.c's
+// hand-rolled checker, r_format.c and python_format.c.
 //
 // What it is modeled on is clang-format, because clang-format's output is
 // what a C++ buffer is expected to look like -- and specifically the dialect
@@ -91,10 +91,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppFormatOptions {
     // Column the splitter tries to keep lines within. A line with nothing to
     // split at (a very long string literal, a `//` comment, a preprocessor
@@ -159,34 +155,3 @@ typedef struct CppFormatResult {
 /** @brief Formats source. The caller owns the result's text and error strings. */
 CppFormatResult cpp_format(StrView source, CppFormatOptions options);
 
-#ifdef __cplusplus
-}
-
-#include <string>
-#include <string_view>
-
-#include "base/cxx_shim.h"
-
-namespace cppfmt {
-
-struct Options : CppFormatOptions {
-    Options() : CppFormatOptions CPP_FORMAT_OPTIONS_DEFAULT {}
-};
-
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;
-};
-
-inline Result Format(std::string_view source, const Options &opts = {}) {
-    const CppFormatResult result = cpp_format(mepc::sv(source), opts);
-    mepc::OwnedStr text, error;
-    *text.get() = result.text;
-    *error.get() = result.error;
-    return {result.ok, text.str(), error.str(), result.error_line};
-}
-
-}  // namespace cppfmt
-#endif

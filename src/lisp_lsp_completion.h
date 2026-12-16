@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum LispCompletionKind {
     LISP_COMPLETION_TEXT = 1,
     LISP_COMPLETION_METHOD = 2,
@@ -31,7 +27,4 @@ typedef ARRAY(LispDocumentCompletion) LispDocumentCompletions;
 LispDocumentCompletions lisp_lsp_completions(const StrView *lines, size_t count, int line, int col, StrView path);
 void lisp_lsp_completions_free(LispDocumentCompletions *completions);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

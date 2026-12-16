@@ -3,10 +3,6 @@
 
 #include "go_print_emit.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum { GO_PRINT_COMMA_TERM = 1, GO_PRINT_NO_INDENT = 2 };
 
 typedef struct GoPrinter {
@@ -27,7 +23,4 @@ void go_print_parameters(GoPrinter *printer, GoAstFieldList *fields, GoPrintPara
 void go_print_signature(GoPrinter *printer, GoAstFuncType *type);
 void go_print_fields(GoPrinter *printer, GoAstFieldList *fields, bool structure, bool incomplete);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

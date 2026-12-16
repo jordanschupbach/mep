@@ -7,7 +7,7 @@
 // is worth spelling out because it is what makes a query's pattern *order*
 // load-bearing: TreesitterHighlight returns spans widest-first (ties broken by
 // ascending query pattern index), and the renderer -- via mep.ts_apply_captures
-// -> Editor::AddDecoration, whose same-namespace decorations are drawn in
+// -> ed_add_decoration, whose same-namespace decorations are drawn in
 // insertion order with later draws winning -- paints them in exactly that
 // order. So the capture a byte ends up wearing is the *last* span in the
 // returned list that covers it, which is what WinnerAt() below computes.
@@ -15,7 +15,7 @@
 // So the expectations below are the *ordered list* of captures covering a byte,
 // which is the whole truth about it and needs no knowledge of the colour table:
 // the captures are listed outermost/earliest first, and the colour on screen is
-// the last one of them that mep.ts_capture_hl (main.cpp) actually maps. A
+// the last one of them that mep.ts_capture_hl (builtin_lua.c) actually maps. A
 // capture with no entry there -- `variable`, `property`, `operator`,
 // `punctuation.bracket`, `field`, ... -- resolves to no highlight group and
 // adds no decoration at all, so it paints nothing and leaves whatever is under
@@ -1435,7 +1435,7 @@ static void TestAda(void) {
 
 // ---------------------------------------------------------------------------
 // Objective-C: tree-sitter-objc 3.0.2 (grammars/tree-sitter-objc, on tree-sitter-c 0.23.4), vendored,
-// compiled in. Keys "objc" and "mm": an Objective-C .m or .h reaches them through main.cpp's
+// compiled in. Keys "objc" and "mm": an Objective-C .m or .h reaches them through builtin_lua.c's
 // mep.syntax_filetype (m_dialect.h); "m" stays Octave's and "h" C's.
 // ---------------------------------------------------------------------------
 
@@ -1529,7 +1529,7 @@ static void TestObjc(void) {
                   "0:enum:Kind@3\n0:class:Shape@6\n1:field:name@7\n1:method:initWithName@8\n1:method:unit@9\n"
                   "0:impl:Shape@13\n1:method:initWithName@14\n1:method:unit@21\n0:function:main@26\n");
 
-    // "m" stays Octave's grammar and "h" C's: the choice is main.cpp's (m_dialect.h), by content.
+    // "m" stays Octave's grammar and "h" C's: the choice is builtin_lua.c's (m_dialect.h), by content.
     CHECK(HasGrammar("m"));
     CHECK(HasGrammar("h"));
     CHECK(CapturesEqual("h", "c", "@interface A\n@end\nint x;\n", "int"));
@@ -1600,7 +1600,7 @@ static void TestProlog(void) {
                   "0:module:shapes@0\n0:namespace:library(lists)@2\n0:variable:dynamic@3\n0:function:area@7\n"
                   "0:function:area@8\n0:function:digits@12\n0:function:digits@13\n0:function:point@14\n");
 
-    // "pl" stays Perl's grammar: the choice is main.cpp's (pl_dialect.h), by content.
+    // "pl" stays Perl's grammar: the choice is builtin_lua.c's (pl_dialect.h), by content.
     CHECK(!CapturesEqual("pl", "prolog", "my $x = 1;\n", "my"));
 }
 

@@ -5,10 +5,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef uint8_t RustLexEdition;
 enum {
     RUST_EDITION_E2015, RUST_EDITION_E2018, RUST_EDITION_E2021, RUST_EDITION_E2024,
@@ -50,9 +46,5 @@ bool rust_lex_kw_is_used_keyword(RustLexKeyword k, RustLexEdition e);
 bool rust_lex_kw_is_unused_keyword(RustLexKeyword k, RustLexEdition e);
 bool rust_lex_kw_is_reserved(RustLexKeyword k, RustLexEdition e);
 bool rust_lex_kw_is_path_segment_keyword(RustLexKeyword k);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

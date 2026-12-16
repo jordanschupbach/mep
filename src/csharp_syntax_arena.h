@@ -3,10 +3,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CsSyntaxArenaBlock CsSyntaxArenaBlock;
 typedef struct CsSyntaxBuilder {
     struct CsSyntaxBuilder* previous;
@@ -39,9 +35,5 @@ CsSyntaxBuilder* cs_syntax_pool_acquire(CsSyntaxBuilderPool* pool);
 void cs_syntax_pool_release(CsSyntaxBuilderPool* pool, CsSyntaxBuilder* builder);
 void* cs_syntax_current_arena(void);
 void* cs_syntax_swap_arena(void* arena);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

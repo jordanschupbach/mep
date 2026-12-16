@@ -5,10 +5,6 @@
 #include "c_lsp_include.h"
 #include "c_lsp_diagnostics.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CLspQuery {
     CAstFrontend frontend;
     CNode *unit;
@@ -48,7 +44,4 @@ typedef struct CLspHoverResult {
 void c_lsp_hover(const StrView *lines, size_t count, CPos cursor, CLspHoverResult *out);
 void c_lsp_hover_free(CLspHoverResult *hover);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

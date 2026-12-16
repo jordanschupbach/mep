@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "cobol_syntax.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CobolFmtTokenKind {
     COBOL_FMT_WORD, COBOL_FMT_LITERAL, COBOL_FMT_OPEN_LITERAL, COBOL_FMT_PSEUDO, COBOL_FMT_PERIOD, COBOL_FMT_OTHER,
 } CobolFmtTokenKind;
@@ -32,7 +28,4 @@ void cobol_fmt_tokens_free(CobolFmtTokens *tokens);
 /** @brief Checks that rewriting changed only whitespace outside literals in the code area. */
 bool cobol_fmt_same_meaning(StrView before, StrView after, CobolSourceFormat format);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

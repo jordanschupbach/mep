@@ -8,33 +8,18 @@
 // no Perl statement before them. One place to extend when another language
 // claims the extension: mep-perl-lsp (its workspace index skips Prolog
 // files, and a Prolog document gets no Perl diagnostics), mep.format_perl
-// and mep.pl_dialect (lua_env.cpp; the Perl UI mode and the LSP attach use
+// and mep.pl_dialect (lua_bind_register.c; the Perl UI mode and the LSP attach use
 // it, after the Lua-side mep.pl_dialect_detectors), mep-prolog-lsp (its
 // index takes only the Prolog .pl files), the grammar a .pl is highlighted
-// with (main.cpp's mep.syntax_filetype: 'prolog'), the formatter, run and
-// org-babel keys, and gc's comment marker (editor.cpp's CommentFiletypeOf).
+// with (builtin_lua.c's mep.syntax_filetype: 'prolog'), the formatter, run and
+// org-babel keys, and gc's comment marker (editor_impl_5.c's CommentFiletypeOf).
 
 #include <ctype.h>
 #include <stdbool.h>
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief "perl" or "prolog": the language of a .pl file, from its first 8 KB. */
 const char *pl_dialect(StrView text);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string_view>
-
-#include "base/cxx_shim.h"
-
-inline const char *PlDialect(std::string_view text) { return pl_dialect(mepc::sv(text)); }
-#endif
 
 #endif  // MEP_PL_DIALECT_H

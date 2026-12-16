@@ -3,10 +3,6 @@
 
 #include "nix_format_syntax.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum NixFmtStringMode {
     NIX_FMT_STRING_PATH, NIX_FMT_STRING_SIMPLE, NIX_FMT_STRING_INDENTED,
 } NixFmtStringMode;
@@ -23,7 +19,4 @@ size_t nixfmt_path_text_end(StrView source, size_t pos);
 NixFmtStrLines nixfmt_normalize_string(Arena *arena, NixFmtStrLines input, NixFmtStringMode mode,
                                            bool *simple_string);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

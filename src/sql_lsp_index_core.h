@@ -2,14 +2,10 @@
 #define MEP_SQL_LSP_INDEX_CORE_H
 
 #include "base/map.h"
-#include "sql_ast_types.h"
+#include "sql_parse.h"
 #include "sql_lex.h"
 #include "sql_lsp_names.h"
 #include "sql_lsp_schema.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef struct SqlIdxOcc {
     int tok, target;
@@ -80,14 +76,6 @@ typedef enum SqlIdxTargetKind {
     SQL_IDX_ALIAS, SQL_IDX_RESULT_ALIAS, SQL_IDX_WINDOW
 } SqlIdxTargetKind;
 
-typedef struct SqlIdxTargetFields {
-    SqlIdxTargetKind kind;
-    int column, decl_tok;
-    bool local;
-} SqlIdxTargetFields;
-
-#define SQL_IDX_TARGET_FIELDS_INIT {SQL_IDX_OBJECT, -1, -1, false}
-
 typedef struct SqlIdxCall {
     int tok, argc;
     Str name;
@@ -99,16 +87,6 @@ int sql_index_intern_target(StrMap *targets, StrView key, int new_index);
 void sql_index_add_call(SqlIdxCalls *calls, int token, StrView name, int argc);
 void sql_index_calls_free(SqlIdxCalls *calls);
 
-typedef struct SqlStatementVisit {
-    const void *statement;
-    const SqlStatementFields *fields;
-} SqlStatementVisit;
-
-typedef SqlStatementVisit (*SqlStatementAtFn)(const void *statements, size_t index);
-typedef void (*SqlAnalyzeStatementFn)(void *context, const void *statement, int first);
-
-void sql_index_analyze_script(const void *statements, size_t count, SqlStatementAtFn statement_at,
-                              SqlAnalyzeStatementFn analyze, void *context);
 bool sql_schema_kind_supplies_tables(SqlSchemaObjectKind kind);
 typedef struct SqlSchemaLookup {
     StrMap objects, virtual_tables;
@@ -147,7 +125,7 @@ typedef enum SqlOutlineKind {
 } SqlOutlineKind;
 
 SqlOutlineKind sql_index_outline_statement(const SqlLexTokens *tokens, StrView source,
-                                           const SqlStatementFields *statement, int name_token,
+                                           const SqlStmt *statement, int name_token,
                                            StrView name, StrView related_name, bool has_select_source,
                                            Str *label, Str *detail, int *selection);
 
@@ -314,9 +292,5 @@ void sql_index_append_schema_sql(Str *script, StrView sql);
 void sql_index_split_lines(StrView text, bool trim_cr, SqlDocumentLines *lines);
 bool sql_index_format_edit(const StrView *lines, size_t count, StrView formatted,
                            SqlByteRange *range, Str *replacement);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

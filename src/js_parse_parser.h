@@ -42,16 +42,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "base/defaults.h"
 #include "base/mem.h"
 #include "base/str.h"
 #include "js_parse.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-// (JsNodeList and JsPos carry C++ default initializers: see base/defaults.h.)
-MEP_BEGIN_C_STRUCT_RETURNS
 
 typedef struct JsParser JsParser;
 
@@ -903,10 +896,5 @@ JsNode *jsxp_parseExprAtom(JsParser *p, JspDestructuringErrors *r, JspForInit fo
 void jsxp_readToken(JsParser *p, int code);
 void jsxp_updateContext(JsParser *p, const JsTokenType *prevType);
 
-MEP_END_C_STRUCT_RETURNS
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_JS_PARSE_PARSER_H

@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct BashOpenCommand {
     const char *keyword;
     int line;
@@ -39,7 +35,4 @@ typedef struct BashUnexpected {
 BashUnexpected bash_recovery_unexpected(const BashRecovery *state, StrView text, size_t pos,
                                         bool word_wanted, StrView op, Str *message);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

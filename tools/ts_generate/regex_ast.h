@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "regex_unicode.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TsRegexFlag {
     TS_FLAG_NEGATION, TS_FLAG_CASE_INSENSITIVE, TS_FLAG_MULTI_LINE, TS_FLAG_DOT_MATCHES_NEW_LINE,
     TS_FLAG_SWAP_GREED, TS_FLAG_UNICODE, TS_FLAG_CRLF, TS_FLAG_IGNORE_WHITESPACE,
@@ -90,7 +86,4 @@ void ts_regex_class_item_push(TsRegexClassItem *parent, TsRegexClassItem child);
 TsRegexClassSet *ts_regex_class_set_item(TsRegexClassItem item);
 TsRegexClassSet *ts_regex_class_set_binary(TsRegexClassOp op, TsRegexClassSet *lhs, TsRegexClassSet *rhs);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -2,6 +2,7 @@
 
 #include "base/fs.h"
 #include "base/mem.h"
+#include "base/umap.h"
 #include "cpp_ast_lex.h"
 #include "cpp_lsp_header.h"
 #include "cpp_lsp_vocab.h"
@@ -1846,11 +1847,19 @@ static void emit_macro_symbol(void *context, StrView name, const CppPpMacro *mac
                                view.params, view.param_count, tokens);
 }
 
-static void visit_macro_table(const CppPpMacros *macros, void *context, CppIndexEmitMacro emit) {
-    const StrMap *entries = &macros->entries;
+// Keep the published completion order for document macros. The preprocessor
+// owns the records, so the ordered map needs only their names.
+static void index_macros(IndexBuild *build, const StrMap *entries) {
+    UMap names = UMAP_INIT;
     for (size_t i = 0; i < strmap_len(entries); ++i) {
-        emit(context, strmap_key_at(entries, i), strmap_value_at(entries, i));
+        const CppPpMacro *macro = strmap_value_at(entries, i);
+        if (!macro->predefined) umap_put(&names, strmap_key_at(entries, i), NULL);
     }
+    for (const UMapNode *n = umap_first(&names); n; n = n->next) {
+        StrView name = str_view(&n->key);
+        emit_macro_symbol(build, name, strmap_get(entries, name));
+    }
+    umap_free(&names);
 }
 
 static CppIndexHeaderEntry read_frontend_include(const void *context, size_t i) {
@@ -1904,8 +1913,7 @@ void cpp_index_build(CppIndexData *index, const StrView *lines, size_t count, co
         build.cache = &local_cache;
     }
     strmap_init(&build.external_scopes, sizeof(int));
-    CppIndexVisitMacros visit = options->visit_macros ? options->visit_macros : visit_macro_table;
-    visit(&index->frontend.preprocessed.macros, &build, emit_macro_symbol);
+    index_macros(&build, &index->frontend.preprocessed.macros.entries);
     index->has_unresolved_include = cpp_index_import_headers(&build, index->frontend.includes.len,
                                                               options->check_files, read_frontend_include,
                                                               import_index_header);

@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "rule_view.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TsFlatPrecKind { TS_FLAT_PREC_NONE, TS_FLAT_PREC_INT, TS_FLAT_PREC_NAME } TsFlatPrecKind;
 
 typedef struct TsFlatPrecedence {
@@ -47,7 +43,4 @@ void tsgen_flat_grammar_free(TsFlatGrammar *grammar);
 bool tsgen_flatten_grammar(const TsFlatVariable *variables, size_t count, const StrView *reserved, size_t reserved_count,
                            TsRuleRead read, TsFlatGrammar *out, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

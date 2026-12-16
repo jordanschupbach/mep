@@ -37,7 +37,7 @@ static Str cpp_file(size_t count) {
     Str path = scratch_dir();
     str_appendf(&path, "/big_%zu.cpp", count);
     if (!fs_exists(str_cstr(&path))) {
-        Str source_path = bench_repo_path(SV_LIT("src/clojure_lsp_analysis.cpp"));
+        Str source_path = bench_repo_path(SV_LIT("examples/language/cpp_example.cpp"));
         Str source = bench_read_file_or_empty(str_cstr(&source_path));
         StrList split = bench_split_lines(str_view(&source));
         LineViews initial = line_views(&split);

@@ -3,10 +3,6 @@
 
 #include "python_lexer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     StrView expression;
     PythonPosition start;
@@ -21,7 +17,4 @@ Str python_decode_string(StrView text, StrView prefix, bool unterminated);
 PythonInterpolations python_string_interpolations(StrView text, PythonPosition start, bool unterminated);
 void python_interpolations_free(PythonInterpolations *parts);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

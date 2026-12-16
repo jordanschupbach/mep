@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "c_ast_node.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CLspOutlineSymbol {
     Str name, detail;
     int kind, line_start, line_end, parent;
@@ -21,7 +17,4 @@ void c_lsp_outline_free(CLspOutline *outline);
 Str c_lsp_describe_declaration(const CNode *node);
 Str c_lsp_describe_parameter(const CNode *node);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

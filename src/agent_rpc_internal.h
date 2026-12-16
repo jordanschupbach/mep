@@ -19,10 +19,6 @@
 #include "base/str.h"
 #include "json.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct EditorState;
 struct Model3DVec3;
 struct Model3DScene;
@@ -127,17 +123,13 @@ void arpc_object_json(JsonValue *out, const struct Model3DScene *scene, const st
 struct CadSketchDiagnosis;
 void arpc_sketch_diagnosis_json(JsonValue *out, const struct CadSketchDiagnosis *d);
 
-// --- The editor's layout, as Editor's accessors read it ---
+// --- The editor's layout, as the editor's accessors read it ---
 struct Project;
 struct Workspace;
 const struct Project *arpc_active_project(const struct EditorState *editor);
 const struct Workspace *arpc_active_workspace(const struct EditorState *editor);
 int arpc_buffer_count(const struct EditorState *editor);
-/** @brief Editor::CurPane(): the floating pane while one is open, else the active tab's active pane. */
+/** @brief ed_cur_pane(): the floating pane while one is open, else the active tab's active pane. */
 const struct Pane *arpc_cur_pane(const struct EditorState *editor);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_AGENT_RPC_INTERNAL_H

@@ -13,10 +13,6 @@
 #include "base/str.h"
 #include "json.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Returns (creating if needed) mep's per-user data directory:
 // `$XDG_DATA_HOME/mep` if set, else `$HOME/.local/share/mep` on Linux,
 // `$HOME/Library/Application Support/mep` on macOS. Empty if no
@@ -89,7 +85,7 @@ typedef struct PersistWindowState {
 bool persist_valid_window_size(int width, int height);
 
 // A deliberately wide sanity range rather than a second copy of the real zoom
-// limits: main.cpp owns those (kMinFontSize/kMaxFontSize) and ApplyFontSize
+// limits: the UI owns those (kMinFontSize/kMaxFontSize) and ApplyFontSize
 // clamps every size to them anyway, including one restored from this file.
 // What this rejects is a value that isn't a font size at all -- absent, zero,
 // negative, or a NaN/inf that would survive the clamp and poison every
@@ -116,84 +112,5 @@ bool persist_read_window_state(StrView data_dir, PersistWindowState *out);
  * written and ignored on the way back in, and an implausible zoom is omitted rather than blocking the size.
  */
 bool persist_write_window_state(StrView data_dir, const PersistWindowState *state);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The C++ persist.h included all of these, and includers use them through
-// it (editor.cpp's mkdir, for one).
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
-#include <sstream>
-#include <string>
-#if !defined(__EMSCRIPTEN__)
-#include <sys/stat.h>
-#endif
-
-#include "base/cxx_shim.h"
-
-inline std::string MepDataDir() {
-    Str s = persist_data_dir();
-    return mepc::take_std(s);
-}
-inline std::string MepAgentSocketDir() {
-    Str s = persist_agent_socket_dir();
-    return mepc::take_std(s);
-}
-inline bool ReadJsonFile(const std::string &path, Json *out) {
-    JsonValue v;
-    json_init(&v);
-    const bool ok = persist_read_json_file(path.c_str(), &v);
-    if (ok) *out = Json::FromC(v);
-    json_free(&v);
-    return ok;
-}
-inline bool WriteJsonFile(const std::string &path, const Json &value) {
-    JsonValue v = value.ToC();
-    const bool ok = persist_write_json_file(path.c_str(), &v);
-    json_free(&v);
-    return ok;
-}
-inline bool WriteJsonFileAtomic(const std::string &path, const Json &value) {
-    JsonValue v = value.ToC();
-    const bool ok = persist_write_json_file_atomic(path.c_str(), &v);
-    json_free(&v);
-    return ok;
-}
-
-struct WindowState {
-    int width = 0;
-    int height = 0;
-    bool maximized = false;
-    float font_size = 0.0f;
-};
-constexpr int kMinWindowDimension = PERSIST_MIN_WINDOW_DIMENSION;
-constexpr int kMaxWindowDimension = PERSIST_MAX_WINDOW_DIMENSION;
-constexpr float kMaxPersistedFontSize = PERSIST_MAX_FONT_SIZE;
-inline bool ValidWindowSize(int width, int height) { return persist_valid_window_size(width, height); }
-inline bool ValidPersistedFontSize(float font_size) { return persist_valid_font_size(font_size); }
-inline std::string WindowStatePath(const std::string &data_dir) {
-    Str s = persist_window_state_path(mepc::sv(data_dir));
-    return mepc::take_std(s);
-}
-inline bool ReadWindowState(const std::string &data_dir, WindowState *out) {
-    if (out == nullptr) return false;
-    PersistWindowState c = {out->width, out->height, out->maximized, out->font_size};
-    if (!persist_read_window_state(mepc::sv(data_dir), &c)) return false;
-    out->width = c.width;
-    out->height = c.height;
-    out->maximized = c.maximized;
-    out->font_size = c.font_size;
-    return true;
-}
-inline bool WriteWindowState(const std::string &data_dir, const WindowState &state) {
-    const PersistWindowState c = {state.width, state.height, state.maximized, state.font_size};
-    return persist_write_window_state(mepc::sv(data_dir), &c);
-}
-#endif
 
 #endif  // MEP_PERSIST_H

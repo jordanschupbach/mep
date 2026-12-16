@@ -10,12 +10,12 @@
 // edits (insert/delete/move/retype) that are just undoable line splices
 // on Buf(), same shape as KanbanNewCard/KanbanMoveCardBefore above.
 // Rendering (cell headers, left bars, output blocks) is DrawPane's, in
-// main.cpp.
+// ui_pane_3.c.
 //
 // NotebookHandleKernelLine / NotebookKernelExited / NotebookScriptOutput /
 // NotebookScriptExited (editor_api.h's ed_notebook_handle_kernel_line,
 // ed_notebook_kernel_exited, ed_notebook_script_output,
-// ed_notebook_script_exited) are declared in the C++ editor.h but have no
+// ed_notebook_script_exited) were declared in the C++ editor.h but had no
 // definition and no caller there: their behaviour lives in editor_notebook.c
 // (its static kernel_line, on_kernel_exit, script_line and script_exited,
 // which the job callbacks reach directly). So they get no definition here

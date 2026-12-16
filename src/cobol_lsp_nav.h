@@ -3,10 +3,6 @@
 
 #include "cobol_lsp_document.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CobolLspSpan {
     int line, col, end_line, end_col;
 } CobolLspSpan;
@@ -53,7 +49,4 @@ CobolLspEdits cobol_lsp_rename(const CobolLspSourceDocument *doc, int line, int 
 CobolLspEdits cobol_lsp_format(const StrView *lines, size_t count, int first, int last, Str *error);
 void cobol_lsp_edits_free(CobolLspEdits *edits);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

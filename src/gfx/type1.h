@@ -35,10 +35,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // A decrypted charstring (owned bytes).
 typedef struct T1Blob {
     unsigned char *data;
@@ -92,36 +88,5 @@ unsigned char *t1_get_glyph_bitmap_matrix(const T1FontInfo *info, float a, float
 unsigned char *t1_get_glyph_bitmap(const T1FontInfo *info, float scale_x, float scale_y, int gid, int *width, int *height,
                                    int *xoff, int *yoff);
 void t1_free_bitmap(unsigned char *bitmap);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-
-namespace gfx {
-namespace t1 {
-struct FontInfo : T1FontInfo {
-    FontInfo() : T1FontInfo() { t1_font_info_init(this); }
-    ~FontInfo() { t1_font_info_free(this); }
-    FontInfo(const FontInfo &) = delete;
-    FontInfo &operator=(const FontInfo &) = delete;
-};
-inline bool InitFont(FontInfo *info, const unsigned char *data, int data_size) { return t1_init_font(info, data, data_size); }
-inline int GidForName(const FontInfo *info, const std::string &name) { return t1_gid_for_name(info, name.data(), name.size()); }
-inline const char *StandardEncodingName(int code) { return t1_standard_encoding_name(code); }
-inline double GetGlyphAdvance(const FontInfo *info, int gid) { return t1_get_glyph_advance(info, gid); }
-inline unsigned char *GetGlyphBitmapMatrix(const FontInfo *info, float a, float b, float c, float d, int gid, int *width,
-                                           int *height, int *xoff, int *yoff, float dx = 0.0f, float dy = 0.0f) {
-    return t1_get_glyph_bitmap_matrix(info, a, b, c, d, gid, width, height, xoff, yoff, dx, dy);
-}
-inline unsigned char *GetGlyphBitmap(const FontInfo *info, float scale_x, float scale_y, int gid, int *width, int *height,
-                                     int *xoff, int *yoff) {
-    return t1_get_glyph_bitmap(info, scale_x, scale_y, gid, width, height, xoff, yoff);
-}
-inline void FreeBitmap(unsigned char *bitmap) { t1_free_bitmap(bitmap); }
-}  // namespace t1
-}  // namespace gfx
-#endif
 
 #endif  // MEP_GFX_TYPE1_H

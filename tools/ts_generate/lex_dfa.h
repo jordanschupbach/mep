@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "token_conflicts.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TsLexDfaAccept { TS_LEX_DFA_NO_ACCEPT, TS_LEX_DFA_TOKEN, TS_LEX_DFA_EOF } TsLexDfaAccept;
 
 typedef struct TsLexDfaAdvance {
@@ -58,9 +54,5 @@ size_t ts_lex_dfa_add_tokens(TsLexDfa *dfa, const TsTokenSet *tokens);
 // Reuses the DFA builder for one terminal at a time, resetting its previous state graph.
 void ts_lex_dfa_large_sets(TsLexDfa *dfa, size_t token_count, TsLexLargeSets *out);
 void ts_lex_large_sets_free(TsLexLargeSets *sets);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

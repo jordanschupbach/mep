@@ -2,7 +2,7 @@
 #define MEP_YOUTUBE_PLAYER_H
 
 // Editor-free helpers for the in-pane YouTube player (Mode::Youtube,
-// YoutubeSession in editor.h, DrawYoutubePane in main.cpp).
+// YoutubeSession, DrawYoutubePane in the UI).
 //
 // The player needs no media tool of its own: YouTube's InnerTube API (the
 // JSON endpoints its own apps call) resolves a video to direct stream URLs
@@ -11,16 +11,12 @@
 // streams in-process (mp4_demux.h, h264_decoder.h, aac_decoder.h). This
 // header holds the pure pieces of that: request bodies, response parsing,
 // format choice and the curl command lines -- unit-tested in
-// src/youtube_player_test.cpp without an Editor, a display or a network.
+// src/youtube_player_test.c without an Editor, a display or a network.
 
 #include <stdbool.h>
 #include <stddef.h>
 
 #include "base/str.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // One video row of a search.
 typedef struct YtSearchResult {
@@ -148,167 +144,5 @@ void yt_format_duration(double seconds, Str *out);
 void yt_format_view_count(double views, Str *out);
 // Thumbnail URL for a video id (YouTube's stable mqdefault JPEG).
 void yt_thumbnail_url(StrView id, Str *out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace yt {
-
-struct SearchResult {
-    std::string id;
-    std::string url;
-    std::string title;
-    std::string channel;
-    double duration_sec = 0.0;
-    double view_count = 0.0;
-    bool is_live = false;
-};
-
-struct StreamInfo {
-    std::string id;
-    std::string title;
-    std::string channel;
-    double duration_sec = 0.0;
-    double fps = 30.0;
-    int width = 0, height = 0;
-    std::string video_url, video_user_agent;
-    std::string audio_url, audio_user_agent;
-    std::string video_codec;
-    bool has_video = false;
-    bool has_audio = false;
-    bool muxed = false;
-};
-
-struct Client {
-    std::string name;
-    std::string version;
-    std::string user_agent;
-    bool muxed_only = false;
-};
-
-struct UpNext {
-    std::string autoplay_id;
-    std::vector<SearchResult> videos;
-};
-
-constexpr const char *kPlayerEndpoint = YT_PLAYER_ENDPOINT;
-constexpr const char *kSearchEndpoint = YT_SEARCH_ENDPOINT;
-constexpr const char *kNextEndpoint = YT_NEXT_ENDPOINT;
-
-namespace shim_detail {
-inline Client FromC(const YtClient &c) { return Client{c.name, c.version, c.user_agent, c.muxed_only}; }
-// A C view of a C++ client (its strings must outlive the view).
-inline YtClient ToC(const Client &c) { return YtClient{c.name.c_str(), c.version.c_str(), c.user_agent.c_str(), c.muxed_only}; }
-inline std::vector<SearchResult> Take(YtResults &r) {
-    std::vector<SearchResult> out;
-    for (size_t i = 0; i < r.len; i++) {
-        const YtSearchResult &x = r.items[i];
-        out.push_back({mepc::to_std(x.id), mepc::to_std(x.url), mepc::to_std(x.title), mepc::to_std(x.channel),
-                       x.duration_sec, x.view_count, x.is_live});
-    }
-    yt_results_free(&r);
-    return out;
-}
-inline std::string Call(void (*fn)(StrView, Str *), const std::string &in) {
-    Str s = STR_INIT;
-    fn(mepc::sv(in), &s);
-    return mepc::take_std(s);
-}
-}  // namespace shim_detail
-
-inline const std::vector<Client> &PlayerClients() {
-    static const std::vector<Client> clients = [] {
-        size_t n = 0;
-        const YtClient *c = yt_player_clients(&n);
-        std::vector<Client> v;
-        for (size_t i = 0; i < n; i++) v.push_back(shim_detail::FromC(c[i]));
-        return v;
-    }();
-    return clients;
-}
-inline const Client &SearchClient() {
-    static const Client client = shim_detail::FromC(*yt_search_client());
-    return client;
-}
-inline std::string VideoId(const std::string &url_or_id) { return shim_detail::Call(yt_video_id, url_or_id); }
-inline std::string CanonicalVideoUrl(const std::string &url_or_id) {
-    return shim_detail::Call(yt_canonical_video_url, url_or_id);
-}
-inline std::string PlayerRequestBody(const Client &client, const std::string &video_id) {
-    const YtClient c = shim_detail::ToC(client);
-    Str s = STR_INIT;
-    yt_player_request_body(&c, mepc::sv(video_id), &s);
-    return mepc::take_std(s);
-}
-inline std::string SearchRequestBody(const std::string &query) { return shim_detail::Call(yt_search_request_body, query); }
-inline std::string NextRequestBody(const std::string &video_id) { return shim_detail::Call(yt_next_request_body, video_id); }
-inline bool ParsePlayerResponse(const std::string &json, const Client &client, int max_height, StreamInfo *out,
-                                std::string *error) {
-    const YtClient c = shim_detail::ToC(client);
-    YtStreamInfo s;
-    yt_stream_info_init(&s);
-    Str e = STR_INIT;
-    const bool ok = yt_parse_player_response(mepc::sv(json), &c, max_height, out ? &s : nullptr, &e);
-    if (ok) {
-        *out = StreamInfo{mepc::to_std(s.id), mepc::to_std(s.title), mepc::to_std(s.channel), s.duration_sec, s.fps,
-                          s.width, s.height, mepc::to_std(s.video_url), mepc::to_std(s.video_user_agent),
-                          mepc::to_std(s.audio_url), mepc::to_std(s.audio_user_agent), mepc::to_std(s.video_codec),
-                          s.has_video, s.has_audio, s.muxed};
-    } else if (error) {
-        *error = mepc::to_std(e);
-    }
-    yt_stream_info_free(&s);
-    str_free(&e);
-    return ok;
-}
-inline std::vector<SearchResult> ParseSearchResponse(const std::string &json) {
-    YtResults r = {nullptr, 0, 0};
-    yt_parse_search_response(mepc::sv(json), &r);
-    return shim_detail::Take(r);
-}
-inline UpNext ParseNextResponse(const std::string &json) {
-    YtUpNext u = {STR_INIT, {nullptr, 0, 0}};
-    yt_parse_next_response(mepc::sv(json), &u);
-    UpNext out;
-    out.autoplay_id = mepc::to_std(u.autoplay_id);
-    out.videos = shim_detail::Take(u.videos);
-    yt_up_next_free(&u);
-    return out;
-}
-inline std::vector<std::string> InnertubeArgv(const char *endpoint, const Client &client, const std::string &body) {
-    const YtClient c = shim_detail::ToC(client);
-    StrList l = STRLIST_INIT;
-    yt_innertube_argv(endpoint, &c, mepc::sv(body), &l);
-    std::vector<std::string> out = mepc::to_std(l);
-    strlist_free(&l);
-    return out;
-}
-inline std::vector<std::string> FetchArgv(const std::string &url) {
-    StrList l = STRLIST_INIT;
-    yt_fetch_argv(mepc::sv(url), &l);
-    std::vector<std::string> out = mepc::to_std(l);
-    strlist_free(&l);
-    return out;
-}
-inline std::string FormatDuration(double seconds) {
-    Str s = STR_INIT;
-    yt_format_duration(seconds, &s);
-    return mepc::take_std(s);
-}
-inline std::string FormatViewCount(double views) {
-    Str s = STR_INIT;
-    yt_format_view_count(views, &s);
-    return mepc::take_std(s);
-}
-inline std::string ThumbnailUrl(const std::string &id) { return shim_detail::Call(yt_thumbnail_url, id); }
-
-}  // namespace yt
-#endif
 
 #endif  // MEP_YOUTUBE_PLAYER_H

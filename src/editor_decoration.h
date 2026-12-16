@@ -5,12 +5,7 @@
 #include "base/map.h"
 #include "editor_theme.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#define MEP_DECO_FIELD(cxx, c) cxx
-#else
-#define MEP_DECO_FIELD(cxx, c) c
-#endif
+
 
 // One buffer decoration (NVIM_PARITY_PLAN.md Part I Phase 4 --
 // mep.nvim/Neovim's "extmark", scoped down): a highlight span, virtual
@@ -24,21 +19,13 @@
 // track live edits (e.g. snippet tabstops) manages its own position
 // bookkeeping rather than relying on this store to do it for them.
 typedef struct Decoration {
-#ifdef __cplusplus
-    Decoration();
-    ~Decoration();
-    Decoration(const Decoration &other);
-    Decoration &operator=(const Decoration &other);
-    Decoration(Decoration &&other) noexcept;
-    Decoration &operator=(Decoration &&other) noexcept;
-#endif
     int id;
     int row;
     // Highlight span [col_start, col_end); ignored if whole_line is set.
     int col_start;
     int col_end;
     bool whole_line;
-    MEP_DECO_FIELD(mep_cxx::StrField, Str) hl_group;  // empty = no highlight span
+    Str hl_group;  // empty = no highlight span
     // Draw a thin underline under [col_start, col_end) instead of
     // recoloring the span's text (NVIM_PARITY_PLAN.md Phase 21 gap: LSP
     // diagnostics want to mark the exact affected columns the way a
@@ -49,17 +36,17 @@ typedef struct Decoration {
     // is terminal-emulator cell state, not an editor decoration.
     bool underline;
     // Org emphasis (*bold*/\/italic\//+strike+, kBuiltinOrg): the editor's
-    // single monospace font (g_font, main.cpp) has no real bold/italic
+    // single monospace font (g_font, pure_c/main.c) has no real bold/italic
     // face, so these are faked at draw time -- bold as a double-draw
     // offset by 1px, italic as an rlgl shear transform around the same
     // DrawTextEx call recoloring already uses, both drawn over
     // [col_start, col_end) the same way hl_group's own text-recolor
-    // redraw is (see DrawPane, main.cpp) -- ignored if whole_line is set
+    // redraw is (see DrawPane, pure_c/ui_pane_3.c) -- ignored if whole_line is set
     // or the span is empty, same as underline. strikethrough is a plain
     // line through the span's vertical middle, the same primitive
     // underline already uses just at a different y, and the one style
     // here with a *real* (non-faked) equivalent already elsewhere in this
-    // codebase -- see OfficeFontFor's own comment (main.cpp) on why the
+    // codebase -- see OfficeFontFor's own comment (pure_c/ui_pane_office.c) on why the
     // docx/office viewer draws it as an overlay line too rather than a
     // font variant.
     bool bold;
@@ -67,14 +54,14 @@ typedef struct Decoration {
     bool strikethrough;
     // Virtual text: inline (drawn before col_start, doesn't touch the
     // buffer) or overlay (drawn *instead of* [col_start, col_start+len)).
-    MEP_DECO_FIELD(mep_cxx::StrField, Str) virt_text;
-    MEP_DECO_FIELD(mep_cxx::StrField, Str) virt_text_hl;
+    Str virt_text;
+    Str virt_text_hl;
     bool virt_overlay;
     // An overlay over nothing: with virt_overlay, `virt_text` is drawn
     // before col_start and the row's own text from there on moves right
     // by its width (col_end is ignored). What a prefix that must not cover
     // the text needs -- the file's line numbers down an include block
-    // (Editor::MepmlScan) -- where a plain virt_text paints over it.
+    // (ed_mepml_scan) -- where a plain virt_text paints over it.
     bool virt_insert;
     // Anchors virt_text to just past the *end of this row's own text*
     // (buf.lines[row].size()) instead of col_start -- for an annotation
@@ -86,11 +73,11 @@ typedef struct Decoration {
     // background cover -- confirmed exactly this bug report ("diagnostic
     // text shows up overtop of the text") before this field existed.
     bool virt_text_eol;
-    MEP_DECO_FIELD(mep_cxx::StrField, Str) sign;  // gutter glyph; empty = none. Multi-byte UTF-8 (a
+    Str sign;  // gutter glyph; empty = none. Multi-byte UTF-8 (a
                         // Nerd Font icon glyph) is valid here, not just a
-                        // single ASCII char -- main.cpp's DrawUiText is
+                        // single ASCII char -- DrawUiText is
                         // what actually renders it.
-    MEP_DECO_FIELD(mep_cxx::StrField, Str) sign_hl;
+    Str sign_hl;
     // Draws a small filled shape (sign_hl's own color) behind `sign` in
     // the gutter instead of just plain colored text -- a "badge" look,
     // so a signal reads as a marked-up symbol rather than as one more
@@ -110,10 +97,10 @@ typedef struct Decoration {
     // with -- gitsigns.nvim's own look, which in Neovim comes from box-
     // drawing/block glyphs (U+2503, U+2581, U+2594). None of those are
     // in any of mep's four embedded UI fonts (g_font is an ASCII-only
-    // bake; see kIconCodepointRanges/kSymbolCodepointRanges, main.cpp),
+    // bake; see ui_icon_codepoint_ranges, ui_text.c),
     // so asking for them by text would draw blanks -- rectangles get the
     // same look with no font coverage to depend on.
-    MEP_DECO_FIELD(mep_cxx::StrField, Str) sign_shape;
+    Str sign_shape;
     int priority;
     // Colorizer swatch (Part III Phase 13): a literal RGB drawn as a small
     // filled square at col_start, bypassing the named-highlight-group
@@ -122,20 +109,20 @@ typedef struct Decoration {
     bool has_swatch;
     ThemeColor swatch_color;
     // The colour itself behind [col_start, col_end), opaque, with the
-    // text over it in black or white as reads better (Editor::Colorize:
+    // text over it in black or white as reads better (ed_colorize:
     // a `#rrggbb`, `rgb()` or CSS colour name drawn in its own colour).
     bool has_bg_color;
     ThemeColor bg_color;
     // Literal RGB text-color override, bypassing the named hl_group lookup
     // entirely -- distinct from has_swatch/swatch_color (which draws a
     // small square *next to* col_start, not a text recolor). Used by
-    // Editor::EnterTerminalNormalMode to carry a snapshotted terminal
+    // ed_enter_terminal_normal_mode to carry a snapshotted terminal
     // cell's actual ANSI color, which (256-color/truecolor especially)
     // doesn't map onto any of the theme's own named roles the way
     // hl_group's other consumers (syntax highlighting, diagnostics) do.
     bool has_fg_color;
     ThemeColor fg_color;
-    // Pure concealment (mepml, Editor::MepmlScan): together with
+    // Pure concealment (mepml, ed_mepml_scan): together with
     // virt_overlay and an empty virt_text, hides [col_start, col_end)
     // outright -- DrawPane collapses the columns exactly as it does for a
     // replacement-text overlay, just with nothing drawn in their place.
@@ -156,21 +143,16 @@ typedef struct Decoration {
     // editor face, "sans", "serif" or "mono" = the embedded Liberation
     // faces), squeezed horizontally if a proportional face runs wider
     // than its reserved columns. The row reserves headroom above it
-    // (Editor::RowTopPadSlots) when the text is taller than a line.
+    // (ed_row_top_pad_slots) when the text is taller than a line.
     float virt_scale;
-    MEP_DECO_FIELD(mep_cxx::StrField, Str) virt_family;
+    Str virt_family;
     // Vertical shift of such a run, in body ems (positive = up): mepml's
     // ^superscript^ and ,,subscript,, are small runs raised / lowered.
     float virt_raise;
 } Decoration;
 
-#undef MEP_DECO_FIELD
 
 typedef ARRAY(Decoration) DecorationList;
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 void editor_decoration_init(Decoration *decoration);
 void editor_decoration_free(Decoration *decoration);
@@ -184,42 +166,5 @@ void editor_decorations_remove(IntMap *namespaces, int id);
 void editor_decorations_free(IntMap *namespaces);
 void editor_decorations_copy(IntMap *target, const IntMap *source);
 void editor_decorations_shift(IntMap *namespaces, int at_row, int count, int line_count);
-
-#ifdef __cplusplus
-}
-
-inline Decoration::Decoration() { editor_decoration_init(this); }
-inline Decoration::~Decoration() { editor_decoration_free(this); }
-inline Decoration::Decoration(const Decoration &other) : Decoration() { editor_decoration_copy(this, &other); }
-inline Decoration &Decoration::operator=(const Decoration &other) {
-    editor_decoration_copy(this, &other);
-    return *this;
-}
-inline Decoration::Decoration(Decoration &&other) noexcept : Decoration() { editor_decoration_move(this, &other); }
-inline Decoration &Decoration::operator=(Decoration &&other) noexcept {
-    editor_decoration_move(this, &other);
-    return *this;
-}
-
-using DecorationRows = mep_cxx::ListField<Decoration>;
-static_assert(sizeof(DecorationRows) == sizeof(DecorationList));
-
-struct DecorationNamespaces {
-    IntMap map;
-    size_t size() const { return intmap_len(&map); }
-    const DecorationRows *find(int id) const {
-        return reinterpret_cast<const DecorationRows *>(editor_decorations_find(&map, id));
-    }
-    const DecorationRows &at_index(size_t i) const {
-        return *reinterpret_cast<const DecorationRows *>(editor_decorations_at(&map, i));
-    }
-    DecorationRows &operator[](int id) {
-        return *reinterpret_cast<DecorationRows *>(editor_decorations_get(&map, id));
-    }
-    size_t count(int id) const { return find(id) ? 1u : 0u; }
-    void erase(int id) { editor_decorations_remove(&map, id); }
-};
-static_assert(sizeof(DecorationNamespaces) == sizeof(IntMap));
-#endif
 
 #endif

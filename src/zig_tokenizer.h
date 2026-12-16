@@ -3,10 +3,6 @@
 
 #include "zig_ast_core.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ZigToken {
     ZigTokenTag tag;
     size_t start, end;
@@ -25,7 +21,4 @@ StrView zig_token_lexeme(ZigTokenTag tag);
 StrView zig_token_symbol(ZigTokenTag tag);
 bool zig_token_keyword(StrView bytes, ZigTokenTag *tag);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

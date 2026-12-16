@@ -39,10 +39,6 @@ typedef enum MusicInputAction {
     MUSIC_INPUT_LEADER,
 } MusicInputAction;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #ifdef __EMSCRIPTEN__
 void editor_music_browser_entries(struct EditorState *editor, const char *dir, MusicEntries *entries);
 #endif
@@ -61,7 +57,4 @@ void editor_music_volume(MusicSession *session, float volume);
 void editor_music_poll(MusicSession *session, Str *status);
 MusicInputAction editor_music_input(MusicSession *session, Str *status, int leader, bool has_bindings);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

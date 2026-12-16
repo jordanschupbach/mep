@@ -19,10 +19,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // True if `data` starts with a zstd frame magic number (0xFD2FB528) or a
 // skippable frame magic (0x184D2A5?).
 bool zstd_looks_like(const unsigned char *data, size_t len);
@@ -36,31 +32,5 @@ bool zstd_decompress(const unsigned char *data, size_t len, Str *out, Str *error
 
 // XXH64 of data[0..len) with the given seed (exposed for tests).
 uint64_t zstd_xxh64(const unsigned char *data, size_t len, uint64_t seed);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstddef>
-#include <cstdint>
-#include <string>
-
-#include "base/cxx_shim.h"
-
-namespace zstd {
-inline bool LooksLikeZstd(const unsigned char *data, size_t len) { return zstd_looks_like(data, len); }
-inline bool Decompress(const unsigned char *data, size_t len, std::string &out, std::string *error = nullptr,
-                       size_t max_output = 0) {
-    Str o = str_from(mepc::sv(out));  // appended to, as the C++ did
-    Str e = STR_INIT;
-    const bool ok = zstd_decompress(data, len, &o, error ? &e : nullptr, max_output);
-    out = mepc::take_std(o);
-    if (error && !ok) *error = mepc::to_std(e);
-    str_free(&e);
-    return ok;
-}
-inline uint64_t Xxh64(const unsigned char *data, size_t len, uint64_t seed) { return zstd_xxh64(data, len, seed); }
-}  // namespace zstd
-#endif
 
 #endif  // MEP_ZSTD_DECODE_H

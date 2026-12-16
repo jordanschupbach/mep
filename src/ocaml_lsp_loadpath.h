@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OcamlSearchEnv {
     StrView dir;
     const StrView *includes;
@@ -34,7 +30,4 @@ OcamlModuleFiles ocaml_loadpath_find(StrView name, const OcamlSearchEnv *env);
 // Names from the workspace and libraries. The caller adds the Stdlib exports.
 StrList ocaml_loadpath_modules(const OcamlSearchEnv *env);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

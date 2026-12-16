@@ -5,10 +5,6 @@
 #include "nix_lsp_text.h"
 #include "nix_parse.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct NixLspAnalyzed {
     Str source;
     ARRAY(int) line_starts;
@@ -34,7 +30,4 @@ void nix_lsp_document_free(NixLspAnalyzed *doc);
 NixCheckResult nix_lsp_check(StrView source, NixParseOptions options);
 void nix_lsp_check_free(NixCheckResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

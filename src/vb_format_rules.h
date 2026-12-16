@@ -3,10 +3,6 @@
 
 #include "vb_format_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool vb_format_verify(const VbLexTokens *source, StrView formatted, Str *error, int *line);
 bool vb_format_operand(const VbLexToken *token);
 int vb_format_space(VbLexToken prev, VbLexToken current, const VbLexToken *before,
@@ -84,9 +80,5 @@ VbFormatBlock vb_format_block_open(const VbFormatStack *stack, const VbLexTokens
 VbFormatBlock vb_format_lambda(const VbLexTokens *tokens, const int *sig, size_t count, bool statement_start);
 StrView vb_format_spelling(VbLexToken token, const VbLexToken *prev, const VbLexToken *prev2,
                            const VbLexToken *next);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

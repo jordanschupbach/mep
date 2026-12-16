@@ -3,10 +3,6 @@
 
 #include "java_gjf_input.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JavaGjfBreakTag {
     bool recorded, taken;
 } JavaGjfBreakTag;
@@ -51,7 +47,4 @@ void java_gjf_output_flush(JavaGjfOutput *out, int token_count);
 JavaGjfRange java_gjf_output_range(const JavaGjfOutput *out, int line);
 void java_gjf_output_free(JavaGjfOutput *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

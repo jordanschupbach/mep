@@ -12,10 +12,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum AplTok {
     APL_TOK_NAME,         // foo, ∆x
     APL_TOK_QUAL_NAME,    // ns.fn, #.a.b, ⎕SE.x
@@ -64,10 +60,5 @@ void apl_tokens_free(AplTokens *tokens);
 int apl_utf8_len(unsigned char c);
 bool apl_is_name_start(StrView cp);
 bool apl_is_name_char(StrView cp);
-
-#ifdef __cplusplus
-}
-
-#endif
 
 #endif  // MEP_APL_LEX_H

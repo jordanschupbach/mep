@@ -2,7 +2,7 @@
 // X11/GLX implementation of GfxPlatformBackend and GfxInputBackend (mep owns
 // this dependency directly -- no GLFW, see GLFW_REMOVAL_PLAN.md), plus the
 // GfxNativeContext the renderers draw through. The backend set that ties it
-// to the renderers is backend_native_set.cpp.
+// to the renderers is backend_native_set.c.
 
 #define _GNU_SOURCE 1  // setenv/unsetenv, select, dlopen under -std=c17
 
@@ -205,7 +205,7 @@ static double monotonic_seconds(void) {
 // WindowShouldClose -- then repopulated by process_event() as it drains
 // whatever's pending on the X11 connection inside that same call.
 
-// Bounded so a mode that never drains GetKeyPressed (nothing in editor.cpp
+// Bounded so a mode that never drains GetKeyPressed (nothing in the editor
 // does today, but this is defensive) can't grow this without limit --
 // raylib's own internal queue is a small fixed-size ring buffer, not an
 // unbounded one, for the same reason.
@@ -531,7 +531,7 @@ static void handle_key_press(GfxNativeContext *ctx, XKeyEvent *xkey) {
     // still functional, just without full Unicode composition).
     //
     // Suppressed entirely when Control, Alt, or Super is held: mep's own
-    // GetCharPressed() consumers (editor.cpp) rely on the invariant that
+    // GetCharPressed() consumers (the editor) rely on the invariant that
     // no char event fires under a recognized modifier chord (documented
     // in many of those call sites as "GLFW/raylib doesn't emit a char
     // event while Ctrl is held") -- X11's XLookupString/Xutf8LookupString
@@ -590,7 +590,7 @@ static void handle_key_press(GfxNativeContext *ctx, XKeyEvent *xkey) {
         if (!valid) continue;
         // Backspace/Enter/Escape/Delete's own keysyms carry a legacy ASCII
         // control-code translation here (BS/CR-or-LF/ESC/DEL) alongside the
-        // proper GfxKey already queued above -- every editor.cpp consumer of
+        // proper GfxKey already queued above -- every editor consumer of
         // GetCharPressed() treats its queue as genuine typed/pasted text and
         // reacts to these named keys separately (via GetKeyPressed()/
         // IsKeyPressed()), so letting the control byte through too
@@ -599,7 +599,7 @@ static void handle_key_press(GfxNativeContext *ctx, XKeyEvent *xkey) {
         // once via the proper key path, and used to forward this queue's
         // raw 0x08 there too -- a single physical Backspace press deleted 3
         // characters before this filter). Text-buffer editing
-        // (Editor::InsertChar) happens to already discard any codepoint
+        // (ed_insert_char) happens to already discard any codepoint
         // below 32 on its own, so this filter is a no-op there rather than
         // a second fix for the same symptom.
         // Tab (0x09) is deliberately left unfiltered: it is NOT similarly
@@ -656,7 +656,7 @@ static void handle_selection_request(GfxNativeContext *ctx, XSelectionRequestEve
 // default handler prints it and exits the process, which turned any
 // harmless race -- a focus request for a window a window manager unmapped
 // a moment before, say -- into mep vanishing with no core dump. (Other
-// connections' handlers chain in front of this one: gui_embed_x11.cpp.)
+// connections' handlers chain in front of this one: gui_embed_x11.c.)
 static int log_x_error(Display *display, XErrorEvent *e) {
     char text[256] = {0};
     XGetErrorText(display, e->error_code, text, (int)sizeof(text));
@@ -1262,8 +1262,8 @@ static void np_set_trace_log_callback(GfxPlatformBackend *self, GfxTraceLogCallb
     (void)self;
     (void)callback;
     // No built-in internal-diagnostic log stream to redirect here
-    // (same as the GLFW-era backend this replaced) -- main.cpp's
-    // SetUpTraceLogFile still opens its log file; it just stays
+    // (same as the GLFW-era backend this replaced) -- main.c's
+    // trace log file is still opened; it just stays
     // empty under this backend, which is accurate.
 }
 

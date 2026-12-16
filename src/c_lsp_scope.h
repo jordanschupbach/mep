@@ -5,10 +5,6 @@
 #include "base/map.h"
 #include "c_ast_node.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CLspScopes {
     StrMap globals;
     ARRAY(StrMap) stack;
@@ -33,7 +29,4 @@ typedef void (*CLspVisitLocalDeclaration)(void *context, const CNode *declaratio
 void c_lsp_visit_locals(const CNode *function, CPos cursor, void *context,
                         CLspVisitLocal visit, CLspVisitLocalDeclaration finish);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

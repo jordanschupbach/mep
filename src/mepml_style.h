@@ -15,10 +15,6 @@
 // (the editor's scan, the presentation view, each export) asks the same
 // cascade and draws what it is told.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // A colour as a sheet writes it. `theme(Group, #fallback)` stays symbolic:
 // an editor resolves the group against its colour scheme, an export takes
 // the fallback.
@@ -232,16 +228,5 @@ bool mepml_cascade_media_applies(const MepmlCascade *c, const MepmlMediaTerm *te
 // the kind (or key) as written, `%t` the title, `%%` a percent sign.
 // Appended to *out.
 void mepml_style_expand_content(StrView content, StrView number, StrView kind, StrView title, Str *out);
-
-#ifdef __cplusplus
-}
-#endif
-
-#ifdef __cplusplus
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The C++ value types stay (mepml_style_cxx.h); a parsed Sheet keeps its C
-// sheet, so a cascade converts only the elements and styles of each call.
-#include "mepml_style_cxx.h"
-#endif
 
 #endif  // MEP_MEPML_STYLE_H

@@ -38,10 +38,6 @@
 #include "base/str.h"
 #include "pdf_object.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // -- Small standalone primitives (exposed mainly for unit testing against
 // independent published test vectors; pdfcrypt_decrypt_object_strings/
 // pdfcrypt_decrypt_stream_bytes below are the actual integration points). --
@@ -141,103 +137,5 @@ void pdfcrypt_decrypt_object_strings(const PdfEncryptionState *state, int num, i
 // of `data` if `state` is NULL or `num` is the Encrypt dictionary's own
 // object number).
 Str pdfcrypt_decrypt_stream_bytes(const PdfEncryptionState *state, int num, int gen, StrView data);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-
-#include "base/cxx_shim.h"
-
-namespace pdfcrypt {
-
-inline std::string Md5(const std::string &input) {
-    unsigned char d[16];
-    pdfcrypt_md5(mepc::sv(input), d);
-    return std::string(reinterpret_cast<const char *>(d), 16);
-}
-
-inline std::string Rc4(const std::string &key, const std::string &data) {
-    Str s = pdfcrypt_rc4(mepc::sv(key), mepc::sv(data));
-    return mepc::take_std(s);
-}
-
-inline void AesDecryptBlock(const std::string &key16, const unsigned char in[16], unsigned char out[16]) {
-    pdfcrypt_aes_decrypt_block(mepc::sv(key16), in, out);
-}
-
-inline bool AesCbcDecrypt(const std::string &key16, const std::string &iv16, const std::string &ciphertext,
-                          std::string *out) {
-    Str s = STR_INIT;
-    const bool ok = pdfcrypt_aes_cbc_decrypt(mepc::sv(key16), mepc::sv(iv16), mepc::sv(ciphertext), &s);
-    if (ok) *out = mepc::to_std(s);
-    str_free(&s);
-    return ok;
-}
-
-enum class CryptMethod {
-    kIdentity,
-    kRc4,
-    kAesV2,
-};
-
-struct EncryptionState {
-    std::string file_key;
-    CryptMethod stream_method = CryptMethod::kRc4;
-    CryptMethod string_method = CryptMethod::kRc4;
-    int encrypt_obj_num = -1;
-};
-
-inline EncryptionState FromC(const PdfEncryptionState &s) {
-    EncryptionState out;
-    out.file_key = mepc::to_std(s.file_key);
-    out.stream_method = static_cast<CryptMethod>(static_cast<int>(s.stream_method));
-    out.string_method = static_cast<CryptMethod>(static_cast<int>(s.string_method));
-    out.encrypt_obj_num = s.encrypt_obj_num;
-    return out;
-}
-
-/** @brief The C form of `s`, owning a copy of its key: release with pdfcrypt_state_free. */
-inline PdfEncryptionState ToC(const EncryptionState &s) {
-    PdfEncryptionState out = PDF_ENCRYPTION_STATE_INIT;
-    out.file_key = str_from(mepc::sv(s.file_key));
-    out.stream_method = static_cast<PdfCryptMethod>(static_cast<int>(s.stream_method));
-    out.string_method = static_cast<PdfCryptMethod>(static_cast<int>(s.string_method));
-    out.encrypt_obj_num = s.encrypt_obj_num;
-    return out;
-}
-
-inline bool SetupStandardSecurityHandler(const pdfobj::Object &encrypt_dict, const std::string &id0,
-                                         int encrypt_obj_num, EncryptionState *out) {
-    pdfobj::CObj dict(encrypt_dict);
-    PdfEncryptionState s = PDF_ENCRYPTION_STATE_INIT;
-    const bool ok = pdfcrypt_setup_standard_security_handler(dict.get(), mepc::sv(id0), encrypt_obj_num, &s);
-    if (ok) *out = FromC(s);
-    pdfcrypt_state_free(&s);
-    return ok;
-}
-
-inline void DecryptObjectStrings(const EncryptionState *state, int num, int gen, pdfobj::Object *obj) {
-    if (!state) return;
-    PdfEncryptionState s = ToC(*state);
-    PdfObj o = PDF_OBJ_INIT;
-    pdfobj::ToC(*obj, &o);
-    pdfcrypt_decrypt_object_strings(&s, num, gen, &o);
-    *obj = pdfobj::FromC(o);
-    pdf_obj_free(&o);
-    pdfcrypt_state_free(&s);
-}
-
-inline std::string DecryptStreamBytes(const EncryptionState *state, int num, int gen, const std::string &data) {
-    if (!state) return data;
-    PdfEncryptionState s = ToC(*state);
-    Str out = pdfcrypt_decrypt_stream_bytes(&s, num, gen, mepc::sv(data));
-    pdfcrypt_state_free(&s);
-    return mepc::take_std(out);
-}
-
-}  // namespace pdfcrypt
-#endif
 
 #endif  // MEP_PDF_CRYPT_H

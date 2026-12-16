@@ -4,10 +4,6 @@
 #include "csharp_format_runtime.h"
 #include "csharp_syntax_kind_facts.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     kStatement = 1u << 0,
     kMemberDeclaration = 1u << 1,
@@ -65,9 +61,5 @@ typedef struct {
 /* Visits the selected nodes in preorder without recursing on the native stack. */
 void cs_format_walk(CsFormatToken node, const CsFormatWalkOps* ops, bool visit_tokens,
                     void* context, void (*visit)(void*, CsFormatToken));
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

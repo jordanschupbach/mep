@@ -3,10 +3,6 @@
 
 #include "fortran_parse_expr.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranResolveScope {
     int parent;
     size_t use_count;
@@ -53,7 +49,4 @@ typedef struct FortranResolveSource {
 
 void fortran_resolve_refs(const FortranResolveSource *source);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

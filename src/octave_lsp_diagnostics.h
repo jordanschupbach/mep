@@ -4,10 +4,6 @@
 #include "octave_lsp_ranges.h"
 #include "octave_lsp_scope.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum { OCTAVE_LSP_ERROR = 1, OCTAVE_LSP_WARNING = 2, OCTAVE_LSP_INFORMATION = 3, OCTAVE_LSP_HINT = 4 };
 
 typedef struct OctaveLspDiagnosticInput {
@@ -40,7 +36,4 @@ void octave_lsp_format_diagnostic(StrView path, OctaveLspRange const *range, int
                                   StrView code, Str *out);
 bool octave_lsp_diagnostic_fails(int severity);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

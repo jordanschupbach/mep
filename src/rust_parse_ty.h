@@ -3,10 +3,6 @@
 
 #include "rust_lex_token.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     RUST_TYPE_TUPLE,
     RUST_TYPE_NEVER,
@@ -35,9 +31,5 @@ typedef bool (*RustParseTypeProbe)(void* parser, RustParseTypeForm form);
  * Call it in grammar order and stop as soon as a form matches. */
 RustParseTypeForm rust_parse_type_form(RustParseTypeProbe probe, void* parser);
 bool rust_parse_dyn_bound_2015(RustLexTokenKind kind, bool path_start, bool for_keyword);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

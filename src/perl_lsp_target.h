@@ -3,10 +3,6 @@
 
 #include "perl_lsp_type.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     PERL_TARGET_NONE,
     PERL_TARGET_METHOD,
@@ -40,7 +36,4 @@ PerlLspDeclRefs perl_lsp_resolve_target(const PerlLspTypeContext *ctx, PerlLspTa
                                         StrView receiver, bool receiver_is_class, struct TSNode node);
 bool perl_lsp_variable_declaration(const TSTree *tree, StrView source, StrView key, int line, PerlLspRange *range);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

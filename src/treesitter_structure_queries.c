@@ -210,12 +210,12 @@ static const struct {
     {"adb", {tree_sitter_ada, kStructureAda}},
     {"ads", {tree_sitter_ada, kStructureAda}},
     {"ada", {tree_sitter_ada, kStructureAda}},
-    // Objective-C: .mm, and the "objc" pseudo-filetype main.cpp's
+    // Objective-C: .mm, and the "objc" pseudo-filetype builtin_lua.c's
     // mep.syntax_filetype gives a .m or .h that reads as Objective-C
     // (m_dialect.h); a plain .m stays Octave's, a plain .h C's.
     {"objc", {tree_sitter_objc, kStructureObjc}},
     {"mm", {tree_sitter_objc, kStructureObjc}},
-    // Prolog: .pro, .prolog, and the "prolog" pseudo-filetype main.cpp's
+    // Prolog: .pro, .prolog, and the "prolog" pseudo-filetype builtin_lua.c's
     // mep.syntax_filetype gives a .pl that reads as Prolog (pl_dialect.h);
     // a plain .pl stays Perl's.
     {"prolog", {tree_sitter_prolog, kStructureProlog}},

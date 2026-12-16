@@ -109,7 +109,7 @@ void ui_sheet_build_slots(const SheetSession *sess, const SheetView *view, const
     }
 }
 
-// Editor::SheetSetColumnWidth / SheetSetRowHeightPx: the active view's stored size.
+// ed_sheet_set_column_width / SheetSetRowHeightPx: the active view's stored size.
 static void sheet_set_column_width(int buffer_id, int col, int px) {
     SheetView *sview = editor_sheet_active_view(editor_sheet_find(g_ui_editor, buffer_id));
     if (!sview || col < 0) return;
@@ -192,7 +192,7 @@ static void sheet_mouse_in_grid(int buffer_id, SheetSession *sess, const SheetVi
                 if (dbl) {
                     // Double-clicking a boundary fits the column to its
                     // content, the gesture every spreadsheet has.
-                    // (Editor::SheetRequestAutofit: DrawPane measures it.)
+                    // (ed_sheet_request_autofit: DrawPane measures it.)
                     SheetSession *target = editor_sheet_find(g_ui_editor, buffer_id);
                     if (target) {
                         target->autofit_request = cs->col;
@@ -237,7 +237,7 @@ static void sheet_mouse_in_grid(int buffer_id, SheetSession *sess, const SheetVi
                     if (sheet_stored_row_height(view, rs->row) > kSheetRowHeight) {
                         sheet_set_row_height_px(buffer_id, rs->row, kSheetRowHeight);
                     } else {
-                        // Editor::SheetRequestRowFit.
+                        // ed_sheet_request_row_fit.
                         SheetSession *target = editor_sheet_find(g_ui_editor, buffer_id);
                         if (target) {
                             target->rowfit_request = rs->row;

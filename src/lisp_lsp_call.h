@@ -4,10 +4,6 @@
 #include "lisp_lsp_cl_names.h"
 #include "lisp_lsp_scope.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum LispCallSeverity {
     LISP_CALL_ERROR = 1,
     LISP_CALL_WARNING = 2,
@@ -36,7 +32,4 @@ void lisp_lsp_check_special_call(const LispReaderTree *tree, int form, StrView o
 /** @brief Returns a borrowed name from the standard declarations or the file's bindings. */
 StrView lisp_lsp_closest_operator(const LispScopeIndex *index, const void *bindings, LispBindingNameAt at, StrView name);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

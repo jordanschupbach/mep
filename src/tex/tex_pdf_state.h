@@ -20,10 +20,6 @@
 #include "base/map.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TexPdfContent TexPdfContent;  // a content stream being made (tex_pdf_out.c)
 
 typedef enum TexPdfObjectKind {
@@ -229,9 +225,5 @@ typedef struct TexPdfState {
 /** @brief The state a job starts with (colour stack 0, object numbers from 1). */
 void tex_pdf_state_init(TexPdfState *s);
 void tex_pdf_state_free(TexPdfState *s);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

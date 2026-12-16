@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct NixLspBuiltin {
     const char *name;
     const char *args;          // space-separated argument names, or empty for values
@@ -21,7 +17,4 @@ typedef struct NixLspBuiltin {
 const NixLspBuiltin *nix_lsp_builtin_table(size_t *count);
 const NixLspBuiltin *nix_lsp_find_builtin(StrView name);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

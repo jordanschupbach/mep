@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct AplControlPair {
     const char *open;
     const char *close;
@@ -19,7 +15,4 @@ bool apl_control_is_end(StrView word);
 bool apl_control_matches_end(const AplControlPair *pair, StrView word);
 bool apl_control_matches_until(const AplControlPair *pair);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Returns an owned path in the spelling used by the workspace index.
 typedef Str (*ObjcNormalizePath)(StrView path);
 
@@ -73,7 +69,4 @@ void objc_workspace_visit_declarations(const ObjcWorkspaceIndex *index, ObjcWork
                                        const ObjcWorkspaceDeclView *imports, size_t count,
                                        const void *builtin, ObjcWorkspaceVisitDecls visit, const void *context);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

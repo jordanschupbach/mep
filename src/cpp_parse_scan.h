@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "cpp_ast_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppScanToken {
     CppLexKind kind;
     StrView text;
@@ -56,7 +52,4 @@ int cpp_scan_binary_precedence(StrView op);
 bool cpp_scan_assignment_op(StrView op);
 Str cpp_scan_spell(CppScanSource source, size_t from, size_t to);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

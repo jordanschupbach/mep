@@ -4,10 +4,6 @@
 #include "lisp_lsp_expression.h"
 #include "lisp_lsp_call.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum LispFormBindingKind {
     LISP_FORM_LEXICAL, LISP_FORM_PARAM, LISP_FORM_SYMBOL_MACRO, LISP_FORM_ITERATOR_MACRO, LISP_FORM_LOOP_VAR,
 } LispFormBindingKind;
@@ -23,7 +19,4 @@ typedef struct LispFormWalk {
 
 void lisp_lsp_walk_form(const LispFormWalk *walker, int form, int scope);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

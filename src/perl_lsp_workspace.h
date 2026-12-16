@@ -3,10 +3,6 @@
 
 #include "perl_lsp_declaration.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     Str path, real;
     PerlDecls symbols;
@@ -36,7 +32,4 @@ size_t perl_lsp_workspace_declaration_count(void);
 size_t perl_lsp_workspace_file_count(void);
 const PerlLspFile *perl_lsp_workspace_file_at(size_t index);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

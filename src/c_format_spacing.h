@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "c_format_blocks.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtSpaceToken {
     const void *previous, *next, *matching;
     StrView text;
@@ -41,9 +37,5 @@ typedef struct CFmtSpaceRules {
 } CFmtSpaceRules;
 
 bool cfmt_space_required_before(const CFmtSpaceRules *rules, const void *right);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

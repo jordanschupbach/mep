@@ -3,10 +3,6 @@
 
 #include "c_format_indent_scope.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtListColumns {
     unsigned columns, width, rows;
     ARRAY(unsigned) sizes;
@@ -33,9 +29,5 @@ void cfmt_indent_list_measure(CFmtIndentList *list, CFmtIndentDescribe describe,
                               const void *opener, unsigned limit);
 void cfmt_indent_list_start(const CFmtIndentList *list, CFmtIndentFrame *frame);
 unsigned cfmt_indent_list_place(const CFmtIndentList *list, const CFmtListPlacement *placement);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

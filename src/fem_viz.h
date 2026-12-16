@@ -24,9 +24,6 @@
 // this tree used to do to dodge the 16-bit cap) would have given every
 // triangle its own three vertices and turned a smooth contour into a
 // faceted one.
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // Which scalar to colour by.
 typedef enum FemResultField {
@@ -133,98 +130,5 @@ void fem_build_result_mesh(const FemModel *model, const FemResult *result, const
 // to agree with the mesh's colours exactly. `t` is clamped to [0,1] (a NaN
 // reads as 0).
 void fem_map_color(FemColorMap map, double t, unsigned char out_rgba[4]);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstdlib>
-#include <vector>
-
-namespace fem {
-
-enum class ResultField {
-    VonMises,
-    DisplacementMagnitude,
-    MaxPrincipalStress,
-};
-
-enum class ColorMap {
-    Viridis,
-    BlueToRed,
-    Greyscale,
-};
-
-struct ResultMeshOptions {
-    bool auto_scale_displacement = true;
-    double auto_scale_fraction = 0.08;  // of the bounding-box diagonal
-    double displacement_scale = 1.0;    // used when auto_scale is false
-    ResultField field = ResultField::VonMises;
-    ColorMap color_map = ColorMap::Viridis;
-    bool auto_range = true;
-    double range_min = 0.0;
-    double range_max = 0.0;
-    bool undeformed = false;
-};
-
-struct ResultMesh {
-    std::vector<float> positions;       // 3 floats per vertex, deformed
-    std::vector<float> normals;         // 3 floats per vertex
-    std::vector<unsigned char> colors;  // 4 bytes per vertex, RGBA
-    std::vector<unsigned int> indices;  // 3 per triangle
-    double field_min = 0.0;
-    double field_max = 0.0;
-    double displacement_scale_used = 1.0;
-    int surface_vertex_count = 0;
-    int surface_triangle_count = 0;
-};
-
-namespace viz_detail {
-inline FemResultMeshOptions ToC(const ResultMeshOptions &o) {
-    return FemResultMeshOptions{o.auto_scale_displacement, o.auto_scale_fraction, o.displacement_scale,
-                                static_cast<FemResultField>(o.field), static_cast<FemColorMap>(o.color_map),
-                                o.auto_range, o.range_min, o.range_max, o.undeformed};
-}
-template <class T, class A>
-inline std::vector<T> Take(A &a) {
-    std::vector<T> v(a.items, a.items + a.len);
-    std::free(a.items);
-    a.items = nullptr;
-    a.len = a.cap = 0;
-    return v;
-}
-// Moves a C mesh into a ResultMesh, freeing the C one.
-inline ResultMesh Take(FemResultMesh &m) {
-    ResultMesh out;
-    out.positions = Take<float>(m.positions);
-    out.normals = Take<float>(m.normals);
-    out.colors = Take<unsigned char>(m.colors);
-    out.indices = Take<unsigned int>(m.indices);
-    out.field_min = m.field_min;
-    out.field_max = m.field_max;
-    out.displacement_scale_used = m.displacement_scale_used;
-    out.surface_vertex_count = m.surface_vertex_count;
-    out.surface_triangle_count = m.surface_triangle_count;
-    fem_result_mesh_free(&m);
-    return out;
-}
-}  // namespace viz_detail
-
-inline ResultMesh BuildResultMesh(const Model &model, const Result &result, const ResultMeshOptions &options = {}) {
-    const model_detail::ModelView mv(model);
-    const solve_detail::ResultView rv(result);
-    const FemResultMeshOptions o = viz_detail::ToC(options);
-    FemResultMesh m;
-    fem_result_mesh_init(&m);
-    fem_build_result_mesh(mv.get(), rv.get(), &o, &m);
-    return viz_detail::Take(m);
-}
-
-inline void MapColor(ColorMap map, double t, unsigned char out_rgba[4]) {
-    fem_map_color(static_cast<FemColorMap>(map), t, out_rgba);
-}
-
-}  // namespace fem
-#endif
 
 #endif

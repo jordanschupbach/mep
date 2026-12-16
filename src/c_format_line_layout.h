@@ -5,10 +5,6 @@
 #include "c_format_line_join.h"
 #include <stdbool.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtLevelIndent {
     ARRAY(int) levels;
     unsigned indent, width, continuation_width;
@@ -74,9 +70,5 @@ typedef struct CFmtChildEdit {
 
 CFmtChildEdit cfmt_line_child_edit(CFmtChildLayout layout);
 unsigned cfmt_format_line_pass(const CFmtLinePass *pass, bool dry_run, int additional_indent);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

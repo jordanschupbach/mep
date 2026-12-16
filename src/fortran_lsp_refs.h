@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranRefSpan { int line, start, end; } FortranRefSpan;
 
 typedef struct FortranReferenceView {
@@ -39,7 +35,4 @@ void fortran_references(const FortranRefSource *source, int line, int col, Fortr
 bool fortran_rename(const FortranRefSource *source, int line, int col, StrView name,
                     FortranRefEmit emit, void *ctx, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

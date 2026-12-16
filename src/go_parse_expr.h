@@ -3,10 +3,6 @@
 
 #include "go_parse_cursor.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoParseTypeParam {
     GoAstIdent *name;
     GoAstNode *type;
@@ -73,7 +69,4 @@ GoAstNode *go_parse_if_stmt(GoParseCursor *cursor, const GoParseExprRules *rules
 GoAstNode *go_parse_stmt(GoParseCursor *cursor, const GoParseExprRules *rules);
 GoAstNode *go_parse_decl(GoParseCursor *cursor, const GoParseExprRules *rules, const uint64_t sync[2]);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

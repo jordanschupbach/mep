@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct { Str key, value; } RustCargoEntry;
 typedef ARRAY(RustCargoEntry) RustCargoEntries;
 typedef struct { Str name; RustCargoEntries entries; } RustCargoTable;
@@ -26,9 +22,5 @@ RustCargoModule rust_cargo_module(const RustCargoManifest* manifest, StrView rel
 Str rust_cargo_command(const RustCargoManifest* manifest, StrView package, StrView verb,
                        StrView relative, StrView stem, const StrView* parts, size_t count,
                        bool under_examples);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -3,10 +3,6 @@
 
 #include "image_doc.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct EditorState;
 
 typedef struct ImageSession {
@@ -47,9 +43,5 @@ typedef enum EditorImageAction {
 
 EditorImageAction editor_image_input(ImageSession *session, bool svg, bool has_which_key, int leader, int *lua_ref);
 void editor_image_wheel(ImageSession *session, float dx, float dy);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

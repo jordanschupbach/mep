@@ -3,10 +3,6 @@
 
 #include "pascal_lsp_decl.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct PascalResolveFile {
     const PascalDeclarations *declarations;
     const PascalDeclIndex *index;
@@ -136,7 +132,4 @@ void pascal_resolve_outline_free(PascalNativeOutline *outline);
 PascalNativeSymbols pascal_resolve_symbols(const PascalResolveFile *file, const StrView *lines, size_t count);
 void pascal_resolve_symbols_free(PascalNativeSymbols *symbols);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

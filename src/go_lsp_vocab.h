@@ -9,22 +9,10 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-enum class GoVocabKind : char { Package = 'p', Func = 'f', Method = 'm', Type = 't', Const = 'c', Var = 'v', Field = 'F' };
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoVocabEntry {
     const char *pkg;   // import path: "net/http"; "builtin" for the predeclared names
     const char *name;  // "" for the package itself, "Get", "Client.Do", "Request.Method"
-#ifdef __cplusplus
-    GoVocabKind kind;
-#else
     char kind;
-#endif
     const char *signature;  // the declaration as go/printer prints it, bodies dropped
     const char *doc;        // plain text, capped at a paragraph boundary
     bool deprecated;        // has a "Deprecated:" paragraph
@@ -44,46 +32,4 @@ void go_vocab_type_members(StrView pkg, StrView type, GoVocabVisit visit, void *
 /** @brief Visits package entries in import path order. */
 void go_vocab_packages(GoVocabVisit visit, void *ctx);
 
-#ifdef __cplusplus
-}
-
-// --- C++ shim
-#include <string_view>
-#include <vector>
-
-inline const GoVocabEntry *GoVocabFind(std::string_view pkg, std::string_view name) {
-    return go_vocab_find(sv_make(pkg.data(), pkg.size()), sv_make(name.data(), name.size()));
-}
-
-inline std::vector<const GoVocabEntry *> GoVocabMembers(std::string_view pkg) {
-    std::vector<const GoVocabEntry *> out;
-    go_vocab_members(sv_make(pkg.data(), pkg.size()), [](const GoVocabEntry *entry, void *ctx) {
-        static_cast<std::vector<const GoVocabEntry *> *>(ctx)->push_back(entry);
-    }, &out);
-    return out;
-}
-
-inline std::vector<const GoVocabEntry *> GoVocabTypeMembers(std::string_view pkg, std::string_view type) {
-    std::vector<const GoVocabEntry *> out;
-    go_vocab_type_members(sv_make(pkg.data(), pkg.size()), sv_make(type.data(), type.size()),
-                          [](const GoVocabEntry *entry, void *ctx) {
-        static_cast<std::vector<const GoVocabEntry *> *>(ctx)->push_back(entry);
-    }, &out);
-    return out;
-}
-
-inline const std::vector<std::string_view> &GoVocabPackages() {
-    static const std::vector<std::string_view> packages = [] {
-        std::vector<std::string_view> out;
-        go_vocab_packages([](const GoVocabEntry *entry, void *ctx) {
-            static_cast<std::vector<std::string_view> *>(ctx)->emplace_back(entry->pkg);
-        }, &out);
-        return out;
-    }();
-    return packages;
-}
-
-inline size_t GoVocabSize() { return go_vocab_count; }
-#endif
-
-#endif
+#endif  // MEP_GO_LSP_VOCAB_H

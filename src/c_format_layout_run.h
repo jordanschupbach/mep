@@ -5,10 +5,6 @@
 #include "c_format_layout.h"
 #include "c_format_style.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtLayoutRun {
     CFmtLayoutLines lines;
     CFmtReplacements replacements;
@@ -37,7 +33,4 @@ typedef struct CFmtLayoutSourceRun {
 bool cfmt_layout_parse_source(StrView source, const CFmtOptions *options, bool crlf, CFmtLayoutSink sink,
                               void *context, bool (*consume)(void *, const CFmtLayoutSourceRun *));
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -6,10 +6,6 @@
 #include "crystal_lsp_references.h"
 #include "crystal_lsp_positions.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     const StrMap* bindings;
     int parent;
@@ -62,9 +58,5 @@ bool crystal_lsp_document_prepare_rename(const StrList* lines, int line, int col
 CrystalRenameStatus crystal_lsp_document_rename(const StrList* lines, int line, int column, StrView requested,
                                                 CrystalRenameEdit emit, void* context);
 void crystal_lsp_rename_error(Str* error, CrystalRenameStatus status, StrView requested);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

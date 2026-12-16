@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "pascal_lsp_syntax.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 size_t pascal_lsp_skip_to(const PascalTokens *tokens, const PascalTokenIndices *code, size_t start, StrView target);
 size_t pascal_lsp_skip_block(const PascalTokens *tokens, const PascalTokenIndices *code, size_t start);
 Str pascal_lsp_decl_span(const PascalTokens *tokens, const PascalTokenIndices *code, size_t first, size_t last);
@@ -263,7 +259,4 @@ typedef struct PascalExtractResult {
 PascalExtractResult pascal_decl_extract(const PascalTokens *tokens, const PascalTokenIndices *code, bool want_locals);
 void pascal_decl_extract_free(PascalExtractResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

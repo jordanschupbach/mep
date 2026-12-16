@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum { RUST_FORMAT_VIS_INHERITED, RUST_FORMAT_VIS_PUBLIC, RUST_FORMAT_VIS_RESTRICTED };
 enum { RUST_FORMAT_ABI_NONE, RUST_FORMAT_ABI_IMPLICIT, RUST_FORMAT_ABI_EXPLICIT };
 
@@ -51,9 +47,5 @@ typedef struct {
 } RustFormatSkipMeta;
 typedef RustFormatSkipMeta (*RustFormatSkipInspect)(void* context, const void* meta);
 bool rust_format_skip_meta(const void* meta, RustFormatSkipInspect inspect, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

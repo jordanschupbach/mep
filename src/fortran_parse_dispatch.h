@@ -4,10 +4,6 @@
 #include "fortran_parse_flow.h"
 #include "fortran_parse_unit.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranDispatchSink {
     FortranFlowSink flow;
     FortranUnitSink unit;
@@ -27,7 +23,4 @@ bool fortran_classify_statement(FortranExprTokens tokens, size_t start, bool fix
 bool fortran_parse_statement(FortranExprTokens tokens, size_t start, bool fixed, bool lenient,
                              const FortranDispatchSink *sink);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

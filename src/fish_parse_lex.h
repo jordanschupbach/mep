@@ -3,10 +3,6 @@
 
 #include "fish_parse_validation.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FishCmdsub {
     size_t start, end, num_closing;
 } FishCmdsub;
@@ -29,7 +25,4 @@ size_t fish_assignment_equals(const char32_t *text, size_t len, FishNameChar val
 bool fish_keyword_char(char32_t c);
 void fish_decode_utf8(StrView text, void (*emit)(void *ctx, char32_t codepoint, size_t byte), void *ctx);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

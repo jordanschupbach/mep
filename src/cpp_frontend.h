@@ -4,10 +4,6 @@
 #include "cpp_parse_tree.h"
 #include "cpp_pp_driver.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppFrontendOptions {
     StrView doc_dir;
     const StrView *include_dirs;
@@ -38,7 +34,4 @@ typedef struct CppFrontendResult {
 void cpp_frontend_parse(CppFrontendResult *out, const StrView *lines, size_t count, const CppFrontendOptions *options);
 void cpp_frontend_free(CppFrontendResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

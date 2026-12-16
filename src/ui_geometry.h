@@ -3,8 +3,7 @@
 
 // Per-frame hit-test geometry the driver collects while drawing (pane and
 // sidebar rects, borders, tab chips) and the input code reads back. C
-// structs and arrays; C++ sees each array as a mep_cxx::ListField, the
-// same memory with a std::vector-shaped interface (base/cxx_fields.h).
+// structs and arrays.
 
 #include <stdbool.h>
 
@@ -12,13 +11,7 @@
 #include "editor_layout_state.h"
 #include "gfx/types.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#define MEP_UI_LIST(T) mep_cxx::ListField<T>
-extern "C" {
-#else
 #define MEP_UI_LIST(T) T##s
-#endif
 
 // One leaf pane's on-screen rect this frame.
 typedef struct PaneScreenRect {
@@ -43,7 +36,7 @@ extern MEP_UI_LIST(PaneTabChipRect) g_pane_tab_chip_rects;
 // One resizable border's on-screen extent this frame -- `node`/
 // `child_index` identify which two adjacent SplitNode children
 // (node->children[child_index] and [child_index+1]) this border sits
-// between, for Editor::SetPaneBorderShare. `node` is a raw pointer into
+// between, for ed_set_pane_border_share. `node` is a raw pointer into
 // the live pane tree, safe to hold only for the remainder of THIS frame
 // or the duration of one continuous drag gesture (nothing else can
 // restructure the tree while the mouse holds a drag) -- never carried
@@ -73,12 +66,12 @@ extern MEP_UI_LIST(SidebarRowRect) g_sidebar_row_rects;
 
 // Same idea as SidebarRowRect above, but for an ordinary buffer's own rows
 // (PANE_DRAG_RESTORE) -- captured by DrawPane's row loop, but ONLY for a
-// buffer id Editor::BufferHasDragResolver says has registered a row->path
+// buffer id ed_buffer_has_drag_resolver says has registered a row->path
 // resolver (mep.buffer_set_drag_resolver), so this stays empty (and free)
 // for the overwhelming majority of buffers that never register one.
 // Consumed by UpdatePaneMouseInteraction exactly like g_sidebar_row_rects'
 // own FileDrop-arming loop, just resolving row->path via
-// Editor::BufferDragPathForRow instead of SidebarLineWidgetId.
+// ed_buffer_drag_path_for_row instead of SidebarLineWidgetId.
 typedef struct BufferRowRect {
     int buffer_id;
     int row;
@@ -108,7 +101,7 @@ extern MEP_UI_LIST(SidebarPaneRowRect) g_sidebar_pane_row_rects;
 // One tab-strip entry's rect this frame (SidebarInstance::tabs), captured
 // by DrawSidebarTabStrip from both the docked header and the popout's
 // title row; DispatchChromeClicks turns a click on one into
-// Editor::SelectSidebarTab.
+// ed_select_sidebar_tab.
 typedef struct SidebarTabRect {
     int sidebar_id;
     int tab_index;
@@ -151,7 +144,7 @@ extern MEP_UI_LIST(SidebarPanelRect) g_sidebar_panel_rects;
 // (DrawSidebars merges same-edge sidebars into one column split
 // vertically by SidebarInstance::stack_share), captured per frame like
 // the two lists above. Dragging it re-splits the pair's combined height
-// (Editor::SetSidebarStackShares); pair_top/pair_h are the pixel extent
+// (ed_set_sidebar_stack_shares); pair_top/pair_h are the pixel extent
 // the two together span, for mouse position -> fraction.
 typedef struct SidebarStackRect {
     int upper_id;
@@ -162,9 +155,5 @@ typedef struct SidebarStackRect {
 } SidebarStackRect;
 typedef ARRAY(SidebarStackRect) SidebarStackRects;
 extern MEP_UI_LIST(SidebarStackRect) g_sidebar_stack_rects;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_UI_GEOMETRY_H

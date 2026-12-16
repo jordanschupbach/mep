@@ -3,14 +3,9 @@
 
 #include "julia_green_tree.h"
 
-#ifdef __cplusplus
-enum class JuliaLspNodeKind : uint8_t {
-#define JULIA_LSP_NODE_KIND(name) name
-#else
 typedef uint8_t JuliaLspNodeKind;
 enum {
 #define JULIA_LSP_NODE_KIND(name) JULIA_LSP_NODE_##name
-#endif
     JULIA_LSP_NODE_KIND(Other), JULIA_LSP_NODE_KIND(Ident), JULIA_LSP_NODE_KIND(MacroName), JULIA_LSP_NODE_KIND(StrMacroName),
     JULIA_LSP_NODE_KIND(Var), JULIA_LSP_NODE_KIND(Call), JULIA_LSP_NODE_KIND(DotCall), JULIA_LSP_NODE_KIND(MacroCall),
     JULIA_LSP_NODE_KIND(Function), JULIA_LSP_NODE_KIND(Macro), JULIA_LSP_NODE_KIND(Struct), JULIA_LSP_NODE_KIND(Abstract),
@@ -33,10 +28,6 @@ enum {
     JULIA_LSP_NODE_KIND(Nothing),
 };
 #undef JULIA_LSP_NODE_KIND
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef struct JuliaLspNode {
     JuliaLspNodeKind k;
@@ -76,7 +67,4 @@ StrView julia_lsp_source_line(const JuliaLspSource *source, size_t line);
 void julia_lsp_source_position(const JuliaLspSource *source, uint32_t byte, int *line, int *column);
 uint32_t julia_lsp_source_offset(const JuliaLspSource *source, int line, int column);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

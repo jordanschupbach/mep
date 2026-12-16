@@ -4,10 +4,6 @@
 #include "rust_format_shape.h"
 #include "rust_format_text.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 const char* rust_format_match_comma(bool trailing_block_comma, bool plain_block);
 bool rust_format_match_inline_allowed(StrView pattern, bool guard, bool empty_block, bool attrs);
 bool rust_format_match_inline_fits(StrView body, size_t width, bool block);
@@ -59,9 +55,5 @@ const void* rust_format_match_flatten(const void* body, bool try_condition, bool
                                      RustFormatMatchInspectBlock block, RustFormatExprInspect inspect,
                                      RustFormatMatchMultilineCond condition, const void* context, bool* extend);
 uint32_t rust_format_match_arm_lo(StrView pattern, uint32_t arm_lo, uint32_t pattern_lo);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

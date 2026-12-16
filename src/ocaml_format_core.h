@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum { OCAML_FORMAT_DEFAULT_WIDTH = 80, OCAML_FORMAT_DEFAULT_INDENT = 2 };
 
 typedef struct OcamlFormatResult {
@@ -20,7 +16,4 @@ typedef struct OcamlFormatResult {
 OcamlFormatResult ocaml_format(StrView source, int width, int indent, bool break_lines);
 void ocaml_format_result_free(OcamlFormatResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

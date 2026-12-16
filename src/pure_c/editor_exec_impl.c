@@ -3,9 +3,9 @@
 //
 // :exec panes -- another program's own window shown as a pane (`:exec
 // firefox`). The windowing is gui_embed.h's, shared with mepml's exec-gui
-// blocks (editor_mepml.cpp): this file only decides what to run, keeps one
+// blocks (editor_mepml_impl.c): this file only decides what to run, keeps one
 // EmbeddedApp per pane buffer, and hands the keyboard back and forth.
-// DrawPane (main.cpp, DrawExecAppPane) puts the window over the pane's text
+// DrawPane (ui_pane_1.c, DrawExecAppPane) puts the window over the pane's text
 // area each frame; a frame that does not (another buffer shown, the pane
 // closed) leaves it hidden.
 
@@ -208,7 +208,7 @@ void ed_handle_exec_app_input(EditorState *e) {
 }
 
 // --- Windows mep draws itself (EmbeddedWindow::DrawnByMep) -------------------
-// A program on a private display (gui_embed_xvfb.cpp) is shown only as the
+// A program on a private display (gui_embed_xvfb.c) is shown only as the
 // picture DrawPane / DrawMepmlGui draw, so mep is what gets its pointer and
 // keys: they are passed on from here. The keyboard never leaves mep, which
 // is what keeps mep's own chords (mod1 pane moves, tabs) mep's while a

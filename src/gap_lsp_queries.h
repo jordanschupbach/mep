@@ -4,10 +4,6 @@
 #include "gap_lsp_navigation.h"
 #include "gap_lsp_vocab.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GapNativeFold {
     int start, end;
     bool comment;
@@ -36,7 +32,4 @@ StrView gap_lsp_signature_args(const GapVocabEntry *const *forms, size_t count, 
 GapNativeSignature gap_lsp_signature(StrView name, StrView args, int commas);
 void gap_lsp_signature_free(GapNativeSignature *signature);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -5,10 +5,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(size_t) TsParseStateIds;
 typedef ARRAY(TsParseStateIds) TsParseStateGroups;
 
@@ -23,9 +19,5 @@ void ts_parse_state_groups_free(TsParseStateGroups *groups);
 // lists retained original states and maps them to the new order.
 size_t ts_order_parse_states(const size_t *sizes, const uint8_t *referenced, size_t count, size_t *order,
                              size_t *new_ids);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

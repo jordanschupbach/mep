@@ -3,10 +3,6 @@
 
 #include "cobol_lsp_nav.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CobolLspDiagnosticLevel {
     COBOL_LSP_ERROR = 1, COBOL_LSP_WARNING, COBOL_LSP_INFORMATION, COBOL_LSP_HINT,
 } CobolLspDiagnosticLevel;
@@ -50,7 +46,4 @@ CobolLspOutline cobol_lsp_symbols(const CobolLspSourceDocument *doc);
 void cobol_lsp_outline_free(CobolLspOutline *outline);
 CobolLspFoldRanges cobol_lsp_folds(const CobolLspSourceDocument *doc);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

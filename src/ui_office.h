@@ -2,20 +2,15 @@
 #define MEP_UI_OFFICE_H
 
 // Office (WYSIWYG .docx/.odt/.rtf) panes: font selection, word-wrap and
-// format runs for the page drawing (DrawOfficeContent, ui_pane.cpp), the
+// format runs for the page drawing (DrawOfficeContent, ui_pane_office.c), the
 // pane's left icon rail with its Outline panel and the right Format/Insert
 // panel, and the scrollbar drag. The model is editor_office.h's.
 
 #include <stdbool.h>
 
 #include "base/array.h"
-#include "base/defaults.h"
 #include "editor_office.h"
 #include "gfx/types.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 #define UI_OFFICE_RAIL_W 40.0f
 #define UI_OFFICE_OUTLINE_W 240.0f
@@ -41,27 +36,27 @@ typedef ARRAY(UiOfficeOutlineRow) UiOfficeOutlineRows;
 // last that frame, same "one active thing at a time" convention as
 // g_office_dropdown_open.
 typedef struct OfficeStatusInfo {
-    bool valid MEP_DEFAULT(false);
-    int buffer_id MEP_DEFAULT(0);
-    int word_count MEP_DEFAULT(0);
-    int page_estimate MEP_DEFAULT(1);
-    int page_total_estimate MEP_DEFAULT(1);
-    float zoom MEP_DEFAULT(1.0f);
+    bool valid /* default: false */;
+    int buffer_id /* default: 0 */;
+    int word_count /* default: 0 */;
+    int page_estimate /* default: 1 */;
+    int page_total_estimate /* default: 1 */;
+    float zoom /* default: 1.0f */;
     // Scrollbar geometry/state, screen pixels: `track` is the vertical
     // strip the thumb travels in; scroll_fraction/visible_fraction locate
     // the thumb within it (0..1, top-of-viewport / visible-height, both as
     // a fraction of the total document height).
     GfxRectangle track;
     GfxRectangle thumb;
-    float scroll_fraction MEP_DEFAULT(0.0f);
-    float visible_fraction MEP_DEFAULT(1.0f);
-    float total_height MEP_DEFAULT(0.0f);
+    float scroll_fraction /* default: 0.0f */;
+    float visible_fraction /* default: 1.0f */;
+    float total_height /* default: 0.0f */;
     // Cached layout inputs (this frame's pane width/zoom-derived values) so
     // the scrollbar can redo the same paragraph-height
     // walk DrawPane's own full-document scan does, without needing pane
     // pixel geometry of its own.
-    float max_width MEP_DEFAULT(0.0f);
-    float body_size MEP_DEFAULT(0.0f);
+    float max_width /* default: 0.0f */;
+    float body_size /* default: 0.0f */;
     // Scratch space for the Outline panel's two-pass row draw (position
     // first, then look up which one is "active" before redrawing that
     // row's highlight) -- cleared and repopulated fresh each time
@@ -114,12 +109,12 @@ float ui_office_para_extra_height(const OfficeDocument *doc, const OfficePara *p
 // p.spans (already sorted/non-overlapping, see office_doc.h) and filling
 // the gaps between them with a default-format run.
 typedef struct OfficeFormatRun {
-    int start MEP_DEFAULT(0), end MEP_DEFAULT(0);
+    int start /* default: 0 */, end /* default: 0 */;
     DocFormat fmt;
     // Presentation-only flag: this run came from an ordinary `$...$`
     // delimiter pair, not a persisted DocSpan. The delimiters are omitted
     // while typeset but remain in OfficePara::text for source editing.
-    bool dollar_delimited_math MEP_DEFAULT(false);
+    bool dollar_delimited_math /* default: false */;
 } OfficeFormatRun;
 typedef ARRAY(OfficeFormatRun) OfficeFormatRunList;
 
@@ -160,9 +155,5 @@ void ui_office_draw_side_panels(float pane_x, float pane_w, float content_y, flo
 // freshly-refreshed per-frame geometry (g_office_status, set by DrawPane's
 // office branch) rather than its own independently-tracked layout.
 void ui_office_update_scrollbar(void);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_UI_OFFICE_H

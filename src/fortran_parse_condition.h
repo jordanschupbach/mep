@@ -5,10 +5,6 @@
 #include "base/map.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranMacroValue {
     bool defined, predefined;
     StrView body;
@@ -93,9 +89,5 @@ void fortran_preprocessor_finish(const FortranPreprocessor *state, int lines,
                                  const FortranPreprocessorOps *ops, void *ctx);
 void fortran_preprocessor_user_macros(const FortranPreprocessor *state,
                                       void (*emit)(void *ctx, StrView name, StrView body), void *ctx);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

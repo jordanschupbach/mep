@@ -5,10 +5,6 @@
 #include "gap_lsp_format.h"
 #include "gap_lsp_hover.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GapLspDocument GapLspDocument;
 
 typedef struct GapDocumentOptions {
@@ -34,7 +30,4 @@ void gap_document_symbols(const GapLspDocument *doc, void (*emit)(void *ctx, Gap
 void gap_document_folds(const GapLspDocument *doc, void (*emit)(void *ctx, GapNativeFold fold), void *ctx);
 bool gap_document_format(const GapLspDocument *doc, GapLspFormatEdit *edit, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

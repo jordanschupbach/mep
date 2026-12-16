@@ -168,14 +168,6 @@ void sql_index_virtual_columns_free(SqlVirtualColumns *columns) {
     array_free(columns);
 }
 
-void sql_index_analyze_script(const void *statements, size_t count, SqlStatementAtFn statement_at,
-                              SqlAnalyzeStatementFn analyze, void *context) {
-    for (size_t i = 0; i < count; ++i) {
-        const SqlStatementVisit visit = statement_at(statements, i);
-        if (!visit.fields->broken) analyze(context, visit.statement, visit.fields->first);
-    }
-}
-
 bool sql_schema_kind_supplies_tables(SqlSchemaObjectKind kind) {
     return kind == SQL_SCHEMA_TABLE || kind == SQL_SCHEMA_VIEW || kind == SQL_SCHEMA_VIRTUAL_TABLE;
 }
@@ -652,7 +644,7 @@ void sql_index_function_hover(Str *out, const SqlLspFunction *function) {
 }
 
 SqlOutlineKind sql_index_outline_statement(const SqlLexTokens *tokens, StrView source,
-                                           const SqlStatementFields *statement, int name_token,
+                                           const SqlStmt *statement, int name_token,
                                            StrView name, StrView related_name, bool has_select_source,
                                            Str *label, Str *detail, int *selection) {
     SqlOutlineKind kind = SQL_OUTLINE_KEY;

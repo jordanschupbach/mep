@@ -4,10 +4,6 @@
 #include "octave_ast.h"
 #include "octave_lexer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum { OCTAVE_MAX_DEPTH = 400 };
 typedef ARRAY(OctaveLexComment) OctaveComments;
 
@@ -24,9 +20,5 @@ typedef struct OctaveParseResult {
 /** Parses into an empty result, retaining partial tokens and nodes on error. */
 void octave_parse(StrView source, StrView file_base, OctaveParseResult *result);
 void octave_parse_result_free(OctaveParseResult *result);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "python_nodes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     PY_SCOPE_MODULE, PY_SCOPE_CLASS, PY_SCOPE_FUNCTION, PY_SCOPE_LAMBDA, PY_SCOPE_COMPREHENSION,
 } PythonScopeKind;
@@ -36,7 +32,4 @@ void python_scope_record_binding(PythonScopes *scopes, int scope, StrView name, 
 PythonBindingIndices python_scope_visible(const PythonScopes *scopes, int scope);
 void python_binding_indices_free(PythonBindingIndices *indices);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

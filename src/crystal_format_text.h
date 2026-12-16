@@ -5,10 +5,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 size_t crystal_format_byte_of_char(const char* text, size_t size, size_t index, bool* found);
 uint32_t crystal_format_char_at(const char* text, size_t size, size_t index);
 size_t crystal_format_lstrip(const char* text, size_t size);
@@ -134,9 +130,5 @@ typedef struct {
     void (*replace)(void* context, int first, int last);
 } CrystalFormatDocsOps;
 CrystalFormatDocStatus crystal_format_docs(size_t count, const CrystalFormatDocsOps* ops, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

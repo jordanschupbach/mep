@@ -17,6 +17,7 @@
 
 #ifndef _WIN32
 #include <stdatomic.h>
+#include <unistd.h>
 #endif
 
 typedef struct ThreadStart {
@@ -195,6 +196,17 @@ int64_t time_monotonic_ns(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+#endif
+}
+
+int thread_hardware_concurrency(void) {
+#ifdef _WIN32
+    SYSTEM_INFO info;
+    GetSystemInfo(&info);
+    return (int)info.dwNumberOfProcessors;
+#else
+    const long n = sysconf(_SC_NPROCESSORS_ONLN);
+    return n > 0 ? (int)n : 0;
 #endif
 }
 

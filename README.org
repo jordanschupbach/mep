@@ -7,7 +7,7 @@
 /An editor where everything is in place./
 
 mep is a modal, Vim-style code editor for Linux, written from the ground
-up in C++20 with embedded Lua. There is no UI toolkit, no browser engine
+up in C17 with embedded Lua. There is no UI toolkit, no browser engine
 and no PDF library underneath it: the window, the renderer, the font
 rasterizer, the regex engine, the terminal emulator and the readers for
 every format it opens are all in this repository.
@@ -30,9 +30,10 @@ nix profile install github:jordanschupbach/mep  # install it
 
 ** From source
 
-You need CMake ≥ 3.28, a C++20 compiler, and — on the system — OpenGL,
-X11 (with ~Xtst~ and ~Xi~), ALSA and OpenSSL. The configure step fetches
-Lua 5.4, so it needs network access the first time.
+You need CMake ≥ 3.28, a C17 compiler (clang, gcc or TinyCC; no C++
+compiler is needed), and — on the system — OpenGL, X11 (with ~Xtst~ and
+~Xi~), ALSA and OpenSSL. Lua 5.4 and the Tree-sitter runtime are vendored
+under ~third_party/~, so configuring needs no network access.
 
 #+begin_src sh :eval no
 git clone https://github.com/jordanschupbach/mep
@@ -52,9 +53,8 @@ servers and Tree-sitter grammars — already on ~PATH~.
 
 Native mep targets *Linux/X11*, *macOS* (Cocoa/NSOpenGL) and *Windows*
 (Win32/WGL). On macOS
-you need Homebrew's ~cmake~, ~ninja~, ~just~, ~llvm~ (Apple's toolchain
-ships no ~clang-scan-deps~, which CMake needs for this project's C++20
-modules) and ~openssl@3~:
+you need Homebrew's ~cmake~, ~ninja~, ~just~, ~llvm~ (its clang is the C
+compiler the justfile selects) and ~openssl@3~:
 
 #+begin_src sh :eval no
 brew install cmake ninja just llvm openssl@3
@@ -70,10 +70,10 @@ rendering (the GL surface is 1x and upscaled for now).
 *** Windows
 
 Needs Visual Studio 2022 (or the standalone Build Tools) with the
-"Desktop development with C++" workload, and CMake ≥ 3.28. Ninja is
-required rather than the Visual Studio generator — this project's C++20
-modules need a generator that does module dependency scanning — and one
-ships inside the VS install, so there is usually nothing extra to get.
+"Desktop development with C++" workload (it provides MSVC's C compiler,
+~cl.exe~), and CMake ≥ 3.28. The build uses the Ninja generator, to match
+the other platforms, and Ninja ships inside the VS install, so there is
+usually nothing extra to get.
 
 From a repository checkout, with ~just~ (~winget install Casey.Just~):
 
@@ -111,7 +111,7 @@ ported, and *compiled out* rather than failing at runtime:
 
 - *Everything that spawns a child process.* The ~:terminal~ pane, LSP
   servers, ~:!~ commands, the Jupyter/notebook kernels and the YouTube
-  pane's ~yt-dlp~/~ffmpeg~ all go through ~job.cpp~, which is
+  pane's ~yt-dlp~/~ffmpeg~ all go through ~job.c~, which is
   ~fork~/~forkpty~ on POSIX. Windows has no ~fork~; the equivalent is
   ~CreateProcess~ plus ConPTY (~CreatePseudoConsole~) for the terminal.
   This is the single largest remaining piece.
@@ -261,7 +261,6 @@ just bench-build-c 5 mep_core  # benchmark one target in an isolated build tree
 just build-c-tests      # compile and link the C unit tests
 just test-c             # build and run the C suite
 just test-c mep-base-test mep-fish-lsp-test  # build and run only these tests
-just build-cxx          # optional C++ formatters, language servers and tests in build/cxx
 just build-native-dev   # native debug build in build/native-dev
 just test               # windowless unit tests
 just test-gui           # the tests that drive a real window
@@ -272,11 +271,11 @@ just readme             # build README.mepml's exports, refresh README.org
 
 On Linux, enter ~nix develop~ for TinyCC and Ninja. ~just build~ and
 ~just build-c~ share ~build/c-dev~ with ~just test-c~. Use ~TCC~ to
-specify a TinyCC binary and ~JOBS~ to set parallelism. The C build checks
-the C files in mixed targets without linking those programs. Run the editor with
+specify a TinyCC binary and ~JOBS~ to set parallelism. Run the editor with
 ~./build/c-dev/mep~. Use ~just pure-c~ to build only the editor and its
-dependencies. CMake defaults to ~MEP_CXX=OFF~. Both modes use the C editor
-core. Mail and the standalone HTML pane are awaiting C ports.
+dependencies. Every source file is C17 and the CMake project enables only
+the C language, so no C++ compiler is involved in any build; the native
+and release builds (~just build-native~, ~just run~) use clang.
 
 Start at
 [[file:docs/architecture.org][docs/architecture.org]] for the layout of the source tree.

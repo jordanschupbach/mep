@@ -35,16 +35,7 @@
 // gfx::Mesh: those belong to the renderer, and the FEM layer has no
 // business depending on it. The arrays are already in the layout
 // gfx::Mesh wants, so the caller's assembly is a memcpy.
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#define FEM_RENDER_FIELD(cxx, c) cxx
-#else
-#define FEM_RENDER_FIELD(cxx, c) c
-#endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // One linear tetrahedron, as four node indices; one triangle, as three.
 typedef struct FemTet {
@@ -127,19 +118,16 @@ typedef struct FemRenderOptions {
     {true, 0.08, 1.0, false, FEM_COLOR_MAP_VIRIDIS, true, 0.0, 0.0, false, {0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}}
 
 // fem_render_mesh_init gives an empty mesh (scale 1, everything else 0);
-// fem_render_mesh_free releases it and leaves it as init does.
-//
-// C++ (fem::RenderMesh) sees the same struct: the arrays read like HEAD's
-// std::vectors, with value semantics through fem_render_mesh_init/_copy/
-// _free.
+// fem_render_mesh_free releases it and leaves it as init does;
+// fem_render_mesh_copy deep-copies it.
 typedef struct FemRenderMesh {
-    FEM_RENDER_FIELD(mep_cxx::ListField<float>, FemFloats) positions;  // 3 per vertex
-    FEM_RENDER_FIELD(mep_cxx::ListField<float>, FemFloats) normals;    // 3 per vertex
-    FEM_RENDER_FIELD(mep_cxx::ListField<unsigned char>, FemBytes) colors;  // 4 per vertex, RGBA
-    FEM_RENDER_FIELD(mep_cxx::ListField<unsigned int>, FemUints) indices;  // 3 per triangle
+    FemFloats positions;  // 3 per vertex
+    FemFloats normals;    // 3 per vertex
+    FemBytes colors;  // 4 per vertex, RGBA
+    FemUints indices;  // 3 per triangle
     // Line segments, for vector plots and wireframes: 2 indices each,
     // into the same vertex arrays.
-    FEM_RENDER_FIELD(mep_cxx::ListField<unsigned int>, FemUints) line_indices;
+    FemUints line_indices;
 
     double field_min;
     double field_max;
@@ -154,9 +142,6 @@ typedef struct FemRenderMesh {
     // and neither is visible in a picture until it is too late.
     double area;
     double enclosed_volume;
-#ifdef __cplusplus
-    CAD_VALUE_MEMBERS(FemRenderMesh)
-#endif
 } FemRenderMesh;
 
 void fem_render_mesh_init(FemRenderMesh *m);
@@ -215,193 +200,5 @@ typedef struct FemVectorOptions {
 // must agree.
 bool fem_render_vectors(const FemAnalysisModel *model, const CadVec3 *at, size_t at_count, const CadVec3 *vectors,
                         size_t vector_count, const FemVectorOptions *options, FemRenderMesh *out, Str *error);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// RenderMesh is the C struct; the other types keep HEAD's members and
-// convert per call.
-#include <array>
-#include <cstdlib>
-#include <cstring>
-#include <string>
-#include <utility>
-#include <vector>
-
-CAD_VALUE_DEFS(FemRenderMesh, fem_render_mesh)
-static_assert(sizeof(mep_cxx::ListField<float>) == sizeof(FemFloats), "ListField must match FemFloats");
-static_assert(sizeof(mep_cxx::ListField<unsigned char>) == sizeof(FemBytes), "ListField must match FemBytes");
-static_assert(sizeof(mep_cxx::ListField<unsigned int>) == sizeof(FemUints), "ListField must match FemUints");
-
-namespace fem {
-
-struct TetView {
-    std::vector<std::array<int, 4>> tets;
-    std::vector<int> element_of_tet;
-};
-
-struct RenderOptions {
-    bool auto_scale = true;
-    double auto_scale_fraction = 0.08;
-    double displacement_scale = 1.0;
-    bool undeformed = false;
-
-    ColorMap color_map = ColorMap::Viridis;
-    bool auto_range = true;
-    double range_min = 0.0;
-    double range_max = 0.0;
-
-    bool clip = false;
-    cad::Vec3d clip_point;
-    cad::Vec3d clip_normal{1, 0, 0};
-};
-
-using RenderMesh = ::FemRenderMesh;
-
-struct VectorOptions {
-    int stride = 1;
-    bool auto_scale = true;
-    double auto_scale_fraction = 0.05;
-    double scale = 1.0;
-    double head_fraction = 0.3;
-    ColorMap color_map = ColorMap::Viridis;
-    bool auto_range = true;
-    double range_min = 0.0;
-    double range_max = 0.0;
-};
-
-namespace render_detail {
-// A C view of the nodes and elements of an AnalysisModel (all a renderer
-// reads): node lists borrow the model's storage, so it is valid while the
-// model lives and is unchanged.
-class ModelView {
-public:
-    explicit ModelView(const AnalysisModel &m) {
-        fem_analysis_model_init(&c_);
-        c_.nodes = CadVec3s{reinterpret_cast<CadVec3 *>(const_cast<cad::Vec3d *>(m.nodes.data())), m.nodes.size(), 0};
-        elements_.resize(m.elements.size());
-        for (size_t i = 0; i < m.elements.size(); ++i) {
-            elements_[i].shape = static_cast<FemElementShape>(m.elements[i].shape);
-            elements_[i].nodes = FemInts{const_cast<int *>(m.elements[i].nodes.data()), m.elements[i].nodes.size(), 0};
-            elements_[i].material = m.elements[i].material;
-        }
-        c_.elements = FemBoundElements{elements_.data(), elements_.size(), 0};
-    }
-    ModelView(const ModelView &) = delete;
-    ModelView &operator=(const ModelView &) = delete;
-    const FemAnalysisModel *get() const { return &c_; }
-
-private:
-    FemAnalysisModel c_;
-    std::vector<FemBoundElement> elements_;
-};
-inline const CadVec3 *V(const std::vector<cad::Vec3d> &v) { return reinterpret_cast<const CadVec3 *>(v.data()); }
-inline CadVec3 V(const cad::Vec3d &v) { return CadVec3{v.x, v.y, v.z}; }
-inline FemRenderOptions ToC(const RenderOptions &o) {
-    return FemRenderOptions{o.auto_scale, o.auto_scale_fraction, o.displacement_scale, o.undeformed,
-                            static_cast<FemColorMap>(o.color_map), o.auto_range, o.range_min, o.range_max,
-                            o.clip, V(o.clip_point), V(o.clip_normal)};
-}
-inline FemVectorOptions ToC(const VectorOptions &o) {
-    return FemVectorOptions{o.stride, o.auto_scale, o.auto_scale_fraction, o.scale, o.head_fraction,
-                            static_cast<FemColorMap>(o.color_map), o.auto_range, o.range_min, o.range_max};
-}
-// A RenderMesh is the C mesh: these are kept for the shims that hand one
-// on (fem_movie.h).
-inline RenderMesh Take(FemRenderMesh &m) { return std::move(m); }
-inline const FemRenderMesh &View(const RenderMesh &m) { return m; }
-}  // namespace render_detail
-
-inline bool Decompose(const AnalysisModel &model, TetView *out, std::string *error) {
-    const render_detail::ModelView m(model);
-    FemTetView c;
-    fem_tet_view_init(&c);
-    model_detail::ErrorIO e(error);
-    const bool ok = fem_decompose(m.get(), &c, e.get());
-    *out = TetView{};
-    out->tets.resize(c.tets.len);
-    for (size_t i = 0; i < c.tets.len; ++i) std::memcpy(out->tets[i].data(), c.tets.items[i].v, sizeof(int[4]));
-    out->element_of_tet.assign(c.element_of_tet.items, c.element_of_tet.items + c.element_of_tet.len);
-    fem_tet_view_free(&c);
-    return ok;
-}
-
-inline bool BoundaryTriangles(const AnalysisModel &model, const TetView &view, std::vector<std::array<int, 3>> *out,
-                              std::string *error) {
-    const render_detail::ModelView m(model);
-    std::vector<FemTet> tets(view.tets.size());
-    for (size_t i = 0; i < tets.size(); ++i) std::memcpy(tets[i].v, view.tets[i].data(), sizeof(int[4]));
-    FemTetView c;
-    fem_tet_view_init(&c);
-    c.tets = FemTets{tets.data(), tets.size(), 0};
-    c.element_of_tet = FemInts{const_cast<int *>(view.element_of_tet.data()), view.element_of_tet.size(), 0};
-    FemTris t = {nullptr, 0, 0};
-    Str e = STR_INIT;
-    const bool ok = fem_boundary_triangles(m.get(), &c, &t, &e);
-    (void)error;
-    out->resize(t.len);
-    for (size_t i = 0; i < t.len; ++i) std::memcpy((*out)[i].data(), t.items[i].v, sizeof(int[3]));
-    std::free(t.items);
-    str_free(&e);
-    return ok;
-}
-
-inline bool RenderSurface(const AnalysisModel &model, const std::vector<cad::Vec3d> &displacement,
-                          const std::vector<double> &values, const RenderOptions &options, RenderMesh *out,
-                          std::string *error) {
-    const render_detail::ModelView m(model);
-    const FemRenderOptions o = render_detail::ToC(options);
-    RenderMesh c;
-    model_detail::ErrorIO e(error);
-    const bool ok = fem_render_surface(m.get(), render_detail::V(displacement), displacement.size(), values.data(),
-                                       values.size(), &o, &c, e.get());
-    *out = std::move(c);
-    return ok;
-}
-
-inline bool RenderSection(const AnalysisModel &model, const std::vector<cad::Vec3d> &displacement,
-                          const std::vector<double> &values, const cad::Vec3d &point, const cad::Vec3d &normal,
-                          const RenderOptions &options, RenderMesh *out, std::string *error) {
-    const render_detail::ModelView m(model);
-    const FemRenderOptions o = render_detail::ToC(options);
-    RenderMesh c;
-    model_detail::ErrorIO e(error);
-    const bool ok = fem_render_section(m.get(), render_detail::V(displacement), displacement.size(), values.data(),
-                                       values.size(), render_detail::V(point), render_detail::V(normal), &o, &c,
-                                       e.get());
-    // The C leaves `*out` untouched exactly when the plane has no normal.
-    if (!(normal.LengthSquared() <= 0.0)) *out = std::move(c);
-    return ok;
-}
-
-inline bool RenderIsosurface(const AnalysisModel &model, const std::vector<cad::Vec3d> &displacement,
-                             const std::vector<double> &values, double level, const std::vector<double> &colour_by,
-                             const RenderOptions &options, RenderMesh *out, std::string *error) {
-    const render_detail::ModelView m(model);
-    const FemRenderOptions o = render_detail::ToC(options);
-    RenderMesh c;
-    model_detail::ErrorIO e(error);
-    const bool ok = fem_render_isosurface(m.get(), render_detail::V(displacement), displacement.size(), values.data(),
-                                          values.size(), level, colour_by.data(), colour_by.size(), &o, &c, e.get());
-    *out = std::move(c);
-    return ok;
-}
-
-inline bool RenderVectors(const AnalysisModel &model, const std::vector<cad::Vec3d> &at,
-                          const std::vector<cad::Vec3d> &vectors, const VectorOptions &options, RenderMesh *out,
-                          std::string *error) {
-    const render_detail::ModelView m(model);
-    const FemVectorOptions o = render_detail::ToC(options);
-    RenderMesh c;
-    model_detail::ErrorIO e(error);
-    const bool ok = fem_render_vectors(m.get(), render_detail::V(at), at.size(), render_detail::V(vectors),
-                                       vectors.size(), &o, &c, e.get());
-    *out = std::move(c);
-    return ok;
-}
-
-}  // namespace fem
-#endif
 
 #endif

@@ -3,10 +3,6 @@
 
 #include "nix_format_syntax.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum NixFmtReduction {
     NIX_FMT_APPLY,
     NIX_FMT_PREFIX,
@@ -30,7 +26,4 @@ typedef struct NixFmtExprReader {
 
 const NixFmtExpr *nixfmt_parse_operators(const NixFmtExprReader *reader);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

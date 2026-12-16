@@ -199,7 +199,7 @@ static bool doc_return_type_after(StrView sig, StrView token, StrView *out) {
 // {name=, type=}, type nil when none was recoverable), and the
 // best-effort return type scraped off the label (nil if none found) --
 // kBuiltinDocs' own mep_doc_params_from_signature + mep_doc_return_type +
-// the label-fallback line that used to precede them (main.cpp), now all
+// the label-fallback line that used to precede them, now all
 // in one call.
 /**
  * @brief Implements mep.docs_signature_info(active, sig): given an LSP SignatureInformation object and a syntactic-fallback signature string, returns the label to display, the parsed parameter list, and a best-effort scraped return type.
@@ -321,7 +321,7 @@ int l_lsp_symbols_flatten(lua_State *L) {
 
 // --- Text edits and LSP strings --------------------------------------------------
 
-// mep_lsp_word_at_cursor() -> word string or nil: see Editor::LspWordAtCursor.
+// mep_lsp_word_at_cursor() -> word string or nil: see ed_lsp_word_at_cursor.
 /**
  * @brief Implements the bare global mep_lsp_word_at_cursor(): reads the identifier word under the cursor.
  * @param L Lua state.
@@ -361,7 +361,7 @@ static const char *read_lsp_text_edit(lua_State *L, int idx, int *range) {
 }
 
 // mep_lsp_apply_text_edit(e): e = {range={start={line=,character=},
-// ['end']={line=,character=}}, newText=}: see Editor::LspApplyTextEdit.
+// ['end']={line=,character=}}, newText=}: see ed_lsp_apply_text_edit.
 /**
  * @brief Implements the bare global mep_lsp_apply_text_edit(e): applies a single LSP TextEdit to the current buffer.
  * @param L Lua state; arg 1 is an LSP-shaped {range={start={line=,character=},['end']={line=,character=}}, newText=} table.
@@ -388,7 +388,7 @@ static void lsp_edits_box_free(void *payload) {
 }
 
 // mep_lsp_apply_edits_current_buffer({e1, e2, ...}): see
-// Editor::LspApplyEditsCurrentBuffer.
+// ed_lsp_apply_edits_current_buffer.
 /**
  * @brief Implements the bare global mep_lsp_apply_edits_current_buffer({e1, e2, ...}): applies a batch of LSP TextEdits to the current buffer.
  * @param L Lua state; arg 1 is a Lua array of LSP TextEdit-shaped tables.
@@ -432,8 +432,8 @@ int l_lsp_diag_wrap(lua_State *L) {
     return 1;
 }
 
-// mep_lsp_filetype(fname) -> extension string or nil: see LspFiletype
-// (editor.h/.cpp). Bare global, same reason as the Org-0 primitives
+// mep_lsp_filetype(fname) -> extension string or nil: see
+// editor_lsp_filetype (editor_bridge.h). Bare global, same reason as the Org-0 primitives
 // above.
 /**
  * @brief Implements the bare global mep_lsp_filetype(fname): maps a filename to its LSP filetype/extension identifier.

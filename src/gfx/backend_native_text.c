@@ -9,9 +9,9 @@
 //
 // Atlas pixels are baked as white RGB + coverage alpha, not a bare
 // single-channel bitmap -- see backend_native_renderer2d.c's top
-// comment for why: main.cpp's DrawLineFast (and gfx::DrawTextEx/
-// DrawTextCodepoint below) draw glyphs through the *same* textured-quad
-// shader as everything else (a plain gfx::DrawTexturePro call), so the
+// comment for why: ui_text.c's DrawLineFast (and gfx_draw_text_ex/
+// gfx_draw_text_codepoint below) draw glyphs through the *same* textured-quad
+// shader as everything else (a plain gfx_draw_texture_pro call), so the
 // atlas has to look like an ordinary tinted RGBA texture when sampled,
 // not something a special shader is needed to interpret.
 
@@ -23,6 +23,7 @@
 #include "base/array.h"
 #include "base/map.h"
 #include "base/mem.h"
+#include "base/thread.h"
 #include "gfx/backend_native_internal.h"
 #include "gfx/truetype.h"
 
@@ -42,7 +43,7 @@ enum { kGlyphBitmapFormat = 1 };
 // Simple shelf packer: glyphs placed left-to-right, wrapping to a new
 // "shelf" (row) when one doesn't fit; `padding` empty pixels are reserved
 // around every glyph so DrawLineFast's own padding-expansion trick (see
-// its comment in main.cpp) samples transparent pixels instead of a
+// its comment in ui_text.c) samples transparent pixels instead of a
 // neighboring glyph.
 //
 // The width starts at kMinAtlasWidth and doubles while the packed atlas
@@ -96,6 +97,50 @@ static NativeText *text_of(GfxTextBackend *b) { return (NativeText *)(void *)b; 
 
 static GfxRenderer2DBackend *r2d(GfxTextBackend *self) { return &text_of(self)->renderer2d->base; }
 
+// One worker's share of nt_load_font_data: glyphs [from, to). The font
+// info is only read, and each worker writes its own slice of `out`.
+typedef struct GlyphRange {
+    const TtFontInfo *font_info;
+    float scale;
+    int ascent_offset;
+    const int *codepoints;
+    GfxGlyphInfo *out;
+    int from, to;
+} GlyphRange;
+
+static void load_glyph_range(void *ctx) {
+    const GlyphRange *r = (const GlyphRange *)ctx;
+    for (int i = r->from; i < r->to; i++) {
+        const int cp = r->codepoints[i];
+        int advance = 0, lsb = 0;
+        tt_get_codepoint_h_metrics(r->font_info, cp, &advance, &lsb);
+        int w = 0, h = 0, xoff = 0, yoff = 0;
+        unsigned char *bitmap = tt_get_codepoint_bitmap(r->font_info, r->scale, r->scale, cp, &w, &h, &xoff, &yoff);
+
+        r->out[i].value = cp;
+        r->out[i].offsetX = xoff;
+        r->out[i].offsetY = yoff + r->ascent_offset;
+        r->out[i].advanceX = (int)((float)advance * r->scale);
+        r->out[i].image.width = w;
+        r->out[i].image.height = h;
+        r->out[i].image.mipmaps = 1;
+        r->out[i].image.format = kGlyphBitmapFormat;
+        // The bitmap is a plain heap block (tt_free_bitmap is free), so the
+        // glyph image takes it over rather than copying it.
+        if (bitmap != NULL && w > 0 && h > 0) {
+            r->out[i].image.data = bitmap;
+        } else {
+            r->out[i].image.data = NULL;
+            tt_free_bitmap(bitmap);
+        }
+    }
+}
+
+// Rasterizing a few thousand glyphs (the icon and emoji fallback fonts,
+// the twelve office faces) is most of startup: split it across threads.
+// Each glyph is rasterized on its own, so the result is the same.
+enum { kMaxGlyphWorkers = 8, kMinGlyphsPerWorker = 64 };
+
 static GfxGlyphInfo *nt_load_font_data(GfxTextBackend *self, const unsigned char *file_data, int data_size, int font_size, int *codepoints,
                                        int codepoint_count) {
     (void)self;
@@ -132,7 +177,7 @@ static GfxGlyphInfo *nt_load_font_data(GfxTextBackend *self, const unsigned char
     // channel coverage bitmap -- not an internal carrier for some other
     // structure -- so it behaves exactly like any other GfxImage to a
     // caller: GenImageFontAtlas reads it to pack the final atlas, and
-    // main.cpp's icon-font async-bake path (ApplyFontSize) is free to
+    // ui_text.c's icon-font async-bake path (ApplyFontSize) is free to
     // gfx_unload_image() a glyph's image and replace it with a fresh
     // gfx_image_from_image() crop, exactly as raylib's own LoadFontData
     // output supports. (A previous version of this function instead
@@ -140,30 +185,31 @@ static GfxGlyphInfo *nt_load_font_data(GfxTextBackend *self, const unsigned char
     // UnloadImage call -- freeing a non-heap pointer and corrupting the
     // heap the first time the icon font's async bake result was consumed.)
     GfxGlyphInfo *out = (GfxGlyphInfo *)xcalloc((size_t)codepoint_count, sizeof *out);
-    for (int i = 0; i < codepoint_count; i++) {
-        const int cp = codepoints[i];
-        int advance = 0, lsb = 0;
-        tt_get_codepoint_h_metrics(&font_info, cp, &advance, &lsb);
-        int w = 0, h = 0, xoff = 0, yoff = 0;
-        unsigned char *bitmap = tt_get_codepoint_bitmap(&font_info, scale, scale, cp, &w, &h, &xoff, &yoff);
-
-        out[i].value = cp;
-        out[i].offsetX = xoff;
-        out[i].offsetY = yoff + ascent_offset;
-        out[i].advanceX = (int)((float)advance * scale);
-        out[i].image.width = w;
-        out[i].image.height = h;
-        out[i].image.mipmaps = 1;
-        out[i].image.format = kGlyphBitmapFormat;
-        if (bitmap != NULL && w > 0 && h > 0) {
-            const size_t n = (size_t)w * (size_t)h;
-            unsigned char *copy = (unsigned char *)malloc(n);
-            memcpy(copy, bitmap, n);
-            out[i].image.data = copy;
-            tt_free_bitmap(bitmap);
-        } else {
-            out[i].image.data = NULL;
-        }
+    int workers = 1;
+#if !defined(__EMSCRIPTEN__)
+    workers = thread_hardware_concurrency();
+    if (workers > kMaxGlyphWorkers) workers = kMaxGlyphWorkers;
+    if (workers > codepoint_count / kMinGlyphsPerWorker) workers = codepoint_count / kMinGlyphsPerWorker;
+#endif
+    if (workers <= 1) {
+        const GlyphRange all = {&font_info, scale, ascent_offset, codepoints, out, 0, codepoint_count};
+        load_glyph_range((void *)&all);
+        return out;
+    }
+    GlyphRange ranges[kMaxGlyphWorkers];
+    Thread threads[kMaxGlyphWorkers];
+    bool started[kMaxGlyphWorkers] = {false};
+    for (int w = 0; w < workers; w++) {
+        const int from = (int)((long long)codepoint_count * w / workers);
+        const int to = (int)((long long)codepoint_count * (w + 1) / workers);
+        ranges[w] = (GlyphRange){&font_info, scale, ascent_offset, codepoints, out, from, to};
+    }
+    // Range 0 runs here, and so does any range whose thread did not start.
+    for (int w = 1; w < workers; w++) started[w] = thread_start(&threads[w], load_glyph_range, &ranges[w]);
+    load_glyph_range(&ranges[0]);
+    for (int w = 1; w < workers; w++) {
+        if (started[w]) thread_join(&threads[w]);
+        else load_glyph_range(&ranges[w]);
     }
     return out;
 }
@@ -193,13 +239,9 @@ static GfxImage nt_gen_image_font_atlas(GfxTextBackend *self, const GfxGlyphInfo
         // A sized glyph with no pixels (never made by LoadFontData) copies
         // nothing -- the C++ version indexed an empty vector there.
         if (g->bitmap != NULL) {
-            for (int y = 0; y < g->height; y++) {
-                for (int x = 0; x < g->width; x++) {
-                    const unsigned char coverage = g->bitmap[(size_t)y * (size_t)g->width + (size_t)x];
-                    const size_t px = (size_t)(g->atlas_y + y) * (size_t)atlas_w + (size_t)(g->atlas_x + x);
-                    pixels[px] = coverage;
-                }
-            }
+            for (int y = 0; y < g->height; y++)
+                memcpy(pixels + (size_t)(g->atlas_y + y) * (size_t)atlas_w + (size_t)g->atlas_x,
+                       g->bitmap + (size_t)y * (size_t)g->width, (size_t)g->width);
         }
         const GfxRectangle r = {(float)g->atlas_x, (float)g->atlas_y, (float)g->width, (float)g->height};
         recs[i] = r;

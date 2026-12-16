@@ -3,10 +3,6 @@
 
 #include <stdbool.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum FortranStmtKind {
 #define FORTRAN_STMT(kind, name, end_word, unit) FORTRAN_STMT_##kind,
 #include "fortran_stmt_kinds.def"
@@ -41,9 +37,5 @@ bool fortran_stmt_is_unit(FortranStmtKind kind);
 const char *fortran_stmt_name(FortranStmtKind kind);
 const char *fortran_stmt_end_word(FortranStmtKind kind);
 const char *fortran_stmt_end_name(FortranStmtKind kind);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

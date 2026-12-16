@@ -3,10 +3,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief Owned storage for a typed list of AST pointers. */
 typedef struct GoAstList {
     void *items;
@@ -20,7 +16,4 @@ void go_ast_list_assign(GoAstList *list, const void *items, size_t count, size_t
 void go_ast_list_push(GoAstList *list, const void *item, size_t element_size);
 void go_ast_list_free(GoAstList *list);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

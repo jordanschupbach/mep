@@ -3,10 +3,6 @@
 
 #include "fortran_parse_expr.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef void (*FortranPositionedTokenSink)(void *context, const FortranExprToken *token);
 
 void fortran_position_tokens(StrView text, const FortranSourcePositions *positions,
@@ -38,7 +34,4 @@ typedef struct FortranReaderOps {
 
 void fortran_reader_read(size_t line_count, FortranReaderOptions options, const FortranReaderOps *ops, void *ctx);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

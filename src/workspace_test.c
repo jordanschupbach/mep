@@ -287,8 +287,8 @@ static void test_window_state(void) {
         CHECK(!persist_valid_window_size(PERSIST_MAX_WINDOW_DIMENSION + 1, 720));
         CHECK(!persist_valid_window_size(-100, -100));
 
-        // The zoom's own sanity range: a wide one, since main.cpp's
-        // ApplyFontSize clamps to the real limits -- what this rejects is a
+        // The zoom's own sanity range: a wide one, since ui_text.c's
+        // ui_apply_font_size clamps to the real limits -- what this rejects is a
         // value that is not a font size at all.
         CHECK(persist_valid_font_size(33.75f));
         CHECK(persist_valid_font_size(0.5f));

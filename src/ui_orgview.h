@@ -13,10 +13,6 @@
 #include "gfx/types.h"
 #include "org_doc.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Fixed Kanban card/column geometry (screen pixels, unscaled), shared by
 // the board's drawing and its mouse hit-testing, which must agree exactly.
 #define UI_KANBAN_COLUMN_WIDTH 260
@@ -60,9 +56,5 @@ void ui_gantt_draw_dependencies(const GanttSession *sess, const int *rows, size_
 void ui_gantt_draw(int pane_id, int buffer_id, float x, float y, float w, float h, bool is_active);
 void ui_kanban_update_mouse(void);
 void ui_gantt_update_mouse(void);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_UI_ORGVIEW_H

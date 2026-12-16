@@ -3,10 +3,6 @@
 
 #include "flatten_grammar.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsDefaultAlias {
     TsRuleSymbol symbol;
     StrView value;
@@ -25,7 +21,4 @@ typedef struct TsAliasGrammar {
 // Alias strings in the output borrow the same storage as the production steps.
 bool tsgen_extract_default_aliases(TsFlatGrammar *grammar, TsAliasGrammar inputs, TsDefaultAliases *out, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

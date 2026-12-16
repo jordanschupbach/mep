@@ -6,7 +6,6 @@
 #include <stdint.h>
 
 #include "base/array.h"
-#include "base/defaults.h"
 #include "base/mem.h"
 #include "base/str.h"
 
@@ -84,14 +83,8 @@
 // Token types and token contexts are objects compared by address (as in
 // acorn), so a dialect can add its own.
 
-// C and C++ read the same tree (C_MIGRATION_PLAN.md): JsNode, JsNodeList,
-// JsPos, JsComment, JsToken and JsParseOptions are one struct for both
-// languages. Only how a field's type is *spelled* differs -- C sees StrView
-// and plain uint8_t enums, C++ sees layout-identical jsparse_cxx::SV (a
-// string_view-shaped wrapper) and the old enum classes (MEP_JS_FIELD) --
-// and C++ also sees the old accessor members (node->left(), Has(), ...).
-// The C++ shim at the bottom keeps jsparse::Parse/ParseResult; it copies
-// only the flat arrays (comments, tokens, errors), never the tree.
+// JsNode, JsNodeList, JsPos, JsComment, JsToken and JsParseOptions are
+// plain C structs: fields are StrView and plain uint8_t enums.
 
 // Every ESTree node type acorn and acorn-jsx produce, in one list so the
 // enum, the names and the JSON writer stay in step.
@@ -147,88 +140,7 @@
     X(TSNamespaceExportDeclaration) X(JSXSpreadChild) X(TSJSDocAllType) X(TSJSDocUnknownType)                \
     X(TSJSDocNullableType) X(TSJSDocNonNullableType) X(TSJSDocOptionalType) X(TSJSDocFunctionType)
 
-#ifdef __cplusplus
-#include <cstring>
-#include <string>
-#include <string_view>
 
-namespace jsparse {
-
-enum class NodeType : uint8_t {
-    None,  // a node that was started but never finished (only seen mid-parse)
-#define JSPARSE_ENUM_ITEM(n) n,
-    JSPARSE_NODE_TYPES(JSPARSE_ENUM_ITEM)
-    JSPARSE_TS_NODE_TYPES(JSPARSE_ENUM_ITEM)
-#undef JSPARSE_ENUM_ITEM
-        Count_
-};
-
-enum class LitKind : uint8_t { None, Null, Bool, Number, String, RegExp, BigInt };
-enum class SourceType : uint8_t { Script, Module };
-
-}  // namespace jsparse
-
-namespace jsparse_cxx {
-
-// A C StrView field (same layout: ptr, len) read and written like the
-// std::string_view it was. Points into the parse result's arena (or at a
-// string literal); never owns.
-struct SV {
-    const char *ptr = nullptr;
-    size_t len = 0;
-
-    SV() = default;
-    SV(const char *s) : ptr(s), len(s ? std::strlen(s) : 0) {}  // NOLINT: implicit like string_view's
-    explicit SV(std::string_view s) : ptr(s.data()), len(s.size()) {}
-    operator std::string_view() const { return std::string_view(ptr ? ptr : "", len); }  // NOLINT
-    std::string_view view() const { return *this; }
-    explicit operator std::string() const { return std::string(view()); }
-
-    bool empty() const { return len == 0; }
-    size_t size() const { return len; }
-    size_t length() const { return len; }
-    const char *data() const { return ptr; }
-    const char *begin() const { return ptr; }
-    const char *end() const { return ptr + len; }
-    char operator[](size_t i) const { return ptr[i]; }
-    char front() const { return ptr[0]; }
-    char back() const { return ptr[len - 1]; }
-    std::string_view substr(size_t pos, size_t n = std::string_view::npos) const { return view().substr(pos, n); }
-    size_t find(std::string_view s, size_t pos = 0) const { return view().find(s, pos); }
-    size_t find(char c, size_t pos = 0) const { return view().find(c, pos); }
-    size_t rfind(char c, size_t pos = std::string_view::npos) const { return view().rfind(c, pos); }
-    size_t find_first_of(std::string_view s, size_t pos = 0) const { return view().find_first_of(s, pos); }
-    size_t find_first_not_of(std::string_view s, size_t pos = 0) const { return view().find_first_not_of(s, pos); }
-    bool starts_with(std::string_view s) const { return view().starts_with(s); }
-    bool starts_with(char c) const { return view().starts_with(c); }
-    bool ends_with(std::string_view s) const { return view().ends_with(s); }
-    bool ends_with(char c) const { return view().ends_with(c); }
-    int compare(std::string_view s) const { return view().compare(s); }
-};
-
-inline bool operator==(SV a, SV b) { return a.view() == b.view(); }
-inline bool operator==(SV a, std::string_view b) { return a.view() == b; }
-inline bool operator==(SV a, const char *b) { return a.view() == std::string_view(b); }
-inline bool operator==(SV a, const std::string &b) { return a.view() == std::string_view(b); }
-inline auto operator<=>(SV a, SV b) { return a.view() <=> b.view(); }
-inline auto operator<=>(SV a, std::string_view b) { return a.view() <=> b; }
-inline std::string operator+(const std::string &a, SV b) { return a + std::string(b.view()); }
-inline std::string operator+(SV a, const std::string &b) { return std::string(a.view()) + b; }
-inline std::string operator+(const char *a, SV b) { return a + std::string(b.view()); }
-inline std::string operator+(SV a, const char *b) { return std::string(a.view()) + b; }
-inline std::string operator+(SV a, char b) { return std::string(a.view()) + b; }
-inline std::string operator+(char a, SV b) { return a + std::string(b.view()); }
-
-}  // namespace jsparse_cxx
-
-#define MEP_JS_FIELD(cxx, c) cxx
-#else
-#define MEP_JS_FIELD(cxx, c) c
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef enum JsNodeType {
     JSN_None,  // a node that was started but never finished (only seen mid-parse)
@@ -243,8 +155,8 @@ typedef enum JsNodeType {
 const char *js_node_type_name(int t);
 
 typedef struct JsPos {
-    uint32_t line MEP_DEFAULT(1);    // 1-based
-    uint32_t column MEP_DEFAULT(0);  // 0-based, UTF-16 code units (acorn's)
+    uint32_t line /* default: 1 */;    // 1-based
+    uint32_t column /* default: 0 */;  // 0-based, UTF-16 code units (acorn's)
 } JsPos;
 
 typedef struct JsNode JsNode;
@@ -252,15 +164,8 @@ typedef struct JsNode JsNode;
 // A run of child nodes in the arena. Items can be null (array holes:
 // `[a, , b]`).
 typedef struct JsNodeList {
-    JsNode **items MEP_DEFAULT(nullptr);
-    uint32_t count MEP_DEFAULT(0);
-#ifdef __cplusplus
-    JsNode **begin() const { return items; }
-    JsNode **end() const { return items + count; }
-    uint32_t size() const { return count; }
-    bool empty() const { return count == 0; }
-    JsNode *operator[](size_t i) const { return items[i]; }
-#endif
+    JsNode **items /* default: nullptr */;
+    uint32_t count /* default: 0 */;
 } JsNodeList;
 
 typedef enum JsLitKind {
@@ -321,7 +226,7 @@ enum {
 
 // One ESTree node. Child nodes live in four slots (kid) and two lists
 // (list), and each ESTree field name always maps to the same slot (so
-// jn_left(node) -- node->left() in C++ -- means the same slot whatever
+// jn_left(node) means the same slot whatever
 // the node type is):
 //
 //   kid[0]  id left test object callee key block discriminant tag label
@@ -397,126 +302,24 @@ enum {
 //   op      operator "keyof"/"unique"/"readonly" (TSTypeOperator)
 //   flags   JS_FLAG_COMPUTED, JS_FLAG_STATIC as for the JS member nodes
 struct JsNode {
-    MEP_JS_FIELD(jsparse::NodeType, uint8_t) type MEP_DEFAULT(jsparse::NodeType::None);  // JsNodeType
-    MEP_JS_FIELD(jsparse::LitKind, uint8_t) lit MEP_DEFAULT(jsparse::LitKind::None);    // JsLitKind
-    uint32_t flags MEP_DEFAULT(0);
-    uint32_t start MEP_DEFAULT(0), end MEP_DEFAULT(0);    // byte offsets
-    uint32_t ustart MEP_DEFAULT(0), uend MEP_DEFAULT(0);  // UTF-16 offsets (acorn's start/end)
+    uint8_t type /* default: jsparse::NodeType::None */;  // JsNodeType
+    uint8_t lit /* default: jsparse::LitKind::None */;    // JsLitKind
+    uint32_t flags /* default: 0 */;
+    uint32_t start /* default: 0 */, end /* default: 0 */;    // byte offsets
+    uint32_t ustart /* default: 0 */, uend /* default: 0 */;  // UTF-16 offsets (acorn's start/end)
     JsPos loc_start, loc_end;
-    JsNode *kid[4] MEP_DEFAULT({nullptr, nullptr, nullptr, nullptr});
+    JsNode *kid[4] /* default: {nullptr, nullptr, nullptr, nullptr} */;
     JsNodeList list[2];
-    MEP_JS_FIELD(jsparse_cxx::SV, StrView) str, str2, str3, op, kind;
-    double num MEP_DEFAULT(0);
+    StrView str, str2, str3, op, kind;
+    double num /* default: 0 */;
     // TypeScript (see above); null/empty/zero in JS trees.
-    JsNode *ts[4] MEP_DEFAULT({nullptr, nullptr, nullptr, nullptr});
+    JsNode *ts[4] /* default: {nullptr, nullptr, nullptr, nullptr} */;
     JsNodeList tslist[2];
-    uint32_t tsflags MEP_DEFAULT(0);
-    MEP_JS_FIELD(jsparse_cxx::SV, StrView) accessibility;
-#ifdef __cplusplus
-    // The C++ view's accessors (the C ones are the jn_* macros below).
-    bool HasTs(uint32_t f) const { return (tsflags & f) != 0; }
-    void SetTs(uint32_t f, bool on) { tsflags = on ? (tsflags | f) : (tsflags & ~f); }
-    bool Has(uint32_t f) const { return (flags & f) != 0; }
-    void Set(uint32_t f, bool on) { flags = on ? (flags | f) : (flags & ~f); }
-#define JSPARSE_KID(fn, i)              \
-    JsNode *&fn() { return kid[i]; }    \
-    JsNode *fn() const { return kid[i]; }
-    JSPARSE_KID(id, 0)
-    JSPARSE_KID(left, 0)
-    JSPARSE_KID(test, 0)
-    JSPARSE_KID(object, 0)
-    JSPARSE_KID(callee, 0)
-    JSPARSE_KID(key, 0)
-    JSPARSE_KID(block, 0)
-    JSPARSE_KID(discriminant, 0)
-    JSPARSE_KID(tag, 0)
-    JSPARSE_KID(label, 0)
-    JSPARSE_KID(argument, 0)
-    JSPARSE_KID(expression, 0)
-    JSPARSE_KID(meta, 0)
-    JSPARSE_KID(opening, 0)  // openingElement / openingFragment
-    JSPARSE_KID(local, 0)
-    JSPARSE_KID(param, 0)
-    JSPARSE_KID(declaration, 0)
-    JSPARSE_KID(name, 0)  // JSX names
-    JSPARSE_KID(init, 1)
-    JSPARSE_KID(right, 1)
-    JSPARSE_KID(consequent, 1)
-    JSPARSE_KID(property, 1)
-    JSPARSE_KID(value, 1)
-    JSPARSE_KID(handler, 1)
-    JSPARSE_KID(quasi, 1)
-    JSPARSE_KID(superClass, 1)
-    JSPARSE_KID(source, 1)
-    JSPARSE_KID(closing, 1)  // closingElement / closingFragment
-    JSPARSE_KID(nspace, 1)  // JSXNamespacedName.namespace
-    JSPARSE_KID(update, 2)
-    JSPARSE_KID(alternate, 2)
-    JSPARSE_KID(finalizer, 2)
-    JSPARSE_KID(options, 2)
-    JSPARSE_KID(exported, 2)
-    JSPARSE_KID(imported, 2)
-    JSPARSE_KID(body, 3)
-    JSPARSE_KID(typeName, 0)
-    JSPARSE_KID(objectType, 0)
-    JSPARSE_KID(checkType, 0)
-    JSPARSE_KID(typeParameter, 0)
-    JSPARSE_KID(literal, 0)
-    JSPARSE_KID(exprName, 0)
-    JSPARSE_KID(parameterName, 0)
-    JSPARSE_KID(parameter, 0)
-    JSPARSE_KID(qualifier, 0)
-    JSPARSE_KID(elementType, 1)
-    JSPARSE_KID(indexType, 1)
-    JSPARSE_KID(extendsType, 1)
-    JSPARSE_KID(constraint, 1)
-    JSPARSE_KID(initializer, 1)
-    JSPARSE_KID(moduleReference, 1)
-    JSPARSE_KID(trueType, 2)
-    JSPARSE_KID(defaultType, 2)
-    JSPARSE_KID(nameType, 2)
-    JSPARSE_KID(falseType, 3)
-#undef JSPARSE_KID
-#define JSPARSE_TSKID(fn, i)            \
-    JsNode *&fn() { return ts[i]; }     \
-    JsNode *fn() const { return ts[i]; }
-    JSPARSE_TSKID(typeAnnotation, 0)
-    JSPARSE_TSKID(typeParameters, 1)
-    JSPARSE_TSKID(returnType, 2)
-    JSPARSE_TSKID(typeArguments, 3)
-#undef JSPARSE_TSKID
-    JsNodeList &decorators() { return tslist[0]; }
-    const JsNodeList &decorators() const { return tslist[0]; }
-    JsNodeList &implements() { return tslist[1]; }
-    const JsNodeList &implements() const { return tslist[1]; }
-#define JSPARSE_LIST(fn, i)                          \
-    JsNodeList &fn() { return list[i]; }             \
-    const JsNodeList &fn() const { return list[i]; }
-    JSPARSE_LIST(body_list, 0)
-    JSPARSE_LIST(params, 0)
-    JSPARSE_LIST(elements, 0)
-    JSPARSE_LIST(properties, 0)
-    JSPARSE_LIST(arguments, 0)
-    JSPARSE_LIST(quasis, 0)
-    JSPARSE_LIST(declarations, 0)
-    JSPARSE_LIST(cases, 0)
-    JSPARSE_LIST(consequent_list, 0)
-    JSPARSE_LIST(specifiers, 0)
-    JSPARSE_LIST(children, 0)
-    JSPARSE_LIST(expressions, 1)
-    JSPARSE_LIST(attributes, 1)
-    JSPARSE_LIST(types, 0)  // TSUnionType / TSIntersectionType
-    JSPARSE_LIST(elementTypes, 0)  // TSTupleType
-    JSPARSE_LIST(members, 0)  // TSTypeLiteral / TSEnumBody
-    JSPARSE_LIST(parameters, 0)  // TSIndexSignature
-    JSPARSE_LIST(extends_list, 0)  // TSInterfaceDeclaration `extends`
-    JSPARSE_LIST(template_types, 1)  // TSTemplateLiteralType `types`
-#undef JSPARSE_LIST
-#endif
+    uint32_t tsflags /* default: 0 */;
+    StrView accessibility;
 };
 
-#ifndef __cplusplus
-// The C accessors: the same names as the C++ view's members, as lvalue
+// The C accessors (named after the old C++ view's members), as lvalue
 // macros (jn_left(n) = x assigns); jn_has(n, JS_FLAG_X), jn_has_ts(n, JS_TS_X).
 #define jn_has(n, f) (((n)->flags & (uint32_t)(f)) != 0)
 #define jn_set(n, f, on) ((n)->flags = (on) ? ((n)->flags | (uint32_t)(f)) : ((n)->flags & ~(uint32_t)(f)))
@@ -602,19 +405,18 @@ struct JsNode {
 #define jn_parameters(n) ((n)->list[0])
 #define jn_extends_list(n) ((n)->list[0])
 #define jn_template_types(n) ((n)->list[1])
-#endif
 
 typedef struct JsComment {
-    bool block MEP_DEFAULT(false);                // "Block" (/* */) or "Line" (//, <!--, -->, #!)
-    MEP_JS_FIELD(jsparse_cxx::SV, StrView) value;  // text between the delimiters
-    uint32_t start MEP_DEFAULT(0), end MEP_DEFAULT(0), ustart MEP_DEFAULT(0), uend MEP_DEFAULT(0);
+    bool block /* default: false */;                // "Block" (/* */) or "Line" (//, <!--, -->, #!)
+    StrView value;  // text between the delimiters
+    uint32_t start /* default: 0 */, end /* default: 0 */, ustart /* default: 0 */, uend /* default: 0 */;
     JsPos loc_start, loc_end;
 } JsComment;
 
 typedef struct JsToken {
-    const char *type MEP_DEFAULT("");              // acorn's token type label: "name", "num", "{", "=>", "jsxName", ...
-    MEP_JS_FIELD(jsparse_cxx::SV, StrView) value;  // the token text for names/strings/operators (decoded), else empty
-    uint32_t start MEP_DEFAULT(0), end MEP_DEFAULT(0), ustart MEP_DEFAULT(0), uend MEP_DEFAULT(0);
+    const char *type /* default: "" */;              // acorn's token type label: "name", "num", "{", "=>", "jsxName", ...
+    StrView value;  // the token text for names/strings/operators (decoded), else empty
+    uint32_t start /* default: 0 */, end /* default: 0 */, ustart /* default: 0 */, uend /* default: 0 */;
     JsPos loc_start, loc_end;
 } JsToken;
 
@@ -632,19 +434,19 @@ void js_error_full(Str *out, const JsError *e);
 typedef enum JsSourceType { JS_SOURCE_SCRIPT, JS_SOURCE_MODULE } JsSourceType;
 
 typedef struct JsParseOptions {
-    int ecma_version MEP_DEFAULT(100000000);  // "latest"; 3, 5, 6..17 or 2015..2026 also accepted
-    MEP_JS_FIELD(jsparse::SourceType, uint8_t) source_type MEP_DEFAULT(jsparse::SourceType::Script);  // JsSourceType
-    bool jsx MEP_DEFAULT(false);
-    int allow_hash_bang MEP_DEFAULT(-1);  // -1: acorn's default (on for ecmaVersion >= 2023)
-    bool allow_return_outside_function MEP_DEFAULT(false);
-    bool allow_import_export_everywhere MEP_DEFAULT(false);
-    int allow_await_outside_function MEP_DEFAULT(-1);  // -1: acorn's default (null)
-    bool allow_super_outside_method MEP_DEFAULT(false);
-    bool check_private_fields MEP_DEFAULT(true);
-    bool preserve_parens MEP_DEFAULT(false);  // ParenthesizedExpression nodes
-    bool tokens MEP_DEFAULT(false);           // fill JsParseResult.tokens
-    bool recover MEP_DEFAULT(true);           // keep parsing after the first error
-    int max_depth MEP_DEFAULT(1500);          // nesting limit for the recursive descent
+    int ecma_version /* default: 100000000 */;  // "latest"; 3, 5, 6..17 or 2015..2026 also accepted
+    uint8_t source_type /* default: jsparse::SourceType::Script */;  // JsSourceType
+    bool jsx /* default: false */;
+    int allow_hash_bang /* default: -1 */;  // -1: acorn's default (on for ecmaVersion >= 2023)
+    bool allow_return_outside_function /* default: false */;
+    bool allow_import_export_everywhere /* default: false */;
+    int allow_await_outside_function /* default: -1 */;  // -1: acorn's default (null)
+    bool allow_super_outside_method /* default: false */;
+    bool check_private_fields /* default: true */;
+    bool preserve_parens /* default: false */;  // ParenthesizedExpression nodes
+    bool tokens /* default: false */;           // fill JsParseResult.tokens
+    bool recover /* default: true */;           // keep parsing after the first error
+    int max_depth /* default: 1500 */;          // nesting limit for the recursive descent
     // TypeScript (src/js_parse_ts*.c): the TS dialect, with type syntax
     // and typescript-estree's TS nodes. With jsx too it is .tsx (JSX, no
     // `<T>x` assertions); dts marks a declaration file (.d.ts). A TS parse
@@ -652,17 +454,17 @@ typedef struct JsParseOptions {
     // (errors tsc leaves to its binder/checker -- duplicate declarations,
     // strict-mode words, misplaced modifiers -- are not reported), and the
     // source type does not matter (import/export are allowed anywhere).
-    bool typescript MEP_DEFAULT(false);
-    bool dts MEP_DEFAULT(false);
+    bool typescript /* default: false */;
+    bool dts /* default: false */;
     // TypeScript: a .mts file, always an ES module, so a top-level `await`
     // is an AwaitExpression even without import/export (typescript-estree's
     // impliedNodeFormat). A .ts/.tsx/.cts file is a module only when it has
     // a top-level import or export (tsc's isFileProbablyExternalModule);
     // otherwise `await(1)` there is a call.
-    bool mts MEP_DEFAULT(false);
+    bool mts /* default: false */;
 } JsParseOptions;
 
-/** @brief The defaults (what `JsParseOptions o;` gives in C++). */
+/** @brief The defaults (what `JsParseOptions o;` gave in C++). */
 void js_parse_options_init(JsParseOptions *o);
 
 typedef ARRAY(JsComment) JsCommentArray;
@@ -716,179 +518,5 @@ void js_collect_children(const JsNode *n, JsNodePtrArray *out);
 /** @brief JavaScript's Number.prototype.toString() of `v`, appended to `out`. */
 void js_number_to_string(Str *out, double v);
 
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The tree types are the C structs above (one struct, two spellings);
-// ParseResult owns the C result and copies its flat arrays into vectors.
-#include <algorithm>
-#include <cstdlib>
-#include <memory>
-#include <string>
-#include <utility>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace jsparse {
-
-using Pos = ::JsPos;
-using Node = ::JsNode;
-using NodeList = ::JsNodeList;
-using Comment = ::JsComment;
-using Token = ::JsToken;
-using Options = ::JsParseOptions;
-
-static_assert(sizeof(jsparse_cxx::SV) == sizeof(StrView), "SV must match StrView");
-static_assert(static_cast<int>(NodeType::Count_) == JSN_Count_, "NodeType must match JsNodeType");
-static_assert(static_cast<int>(LitKind::BigInt) == JS_LIT_BIGINT, "LitKind must match JsLitKind");
-
-// Node::flags / Node::tsflags bits under their old names.
-constexpr uint32_t kFlagComputed = JS_FLAG_COMPUTED, kFlagOptional = JS_FLAG_OPTIONAL, kFlagStatic = JS_FLAG_STATIC,
-                   kFlagGenerator = JS_FLAG_GENERATOR, kFlagAsync = JS_FLAG_ASYNC,
-                   kFlagExpression = JS_FLAG_EXPRESSION, kFlagShorthand = JS_FLAG_SHORTHAND,
-                   kFlagMethod = JS_FLAG_METHOD, kFlagPrefix = JS_FLAG_PREFIX, kFlagDelegate = JS_FLAG_DELEGATE,
-                   kFlagSelfClosing = JS_FLAG_SELF_CLOSING, kFlagTail = JS_FLAG_TAIL, kFlagAwait = JS_FLAG_AWAIT,
-                   kFlagHasDirective = JS_FLAG_HAS_DIRECTIVE, kFlagHasCooked = JS_FLAG_HAS_COOKED,
-                   kFlagBoolValue = JS_FLAG_BOOL_VALUE, kFlagHasName = JS_FLAG_HAS_NAME,
-                   kFlagHasOptions = JS_FLAG_HAS_OPTIONS;
-constexpr uint32_t kTsOptional = JS_TS_OPTIONAL, kTsDefinite = JS_TS_DEFINITE, kTsDeclare = JS_TS_DECLARE,
-                   kTsAbstract = JS_TS_ABSTRACT, kTsReadonly = JS_TS_READONLY, kTsOverride = JS_TS_OVERRIDE,
-                   kTsConst = JS_TS_CONST, kTsIn = JS_TS_IN, kTsOut = JS_TS_OUT, kTsAsserts = JS_TS_ASSERTS,
-                   kTsTypeOnly = JS_TS_TYPE_ONLY, kTsGlobal = JS_TS_GLOBAL, kTsMappedPlus = JS_TS_MAPPED_PLUS,
-                   kTsMappedMinus = JS_TS_MAPPED_MINUS, kTsReadonlyPlus = JS_TS_READONLY_PLUS,
-                   kTsReadonlyMinus = JS_TS_READONLY_MINUS, kTsStatic = JS_TS_STATIC, kTsPostfix = JS_TS_POSTFIX;
-
-inline const char *NodeTypeName(NodeType t) { return js_node_type_name(static_cast<int>(t)); }
-
-struct Error {
-    std::string message;     // acorn's text without the " (line:col)" suffix
-    uint32_t upos = 0;       // acorn's err.pos (UTF-16 offset)
-    uint32_t offset = 0;     // the same as a byte offset
-    Pos loc;                 // acorn's err.loc
-    uint32_t raised_at = 0;  // acorn's err.raisedAt (UTF-16 offset)
-    // acorn's err.message: "Unexpected token (3:7)".
-    std::string Full() const {
-        return message + " (" + std::to_string(loc.line) + ":" + std::to_string(loc.column) + ")";
-    }
-};
-
-struct ParseResultCDeleter {
-    void operator()(JsParseResult *r) const {
-        js_parse_result_free(r);
-        delete r;
-    }
-};
-
-struct ParseResult {
-    std::unique_ptr<JsParseResult, ParseResultCDeleter> c;  // owns every Node and string
-    Node *program = nullptr;
-    std::vector<Comment> comments;
-    std::vector<Token> tokens;
-    std::vector<Error> errors;  // errors[0] is acorn's
-    bool has_error = false;
-    uint32_t first_error_offset = 0;  // byte offset of errors[0]
-    SourceType source_type = SourceType::Script;
-    bool jsx = false;
-    bool typescript = false;  // Options::typescript
-
-    // u16_to_byte[i] is the byte offset of UTF-16 offset i (size n16 + 1).
-    std::vector<uint32_t> u16_to_byte;
-    uint32_t ByteOffset(uint32_t u16) const {
-        if (u16_to_byte.empty()) return u16;
-        if (u16 >= u16_to_byte.size()) return u16_to_byte.back();
-        return u16_to_byte[u16];
-    }
-    // The UTF-16 offset at or before a byte offset.
-    uint32_t U16Offset(uint32_t byte) const {
-        if (u16_to_byte.empty()) return byte;
-        auto it = std::upper_bound(u16_to_byte.begin(), u16_to_byte.end(), byte);
-        if (it == u16_to_byte.begin()) return 0;
-        return static_cast<uint32_t>(it - u16_to_byte.begin() - 1);
-    }
-
-    // Takes over a C result (the shim's Parse/ParseAuto).
-    static ParseResult FromC(JsParseResult *raw) {
-        ParseResult r;
-        r.c.reset(raw);
-        r.program = raw->program;
-        r.comments.assign(raw->comments.items, raw->comments.items + raw->comments.len);
-        r.tokens.assign(raw->tokens.items, raw->tokens.items + raw->tokens.len);
-        r.errors.reserve(raw->errors.len);
-        for (size_t i = 0; i < raw->errors.len; i++) {
-            const JsError &e = raw->errors.items[i];
-            Error o;
-            o.message = mepc::to_std(e.message);
-            o.upos = e.upos;
-            o.offset = e.offset;
-            o.loc = e.loc;
-            o.raised_at = e.raised_at;
-            r.errors.push_back(std::move(o));
-        }
-        r.has_error = raw->has_error;
-        r.first_error_offset = raw->first_error_offset;
-        r.source_type = static_cast<SourceType>(raw->source_type);
-        r.jsx = raw->jsx;
-        r.typescript = raw->typescript;
-        r.u16_to_byte.assign(raw->u16_to_byte.items, raw->u16_to_byte.items + raw->u16_to_byte.len);
-        return r;
-    }
-};
-
-inline ParseResult Parse(std::string_view source, const Options &options = {}) {
-    JsParseResult *raw = new JsParseResult;
-    js_parse(raw, mepc::sv(source), &options);
-    return ParseResult::FromC(raw);
-}
-
-// Parse as a module, and if that fails as a script; if both fail, the
-// module result. (What `mep-js-parse-test --json --auto` and the parity
-// harness do for .js/.jsx files.)
-inline ParseResult ParseAuto(std::string_view source, Options options = {}) {
-    JsParseResult *raw = new JsParseResult;
-    js_parse_auto(raw, mepc::sv(source), &options);
-    return ParseResult::FromC(raw);
-}
-
-// acorn's JSON (js_parse_to_json).
-inline std::string ToJson(const ParseResult &r, bool with_comments = true) {
-    mepc::OwnedStr out;
-    if (r.c) {
-        js_parse_to_json(out.get(), r.c.get(), with_comments);
-    } else {
-        JsParseResult empty;
-        js_parse_result_init(&empty);
-        js_parse_to_json(out.get(), &empty, with_comments);
-    }
-    return out.str();
-}
-
-inline std::string JsNumberToString(double v) {
-    mepc::OwnedStr out;
-    js_number_to_string(out.get(), v);
-    return out.str();
-}
-
-// Every non-null child node, in source order.
-inline void CollectChildren(const Node *n, std::vector<Node *> &out) {
-    JsNodePtrArray a = {nullptr, 0, 0};
-    js_collect_children(n, &a);
-    out.assign(a.items, a.items + a.len);
-    std::free(a.items);
-}
-
-// Calls fn(child) for every non-null child node, in source order.
-template <class Fn>
-void ForEachChild(const Node *n, Fn &&fn) {
-    std::vector<Node *> kids;
-    CollectChildren(n, kids);
-    for (Node *k : kids) fn(k);
-}
-
-}  // namespace jsparse
-#endif
-
-#undef MEP_JS_FIELD
 
 #endif  // MEP_JS_PARSE_H

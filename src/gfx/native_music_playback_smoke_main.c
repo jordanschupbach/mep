@@ -4,7 +4,7 @@
 // Unload. This is the headless, deterministic complement to driving the pane
 // by hand: it proves decoded PCM from each supported format actually reaches
 // the device and the transport state machine (the same calls DrawMusicPane's
-// buttons and Editor::MusicPlaySong make) behaves.
+// buttons and the editor's song playback make) behaves.
 //
 // Each path is given as an argv. If no audio device is available (headless CI
 // with no ALSA), the playback assertions are skipped with a notice and the

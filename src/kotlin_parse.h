@@ -19,10 +19,6 @@
 
 #include "kotlin_psi.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #if defined(__SANITIZE_ADDRESS__)
 #define KT_PARSE_DEFAULT_MAX_DEPTH 1000
 #elif defined(__has_feature)
@@ -52,9 +48,5 @@ void kt_parse(StrView source, const KtParseOptions *options, KtTree *tree);
 
 /** @brief Returns the script kind for a path ending in .kts and the file kind otherwise. */
 KtFileKind kt_kind_for_path(StrView path);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

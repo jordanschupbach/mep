@@ -1,6 +1,6 @@
 // mep-zig-lsp's semantic checks: a port of the diagnostic half of Zig 0.16's
 // lib/std/zig/AstGen.zig (MIT, Copyright (c) Zig contributors; the license is
-// reproduced in zig_ast.h). See zig_check.h.
+// reproduced in zig_ast_core.h). See zig_check.h.
 //
 // AstGen walks the tree once, lowering it to ZIR; this walks it the same way
 // and in the same order, keeping only what decides an error: the scope chain

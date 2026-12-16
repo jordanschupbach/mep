@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool mepml_import_marker_pre(char c);
 bool mepml_import_marker_post(char c);
 void mepml_import_escape_inline(StrView text, Str *out);
@@ -106,9 +102,5 @@ void mepml_import_comment(MepmlImportOutput *out, StrView text);
 void mepml_import_list(MepmlImportOutput *out, const MepmlImportListItem *items, size_t count);
 void mepml_import_table(MepmlImportOutput *out, const MepmlImportTableRow *rows, size_t count, int header,
                         const MepmlImportAlignment *alignments, size_t alignment_count);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

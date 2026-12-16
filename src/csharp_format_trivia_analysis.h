@@ -4,10 +4,6 @@
 #include "csharp_syntax_kind_facts.h"
 #include "csharp_format_runtime.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     int line_breaks;
     int space;
@@ -152,9 +148,5 @@ CsFormatTriviaChange cs_format_whitespace_change(const CsFormatTriviaState* triv
                                                  int lines, int spaces, int original_lines);
 CsFormatTriviaChange cs_format_complex_line_change(const CsFormatTriviaState* trivia, int lines);
 bool cs_format_complex_reindent(const CsFormatTriviaState* trivia, int indentation);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

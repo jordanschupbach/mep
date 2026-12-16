@@ -242,17 +242,24 @@ Str cpp_lsp_normalize_compile_path(StrView directory, StrView name) {
     return path;
 }
 
+#else
+Str cpp_lsp_normalize_compile_path(StrView directory, StrView name) {
+    Str path = path_join(directory, name);
+    path_lexically_normal(&path);
+    for (size_t i = 0; i < path.len; i++)
+        if (path.ptr[i] == '/') path.ptr[i] = '\\';
+    return path;
+}
+#endif
+
 Str cpp_lsp_compile_path_parent(StrView path) {
-    const size_t slash = sv_rfind_char(path, '/');
-    if (slash == SV_NPOS) return (Str){0};
-    if (leading_slashes(path) == path.len) return str_from(path);
-    size_t end = slash;
-    while (end && path.ptr[end - 1] == '/') end--;
-    return str_from(sv_sub(path, 0, end ? end : 1));
+    StrView parent, filename;
+    path_split_parent(path, &parent, &filename);
+    return str_from(parent);
 }
 
 Str cpp_lsp_compile_path_filename(StrView path) {
-    if (leading_slashes(path) == path.len) return (Str){0};
-    return str_from(path_basename(path));
+    StrView parent, filename;
+    path_split_parent(path, &parent, &filename);
+    return str_from(filename);
 }
-#endif

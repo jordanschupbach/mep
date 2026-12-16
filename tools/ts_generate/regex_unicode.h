@@ -3,10 +3,6 @@
 
 #include "regex_class.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TsRegexPerlClass {
     TS_REGEX_DIGIT,
     TS_REGEX_SPACE,
@@ -25,7 +21,4 @@ void ts_regex_unicode_perl(TsRegexClass *out, TsRegexPerlClass kind);
 const char *ts_regex_unicode_query(TsRegexClass *out, const char *name, size_t name_len,
                                   const char *value, size_t value_len);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

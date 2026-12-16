@@ -3,10 +3,6 @@
 
 #include "julia_parse_stream.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JuliaBracketFacts {
     bool had_commas, had_splat;
     int semicolons, expressions;
@@ -48,7 +44,4 @@ int julia_parse_space_separated(JuliaOperatorParser parser);
 JuliaArrayResult julia_parse_array_contents(JuliaOperatorParser parser, JuliaKind closer, bool end_is_symbol);
 void julia_parse_braces_contents(JuliaOperatorParser parser, JuliaStreamPosition mark);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

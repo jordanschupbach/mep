@@ -3,10 +3,6 @@
 
 #include "base/map.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppCompileDb {
     StrMap by_file;  // normalized path -> StrList; the first entry for a path wins
     StrList all;
@@ -33,7 +29,4 @@ Str cpp_lsp_normalize_compile_path(StrView directory, StrView name);
 Str cpp_lsp_compile_path_parent(StrView path);
 Str cpp_lsp_compile_path_filename(StrView path);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

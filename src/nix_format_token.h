@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum NixFmtTokenKind {
     NIX_FMT_TOK_INTEGER,
     NIX_FMT_TOK_FLOAT,
@@ -69,7 +65,4 @@ const char *nixfmt_token_spelling(NixFmtTokenKind token);
 bool nixfmt_scan_value(StrView source, size_t *offset, NixFmtTokenKind token, StrView *value);
 bool nixfmt_match_operator(StrView source, size_t *offset, NixFmtTokenKind token);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

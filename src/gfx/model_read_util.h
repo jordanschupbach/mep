@@ -16,10 +16,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Little-endian scalars out of `buf` at byte `offset` (unaligned reads).
 uint32_t model_read_u32(const void *buf, size_t offset);
 uint16_t model_read_u16(const void *buf, size_t offset);
@@ -33,20 +29,5 @@ size_t model_dir_len(const char *path, size_t len);
 // std::ifstream + istreambuf_iterator did: false only if the file can't be
 // opened; a read error (e.g. `path` is a directory) just ends the data.
 bool model_read_file(const char *path, Str *out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-#include <vector>
-
-namespace gfx {
-inline uint32_t ReadU32(const std::vector<char> &buf, size_t offset) { return model_read_u32(buf.data(), offset); }
-inline uint16_t ReadU16(const std::vector<char> &buf, size_t offset) { return model_read_u16(buf.data(), offset); }
-inline float ReadF32(const std::vector<char> &buf, size_t offset) { return model_read_f32(buf.data(), offset); }
-inline std::string DirOf(const std::string &path) { return path.substr(0, model_dir_len(path.data(), path.size())); }
-}  // namespace gfx
-#endif
 
 #endif  // MEP_GFX_MODEL_READ_UTIL_H

@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "cpp_pp_expand.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppPpMacro {
     CppPpMacroView view;
     CppLexPos pos;
@@ -40,7 +36,4 @@ void cpp_pp_replay(CppPpExpansion *expansion, const CppPpExpandTokens *kept,
                    const CppPpMacroEvent *events, size_t event_count, void *context,
                    CppPpApplyEvent apply, CppPpEmitTokens emit);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

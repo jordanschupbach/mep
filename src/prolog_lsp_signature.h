@@ -3,10 +3,6 @@
 
 #include "prolog_lsp_resolve.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     Str label, documentation;
     PrologParameters params;
@@ -21,7 +17,4 @@ PrologSignatures prolog_lsp_signature_at(const PrologLspDocument *doc, int line,
                                          PrologModuleLoader load_module);
 void prolog_lsp_signatures_free(PrologSignatures *help);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

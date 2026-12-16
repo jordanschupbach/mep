@@ -3,10 +3,6 @@
 
 #include "rust_lex_cook.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct { uint32_t lo, hi; } RustLexRange;
 typedef struct { RustLexRange span; uint8_t doc; bool block; } RustLexComment;
 typedef struct { RustLexRange span; char* message; size_t message_size; } RustLexDiagnostic;
@@ -37,9 +33,5 @@ typedef struct {
 bool rust_lex_stream(const char* src, size_t size, RustLexEdition edition, bool strip,
                      RustLexStream* result);
 void rust_lex_stream_free(RustLexStream* result);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

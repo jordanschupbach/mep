@@ -18,7 +18,7 @@
 // opts is optional: {masked = true} (alias: {password = true}) renders
 // the typed text as '*' in the prompt overlay -- for sensitive input
 // like an API key -- while on_done still receives the real, unmasked
-// text (the mask is a display-only substitution in main.cpp's
+// text (the mask is a display-only substitution in
 // DrawPromptOverlay, never applied to the underlying buffer).
 /**
  * @brief Implements mep.ui_input(title, default_text, on_done [, opts]): shows a text prompt overlay and calls on_done with the entered text (or nothing on Escape).

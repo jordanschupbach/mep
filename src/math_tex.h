@@ -10,13 +10,13 @@
 //
 // The front half of mep's from-scratch, intentionally small LaTeX-math
 // typesetter: the part that turns the source of a \(..\)/\[..\]/$..$/$$..$$
-// span (which html_doc.cpp's ExtractMathSpans has already pulled out of
+// span (which html_doc.c's math extraction has already pulled out of
 // org-mode's -- or any other MathJax-targeting page's -- exported HTML into
 // a synthetic <math> DOM node) into a tree, plus the atom-class rules that
 // decide how much air goes between its pieces.
 //
 // The *back* half -- turning this tree into glyph runs, bars and stretched
-// delimiters -- stays in main.cpp, because it needs real font metrics
+// delimiters -- stays in the UI (ui_math.c), because it needs real font metrics
 // (MeasureTextEx against the baked math faces) that this file deliberately
 // has no access to. That split is also what makes everything here testable:
 // the tree and the spacing are pure functions of the source text, and
@@ -31,10 +31,6 @@
 // matrix/cases environments and the TeXbook's inter-atom spacing -- is
 // enough that a MathJax-targeting page reads as typeset mathematics rather
 // than as raw `\alpha^2 + \beta^2` source text.
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef enum TexMathKind {
     TEX_MATH_TEXT,     // one literal glyph (or, for a function name, one letter of it)
@@ -156,140 +152,5 @@ void tex_math_reclassify_row(const TexMathKind *kinds, TexMathClass *cls, size_t
 
 /** @brief tex_math_reclassify_row over a row's terms: writes `n` classes to `out`. */
 void tex_math_row_classes(const TexMathNode *terms, size_t n, TexMathClass *out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The C++ tree type stays (main.cpp's typesetter and math_tex_test.cpp walk
-// it); ParseTexMath converts the C tree into it.
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-// The C enums above, as the C++ callers spell them (same values, in the
-// same order, so a static_cast converts).
-enum class MathKind {
-    Text,     // one literal glyph (or, for a function name, one letter of it)
-    Row,      // a left-to-right sequence, in `children`
-    Frac,     // children = [numerator, denominator]
-    Sqrt,     // children = [radicand]
-    Space,    // explicit glue, `space_em` wide
-    Fenced,   // children[0] wrapped in `open_delim`/`close_delim`, stretched to fit
-    Accent,   // `accent` drawn over (or under) children[0]
-    Matrix,   // `cells`, row-major, `cols` per row
-    Phantom,  // children[0]'s box, reserved but not drawn
-};
-
-enum class MathClass { Ord, Op, Bin, Rel, Open, Close, Punct, Inner };
-
-enum class MathFace { Italic, Upright, Bold, BoldItalic, Mono, Sans };
-
-// One node in a parsed (but not yet laid-out) math expression tree. A
-// std::vector<MathNode> member on a type that also contains MathNode
-// members is fine in C++17 (vector supports incomplete element types) --
-// no indirection/unique_ptr needed for this self-referential shape.
-struct MathNode {
-    MathKind kind = MathKind::Text;
-    MathClass cls = MathClass::Ord;  // this atom's TeX class, for inter-atom spacing
-    float space_em = 0;              // Space kind only: width in ems (negative for \!)
-    std::string text;                // Text kind only: literal glyph(s) to draw
-    MathFace face = MathFace::Italic;  // Text kind only
-
-    // A big operator (\sum, \int, \bigcup, ...): drawn oversized in display
-    // style. `limits_above` is the half of that which is not about size --
-    // whether this atom's scripts stack over/under it in display style
-    // (\sum, \lim) or sit beside it (\int) -- so a multi-letter operator
-    // name like \lim can set it without also being scaled up.
-    bool big_op = false;
-    bool limits_above = false;
-    // Scripts that stack over/under this atom in every style, not just
-    // display: \underbrace's label, \overset's annotation.
-    bool limits_always = false;
-
-    std::string open_delim, close_delim;  // Fenced: either may be empty (`\left.`)
-
-    std::string accent;           // Accent: the mark to draw
-    bool accent_below = false;    // \underline et al rather than \hat et al
-    bool accent_stretch = false;  // \overline/\widehat: as wide as the base, not one glyph
-    bool accent_brace = false;    // \overbrace/\underbrace: a horizontal curly brace, not a rule
-
-    bool frac_bar = true;  // Frac: \binom and \atop stack with no rule
-
-    std::vector<MathNode> cells;    // Matrix: the entries, row-major
-    int cols = 0;                   // Matrix: entries per row
-    bool cells_left_align = false;  // Matrix: `cases`/`aligned` rather than `pmatrix`
-    bool cells_pair_align = false;  // Matrix: amsmath's `aligned` columns, alternately right and left
-
-    std::vector<MathNode> children;  // see MathKind for each kind's meaning
-    std::vector<MathNode> sup;       // trailing ^{...} attached to *this* node, 0 or 1 element (itself Row-kind)
-    std::vector<MathNode> sub;       // trailing _{...} attached to *this* node, 0 or 1 element (itself Row-kind)
-};
-
-
-namespace math_tex_shim {
-inline MathNode FromC(const TexMathNode &c);
-inline void FromCList(const TexMathNodeList &l, std::vector<MathNode> &out) {
-    out.reserve(l.len);
-    for (size_t k = 0; k < l.len; k++) out.push_back(FromC(l.items[k]));
-}
-inline MathNode FromC(const TexMathNode &c) {
-    MathNode n;
-    n.kind = static_cast<MathKind>(c.kind);
-    n.cls = static_cast<MathClass>(c.cls);
-    n.space_em = c.space_em;
-    n.text = mepc::to_std(c.text);
-    n.face = static_cast<MathFace>(c.face);
-    n.big_op = c.big_op;
-    n.limits_above = c.limits_above;
-    n.limits_always = c.limits_always;
-    n.open_delim = mepc::to_std(c.open_delim);
-    n.close_delim = mepc::to_std(c.close_delim);
-    n.accent = mepc::to_std(c.accent);
-    n.accent_below = c.accent_below;
-    n.accent_stretch = c.accent_stretch;
-    n.accent_brace = c.accent_brace;
-    n.frac_bar = c.frac_bar;
-    FromCList(c.cells, n.cells);
-    n.cols = c.cols;
-    n.cells_left_align = c.cells_left_align;
-    n.cells_pair_align = c.cells_pair_align;
-    FromCList(c.children, n.children);
-    FromCList(c.sup, n.sup);
-    FromCList(c.sub, n.sub);
-    return n;
-}
-}  // namespace math_tex_shim
-
-inline MathNode ParseTexMath(const std::string &latex) {
-    TexMathNode c = tex_math_parse(mepc::sv(latex));
-    MathNode n = math_tex_shim::FromC(c);
-    tex_math_node_free(&c);
-    return n;
-}
-
-inline int MathAtomSpaceUnits(MathClass left, MathClass right, bool script_style) {
-    return tex_math_atom_space_units(static_cast<TexMathClass>(left), static_cast<TexMathClass>(right), script_style);
-}
-
-inline int MathAtomSpaceUnits(MathClass left, MathClass right) { return MathAtomSpaceUnits(left, right, false); }
-
-inline std::vector<MathClass> MathRowClasses(const std::vector<MathNode> &terms) {
-    std::vector<TexMathKind> kinds;
-    std::vector<TexMathClass> cls;
-    kinds.reserve(terms.size());
-    cls.reserve(terms.size());
-    for (const MathNode &t : terms) {
-        kinds.push_back(static_cast<TexMathKind>(t.kind));
-        cls.push_back(static_cast<TexMathClass>(t.cls));
-    }
-    tex_math_reclassify_row(kinds.data(), cls.data(), terms.size());
-    std::vector<MathClass> out;
-    out.reserve(cls.size());
-    for (TexMathClass c : cls) out.push_back(static_cast<MathClass>(c));
-    return out;
-}
-#endif
 
 #endif

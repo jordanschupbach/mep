@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum GapTokenKind {
 #define GAP_TOKEN(name) GAP_TOKEN_##name,
 #include "gap_token_kinds.def"
@@ -47,7 +43,4 @@ int gap_scan_line(const GapScanner *scanner, size_t offset);
 GapScanToken gap_scan_next(GapScanner *scanner, bool after_dot, GapScanCommentFn comment, void *ctx);
 void gap_scan_rescan_float(GapScanner *scanner, GapScanToken *token);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

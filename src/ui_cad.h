@@ -21,10 +21,6 @@
 
 #include "editor_cad.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define UI_VIEWER_TIMELINE_H 32.0f
 
 /** @brief Draws a viewer pane and handles its mouse (orbit, pan, timeline scrub, play). */
@@ -33,9 +29,5 @@ void ui_cad_draw_viewer_pane(int buffer_id, ViewerSession *sess, float x, float 
 void ui_cad_draw_part_pane(int buffer_id, CadSession *sess, float x, float y, float w, float h, bool is_active);
 /** @brief Draws a 2D sketch pane (grid, profiles, geometry, points, status) and handles its tools. */
 void ui_cad_draw_sketch_pane(int buffer_id, CadSketchSession *sess, float x, float y, float w, float h, bool is_active);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_UI_CAD_H

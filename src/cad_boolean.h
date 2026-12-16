@@ -66,10 +66,6 @@
 //     approach within the sampling resolution without meeting can be
 //     merged into one vertex.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CadBooleanOp {
     CAD_BOOLEAN_UNION,
     CAD_BOOLEAN_INTERSECTION,
@@ -133,97 +129,5 @@ bool cad_copy_body_into(const CadModel *source, CadEntityId body, CadModel *out,
 bool cad_boolean_operation(const CadModel *a_model, CadEntityId a_body, const CadModel *b_model, CadEntityId b_body,
                            CadBooleanOp op, CadModel *out, CadBooleanReport *report,
                            const CadBooleanOptions *options);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The inputs are read as they are (a copy when one is `out` itself).
-// CopyBodyInto only appends, so a failure drops what it appended
-// (Model::BuildInC); BooleanOperation also builds p-curves over the
-// whole of `out` (Model::EditInC). The report goes in and
-// comes back out, since the C leaves what it does not set as it was.
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace cad {
-
-enum class BooleanOp {
-    Union,
-    Intersection,
-    // A minus B.
-    Difference,
-};
-
-struct BooleanOptions {
-    IntersectOptions intersect;
-    ClassifyOptions classify;
-    Tolerance tolerance;
-    int curve_samples = 64;
-    bool validate_result = true;
-};
-
-struct BooleanReport {
-    bool ok = false;
-    std::string error;
-    EntityId body = kNoEntity;
-    int face_pairs_intersected = 0;
-    int intersection_curves = 0;
-    int pieces_from_a = 0;
-    int pieces_from_b = 0;
-    int pieces_kept = 0;
-};
-
-inline bool CopyBodyInto(const Model &source, EntityId body, Model *out, EntityId *out_body, bool reverse,
-                         bool as_void, const std::string &name, std::string *error) {
-    const ModelInput view(source, out);
-    Str e = STR_INIT;
-    EntityId copied = kNoEntity;
-    const bool ok = out->BuildInC([&](CadModel *m) {
-        return cad_copy_body_into(view.get(), body, m, &copied, reverse, as_void, name.c_str(), &e);
-    });
-    if (ok) {
-        *out_body = copied;
-    } else if (error != nullptr) {
-        *error = mepc::to_std(e);
-    }
-    str_free(&e);
-    return ok;
-}
-
-inline bool BooleanOperation(const Model &a_model, EntityId a_body, const Model &b_model, EntityId b_body,
-                             BooleanOp op, Model *out, BooleanReport *report, const BooleanOptions &options = {}) {
-    const ModelInput a(a_model, out);
-    const ModelInput b(b_model, out);
-    const CadBooleanOptions o{intersect_detail::ToC(options.intersect), classify_detail::ToC(options.classify),
-                              ToC(options.tolerance), options.curve_samples, options.validate_result};
-    CadBooleanReport r;
-    r.ok = report->ok;
-    r.error = str_from(mepc::sv(report->error));
-    r.body = report->body;
-    r.face_pairs_intersected = report->face_pairs_intersected;
-    r.intersection_curves = report->intersection_curves;
-    r.pieces_from_a = report->pieces_from_a;
-    r.pieces_from_b = report->pieces_from_b;
-    r.pieces_kept = report->pieces_kept;
-    const bool ok = out->EditInC([&](CadModel *m) {
-        return cad_boolean_operation(a.get(), a_body, b.get(), b_body, static_cast<CadBooleanOp>(op), m, &r, &o);
-    });
-    report->ok = r.ok;
-    report->error = mepc::to_std(r.error);
-    report->body = r.body;
-    report->face_pairs_intersected = r.face_pairs_intersected;
-    report->intersection_curves = r.intersection_curves;
-    report->pieces_from_a = r.pieces_from_a;
-    report->pieces_from_b = r.pieces_from_b;
-    report->pieces_kept = r.pieces_kept;
-    cad_boolean_report_free(&r);
-    return ok;
-}
-
-}  // namespace cad
-#endif
 
 #endif

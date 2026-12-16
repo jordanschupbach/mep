@@ -4,10 +4,6 @@
 #include "cpp_pp_condition.h"
 #include "cpp_pp_expand.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppPpDirective {
     CppPpDirectiveKind kind;
     CppLexPos start, end;
@@ -41,7 +37,4 @@ bool cpp_pp_groups_certain(const CppPpGroups *groups);
 CppPpGroup *cpp_pp_group_open(CppPpGroups *groups, size_t if_index, int line, bool value, bool certain);
 void cpp_pp_group_advance(CppPpGroup *group, int line, bool value, bool certain);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

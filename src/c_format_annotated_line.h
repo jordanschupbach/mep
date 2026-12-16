@@ -17,15 +17,7 @@ struct CFmtAnnotatedLineFields {
 
 };
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 CFmtAnnotatedLineFields *cfmt_annotated_line_create(const CFmtUnwrappedLine *source);
 void cfmt_layout_lines_free(CFmtLayoutLines *lines);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

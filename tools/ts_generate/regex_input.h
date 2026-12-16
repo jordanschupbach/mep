@@ -6,10 +6,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsRegexInput {
     ARRAY(uint32_t) codepoints;
     size_t pos;
@@ -29,7 +25,4 @@ bool ts_regex_input_peek(const TsRegexInput *input, bool skip_space, uint32_t *o
 bool ts_regex_is_escapable(uint32_t c);
 bool ts_regex_is_hex(uint32_t c);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

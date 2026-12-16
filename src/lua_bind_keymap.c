@@ -1,5 +1,5 @@
 // mep.* bindings for key mappings (Normal/Visual, mod1, leader), running
-// ex-commands, opening files and the system clipboard (the C++ editor
+// ex-commands, opening files and the system clipboard (the editor
 // through editor_bridge.h).
 
 #include "lua_bind_keymap.h"
@@ -14,7 +14,7 @@
 #include "lua.h"
 
 // mep.clipboard_get() -> text: the system clipboard's current text ("" if
-// empty/unavailable -- see Editor::SystemClipboardRead for the wasm
+// empty/unavailable -- see ed_system_clipboard_read for the wasm
 // caveats). mep.clipboard_set(text): copies text to the system clipboard.
 // Deliberately *not* routed through the unnamed register: these are the
 // raw clipboard for scripts that want it (e.g. a "copy file path" command),
@@ -49,7 +49,7 @@ int l_clipboard_set(lua_State *L) {
 // key -- unless fn returns exactly `false`, which hands that keypress back
 // to the builtin (a binding that only means something in some buffers,
 // like mepml's `=`). `opts` is optional: {desc = "..."} records a human-readable
-// description (Editor::AllMappingDescriptions()) for the help picker's
+// description (ed_all_mapping_descriptions()) for the help picker's
 // keybinding introspection (NVIM_PARITY_PLAN.md Phase 25) -- mirrors
 // mep.leader_map's own (positional, not opts-table) description arg;
 // opts here since mep.map already has 3 positional args and more optional
@@ -80,7 +80,7 @@ int l_map(lua_State *L) {
 // mep.map() binding that was given an opts.desc -- what the help picker's
 // keybinding introspection (NVIM_PARITY_PLAN.md Phase 25) reads to list
 // "what does this key do" instead of just "what commands exist" (see
-// kBuiltinDocs's mep.keymaps() picker in main.cpp, the consumer this
+// kBuiltinDocs's mep.keymaps() picker in builtin_lua.c, the consumer this
 // registry was originally built for but went unconsumed until now).
 /**
  * @brief Implements mep.mapping_descriptions(): lists every mep.map() binding that was given an opts.desc.
@@ -112,7 +112,7 @@ int l_mapping_descriptions(lua_State *L) {
 // registration, unfiltered by whichkey's own currently-typed prefix (unlike
 // the transient WhichKey overlay, which only ever shows matches for
 // whatever prefix is typed so far). The leader-sequence half of what
-// mep.keymaps() (kBuiltinDocs, main.cpp) lists, alongside
+// mep.keymaps() (kBuiltinDocs, builtin_lua.c) lists, alongside
 // mep.mapping_descriptions()'s plain mep.map() side above.
 /**
  * @brief Implements mep.leader_bindings(): lists every mep.leader_map() registration, unfiltered by any currently-typed prefix.
@@ -205,8 +205,8 @@ int l_cmd(lua_State *L) {
 }
 
 // mep.open(path): opens `path` in its default view -- for an .html/.htm
-// file, that's the rendered :Browse viewer, not plain text (Editor::
-// LoadFile's own force_text comment). Every picker/sidebar/LSP jump that
+// file, that's the rendered :Browse viewer, not plain text (ed_load_file's
+// force_text parameter). Every picker/sidebar/LSP jump that
 // just wants to "open this file" (file tree, find_files, buffers,
 // live_grep, LSP goto/references, todos, git status, roam, leetcode)
 // calls this instead of mep.cmd('e ' .. path), so the literal `:e`/
@@ -228,7 +228,7 @@ int l_open(lua_State *L) {
 // than one candidate pane to host the file, first lets the user choose
 // which window it opens in -- each candidate window gets a big centered
 // letter (a, b, c ... in split order) and pressing it opens `path` there
-// (main.cpp's pane picker, armed via Editor::RequestPanePick right after
+// (the UI's pane picker, armed via ed_request_pane_pick right after
 // this frame's HandleInput). One candidate opens immediately with no
 // prompt; none falls back to opening in the current pane. The file tree's
 // Enter-on-a-file uses this so a file no longer always lands in one fixed

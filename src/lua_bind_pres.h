@@ -1,10 +1,6 @@
 #ifndef MEP_LUA_BIND_PRES_H
 #define MEP_LUA_BIND_PRES_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 int l_pres_info(struct lua_State *lua);
@@ -25,9 +21,5 @@ int l_pres_undo(struct lua_State *lua);
 int l_pres_math(struct lua_State *lua);
 int l_pres_theme(struct lua_State *lua);
 int l_pres_redo(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

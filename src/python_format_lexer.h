@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     PY_FORMAT_NAME, PY_FORMAT_KEYWORD, PY_FORMAT_NUMBER, PY_FORMAT_STRING,
     PY_FORMAT_OP, PY_FORMAT_COMMENT,
@@ -38,7 +34,4 @@ typedef struct {
 PythonFormatLexResult python_format_lex(StrView source);
 void python_format_lex_free(PythonFormatLexResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

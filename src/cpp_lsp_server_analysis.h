@@ -5,10 +5,6 @@
 #include "cpp_lsp_dispatch.h"
 #include "cpp_lsp_lookup.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppServerOptions {
     Str doc_dir, file_name;
     StrList include_dirs;
@@ -25,7 +21,4 @@ void cpp_lsp_server_publish(const CppServerOptions *options, CppIndexHeaderCache
 void cpp_lsp_server_analyze(const CppServerOptions *options, CppIndexHeaderCache *cache,
                             const JsonValue *id, CppLspMethod method, CppLspRequest request, const StrList *lines);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "c_format_token_wrap.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtCommentToken {
     StrView text;
     const void *next;
@@ -51,9 +47,5 @@ CFmtTextSplit cfmt_line_comment_split(const CFmtLineComment *section, unsigned l
                                       unsigned limit, unsigned column);
 CFmtTextSplit cfmt_line_comment_reflow(const CFmtLineComment *section, unsigned line);
 CFmtLineCommentEdits cfmt_line_comment_edits(const CFmtLineComment *section, CFmtWrapEdit edit);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

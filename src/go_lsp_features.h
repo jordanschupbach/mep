@@ -3,10 +3,6 @@
 
 #include "go_lsp_analysis.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum GoLspCompletionKind {
     GO_LSP_COMPLETION_METHOD = 2,
     GO_LSP_COMPLETION_FUNCTION = 3,
@@ -50,7 +46,4 @@ void go_lsp_hover_free(GoLspHoverResult *out);
 void go_lsp_signature(const GoLspAnalysis *analysis, int line, int col, GoLspSignature *out);
 void go_lsp_signature_free(GoLspSignature *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

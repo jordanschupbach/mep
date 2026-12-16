@@ -5,10 +5,6 @@
 #include "rust_format_text.h"
 #include "rust_format_list_layout.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool rust_format_overflow_special(StrView callee, bool macro, bool attribute, bool modern, size_t* before);
 typedef struct { RustFormatShape single, nested; size_t width; } RustFormatOverflowShapes;
 RustFormatOverflowShapes rust_format_overflow_shapes(RustFormatShape shape, StrView callee,
@@ -36,9 +32,5 @@ uint8_t rust_format_overflow_tactic(size_t count, size_t auto_width, size_t inli
                                     size_t nested_width, size_t short_width, const RustFormatOverflowTacticOps* ops,
                                     const void* context, size_t* special);
 bool rust_format_overflow_ends_with_newline(uint8_t tactic, bool block_indent);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

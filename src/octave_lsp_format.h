@@ -3,10 +3,6 @@
 
 #include "octave_lsp_ranges.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OctaveLspNativeEdit {
     OctaveLspRange range;
     Str replacement;
@@ -16,7 +12,4 @@ typedef struct OctaveLspNativeEdit {
 /** Produces at most one edit over the changed lines. The caller owns replacement and error. */
 bool octave_lsp_format(const StrView *lines, size_t count, int width, OctaveLspNativeEdit *edit, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

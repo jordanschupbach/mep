@@ -46,10 +46,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     int line_length, indent_width;
     bool normalize_strings, normalize_numbers, verify;
@@ -66,7 +62,4 @@ PythonFormatResult python_format(StrView source, PythonFormatOptions opts);
 PythonFormatResult python_format_realign(StrView source, PythonFormatOptions opts);
 void python_format_result_free(PythonFormatResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

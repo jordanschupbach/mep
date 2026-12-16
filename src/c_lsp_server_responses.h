@@ -4,10 +4,6 @@
 #include "json.h"
 #include "c_ast_fields.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CLspWireSpan {
     int line, start, end;
 } CLspWireSpan;
@@ -40,9 +36,5 @@ typedef struct CLspWireSymbol {
 JsonValue c_lsp_wire_document_symbols(const StrList *document);
 JsonValue c_lsp_wire_symbols(const StrList *document, const CLspWireSymbol *symbols, size_t count);
 JsonValue c_lsp_wire_signature_help(const StrList *document, CPos cursor);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

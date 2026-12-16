@@ -68,7 +68,7 @@ int l_set_insert_tab_hook(lua_State *L) {
     return 0;
 }
 
-// mep.set_on_directory_open(fn): fn(path). Editor::LoadFile calls this
+// mep.set_on_directory_open(fn): fn(path). ed_load_file calls this
 // whenever ":e"/"mep.open" is asked to open a path that's a directory --
 // see SetDirectoryOpenHookRef's own comment (editor.h). kBuiltinFileTree's
 // mep.tree_open_in_pane is the intended (and, so far, only) registrant.
@@ -79,7 +79,7 @@ int l_set_on_directory_open(lua_State *L) {
 }
 
 // mep.set_on_quit_unsaved(fn): fn(scope) where scope is "all" (:qa/:wqa) or
-// "current" (:q). Editor::QuitAll/QuitCurrent call this instead of printing
+// "current" (:q). ed_quit_all/ed_quit_current call this instead of printing
 // E37 when they hit unsaved buffers -- kBuiltinPickerSources' save/discard
 // popup is the intended registrant.
 int l_set_on_quit_unsaved(lua_State *L) {

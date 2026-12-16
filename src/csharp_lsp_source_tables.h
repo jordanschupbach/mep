@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "csharp_lsp_type_name.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CsLspSourceTables CsLspSourceTables;
 
 typedef struct {
@@ -73,7 +69,4 @@ typedef struct {
 void cs_lsp_extension_candidates(StrView name, const StrView* imports, size_t import_count, size_t layer_count,
                                  const CsLspExtensionSearchOps* ops, void* context);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -3,10 +3,6 @@
 
 #include "csharp_parser_directives.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     CsGreenNode* (*declarator)(void* context, bool first, bool allow_local, CsGreenNode** local);
     bool (*true_identifier)(void* context, CsGreenNode* token);
@@ -267,9 +263,5 @@ bool cs_name_open(void* parser, const CsUsingParserOps* tokens);
 bool cs_name_separator(CsSyntaxKind kind);
 bool cs_name_accumulate(void* parser, const CsUsingParserOps* tokens, const CsQualifiedNameOps* ops,
                         CsSyntaxArena* arena, uint32_t options, CsGreenNode** name, CsGreenNode** separator);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

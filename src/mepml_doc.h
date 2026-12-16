@@ -17,8 +17,8 @@
 // Deliberately raylib-free, same reasoning as org_doc.h: the parser, the
 // per-line highlight spans the editor draws from, and the HTML exporter are
 // pure functions over plain lines of text, so all of it is testable
-// without a GL context (mepml_doc_test.cpp). editor.cpp owns turning the
-// spans into Decorations; main.cpp's kBuiltinMepml owns keymaps, running
+// without a GL context (mepml_doc_test.c). The editor owns turning the
+// spans into Decorations; builtin_lua.c's kBuiltinMepml owns keymaps, running
 // code blocks and export.
 //
 // Positions follow the Decoration convention used everywhere else: 0-based
@@ -28,10 +28,6 @@
 // *lines, size_t n`. Out parameters point at initialized objects (each
 // type's _init, or zero for the lists): a Str or a list is appended to, a
 // struct filled in. Every struct with an _init is freed with its _free.
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // Small lists shared by the API.
 typedef struct MepmlInts {
@@ -1190,7 +1186,7 @@ void mepml_html_result_fragment(StrView html, Str *out);
 void mepml_results_replace_range(const MepmlBlock *b, int *first, int *last);
 
 // ---------------------------------------------------------------------------
-// The editor's presentation view (Editor::MepmlPresentStart): each page of
+// The editor's presentation view (mepml's present mode): each page of
 // the deck as mepml text of its own, to be drawn by the editor's ordinary
 // renderer but reading like an export rather than like the source. A title
 // page from the header comes first for a presentation (`//? Type:`) with a
@@ -1279,18 +1275,5 @@ void mepml_fill_prose(StrView text, int cols, StrView first, StrView rest, StrLi
 // How many columns a line of prose takes as the editor draws it: markup
 // concealed, maths about as wide as it typesets (mepml_fill_prose's measure).
 int mepml_prose_columns(StrView line);
-
-#ifdef __cplusplus
-}
-#endif
-
-#ifdef __cplusplus
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The C++ value types stay (mepml_doc_cxx.h): the editor, the exporters and
-// the language server read a parsed Document field by field and pass its
-// std::vectors around. Each call converts what it reads of a Document to
-// the C one (only the parts the C function looks at) and the result back.
-#include "mepml_doc_cxx.h"
-#endif
 
 #endif  // MEP_MEPML_DOC_H

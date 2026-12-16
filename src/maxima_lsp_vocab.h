@@ -7,10 +7,6 @@
 #include "base/str.h"
 #include "maxima_lsp_builtin_names.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct MaximaLspVocabEntry {
     const char *name;
     const char *detail;
@@ -39,9 +35,5 @@ bool maxima_lsp_next_signature(StrView *rest, StrView *signature);
 // Returns the parameter body, then iterates over top-level comma-separated parameters.
 StrView maxima_lsp_signature_body(StrView signature);
 bool maxima_lsp_next_parameter(StrView *rest, StrView *parameter);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

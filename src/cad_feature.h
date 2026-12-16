@@ -38,46 +38,9 @@
 // backwards produces a body that validates structurally and has a
 // negative volume.
 //
-// C++ (cad::Feature, cad::FeatureResult, cad::FeatureTree) sees the same
-// structs: names and errors read like std::string, sections, bodies and
-// the tree's tables like std::vectors, the kinds as HEAD's enum classes;
-// value semantics through the C init/copy/free. The tree's members are
-// HEAD's FeatureTree API (defined in the shim at the bottom), so
-// FeatureTree::Result() is the tree's own model, a reference that stays
-// valid for the tree's life.
+// Value semantics through the C init/copy/free.
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-namespace cad {
-enum class FeatureKind {
-    Sketch,
-    Extrude,
-    Revolve,
-    Loft,
-    Sweep,
-};
 
-enum class FeatureCombine {
-    NewBody,
-    Add,
-    Cut,
-    Intersect,
-};
-
-enum class ExtrudeEnd {
-    Blind,
-    Symmetric,
-    ThroughAll,
-};
-}  // namespace cad
-#define CAD_FEATURE_FIELD(cxx, c) cxx
-#else
-#define CAD_FEATURE_FIELD(cxx, c) c
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef enum CadFeatureKind {
     // A sketch, held as a feature so that it takes part in the tree: a
@@ -119,8 +82,8 @@ typedef enum CadExtrudeEnd {
 // Owns its name, sections and sketch: cad_feature_free / _copy.
 typedef struct CadFeature {
     int id;
-    CAD_FEATURE_FIELD(cad::FeatureKind, CadFeatureKind) kind;
-    CAD_FEATURE_FIELD(mep_cxx::StrField, Str) name;
+    CadFeatureKind kind;
+    Str name;
     // A suppressed feature is skipped on rebuild and its inputs are still
     // checked, so un-suppressing it does not surprise anyone.
     bool suppressed;
@@ -133,10 +96,10 @@ typedef struct CadFeature {
     int sketch;
     int profile_index;
 
-    CAD_FEATURE_FIELD(cad::FeatureCombine, CadFeatureCombine) combine;
+    CadFeatureCombine combine;
 
     // --- Extrude -------------------------------------------------------
-    CAD_FEATURE_FIELD(cad::ExtrudeEnd, CadExtrudeEnd) end;
+    CadExtrudeEnd end;
     double distance;
     // Extrude against the sketch plane's normal instead of along it.
     bool reverse;
@@ -150,7 +113,7 @@ typedef struct CadFeature {
 
     // --- Loft and sweep ------------------------------------------------
     // Sketch features whose profiles are the sections, in order.
-    CAD_FEATURE_FIELD(mep_cxx::ListField<int>, CadInts) sections;
+    CadInts sections;
     // A Sketch feature holding the spine, and which of its entities is
     // the spine curve. The spine is one entity rather than a profile
     // because it need not close, and usually does not.
@@ -168,10 +131,6 @@ typedef struct CadFeature {
     // feature tree is a document, and a rebuild must not depend on
     // anything outside it.
     CadSketch sketch_geometry;
-#ifdef __cplusplus
-    // C++: value semantics through cad_feature_init/_copy/_free.
-    CAD_VALUE_MEMBERS(CadFeature)
-#endif
 } CadFeature;
 
 /** @brief HEAD's defaults: no id, an unnamed blind NewBody extrude of 1 from no sketch, a full-turn
@@ -184,14 +143,11 @@ void cad_feature_copy(CadFeature *dst, const CadFeature *src);
 // What one feature produced. (Owns `error` and `bodies`.)
 typedef struct CadFeatureResult {
     bool ok;
-    CAD_FEATURE_FIELD(mep_cxx::StrField, Str) error;
+    Str error;
     // The bodies in existence after this feature. A part is usually one,
     // but CAD_COMBINE_NEW_BODY makes more.
-    CAD_FEATURE_FIELD(mep_cxx::ListField<CadEntityId>, CadEntityIds) bodies;
+    CadEntityIds bodies;
     double volume;
-#ifdef __cplusplus
-    CAD_VALUE_MEMBERS(CadFeatureResult)
-#endif
 } CadFeatureResult;
 
 /** @brief Not ok, no error, no bodies, volume 0. */
@@ -223,40 +179,14 @@ typedef struct CadFeatureSteps {
 // The tree. features, results and steps run in parallel, one entry per
 // feature in order.
 typedef struct CadFeatureTree {
-    CAD_FEATURE_FIELD(mep_cxx::ListField<CadFeature>, CadFeatures) features;
-    CAD_FEATURE_FIELD(mep_cxx::ListField<CadFeatureResult>, CadFeatureResults) results;
+    CadFeatures features;
+    CadFeatureResults results;
     CadFeatureSteps steps;
     int next_id;
     int first_dirty;
     // The geometry as of the last feature that produced any.
     CadModel model;
     CadEntityIds bodies;
-#ifdef __cplusplus
-    // C++: cad::FeatureTree is this struct, with HEAD's FeatureTree API
-    // (defined in the shim). Value semantics through cad_feature_tree_*.
-    CAD_VALUE_MEMBERS(CadFeatureTree)
-
-    // --- Building the tree ----------------------------------------------
-    int AddSketch(const CadSketch &sketch, const std::string &name);
-    int AddFeature(const CadFeature &feature);
-    bool RemoveFeature(int id);
-    const CadFeature *Get(int id) const;
-    // Marks the feature and everything after it dirty.
-    CadFeature *GetMutable(int id);
-    const mep_cxx::ListField<CadFeature> &Features() const { return features; }
-    void MarkDirty(int id);
-
-    // --- Rebuilding (cad_feature_tree_rebuild) -----------------------------
-    bool Rebuild(std::string *error);
-    const CadFeatureResult *ResultOf(int id) const;
-    // The geometry as of the last feature that produced any.
-    const CadModel &Result() const { return model; }
-    std::vector<CadEntityId> Bodies() const { return std::vector<CadEntityId>(bodies.items, bodies.items + bodies.len); }
-    double Volume() const;
-
-    // The C tree: this struct.
-    const CadFeatureTree *c() const { return this; }
-#endif
 } CadFeatureTree;
 
 void cad_feature_tree_init(CadFeatureTree *t);
@@ -421,201 +351,5 @@ bool cad_blend_edges(const CadModel *model, CadEntityId body, const CadEntityId 
 // The profile a feature means: the one named by `profile_index`, or the
 // largest if that is -1. `out` (initialised) is replaced on success.
 bool cad_select_profile(const CadSketch *sketch, int profile_index, CadSketchProfile *out, Str *error);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// Feature, FeatureResult and FeatureTree are the C structs (see the note
-// at the top); the tree's members run the C. The construction functions
-// read the sketch and model as they are and append through
-// Model::EditInC.
-#include <memory>
-#include <string>
-#include <utility>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-CAD_VALUE_DEFS_PRE(CadFeature, cad_feature, cad_sketch_free(&sketch_geometry))
-CAD_VALUE_DEFS(CadFeatureResult, cad_feature_result)
-CAD_VALUE_DEFS(CadFeatureTree, cad_feature_tree)
-
-static_assert(sizeof(cad::FeatureKind) == sizeof(CadFeatureKind), "FeatureKind must match CadFeatureKind");
-static_assert(sizeof(mep_cxx::ListField<CadFeature>) == sizeof(CadFeatures), "ListField must match CadFeatures");
-
-namespace cad {
-
-using Feature = ::CadFeature;
-using FeatureResult = ::CadFeatureResult;
-using FeatureTree = ::CadFeatureTree;
-
-namespace feature_detail {
-// A Sketch and a Sketch::Profile are the C structs; these borrow them.
-class SketchView {
-public:
-    explicit SketchView(const Sketch &s) : p_(&s) {}
-    const CadSketch *get() const { return p_; }
-
-private:
-    const CadSketch *p_;
-};
-class ProfileView {
-public:
-    explicit ProfileView(const Sketch::Profile &p) : p_(&p) {}
-    const CadSketchProfile *get() const { return p_; }
-
-private:
-    const CadSketchProfile *p_;
-};
-
-// A copy of a C model (the C++ Model is the same struct).
-inline Model ModelFromC(const CadModel &c) { return Model(c); }
-
-// Runs a C call that takes and leaves an error string.
-template <class F>
-bool WithError(std::string *error, F call) {
-    Str e = str_from(mepc::sv(*error));
-    const bool ok = call(&e);
-    *error = mepc::take_std(e);
-    return ok;
-}
-}  // namespace feature_detail
-
-// --- The construction underneath (see the C functions) -----------------
-
-inline bool ExtrudeProfile(const Sketch &sketch, const Sketch::Profile &profile, const Vec3d &direction,
-                           double distance, Model *out, EntityId *out_body, std::string *error) {
-    const feature_detail::SketchView s(sketch);
-    const feature_detail::ProfileView p(profile);
-    return feature_detail::WithError(error, [&](Str *e) {
-        return out->EditInC([&](CadModel *m) {
-            return cad_extrude_profile(s.get(), p.get(), ToC(direction), distance, m, out_body, e);
-        });
-    });
-}
-
-inline bool RevolveProfile(const Sketch &sketch, const Sketch::Profile &profile, const Vec2d &axis_point,
-                           const Vec2d &axis_direction, double angle, Model *out, EntityId *out_body,
-                           std::string *error) {
-    const feature_detail::SketchView s(sketch);
-    const feature_detail::ProfileView p(profile);
-    return feature_detail::WithError(error, [&](Str *e) {
-        return out->EditInC([&](CadModel *m) {
-            return cad_revolve_profile(s.get(), p.get(), ToC(axis_point), ToC(axis_direction), angle, m, out_body,
-                                       e);
-        });
-    });
-}
-
-inline bool LoftProfiles(const std::vector<const Sketch *> &sketches, const std::vector<Sketch::Profile> &profiles,
-                         Model *out, EntityId *out_body, std::string *error) {
-    return feature_detail::WithError(error, [&](Str *e) {
-        return out->EditInC([&](CadModel *m) {
-            return cad_loft_profiles(sketches.data(), sketches.size(), profiles.data(), profiles.size(), m, out_body,
-                                     e);
-        });
-    });
-}
-
-inline bool SweepProfile(const Sketch &sketch, const Sketch::Profile &profile, const Curve3 &spine, int sections,
-                         double twist, double end_scale, Model *out, EntityId *out_body, std::string *error) {
-    const feature_detail::SketchView s(sketch);
-    const feature_detail::ProfileView p(profile);
-    const CadCurve3 c = spine.View();
-    return feature_detail::WithError(error, [&](Str *e) {
-        return out->EditInC([&](CadModel *m) {
-            return cad_sweep_profile(s.get(), p.get(), &c, sections, twist, end_scale, m, out_body, e);
-        });
-    });
-}
-
-inline bool ResolveEdgeBetweenFaces(const Model &model, EntityId body, const EntityName &face_a,
-                                    const EntityName &face_b, EntityId *out, std::string *error) {
-    const ModelCView view(model);
-    return feature_detail::WithError(
-        error, [&](Str *e) { return cad_resolve_edge_between_faces(view.get(), body, &face_a, &face_b, out, e); });
-}
-
-inline bool CaptureEdgeBetweenFaces(const Model &model, EntityId edge, int generating_feature, EntityName *face_a,
-                                    EntityName *face_b) {
-    const ModelCView view(model);
-    EntityName a;
-    EntityName b;
-    const bool ok = cad_capture_edge_between_faces(view.get(), edge, generating_feature, &a, &b);
-    if (ok) {
-        *face_a = std::move(a);
-        *face_b = std::move(b);
-    }
-    return ok;
-}
-
-enum class BlendKind {
-    Fillet,
-    Chamfer,
-};
-
-struct BlendOptions {
-    BlendKind kind = BlendKind::Fillet;
-    // The fillet radius, or the chamfer's setback along each face.
-    double radius = 1.0;
-    Tolerance tolerance;
-};
-
-inline bool BlendEdge(const Model &model, EntityId body, EntityId edge, const BlendOptions &options, Model *out,
-                      EntityId *out_body, std::string *error) {
-    const ModelCView view(model);
-    const CadBlendOptions o{static_cast<CadBlendKind>(options.kind), options.radius, ToC(options.tolerance)};
-    Model fresh;
-    const bool ok = feature_detail::WithError(error, [&](Str *e) {
-        return fresh.EditInC([&](CadModel *m) { return cad_blend_edge(view.get(), body, edge, &o, m, out_body, e); });
-    });
-    *out = std::move(fresh);
-    return ok;
-}
-
-inline bool BlendEdges(const Model &model, EntityId body, const std::vector<EntityId> &edges,
-                       const BlendOptions &options, Model *out, EntityId *out_body, std::string *error) {
-    const ModelCView view(model);
-    const CadBlendOptions o{static_cast<CadBlendKind>(options.kind), options.radius, ToC(options.tolerance)};
-    Model fresh;
-    EntityId body_out = *out_body;
-    const bool ok = feature_detail::WithError(error, [&](Str *e) {
-        return fresh.EditInC([&](CadModel *m) {
-            return cad_blend_edges(view.get(), body, edges.data(), edges.size(), &o, m, &body_out, e);
-        });
-    });
-    if (ok) {
-        *out = std::move(fresh);
-        *out_body = body_out;
-    }
-    return ok;
-}
-
-inline bool SelectProfile(const Sketch &sketch, int profile_index, Sketch::Profile *out, std::string *error) {
-    Sketch::Profile c;
-    const bool ok =
-        feature_detail::WithError(error, [&](Str *e) { return cad_select_profile(&sketch, profile_index, &c, e); });
-    if (ok) *out = std::move(c);
-    return ok;
-}
-
-}  // namespace cad
-
-inline int CadFeatureTree::AddSketch(const CadSketch &sketch, const std::string &name) {
-    return cad_feature_tree_add_sketch(this, &sketch, mepc::sv(name));
-}
-inline int CadFeatureTree::AddFeature(const CadFeature &feature) { return cad_feature_tree_add_feature(this, &feature); }
-inline bool CadFeatureTree::RemoveFeature(int id) { return cad_feature_tree_remove_feature(this, id); }
-inline const CadFeature *CadFeatureTree::Get(int id) const { return cad_feature_tree_get(this, id); }
-inline CadFeature *CadFeatureTree::GetMutable(int id) { return cad_feature_tree_get_mutable(this, id); }
-inline void CadFeatureTree::MarkDirty(int id) { cad_feature_tree_mark_dirty(this, id); }
-inline bool CadFeatureTree::Rebuild(std::string *error) {
-    return cad::feature_detail::WithError(error, [&](Str *e) { return cad_feature_tree_rebuild(this, e); });
-}
-inline const CadFeatureResult *CadFeatureTree::ResultOf(int id) const { return cad_feature_tree_result_of(this, id); }
-inline double CadFeatureTree::Volume() const { return cad_feature_tree_volume(this); }
-
-#endif  // __cplusplus
 
 #endif

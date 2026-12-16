@@ -10,10 +10,6 @@
 #include "base/str.h"
 #include "git/git.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum GitLogFormat {
     GIT_LOG_FORMAT_USER,
     GIT_LOG_FORMAT_ONELINE,
@@ -60,9 +56,5 @@ void git_log_options_free(GitLogOptions *o);
 int git_run_log(GitRepo *repo, const GitLogOptions *opts, Str *out, Str *err);
 
 void git_relative_date(Str *out, int64_t t);  // appends
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -3,15 +3,15 @@
 // per run, so `pairs(mep)` order differs between two runs anyway), the
 // generated mep.cad_*/mep.fem_* family, the JSON sentinels, mep.git, and
 // the bare globals (print, mep_org_*, mep_lsp_*, mep_ai_json_*). The
-// bindings live in lua_bind_<area>.c; the few still in C++ (Stage 5's
-// formatters) in lua_bind.cpp, declared in lua_bind_cxx.h.
+// bindings live in lua_bind_<area>.c; the formatters' are declared in
+// lua_bind_formatters.h.
 
 #include "lua_bind_activity.h"
 #include "lua_bind_buffer.h"
 #include "lua_bind_cad.h"
 #include "lua_bind_collab.h"
 #include "lua_bind_complete.h"
-#include "lua_bind_cxx.h"
+#include "lua_bind_formatters.h"
 #include "lua_bind_decoration.h"
 #include "lua_bind_edit.h"
 #include "lua_bind_exec.h"
@@ -922,7 +922,7 @@ void lua_bind_register(lua_State *L) {
     // Org-mode "Phase Org-0" primitives (LUA_TO_CPP_PLAN.md): registered
     // as bare globals, matching the exact names kBuiltinOrg's own
     // (removed) Lua implementations used -- every one of the ~80 call
-    // sites across the org-mode cluster (main.cpp) keeps working
+    // sites across the org-mode cluster (builtin_lua.c) keeps working
     // unchanged, since Lua globals (unlike locals) persist across every
     // separately-compiled DoString chunk this file's kBuiltin* strings
     // run through. Registered here, before any of them load.
@@ -936,9 +936,8 @@ void lua_bind_register(lua_State *L) {
     // mep_lsp_filetype/mep_lsp_abspath (LUA_TO_CPP_PLAN.md Phase 5 side
     // quest): pure string utilities historically defined inside
     // kBuiltinLsp, but used pervasively outside the LSP cluster itself
-    // (org images/babel/polyglot/export/roam, ...). See LspFiletype/
-    // LspAbspath's own comment (editor.h) for why these -- and only
-    // these two -- are safe to port ahead of the rest of LSP. Bare
+    // (org images/babel/polyglot/export/roam, ...); they are now
+    // LspFiletype/LspAbspath (src/pure_c/editor_types.h). Bare
     // globals, same reason as the Org-0 primitives above.
     lua_pushcfunction(L, l_lsp_filetype_global);
     lua_setglobal(L, "mep_lsp_filetype");

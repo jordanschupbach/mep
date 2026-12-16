@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "rust_ast_kinds.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     const void* sub;
     const void* expr;
@@ -50,9 +46,5 @@ typedef struct {
 enum { RUST_BINDING_OK, RUST_BINDING_REWRITE_FAILED, RUST_BINDING_WIDTH, RUST_BINDING_PIN, RUST_BINDING_REF_MUT };
 uint8_t rust_format_rewrite_binding(RustFormatBinding b, const RustFormatBindingOps* ops, void* context,
                                     StrView* out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

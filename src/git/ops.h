@@ -10,10 +10,6 @@
 #include "base/str.h"
 #include "git/git.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GitOut {
     Str out, err;
 } GitOut;
@@ -54,9 +50,5 @@ int git_op_merge_fast_forward(GitRepo *repo, StrView target, bool ff_only, GitOu
 
 // Long-format `git status` (what `git status` prints with no options); appends.
 void git_long_status(GitRepo *repo, const GitStatusResult *st, Str *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

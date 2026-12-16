@@ -3,10 +3,6 @@
 
 #include "fish_lsp_statement.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum FishLspDefKind {
     FISH_DEF_SET, FISH_DEF_FOR, FISH_DEF_READ, FISH_DEF_ARG, FISH_DEF_INHERIT, FISH_DEF_ARGPARSE,
 } FishLspDefKind;
@@ -40,7 +36,4 @@ typedef struct FishLspIndex {
 void fish_lsp_index_tree(const FishParseTree *tree, FishCheckText source, FishLspIndex *index);
 void fish_lsp_index_free(FishLspIndex *index);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

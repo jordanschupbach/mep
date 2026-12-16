@@ -5,10 +5,6 @@
 #include "python_lsp_types.h"
 #include "python_lexer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     StrView prefix, import_package, from_module;
     const PyNode *receiver;
@@ -44,7 +40,4 @@ PythonCompletions python_lsp_completions(PythonLspSource source, const PythonPar
                                          const PythonCompletionOptions *options);
 void python_lsp_completions_free(PythonCompletions *items);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

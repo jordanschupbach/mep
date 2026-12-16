@@ -9,12 +9,8 @@
 //
 // A presentation buffer's Buffer::lines is a dummy: the deck lives here
 // (resolved and flat -- see pres_doc.h), and :w writes it back in the
-// format its path names. Drawing is DrawPresPane's (ui_pres.cpp), which
+// format its path names. Drawing is DrawPresPane's (pure_c/ui_pane_3.c), which
 // publishes canvas_x/canvas_y/scale for the mouse.
-//
-// The struct is shared with C++ (C_MIGRATION_PLAN.md, pattern 2): C++
-// sees the undo stacks as mep_cxx::ListField and the drag state as the
-// old PresSession::Drag enum class.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -23,12 +19,7 @@
 #include "base/str.h"
 #include "pres_doc.h"
 
-#ifdef __cplusplus
-enum class PresSessionDrag : int { None, Move, Resize };
-#define MEP_PRES_SESSION_FIELD(cxx, c) cxx
-#else
-#define MEP_PRES_SESSION_FIELD(cxx, c) c
-#endif
+
 
 // A mouse drag on the canvas: moving the selection, or resizing it by one
 // of its eight handles.
@@ -47,7 +38,7 @@ typedef struct PresSession {
     bool modified;
     // Full snapshots, one per committed edit (a drag, a typing session, a
     // command) -- pictures are reference counted, so a snapshot is cheap.
-    MEP_PRES_SESSION_FIELD(mep_cxx::ListField<PresDeck>, EditorPresHistory) undo_stack, redo_stack;
+    EditorPresHistory undo_stack, redo_stack;
     bool presenting;  // the slide fills the pane, no chrome (F5)
     // Theme colours (Ctrl-R, as in the PDF, image and HTML viewers; on by
     // default): the slides drawn in the editor's colours -- each colour's
@@ -68,28 +59,15 @@ typedef struct PresSession {
     float canvas_x, canvas_y, scale;
     // Resizing is by one of the eight handles (0..7 clockwise from the
     // top-left corner).
-    MEP_PRES_SESSION_FIELD(PresSessionDrag, EditorPresDrag) drag;
+    EditorPresDrag drag;
     int drag_handle;
     float drag_start_x, drag_start_y;
     PresShape drag_orig;
     bool drag_moved;
-#ifdef __cplusplus
-    using Drag = PresSessionDrag;
-    // Created and freed by editor_pres_* only (boxed in EditorState).
-    PresSession() = delete;
-    PresSession(const PresSession &) = delete;
-    PresSession &operator=(const PresSession &) = delete;
-    ~PresSession() = delete;
-#endif
 } PresSession;
 
-#undef MEP_PRES_SESSION_FIELD
 
 struct EditorState;
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // -- Sessions --
 PresSession *editor_pres_find(const struct EditorState *editor, int buffer_id);
@@ -142,7 +120,7 @@ void editor_pres_wheel(struct EditorState *editor, float dy);
 void editor_pres_handle_normal_input(struct EditorState *editor);
 void editor_pres_handle_insert_input(struct EditorState *editor);
 
-// -- Host (the C++ editor, defined in editor_pres.cpp until it is C) --
+// -- Host (the editor core, defined in pure_c/editor_pres_impl.c) --
 /** @brief Marks buffer `buffer_id` modified (when it exists). */
 void editor_pres_host_mark_buffer(struct EditorState *editor, int buffer_id);
 void editor_pres_host_enter_command(struct EditorState *editor);
@@ -150,9 +128,5 @@ void editor_pres_host_begin_command(struct EditorState *editor, const char *text
 /** @brief Opens the leader (which-key) menu if any bindings exist; false when there are none. */
 bool editor_pres_host_leader(struct EditorState *editor);
 int editor_pres_host_current_buffer(const struct EditorState *editor);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_EDITOR_PRES_H

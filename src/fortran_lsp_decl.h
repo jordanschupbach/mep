@@ -4,10 +4,6 @@
 #include "fortran_parse_expr.h"
 #include "fortran_stmt_kinds.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum FortranSymbolKind {
     FORTRAN_SYMBOL_VARIABLE, FORTRAN_SYMBOL_PARAMETER, FORTRAN_SYMBOL_DUMMY, FORTRAN_SYMBOL_RESULT,
     FORTRAN_SYMBOL_FUNCTION, FORTRAN_SYMBOL_SUBROUTINE, FORTRAN_SYMBOL_MODULE, FORTRAN_SYMBOL_TYPE,
@@ -171,7 +167,4 @@ void fortran_symbol_lists_free(FortranSymbolLists *lists);
 void fortran_symbol_dummy(FortranSymbolLists *lists, StrView name);
 void fortran_symbol_specific(FortranSymbolLists *lists, StrView name, bool unique);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

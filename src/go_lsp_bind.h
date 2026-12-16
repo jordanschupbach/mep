@@ -4,10 +4,6 @@
 #include "go_lsp_diagnostic.h"
 #include "go_lsp_scope.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoLspBindings {
     const GoLspSource *source;
     GoLspScopes *scopes;
@@ -29,7 +25,4 @@ void go_lsp_bind_check_labels(GoLspBindings *bindings, const StrMap *labels);
 bool go_lsp_bind_branch_label(GoLspBindings *bindings, int scope, const GoAstBranchStmt *branch, const StrMap *labels);
 void go_lsp_bind_check_diagnostics(GoLspBindings *bindings, const GoLspImports *imports, bool host_build);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

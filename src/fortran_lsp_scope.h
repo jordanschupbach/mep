@@ -5,10 +5,6 @@
 #include "fortran_lsp_name_index.h"
 #include "fortran_lsp_use.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranScopeStmt {
     StrView name, prefix;
     int first_line, end_line;
@@ -82,7 +78,4 @@ int fortran_scope_at_line(const void *ctx, size_t count, int line,
 FortranScopeFlags fortran_scope_inherit(FortranScopeFlags scope, FortranScopeFlags host);
 bool fortran_scope_trailing_doc(StrView line, int column, StrView comment);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

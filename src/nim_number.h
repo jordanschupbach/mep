@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum NimNumberKind {
     NIM_NUM_INT,
     NIM_NUM_INT8,
@@ -40,7 +36,4 @@ typedef void (*NimNumberDiagnostic)(void *context, int offset, StrView message, 
 // Scans at an in-range numeric token start. Release literal with str_free.
 NimNumber nim_number_scan(StrView source, int start, NimNumberDiagnostic diagnostic, void *context);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

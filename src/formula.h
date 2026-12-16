@@ -8,12 +8,12 @@
 
 // Pure syntax: tokenizes and parses a spreadsheet formula string into an
 // AST. Deliberately has no notion of a Workbook/Sheet/Cell -- evaluation
-// (which does need those) lives in sheet_doc.h/.cpp, which includes this
+// (which does need those) lives in sheet_doc.h/.c, which includes this
 // header and walks the AST it hands back. Kept separate so the grammar/
 // parser is testable in isolation and so this header doesn't need to
 // know about half of Workbook just to describe a formula's shape.
 //
-// Mirrors regex.h/regex.cpp's general shape (recursive-descent, a hand-
+// Mirrors regex.h/regex.c's general shape (recursive-descent, a hand-
 // rolled engine with no external dependency, heavy why-focused comments)
 // but NOT its encapsulation style: Regex deliberately hides its AST
 // (Node/Parser are private, never handed to callers). FormulaAst is
@@ -29,10 +29,6 @@
 // this specific interaction are rare and this is called out explicitly
 // rather than silently diverging.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum FormulaAstOp {
     FORMULA_ADD, FORMULA_SUB, FORMULA_MUL, FORMULA_DIV, FORMULA_POW, FORMULA_CONCAT,
     FORMULA_EQ, FORMULA_NE, FORMULA_LT, FORMULA_GT, FORMULA_LE, FORMULA_GE,
@@ -47,7 +43,7 @@ typedef enum FormulaAstKind {
 // A single cell coordinate, 0-indexed. `sheet_name` is set (non-empty)
 // only for a sheet-qualified reference ("Sheet2!A1") -- resolving a name
 // to a sheet index needs a Workbook, which this header doesn't have, so
-// that resolution happens at evaluation time in sheet_doc.cpp. An
+// that resolution happens at evaluation time in sheet_doc.c. An
 // unqualified reference always means "whatever sheet the enclosing
 // formula itself lives on", also resolved at evaluation time (threaded
 // through as a parameter, never baked into the AST -- see sheet_doc.h's
@@ -137,7 +133,7 @@ Str formula_cell_address_to_string(int row, int col);
 
 // Serializes an AST back into formula text (no leading '='). `ods_style`
 // selects ODF bracket-ref syntax ("[.A1]"/"[Sheet2.A1:.B2]") and ';'
-// function-argument separators for ODS save-back (sheet_ods.cpp); false
+// function-argument separators for ODS save-back (sheet_ods.c); false
 // selects this engine's own native syntax ("A1"/"Sheet2!A1", ','
 // separators), used both for XLSX save-back (whose <f> syntax already
 // matches ours closely enough to reuse directly) and for
@@ -157,7 +153,7 @@ Str formula_serialize(const FormulaAst *node, bool ods_style);
 // Range endpoint's row/col shifted by (dr,dc), absolute ($) endpoints left
 // untouched -- used to expand an XLSX shared-formula group's one stored
 // master formula into each member cell's own relative formula (see
-// sheet_xlsx.cpp's shared-formula handling). (Row/column arithmetic wraps
+// sheet_xlsx.c's shared-formula handling). (Row/column arithmetic wraps
 // rather than overflowing.)
 /**
  * @brief Returns a deep copy of `node` with every non-absolute CellRef/Range endpoint shifted by (dr,dc).
@@ -167,151 +163,5 @@ Str formula_serialize(const FormulaAst *node, bool ods_style);
  * @return the shifted deep copy (free with formula_ast_free), or NULL if `node` is NULL
  */
 FormulaAst *formula_shift_refs(const FormulaAst *node, int dr, int dc);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The C++ AST type stays (sheet_doc.h's Cell::ast holds one, and
-// sheet_doc.cpp's evaluator walks it); every function converts to the C
-// AST above, calls the C function and converts back.
-#include <memory>
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-#include "base/mem.h"
-
-// The C enums above, as the C++ callers spell them (same values, in the
-// same order, so a static_cast converts).
-enum class FormulaOp {
-    Add, Sub, Mul, Div, Pow, Concat,
-    Eq, Ne, Lt, Gt, Le, Ge,
-    Neg,  // unary minus
-};
-
-enum class FormulaNodeKind { Number, String, Bool, CellRef, Range, BinaryOp, UnaryOp, FunctionCall };
-
-struct FormulaCellRef {
-    std::string sheet_name;
-    int row = 0, col = 0;
-    bool row_abs = false, col_abs = false;
-};
-
-struct FormulaNode {
-    FormulaNodeKind kind = FormulaNodeKind::Number;
-
-    double number = 0;   // Number
-    std::string text;    // String literal, or FunctionCall's function name (upper-cased)
-    bool boolean = false;  // Bool
-
-    FormulaCellRef cell;       // CellRef, and Range's start
-    FormulaCellRef range_end;  // Range's end
-
-    FormulaOp op = FormulaOp::Add;  // BinaryOp/UnaryOp
-    std::shared_ptr<const FormulaNode> lhs, rhs;  // BinaryOp; UnaryOp's operand is `lhs`
-
-    std::vector<std::shared_ptr<const FormulaNode>> args;  // FunctionCall
-};
-
-namespace formula_shim {
-inline FormulaCellRef RefFromC(const FormulaAstRef &r) {
-    FormulaCellRef o;
-    o.sheet_name = mepc::to_std(r.sheet_name);
-    o.row = r.row;
-    o.col = r.col;
-    o.row_abs = r.row_abs;
-    o.col_abs = r.col_abs;
-    return o;
-}
-inline FormulaAstRef RefToC(const FormulaCellRef &r) {
-    FormulaAstRef o;
-    o.sheet_name = str_from(mepc::sv(r.sheet_name));
-    o.row = r.row;
-    o.col = r.col;
-    o.row_abs = r.row_abs;
-    o.col_abs = r.col_abs;
-    return o;
-}
-inline std::shared_ptr<const FormulaNode> FromC(const FormulaAst *c) {
-    if (!c) return nullptr;
-    auto n = std::make_shared<FormulaNode>();
-    n->kind = static_cast<FormulaNodeKind>(c->kind);
-    n->number = c->number;
-    n->text = mepc::to_std(c->text);
-    n->boolean = c->boolean;
-    n->cell = RefFromC(c->cell);
-    n->range_end = RefFromC(c->range_end);
-    n->op = static_cast<FormulaOp>(c->op);
-    n->lhs = FromC(c->lhs);
-    n->rhs = FromC(c->rhs);
-    n->args.reserve(c->nargs);
-    for (size_t k = 0; k < c->nargs; k++) n->args.push_back(FromC(c->args[k]));
-    return n;
-}
-inline FormulaAst *ToC(const FormulaNode *n) {
-    if (!n) return nullptr;
-    FormulaAst *c = formula_ast_new();
-    c->kind = static_cast<FormulaAstKind>(n->kind);
-    c->number = n->number;
-    c->text = str_from(mepc::sv(n->text));
-    c->boolean = n->boolean;
-    c->cell = RefToC(n->cell);
-    c->range_end = RefToC(n->range_end);
-    c->op = static_cast<FormulaAstOp>(n->op);
-    c->lhs = ToC(n->lhs.get());
-    c->rhs = ToC(n->rhs.get());
-    if (!n->args.empty()) {
-        c->args = static_cast<FormulaAst **>(xcalloc(n->args.size(), sizeof(FormulaAst *)));
-        c->nargs = c->args_cap = n->args.size();
-        for (size_t k = 0; k < n->args.size(); k++) c->args[k] = ToC(n->args[k].get());
-    }
-    return c;
-}
-}  // namespace formula_shim
-
-inline std::shared_ptr<const FormulaNode> ParseFormula(const std::string &text, std::string &error) {
-    Str err = STR_INIT;
-    FormulaAst *c = formula_parse(mepc::sv(text), &err);
-    if (!c) error = mepc::to_std(err);
-    str_free(&err);
-    auto n = formula_shim::FromC(c);
-    formula_ast_free(c);
-    return n;
-}
-
-inline int ColumnLettersToIndex(const std::string &letters) { return formula_column_letters_to_index(mepc::sv(letters)); }
-
-inline std::string ColumnIndexToLetters(int col) {
-    Str s = formula_column_index_to_letters(col);
-    return mepc::take_std(s);
-}
-
-inline bool ParseCellAddress(const std::string &text, int &row, int &col, bool &row_abs, bool &col_abs) {
-    return formula_parse_cell_address(mepc::sv(text), &row, &col, &row_abs, &col_abs);
-}
-
-inline std::string CellAddressToString(int row, int col) {
-    Str s = formula_cell_address_to_string(row, col);
-    return mepc::take_std(s);
-}
-
-inline std::string SerializeFormula(const std::shared_ptr<const FormulaNode> &node, bool ods_style = false) {
-    FormulaAst *c = formula_shim::ToC(node.get());
-    Str s = formula_serialize(c, ods_style);
-    formula_ast_free(c);
-    return mepc::take_std(s);
-}
-
-inline std::shared_ptr<const FormulaNode> ShiftFormulaRefs(const std::shared_ptr<const FormulaNode> &node, int dr, int dc) {
-    if (!node) return node;
-    FormulaAst *c = formula_shim::ToC(node.get());
-    FormulaAst *shifted = formula_shift_refs(c, dr, dc);
-    formula_ast_free(c);
-    auto n = formula_shim::FromC(shifted);
-    formula_ast_free(shifted);
-    return n;
-}
-#endif
 
 #endif

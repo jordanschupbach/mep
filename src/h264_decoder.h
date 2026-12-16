@@ -34,10 +34,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // One decoded picture, cropped to the display size: tightly packed 8-bit
 // planes, `y` width * height, `u` and `v` (width / 2) * (height / 2)
 // (rounded up for odd sizes). The planes are malloc'd and owned by the
@@ -86,78 +82,5 @@ void h264_planes_to_rgba(const uint8_t *y, const uint8_t *u, const uint8_t *v, i
                          bool full_range, uint8_t *rgba);
 /** @brief Converts a picture to RGBA into `rgba`, pic->width * pic->height * 4 bytes. */
 void h264_to_rgba(const H264Picture *pic, uint8_t *rgba);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstddef>
-#include <cstdint>
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace h264 {
-struct Picture {
-    int width = 0, height = 0;
-    std::vector<uint8_t> y, u, v;
-    int64_t tag = 0;
-    int matrix = 2;
-    bool full_range = false;
-};
-
-class Decoder {
-public:
-    Decoder() : d_(h264_decoder_new()) {}
-    ~Decoder() {
-        h264_decoder_free(d_);
-        h264_picture_free(&pic_);
-        str_free(&e_);
-    }
-    Decoder(const Decoder &) = delete;
-    Decoder &operator=(const Decoder &) = delete;
-    bool Configure(const uint8_t *avcc, size_t len, std::string *error) {
-        return Done(h264_decoder_configure(d_, avcc, len, &e_), error);
-    }
-    bool Decode(const uint8_t *data, size_t len, int64_t tag, std::string *error) {
-        return Done(h264_decoder_decode(d_, data, len, tag, &e_), error);
-    }
-    bool DecodeAnnexB(const uint8_t *data, size_t len, int64_t tag, std::string *error) {
-        return Done(h264_decoder_decode_annexb(d_, data, len, tag, &e_), error);
-    }
-    bool GetPicture(Picture *out) {
-        if (!h264_decoder_get_picture(d_, &pic_)) return false;
-        const size_t ny = static_cast<size_t>(pic_.width) * static_cast<size_t>(pic_.height);
-        const size_t nc = static_cast<size_t>((pic_.width + 1) / 2) * static_cast<size_t>((pic_.height + 1) / 2);
-        out->width = pic_.width;
-        out->height = pic_.height;
-        out->tag = pic_.tag;
-        out->matrix = pic_.matrix;
-        out->full_range = pic_.full_range;
-        out->y.assign(pic_.y, pic_.y + ny);
-        out->u.assign(pic_.u, pic_.u + nc);
-        out->v.assign(pic_.v, pic_.v + nc);
-        return true;
-    }
-    void Flush() { h264_decoder_flush(d_); }
-    void Reset() { h264_decoder_reset(d_); }
-
-private:
-    bool Done(bool ok, std::string *error) {
-        if (!ok && error) *error = mepc::to_std(e_);
-        str_clear(&e_);
-        return ok;
-    }
-    H264Decoder *d_;
-    H264Picture pic_ = H264_PICTURE_INIT;
-    Str e_ = STR_INIT;
-};
-
-inline void ToRgba(const Picture &pic, uint8_t *rgba) {
-    h264_planes_to_rgba(pic.y.data(), pic.u.data(), pic.v.data(), pic.width, pic.height, pic.matrix, pic.full_range, rgba);
-}
-}  // namespace h264
-#endif
 
 #endif  // MEP_H264_DECODER_H

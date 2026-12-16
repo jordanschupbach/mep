@@ -4,10 +4,6 @@
 #include "production_info.h"
 #include "render_symbols.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsRenderField {
     size_t field, child;
     bool inherited;
@@ -33,9 +29,5 @@ void ts_render_production_names(const TsProductionInfos *infos, TsRenderProducti
 void ts_render_production_names_free(TsRenderProductionNames *names);
 void ts_render_production_infos(const TsProductionInfos *infos, const TsRenderProductionNames *names,
                                 StrView (*alias_id)(const void *, TsRenderAliasKey), const void *context, Str *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

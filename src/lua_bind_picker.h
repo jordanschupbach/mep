@@ -3,10 +3,6 @@
 
 #include "editor_picker.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 
@@ -31,9 +27,5 @@ int l_picker_close(struct lua_State *lua);
 int l_picker_set_hint(struct lua_State *lua);
 int l_picker_preview_file(struct lua_State *lua);
 int l_picker_selected_data(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

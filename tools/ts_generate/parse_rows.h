@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "parse_compat.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsParseTerminalRow {
     TsRuleSymbol symbol;
     ARRAY(TsParseActionView) actions;
@@ -45,9 +41,5 @@ TsParseTerminalRow *ts_parse_row_ensure(TsParseRowEditor *editor, TsRuleSymbol s
 void ts_parse_row_set_goto(TsParseRowEditor *editor, TsParseGotoView go);
 void ts_parse_terminal_push(TsParseTerminalRow *entry, TsParseActionView action);
 void ts_parse_row_default_action(TsParseRowEditor *editor, TsRuleSymbol symbol, TsParseActionView action, bool reusable);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

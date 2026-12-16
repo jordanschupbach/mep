@@ -3,10 +3,6 @@
 
 #include "perl_lsp_type.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     const char *name, *sig, *doc;
 } PerlLspBuiltin;
@@ -37,7 +33,4 @@ PerlCompletions perl_lsp_completions(const PerlLspTypeContext *ctx, const TSTree
                                     const StrView *rows, size_t row_count, size_t total_lines, int line, int column);
 void perl_lsp_completions_free(PerlCompletions *items);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

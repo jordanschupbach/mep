@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "rust_ast_kinds.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct { uint32_t lo, hi; } RustFormatReorderRange;
 typedef struct {
     RustAstItemKind kind;
@@ -44,9 +40,5 @@ typedef struct {
 typedef int (*RustFormatIndexCompare)(const void* context, size_t left, size_t right);
 void rust_format_sort_indices(size_t* order, size_t count, RustFormatIndexCompare compare, const void* context);
 int rust_format_compare_declarations(RustFormatDeclName a, RustFormatDeclName b, bool version);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TsJsonKind {
     TS_JSON_NULL, TS_JSON_BOOL, TS_JSON_NUMBER, TS_JSON_STRING, TS_JSON_ARRAY, TS_JSON_OBJECT,
 } TsJsonKind;
@@ -41,7 +37,4 @@ bool ts_json_parse(StrView input, TsJson *out, Str *error);
 // Appends the two-space-indented representation, without a final newline.
 void ts_json_pretty(Str *out, const TsJson *value);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -30,9 +30,9 @@
 // table of methods here, with one dispatch, and each surface is a loop
 // over that table:
 //
-//   * `src/lua_env.cpp` turns every entry into `mep.part_*` / `mep.fem_*`,
+//   * `src/lua_bind_lsp_util.c` turns every entry into `mep.part_*` / `mep.fem_*`,
 //     converting Lua tables to JSON and back;
-//   * `src/agent_rpc.cpp` dispatches `part.*` / `fem.*` straight to it;
+//   * `src/agent_rpc_methods.c` dispatches `part.*` / `fem.*` straight to it;
 //   * `src/mcp_bridge.c` generates its tool declarations from the same
 //     table, including the parameter documentation;
 //   * and `MEP_AGENT_API.md` is checked against it by the test, so the
@@ -44,10 +44,6 @@
 // keep them between calls, which is a handle table and nothing more. Put
 // in the editor it would be unreachable from a headless CLI (K.5) and
 // from the tests; put here it is a plain object that anything can own.
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // A document, its evaluated model, and what has been built on it.
 typedef struct CadFemSession CadFemSession;
@@ -109,129 +105,5 @@ FemScalarField cad_fem_field_by_name(StrView name, bool *ok);
 // script runs in Lua and the handles it builds have to be the ones the
 // scene builder resolves.
 CadFemSession *cad_fem_shared_session(void);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// cadfem::Session wraps a CadFemSession (its own, or the shared one) and
-// converts Json to the C tree and back per call. LookUpResult and
-// LookUpDocument hand out C++ copies of what a handle holds (fem::*
-// results, cad::Model), kept in the wrapper: a result never changes, so
-// it is converted once per handle; a document can, so it is converted
-// again on every look-up into the same slot.
-#include <map>
-#include <string>
-
-#include "base/cxx_shim.h"
-
-namespace cadfem {
-
-class Session {
-public:
-    Session() : c_(cad_fem_session_new()), owned_(true) {}
-    ~Session() {
-        if (owned_) cad_fem_session_free(c_);
-    }
-    Session(const Session &) = delete;
-    Session &operator=(const Session &) = delete;
-
-    bool Call(const std::string &method, const Json &params, Json *out, std::string *error) {
-        JsonValue p = params.ToC();
-        JsonValue o;
-        json_init(&o);
-        Str e = STR_INIT;
-        const bool ok = cad_fem_session_call(c_, mepc::sv(method), &p, &o, &e);
-        *out = Json::FromC(o);
-        *error = mepc::take_std(e);
-        json_free(&p);
-        json_free(&o);
-        Prune();
-        return ok;
-    }
-
-    struct ResultView {
-        const fem::AnalysisModel *model = nullptr;
-        const fem::StaticResult *statics = nullptr;
-        const fem::ModalResult *modes = nullptr;
-        bool has_modes = false;
-    };
-    bool LookUpResult(int handle, ResultView *out) const {
-        CadFemResultView c;
-        if (out == nullptr || !cad_fem_session_look_up_result(c_, handle, &c)) return false;
-        auto found = results_.find(handle);
-        if (found == results_.end()) {
-            Held &held = results_[handle];
-            fem::study_detail::FromC(*c.model, &held.model);
-            fem::static_detail::FromC(*c.statics, &held.result);
-            const FemModalResult &m = *c.modes;
-            held.modes.ok = m.ok;
-            held.modes.error = mepc::to_std(m.error);
-            held.modes.warnings = mepc::to_std(m.warnings);
-            fem::result_detail::Read(&held.modes.eigenvalue, m.eigenvalue);
-            fem::result_detail::Read(&held.modes.frequency, m.frequency);
-            held.modes.shape = fem::modal_detail::Shapes(m.shape);
-            held.modes.rigid_body_modes = m.rigid_body_modes;
-            held.modes.modes_below = m.modes_below;
-            held.modes.sturm_agrees = m.sturm_agrees;
-            held.modes.iterations = m.iterations;
-            found = results_.find(handle);
-        }
-        out->model = &found->second.model;
-        out->statics = &found->second.result;
-        out->modes = &found->second.modes;
-        out->has_modes = c.has_modes;
-        return true;
-    }
-    const cad::Model *LookUpDocument(int handle) const {
-        const CadModel *c = cad_fem_session_look_up_document(c_, handle);
-        if (c == nullptr) return nullptr;
-        cad::Model &slot = documents_[handle];
-        slot = cad::feature_detail::ModelFromC(*c);
-        return &slot;
-    }
-
-    int DocumentCount() const { return cad_fem_session_document_count(c_); }
-    int StudyCount() const { return cad_fem_session_study_count(c_); }
-    int MeshCount() const { return cad_fem_session_mesh_count(c_); }
-    int ResultCount() const { return cad_fem_session_result_count(c_); }
-
-private:
-    friend Session &SharedSession();
-    explicit Session(CadFemSession *shared) : c_(shared), owned_(false) {}
-
-    struct Held {
-        fem::AnalysisModel model;
-        fem::StaticResult result;
-        fem::ModalResult modes;
-    };
-    // Drops the copies of handles that have been closed.
-    void Prune() {
-        for (auto it = results_.begin(); it != results_.end();) {
-            CadFemResultView c;
-            it = cad_fem_session_look_up_result(c_, it->first, &c) ? std::next(it) : results_.erase(it);
-        }
-        for (auto it = documents_.begin(); it != documents_.end();) {
-            it = cad_fem_session_look_up_document(c_, it->first) != nullptr ? std::next(it) : documents_.erase(it);
-        }
-    }
-
-    CadFemSession *c_;
-    bool owned_;
-    mutable std::map<int, Held> results_;
-    mutable std::map<int, cad::Model> documents_;
-};
-
-inline fem::ScalarField FieldByName(const std::string &name, bool *ok) {
-    return static_cast<fem::ScalarField>(cad_fem_field_by_name(mepc::sv(name), ok));
-}
-
-inline Session &SharedSession() {
-    static Session session(cad_fem_shared_session());
-    return session;
-}
-
-}  // namespace cadfem
-#endif
 
 #endif

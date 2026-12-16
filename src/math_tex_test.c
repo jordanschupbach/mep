@@ -1,6 +1,6 @@
 // Windowless test for math_tex.c -- the parse half of mep's LaTeX-math
 // engine, behind every `$..$`/`\(..\)`/`$$..$$`/`\[..\]` span an org or HTML
-// document is rendered with. The layout half (main.cpp) needs font metrics
+// document is rendered with. The layout half (ui_math.c) needs font metrics
 // and is not reachable from here; everything this file checks is a pure
 // function of the source text.
 // CHECK(), never assert(): the Release build strips assert() entirely.

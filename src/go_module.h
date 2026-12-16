@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoModuleRequirement {
     StrView path;
     StrView version;
@@ -36,9 +32,5 @@ StrView go_module_flag(StrView flags, StrView name);
 void go_module_escape_path(StrView path, Str *out);
 /** @brief Tests an import path prefix at a slash boundary and returns its suffix. */
 bool go_module_import_suffix(StrView path, StrView prefix, StrView *suffix);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

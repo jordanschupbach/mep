@@ -4,10 +4,6 @@
 #include "python_lsp_analysis.h"
 #include "python_ast_native.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     int line, col_start, col_end;
     bool is_write;
@@ -23,7 +19,4 @@ PythonReferences python_lsp_references(const PythonLspAnalysis *analysis, const 
                                        PythonPosition pos);
 void python_lsp_references_free(PythonReferences *references);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum { RUST_LIST_VERTICAL, RUST_LIST_HORIZONTAL, RUST_LIST_MIXED, RUST_LIST_SPECIAL_MACRO };
 enum { RUST_LIST_WANT_VERTICAL, RUST_LIST_WANT_HORIZONTAL, RUST_LIST_WANT_HORIZONTAL_VERTICAL,
        RUST_LIST_WANT_LIMITED, RUST_LIST_WANT_MIXED };
@@ -83,9 +79,5 @@ typedef bool (*RustFormatListRewrite)(void* context, StrView text, uint8_t kind,
                                       size_t width, size_t offset, StrView* out);
 bool rust_format_render_list(Str* out, size_t count, RustFormatListRenderOptions options,
                              RustFormatListRenderAt at, RustFormatListRewrite rewrite, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

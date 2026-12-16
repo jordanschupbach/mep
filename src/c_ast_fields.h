@@ -101,14 +101,7 @@ typedef struct CAstTypeFields {
     bool is_struct;
 } CAstTypeFields;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool c_ast_position_less(CPos a, CPos b);
 bool c_ast_type_is_void(const CAstTypeFields *type, StrView base);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

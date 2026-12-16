@@ -141,7 +141,7 @@ static Str normalize_special_spaces(Str s) {
 // use, not the full HTML5 named-character-reference table (over 2000
 // entries, almost all obscure symbols this monospace-only renderer has no
 // glyph for anyway -- see IconForFilename/g_icon_font's own ASCII-first
-// precedent, editor.h, for the same "font coverage" reasoning).
+// precedent for the same "font coverage" reasoning).
 typedef struct NamedEntity {
     const char *name;
     const char *text;
@@ -390,7 +390,7 @@ static DomNode *new_text_child(DomNode *parent, StrView text) {
 // elements (attrs["display"]="1"/"0"), recursing into element children
 // that aren't in is_math_skip_tag's list. Each <math> node's raw LaTeX source
 // is stashed as its own single Text child, mirroring how <style>'s raw CSS
-// text is stored (above) -- main.cpp's own mini LaTeX layout (js_engine.h's
+// text is stored (above) -- the HTML layout pass's own mini LaTeX layout (js_engine.h's
 // neighbor for math, not this raylib-free file, since typesetting needs
 // real font metrics) reads it back out via HtmlCollectRawText.
 static void extract_math_from_children(DomNode *parent) {
@@ -593,7 +593,7 @@ void dom_node_destroy(DomNode *n) {
     str_free(&n->media_source_path);
     for (size_t i = 0; i < n->canvas_commands.len; i++) canvas_command_free(&n->canvas_commands.items[i]);
     array_free(&n->canvas_commands);
-    // Left as a fresh node: a C++ caller's member destructors run after this.
+    // Left as a fresh node, safe to free or reuse again.
     dom_node_init(n);
 }
 

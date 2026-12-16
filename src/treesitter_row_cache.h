@@ -6,10 +6,6 @@
 #include "treesitter_edit.h"
 #include "treesitter_extract.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(MepTsHighlightSpans) MepTsHighlightRows;
 
 /* Owns a snapshot independent of the shared incremental parse cache. */
@@ -144,7 +140,4 @@ MepTsRowsAnswer mep_ts_highlight_rows_maybe_async(StrView filetype, StrView text
 void mep_ts_rows_answer_free(MepTsRowsAnswer *answer);
 bool mep_ts_async_result_waiting(void);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

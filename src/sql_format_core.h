@@ -4,10 +4,6 @@
 #include "sql_ast_types.h"
 #include "sql_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct SqlFormatWriter {
     Str line, output;
     int indent, indent_width;
@@ -114,9 +110,5 @@ int sql_format_mismatch(StrView original, StrView formatted);
 bool sql_format_operand(SqlTokenKind type);
 bool sql_format_call_paren(SqlTokenKind name, bool name_like, SqlTokenKind before);
 bool sql_format_space(SqlTokenKind previous, SqlTokenKind current, bool unary, bool call_paren);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -3,10 +3,6 @@
 
 #include "gap_lsp_navigation.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GapNativeDiagnostic {
     GapNativeRange range;
     int severity;
@@ -23,7 +19,4 @@ void gap_lsp_diagnostics(const GapNativeParse *parse, const GapBindings *binding
 Str gap_lsp_format_diagnostic(StrView path, GapNativeDiagnostic diagnostic);
 bool gap_lsp_diagnostic_fails(int severity);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

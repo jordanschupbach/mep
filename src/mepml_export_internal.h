@@ -10,10 +10,6 @@
 #include "mepml_element.h"
 #include "zip_archive.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // std::getline over a stream of `*rest`: each '\n'-ended piece, and the
 // last piece when it is not empty.
 bool mepml_ex_next_line(StrView *rest, StrView *line);
@@ -89,9 +85,5 @@ void mepml_ex_sheet_styles_free(MepmlSheetStyles *s);
 // Builds the archive and writes it to `path`; false (with *error "cannot
 // write PATH" when the file cannot be opened) on failure.
 bool mepml_ex_write_package(const char *path, const ZipEntries *entries, Str *error);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

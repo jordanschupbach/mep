@@ -4,10 +4,6 @@
 #include "base/closure.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Registering one of these transfers ownership of ctx when ctx_free is
 // present. String views are borrowed for the duration of the call.
 typedef struct EditorPromptCallback {
@@ -27,9 +23,5 @@ typedef struct EditorHtmlMeasureCallback {
     void *ctx;
     ClosureFreeFn ctx_free;
 } EditorHtmlMeasureCallback;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

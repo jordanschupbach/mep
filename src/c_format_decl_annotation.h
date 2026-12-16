@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "c_format_blocks.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtDeclToken {
     void *previous, *next, *matching;
     StrView text;
@@ -35,9 +31,5 @@ bool cfmt_decl_is_cpp_attribute(CFmtDeclDescribe describe, const void *token);
 void cfmt_decl_annotate_constructor(const CFmtDeclAnnotation *line, bool class_scope);
 // Returns whether the return type became wrapped after a declaration attribute.
 bool cfmt_decl_annotate_function_layout(const CFmtDeclAnnotation *line);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

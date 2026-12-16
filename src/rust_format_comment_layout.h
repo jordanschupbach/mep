@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void rust_format_comment_bridge(Str* out, StrView left, StrView right, StrView comment, StrView original,
                                 StrView indent, size_t width, bool extend);
 bool rust_format_comment_recover(Str* out, StrView comment, StrView original, StrView indent,
@@ -58,9 +54,5 @@ typedef bool (*RustFormatDocContentLine)(void* context, StrView line, bool leadi
                                         bool last, bool multiline_original);
 bool rust_format_doc_content(StrView original, uint8_t style, StrView custom, bool doc, bool normalize,
                              RustFormatDocContentLine line, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

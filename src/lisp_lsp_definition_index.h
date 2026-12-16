@@ -4,10 +4,6 @@
 #include "lisp_lsp_lambda.h"
 #include "lisp_lsp_scope.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum LispGlobalKind {
     LISP_GLOBAL_VARIABLE, LISP_GLOBAL_CONSTANT, LISP_GLOBAL_SYMBOL_MACRO, LISP_GLOBAL_FUNCTION,
     LISP_GLOBAL_MACRO, LISP_GLOBAL_GENERIC, LISP_GLOBAL_ACCESSOR, LISP_GLOBAL_STRUCT_FUNCTION,
@@ -40,7 +36,4 @@ typedef struct LispGlobalDefinitions {
 LispGlobalDefinitions lisp_lsp_collect_definitions(const LispReaderTree *tree, const StrView *lines, size_t count);
 void lisp_lsp_definitions_free(LispGlobalDefinitions *definitions);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

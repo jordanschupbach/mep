@@ -6,47 +6,33 @@
 
 #include <stdbool.h>
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#define MEP_PICKER_FIELD(cxx, c) cxx
-#else
-#define MEP_PICKER_FIELD(cxx, c) c
-#endif
+
 
 // One highlight span over a picker's item display text or its preview
 // column (Treesitter-backed syntax highlighting for `/`'s buffer-search
 // picker, kBuiltinPickerSources' mep.buffer_search -- see
-// Editor::SetPickerPreview and DrawPickerOverlay). `row` is unused (always
+// ed_set_picker_preview and DrawPickerOverlay). `row` is unused (always
 // 0) on a PickerItem's own single-line `display`; for the preview column it
 // indexes into SplitLines(PickerPreview()) the same way Decoration::row
 // indexes into buffer lines. col_start/col_end are byte offsets,
 // [col_start, col_end) exclusive, matching Decoration's own convention.
 // SidebarWidget and SidebarLine reuse the same shape for per-span colors.
-// Pattern 2: a C record; C++ gets value semantics and a string-like field.
+// A C record that owns its `hl_group` string.
 typedef struct PickerHlSpan {
-#ifdef __cplusplus
-    PickerHlSpan();
-    ~PickerHlSpan();
-    PickerHlSpan(const PickerHlSpan &other);
-    PickerHlSpan &operator=(const PickerHlSpan &other);
-    PickerHlSpan(PickerHlSpan &&other) noexcept;
-    PickerHlSpan &operator=(PickerHlSpan &&other) noexcept;
-#endif
     int row;
     int col_start;
     int col_end;
-    MEP_PICKER_FIELD(mep_cxx::StrField, Str) hl_group;
+    Str hl_group;
     // A background tint in hl_group's colour behind the text, which keeps
     // the colour other spans give it (only the picker preview draws these).
     bool bg;
 } PickerHlSpan;
 
-#undef MEP_PICKER_FIELD
 
 typedef ARRAY(PickerHlSpan) PickerHlSpanList;
 
 // One picker entry as Lua hands it over (the editor's own PickerItem is
-// still C++): what is shown and matched, what on_select receives, the
+// this same record, see editor_core_types.h): what is shown and matched, what on_select receives, the
 // optional primary match text and the highlight spans over `display`.
 typedef struct PickerItemRecord {
     Str display, data, key;
@@ -54,10 +40,6 @@ typedef struct PickerItemRecord {
 } PickerItemRecord;
 
 typedef ARRAY(PickerItemRecord) PickerItemRecordList;
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 void editor_picker_span_init(PickerHlSpan *span);
 void editor_picker_span_free(PickerHlSpan *span);
@@ -117,22 +99,5 @@ typedef struct PickerInputOps {
 
 void editor_picker_input(struct EditorState *state, Str *query, PickerInput input, bool has_lua,
                          const PickerInputOps *ops, void *context);
-
-#ifdef __cplusplus
-}
-
-inline PickerHlSpan::PickerHlSpan() { editor_picker_span_init(this); }
-inline PickerHlSpan::~PickerHlSpan() { editor_picker_span_free(this); }
-inline PickerHlSpan::PickerHlSpan(const PickerHlSpan &other) : PickerHlSpan() { editor_picker_span_copy(this, &other); }
-inline PickerHlSpan &PickerHlSpan::operator=(const PickerHlSpan &other) {
-    editor_picker_span_copy(this, &other);
-    return *this;
-}
-inline PickerHlSpan::PickerHlSpan(PickerHlSpan &&other) noexcept : PickerHlSpan() { editor_picker_span_move(this, &other); }
-inline PickerHlSpan &PickerHlSpan::operator=(PickerHlSpan &&other) noexcept {
-    editor_picker_span_move(this, &other);
-    return *this;
-}
-#endif
 
 #endif

@@ -18,10 +18,6 @@
 // the API takes a `void (*free_ctx)(void *ctx)` too (or documents that
 // the caller keeps ctx alive until a matching cancel/unsubscribe).
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct Closure {
     void (*fn)(void *ctx);
     void *ctx;
@@ -32,9 +28,5 @@ typedef void (*ClosureFreeFn)(void *ctx);
 static inline void closure_call(Closure c) {
     if (c.fn) c.fn(c.ctx);
 }
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_BASE_CLOSURE_H

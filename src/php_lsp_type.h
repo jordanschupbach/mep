@@ -3,10 +3,6 @@
 
 #include "php_lsp_workspace.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 Str php_lsp_class_of_type(StrView type, const PhpDeclRegion *region, StrView self, bool *is_list);
 Str php_lsp_member_type(const PhpDecl *decl, const PhpDeclRegion *region, bool *is_list);
 
@@ -39,7 +35,4 @@ int php_lsp_scope_start(const PhpTypeContext *ctx, int token);
 PhpType php_lsp_expression_type(const PhpTypeContext *ctx, int start, int end);
 PhpType php_lsp_variable_type(const PhpTypeContext *ctx, int at, StrView name);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

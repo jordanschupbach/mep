@@ -4,10 +4,6 @@
 #include "rust_lex_keyword.h"
 #include "rust_lex_token.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct { uint32_t lo, hi; } RustParseAttrSpan;
 
 typedef struct {
@@ -41,9 +37,5 @@ typedef struct {
 } RustParseAttrListOps;
 
 void rust_parse_attribute_list(const RustParseAttrListOps* ops, void* parser, void* list, bool inner);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

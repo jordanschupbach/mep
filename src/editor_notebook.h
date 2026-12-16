@@ -13,8 +13,6 @@
 // loop, its cursor lookup and scroll-follow all read one agreed "output
 // block height after row R" answer -- the invariant org inline images are
 // under, table-driven.
-//
-// Shared with C++ as one struct (C_MIGRATION_PLAN.md, pattern 2).
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -25,26 +23,21 @@
 #include "editor_buffer_core.h"
 #include "notebook_doc.h"
 
-#ifdef __cplusplus
-enum class NotebookFormat : int { Ipynb, Rmd };
-#define MEP_NB_SESSION_FIELD(cxx, c) cxx
-#else
-#define MEP_NB_SESSION_FIELD(cxx, c) c
-#endif
+
 
 // One kernel process of a session (Python, protocol, R or per-cell script).
 typedef struct NotebookKernelProc {
     int job;  // JobManager id; 0 = none
     int generation;
     bool ready;
-    MEP_NB_SESSION_FIELD(mep_cxx::StrField, Str) status;      // "not started" until spawned
-    MEP_NB_SESSION_FIELD(mep_cxx::StrField, Str) version;     // the interpreter's own version, from its "ready" message
-    MEP_NB_SESSION_FIELD(mep_cxx::StrField, Str) last_error;  // last kernel-level stderr line / spawn failure, for the status line
-    MEP_NB_SESSION_FIELD(mep_cxx::StrField, Str) spawn_path;  // $PATH it was started under
+    Str status;      // "not started" until spawned
+    Str version;     // the interpreter's own version, from its "ready" message
+    Str last_error;  // last kernel-level stderr line / spawn failure, for the status line
+    Str spawn_path;  // $PATH it was started under
 } NotebookKernelProc;
 
 typedef struct NotebookKernelEntry {
-    MEP_NB_SESSION_FIELD(mep_cxx::StrField, Str) name;
+    Str name;
     NotebookKernelProc proc;
 } NotebookKernelEntry;
 
@@ -52,14 +45,6 @@ typedef struct NotebookKernelEntry {
 typedef struct NotebookKernelTable {
     NotebookKernelEntry *items;
     size_t len, cap;
-#ifdef __cplusplus
-    size_t size() const { return len; }
-    bool empty() const { return len == 0; }
-    const NotebookKernelEntry *begin() const { return items; }
-    const NotebookKernelEntry *end() const { return items + len; }
-    NotebookKernelEntry *begin() { return items; }
-    NotebookKernelEntry *end() { return items + len; }
-#endif
 } NotebookKernelTable;
 
 typedef ARRAY(int) NotebookRunQueue;
@@ -69,37 +54,24 @@ typedef struct NotebookSession {
     // Ipynb: the buffer is percent-format text standing in for the JSON
     // file. Rmd: the buffer IS the file (saved verbatim); cells are its
     // knitr chunks, and outputs persist only to a cache outside it.
-    MEP_NB_SESSION_FIELD(NotebookFormat, NbFormat) format;
+    NbFormat format;
     NbDoc doc;
-    MEP_NB_SESSION_FIELD(mep_cxx::ListField<NbCellSpan>, NbSpanArray) spans;
+    NbSpanArray spans;
     IntMap trailing_slots;  // row -> output slots hanging under it (int values)
     int next_uid;
     NotebookKernelTable kernels;
     int spawn_generation;
-    MEP_NB_SESSION_FIELD(mep_cxx::ListField<int>, NotebookRunQueue) run_queue;  // cell uids waiting to run
+    NotebookRunQueue run_queue;  // cell uids waiting to run
     int running_uid;                                                     // cell whose reply is in flight, 0 = idle
-    MEP_NB_SESSION_FIELD(mep_cxx::StrField, Str) running_kernel;         // its kernel's name
+    Str running_kernel;         // its kernel's name
     int running_request_id;
     int running_job;  // Script mode: the per-cell process; 0 for a protocol kernel's request
     int next_request_id;
     int next_execution_count;
-#ifdef __cplusplus
-    using KernelProc = NotebookKernelProc;
-    // Created and freed by editor_notebook_* only (boxed in EditorState).
-    NotebookSession() = delete;
-    NotebookSession(const NotebookSession &) = delete;
-    NotebookSession &operator=(const NotebookSession &) = delete;
-    ~NotebookSession() = delete;
-#endif
 } NotebookSession;
 
-#undef MEP_NB_SESSION_FIELD
 
 struct EditorState;
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // -- Sessions --
 NotebookSession *editor_notebook_find(const struct EditorState *editor, int buffer_id);
@@ -174,7 +146,7 @@ void editor_notebook_set_cell_type(struct EditorState *editor, int cell_index, N
 void editor_notebook_move_cell(struct EditorState *editor, int cell_index, int delta);
 bool editor_notebook_goto_cell(struct EditorState *editor, int cell_index);
 
-// -- Host (the C++ editor, in editor_notebook.cpp until it is C) --
+// -- Host (the editor, in src/pure_c/editor_notebook_impl.c) --
 int editor_notebook_host_current_buffer(const struct EditorState *editor);
 /** @brief Replaces rows [start,end) of the current buffer with `lines` (one undoable edit). */
 void editor_notebook_host_replace_lines(struct EditorState *editor, int start, int end, const StrList *lines);
@@ -194,9 +166,5 @@ void editor_notebook_host_figure_base(struct EditorState *editor, int buffer_id,
 /** @brief Where an .Rmd's outputs are cached (by its absolute path), appended; nothing for an unnamed buffer. */
 void editor_notebook_host_cache_path(const struct EditorState *editor, int buffer_id, Str *out);
 void editor_notebook_host_mark_modified(struct EditorState *editor, int buffer_id);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_EDITOR_NOTEBOOK_H

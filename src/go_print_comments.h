@@ -4,10 +4,6 @@
 #include "go_ast_nodes.h"
 #include "go_print_buffer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {
     GO_PRINT_NO_EXTRA_BLANK = 1,
     GO_PRINT_NO_EXTRA_LINEBREAK = 2,
@@ -47,7 +43,4 @@ void go_print_set_comment(GoPrintComments *comments, GoPrintBuffer *buffer, GoAs
 void go_print_set_line_comment(GoPrintComments *comments, GoPrintBuffer *buffer, StrView text,
                                GoPrintCommentStyle style);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

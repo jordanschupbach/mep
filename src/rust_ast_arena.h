@@ -3,10 +3,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct RustAstArena RustAstArena;
 typedef void (*RustAstDestroy)(void* object);
 
@@ -14,9 +10,5 @@ typedef void (*RustAstDestroy)(void* object);
 void* rust_ast_arena_alloc(RustAstArena** arena, size_t size, size_t alignment);
 void rust_ast_arena_register(RustAstArena* arena, void* object, RustAstDestroy destroy);
 void rust_ast_arena_free(RustAstArena* arena);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

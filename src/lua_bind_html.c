@@ -58,7 +58,7 @@ static void absolute_path(const char *path, Str *out) {
 
 // mep.html_view_toggle() -> bool | nil: the current .html/.htm buffer
 // flipped between its rendered browser view and its source text
-// (Editor::HtmlToggleView; :HtmlViewToggle). True when it is now rendered,
+// (ed_html_toggle_view; :HtmlViewToggle). True when it is now rendered,
 // false when it now shows its source, nil when the buffer is not an HTML
 // file.
 /**

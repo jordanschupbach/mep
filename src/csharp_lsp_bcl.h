@@ -8,10 +8,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CsBclType {
     const char *name;        // full name with type parameters: "System.Collections.Generic.List<T>"
     const char *kind;        // class, static class, struct, record, record struct, interface, enum, delegate
@@ -52,6 +48,3 @@ const CsBclType *CsBclTypes(size_t *count);
 // Grouped by owner in CsBclTypes' order; declaration order within a type, overloads adjacent.
 const CsBclMember *CsBclMembers(size_t *count);
 
-#ifdef __cplusplus
-}
-#endif

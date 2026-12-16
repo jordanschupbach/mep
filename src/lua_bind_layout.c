@@ -1,5 +1,5 @@
 // mep.* panes, tabs, splits, layouts and the window chrome (tab bar,
-// status bar, pane bar, menu bar); the C++ editor through editor_bridge.h.
+// status bar, pane bar, menu bar); the editor through editor_bridge.h.
 
 #include "lua_bind_layout.h"
 
@@ -68,7 +68,7 @@ int l_current_pane_id(lua_State *L) {
 // of a bare `:vsplit path`/mep.cmd('vsplit') (which, matching vim's own
 // default splitright=off, opens to the left). No ex-command/`:` spelling
 // of this exists since nothing else in mep needs it today; added for the
-// org-mode Run button's output preview (kBuiltinRunButton, main.cpp),
+// org-mode Run button's output preview (kBuiltinRunButton, builtin_lua.c),
 // which reads left-to-right (source on the left, result on the right)
 // better than vim's own split default gives it for free.
 /**
@@ -330,7 +330,7 @@ int l_pane_set_share(lua_State *L) {
 }
 
 // mep.pane_focus(pane_id) -> bool: focuses that pane of the active tab
-// (Editor::FocusPaneById, the same jump a header click makes); false, and
+// (ed_focus_pane_by_id, the same jump a header click makes); false, and
 // a no-op, if no such pane exists in this tab any more.
 /**
  * @brief Implements mep.pane_focus(pane_id): focuses a pane of the active tab by id.
@@ -349,8 +349,8 @@ static int buffer_arg_or_current(lua_State *L, EditorState *ed) {
 }
 
 // mep.pane_split_bottom(buffer_id?, share?): opens a new full-width pane
-// along the bottom of the active tab (vim's `:botright split`, Editor::
-// SplitTabBottom) showing buffer_id -- the current buffer when nil, the
+// along the bottom of the active tab (vim's `:botright split`,
+// ed_split_tab_bottom) showing buffer_id -- the current buffer when nil, the
 // same way a bare `:split` duplicates it -- focused, taking `share`
 // (default 0.3) of the tab's height. Unlike `:split`, the new pane spans
 // the whole tab even when the focused pane sits inside a vsplit.
@@ -368,7 +368,7 @@ int l_pane_split_bottom(lua_State *L) {
 }
 
 // mep.pane_split_left(buffer_id?, share?): opens a new full-height pane
-// along the left of the active tab (Editor::SplitTabLeft), the mirror
+// along the left of the active tab (ed_split_tab_left), the mirror
 // image of mep.pane_split_bottom above -- same "the current buffer when
 // nil" and "spans the whole tab even when the focused pane sits inside a
 // split" behavior, just along the left edge instead of the bottom.
@@ -386,7 +386,7 @@ int l_pane_split_left(lua_State *L) {
 }
 
 // mep.pane_split_right(buffer_id?, share?): mep.pane_split_left's exact
-// mirror image (Editor::SplitTabRight) -- same "the current buffer when
+// mirror image (ed_split_tab_right) -- same "the current buffer when
 // nil" and "spans the whole tab even when the focused pane sits inside a
 // split" behavior, just along the right edge instead of the left.
 /**
@@ -433,7 +433,7 @@ int l_tab_new(lua_State *L) {
 }
 
 /**
- * @brief Implements mep.pane_maximize_toggle(): maximizes the active pane, or restores the layout from before (Editor::TogglePaneMaximize).
+ * @brief Implements mep.pane_maximize_toggle(): maximizes the active pane, or restores the layout from before (ed_toggle_pane_maximize).
  * @param L Lua state.
  * @return Number of values pushed (1: whether a pane is maximized afterwards).
  */

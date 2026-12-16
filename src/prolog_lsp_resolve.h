@@ -4,16 +4,9 @@
 #include "prolog_lsp_builtin_index.h"
 #include "prolog_lsp_document.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct PrologResolvedRef {
     const PrologFile *file;
     int index;
-#ifdef __cplusplus
-    const PrologPredicate &p() const { return file->native.predicates.items[index]; }
-#endif
 } PrologResolvedRef;
 
 typedef struct {
@@ -29,7 +22,4 @@ PrologResolved prolog_lsp_resolve(const PrologLspDocument *doc, StrView name, in
                                  PrologModuleLoader load_module);
 void prolog_lsp_resolved_free(PrologResolved *resolved);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

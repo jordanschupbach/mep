@@ -5,11 +5,11 @@
 // What this covers that the windowless tests cannot. Those exercise the
 // kernel directly and prove the geometry is right. This one goes through
 // the whole stack the pane is built on -- JSON-RPC over the socket, the
-// dispatch in agent_rpc.cpp, the Editor::Cad* methods, the feature tree,
+// dispatch in agent_rpc_cad.c, the ed_cad_* functions, the feature tree,
 // the exporters, and back out as JSON -- and so is the test that would
 // catch an argument transposed in a binding, a session not rebuilt after
 // a change, or a failure reported as a success. Mode::Cad's keys call
-// those same Editor methods, which is why testing this surface tests
+// those same functions, which is why testing this surface tests
 // both.
 //
 // Usage: mep-cad-live-test /path/to/mep

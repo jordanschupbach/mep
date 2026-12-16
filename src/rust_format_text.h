@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "rust_ast_kinds.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool rust_format_unicode_whitespace(uint32_t c);
 StrView rust_format_trim_start(StrView text);
 StrView rust_format_trim_end(StrView text);
@@ -101,9 +97,5 @@ bool rust_format_missing_slices(StrView snippet, StrView prefix, size_t prefix_o
                                 const RustFormatMissingSlice* slices, size_t count, RustFormatSnippetMode mode,
                                 bool modern_style, const RustFormatMissingOps* ops, void* context,
                                 size_t* invalid_offset);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -3,10 +3,6 @@
 
 #include "zig_parse_common.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Parse a fresh state and append the root node at index zero. */
 void zig_parse_root(ZigParseState *parser, bool zon);
 
@@ -55,7 +51,4 @@ ZigParseStatus zig_parse_while_continue(const ZigExprRules *rules, ZigNodeIndex 
 ZigNodeIndex zig_parse_while_simple(ZigParseState *parser, ZigTokenIndex token, ZigNodeIndex condition,
                                     ZigNodeIndex continuation, ZigNodeIndex body);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -4,12 +4,7 @@
 #include "base/array.h"
 #include "sheet_view.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#define MEP_SHEET_SESSION_FIELD(cxx, c) cxx
-#else
-#define MEP_SHEET_SESSION_FIELD(cxx, c) c
-#endif
+
 
 typedef ARRAY(unsigned char) EditorSheetBytes;
 typedef ARRAY(Workbook) EditorSheetHistory;
@@ -19,18 +14,18 @@ typedef ARRAY(char) EditorSheetChecks;
 typedef struct SheetSession {
     int buffer_id;
     Workbook wb;
-    MEP_SHEET_SESSION_FIELD(mep_cxx::ListField<unsigned char>, EditorSheetBytes) original_bytes;
+    EditorSheetBytes original_bytes;
 
     int active_sheet, cursor_row, cursor_col;
     bool has_selection;
     int sel_anchor_row, sel_anchor_col;
     bool modified;
-    MEP_SHEET_SESSION_FIELD(mep_cxx::ListField<Workbook>, EditorSheetHistory) undo_stack, redo_stack;
+    EditorSheetHistory undo_stack, redo_stack;
 
     int viewport_w, viewport_h;
     // scroll_disp indexes the active display order, while cursor_row identifies a workbook row.
     int scroll_disp, scroll_col;
-    MEP_SHEET_SESSION_FIELD(mep_cxx::ListField<SheetView>, EditorSheetViews) views;
+    EditorSheetViews views;
     float zoom;
     float grid_x, grid_y, grid_w, grid_h;
     int resizing_col, resizing_row;
@@ -40,9 +35,9 @@ typedef struct SheetSession {
 
     int header_menu_col, header_menu_scroll;
     SheetValueTallyList menu_values;
-    MEP_SHEET_SESSION_FIELD(mep_cxx::ListField<char>, EditorSheetChecks) menu_checked;
+    EditorSheetChecks menu_checked;
     bool menu_values_truncated;
-    MEP_SHEET_SESSION_FIELD(mep_cxx::StrField, Str) find_query;
+    Str find_query;
 
     bool autofit_pending;
     int autofit_request;
@@ -55,11 +50,10 @@ typedef struct SheetSession {
     bool pending_y;
 
     bool editing;
-    MEP_SHEET_SESSION_FIELD(mep_cxx::StrField, Str) edit_buffer;
+    Str edit_buffer;
     int edit_cursor;
 } SheetSession;
 
-#undef MEP_SHEET_SESSION_FIELD
 
 typedef enum EditorSheetEditStart {
     EDITOR_SHEET_EDIT_START, EDITOR_SHEET_EDIT_END, EDITOR_SHEET_EDIT_REPLACE
@@ -84,10 +78,6 @@ typedef struct EditorSheetInput {
 } EditorSheetInput;
 
 struct EditorState;
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 SheetSession *editor_sheet_find(const struct EditorState *editor, int buffer_id);
 SheetSession *editor_sheet_create(struct EditorState *editor, int buffer_id, Workbook *wb,
@@ -141,9 +131,5 @@ bool editor_sheet_yank(SheetSession *session, char what, Str *clipboard, bool *l
 void editor_sheet_paste(SheetSession *session, StrView text, bool linewise, size_t undo_limit, Str *status);
 
 void editor_sheet_open_menu(SheetSession *session, int col, int value_cap, int row_cap);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

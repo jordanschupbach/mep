@@ -8,8 +8,8 @@
 // without the library. Swapping the whole translation unit keeps that
 // file free of a second, untestable configuration.
 //
-// Why a stub rather than dropping collaboration from the link: editor.cpp
-// constructs a CollabSession unconditionally (one call site, in the
+// Why a stub rather than dropping collaboration from the link: editor_collab.c
+// creates a collab session unconditionally (one call site, in the
 // :collab command's handler), so the session has to exist, and
 // collab_session is written against this API. Every entry point here
 // therefore fails the way a refused connection already does -- a path the

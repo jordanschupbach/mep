@@ -3,10 +3,6 @@
 
 // mep.mepml_* and mep.a11y (lua_bind_mepml.c, lua_bind_mepml_export.c).
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 int l_mepml_run_cache(struct lua_State *lua);
@@ -49,9 +45,5 @@ int l_a11y(struct lua_State *lua);
 int l_mepml_diagnostics(struct lua_State *lua);
 int l_mepml_alt_popup_toggle(struct lua_State *lua);
 int l_mepml_alt_popup_visible(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -127,13 +127,13 @@ const char *kDefaultMod1Bindings =
     "mep.map_mod1('C-S-l', function() mep.swap_pane('right') end)\n"
     "mep.map_mod1('d', function() mep.pane_close_buffer() end)\n"
     // mod1+m: with a sidebar focused, pop it out into a large centered
-    // float with a preview column (Editor::ToggleSidebarPopout); otherwise
+    // float with a preview column (ed_toggle_sidebar_popout); otherwise
     // maximize the active pane / restore the layout from before
-    // (Editor::TogglePaneMaximize) -- sidebar_popout_toggle returns false
+    // (ed_toggle_pane_maximize) -- sidebar_popout_toggle returns false
     // when no sidebar has focus.
     "mep.map_mod1('m', function() if not mep.sidebar_popout_toggle() then mep.pane_maximize_toggle() end end)\n"
     // mod1+o: open the focused sidebar's content as an ordinary tabbed
-    // buffer in the pane tree (Editor::SidebarOpenPane) -- from there it's
+    // buffer in the pane tree (ed_sidebar_open_pane) -- from there it's
     // just a normal buffer, splittable/movable/closable/mergeable with
     // every other mod1 pane chord here, the same "docked panel -> real
     // pane" escape hatch kBuiltinGit's <leader>gt/mep.git_open_pane and
@@ -149,15 +149,15 @@ const char *kDefaultMod1Bindings =
     // Ctrl+Tab is the "move" counterpart of the two above: it reorders the
     // pane's tab strip, carrying the buffer you are in one place along it
     // (wrapping at the ends) instead of switching to a different one.
-    // Ctrl+Alt+Tab reaches this because HandleTabShortcuts deliberately
+    // Ctrl+Alt+Tab reaches this because ed_handle_tab_shortcuts deliberately
     // leaves that combination to mod1 (its own Ctrl+Tab tab-cycling
     // requires Alt *not* be held).
     "mep.map_mod1('C-Tab', function() mep.pane_reorder_buffer(1) end)\n"
     "mep.map_mod1('C-S-Tab', function() mep.pane_reorder_buffer(-1) end)\n";
 
 // Debounced buffer-changed/buffer-saved consumer helpers, built on top of
-// mep.on_frame + mep.buffer_change_epoch()/buffer_save_epoch() (new C++
-// primitives -- see LuaEnv::RunFrameHooks in lua_env.h for why this is
+// mep.on_frame + mep.buffer_change_epoch()/buffer_save_epoch() (new C
+// primitives -- see lua_env_run_frame_hooks in lua_env.h for why this is
 // polling rather than a synchronous edit-time callback). This is the
 // root-cause fix for the "not debounced/automatic, on-demand only" scope
 // cut repeated across several earlier phases (colorizer, git gutter,
@@ -283,7 +283,7 @@ const char *kBuiltinEditHooks =
     "  end)\n"
     "end\n"
     // WORKSPACES_PLAN.md Phase 2: fires after any workspace/project switch,
-    // create, delete or rename (Editor::WorkspaceChangeEpoch), same
+    // create, delete or rename (ed_workspace_change_epoch), same
     // epoch-polling idiom as the two hooks above. Skips the initial state
     // (last_epoch seeded from the current value) so it only reports real
     // changes, unlike on_buffer_changed which fires once on load.
@@ -299,16 +299,16 @@ const char *kBuiltinEditHooks =
     "end\n";
 
 // Built-in picker sources (find files / buffers / commands), ported from
-// mep.nvim's picker source set (Phase 8). Defined in Lua rather than C++
+// mep.nvim's picker source set (Phase 8). Defined in Lua rather than C
 // so they're just ordinary `mep.picker_open()` consumers -- user config
 // can override any of these functions the same way it overrides mappings.
 // Directory/tree/UI-action icon set (Phase 10). dir_open/dir_closed (the
 // only two of this table actually consumed, by mep.tree_refresh below) are
-// real Nerd Font glyphs now that g_icon_font exists (main.cpp's
-// kIconCodepoints) -- tree_expand/tree_collapse/notify/todo/tests/git/add/
+// real Nerd Font glyphs now that g_icon_font exists (ui_text.c's
+// ui_icon_codepoint_ranges) -- tree_expand/tree_collapse/notify/todo/tests/git/add/
 // clear stay plain ASCII placeholders since nothing reads them yet.
 // Per-file icons go through mep.icon_for_file() (extension table lives in
-// C++); this small fixed set doesn't need a lookup table, just constants.
+// C); this small fixed set doesn't need a lookup table, just constants.
 const char *kBuiltinIcons =
     "mep.icons = {\n"
     "  dir_open = '', dir_closed = '', tree_expand = '>', tree_collapse = 'v',\n"
@@ -316,31 +316,31 @@ const char *kBuiltinIcons =
     "}\n";
 
 // Quick jump (TODO.org "quickjump capability"): `s` in Normal mode opens
-// Editor::BeginQuickJump's typed-query jump (editor.cpp). Bound here as a
-// plain mep.map() rather than hardcoded in DispatchNormalKey -- the same
+// ed_begin_quick_jump's typed-query jump (editor_impl_5.c). Bound here as a
+// plain mep.map() rather than hardcoded in ed_dispatch_normal_key -- the same
 // way kBuiltinPickerSources binds `/` -- so it shows up in mep.keymaps()
 // with a description and a user config can rebind it with its own
 // mep.map('n', 's', ...). Nothing is shadowed: Vim's own `s` (substitute
-// character, `cl`) was never implemented in DispatchNormalKey.
+// character, `cl`) was never implemented in ed_dispatch_normal_key.
 const char *kBuiltinQuickJump =
     "mep.map('n', 's', mep.quick_jump, {desc = 'Quick jump: type text, then its label, to jump to a match on screen'})\n";
 
 // Colorizer + URL detection/open (Phase 13). Both are plain-Lua consumers
 // of existing primitives (decorations for swatches, jobs for opening a
-// URL) -- no new C++ needed beyond the swatch-rendering support in
+// URL) -- no new native code needed beyond the swatch-rendering support in
 // Decoration/DrawPane and mep.platform() for picking xdg-open/open/start.
 const char *kBuiltinTextTools =
     // The 148-entry CSS3/SVG named-color table and the whole colorizer
     // scan (hex literals, rgb()/rgba(), named colors, with their exact
-    // overlap-avoidance order) moved to C++ -- Editor::Colorize, bound
-    // directly as mep.colorize (lua_env.cpp) -- nothing left to define
+    // overlap-avoidance order) moved to C -- ed_colorize, bound
+    // directly as mep.colorize (lua_bind_register.c) -- nothing left to define
     // here, just the command registration.
     "mep.command('MepColorize', mep.colorize)\n"
     // Opt-in auto-recompute (off by default -- a silent always-on
     // behavior change would surprise existing configs/large files);
     // :lua mep.colorize_auto = true to enable.
     // On by default: a colour literal (#rrggbb, rgb(), a CSS colour name)
-    // is drawn on its own colour in every buffer (Editor::Colorize; the
+    // is drawn on its own colour in every buffer (ed_colorize; the
     // very large ones are left alone). `:lua mep.colorize_auto = false`
     // turns it off. Each buffer gets its scan as it is first shown and
     // again after its edits.
@@ -354,7 +354,7 @@ const char *kBuiltinTextTools =
     "  if mep.colorize_auto then mep.colorize() end\n"
     "end)\n"
     // MEP_URL_PATTERN's scan (both here and mep.list_urls below) moved
-    // to C++ -- Editor::UrlUnderCursor/ListUrls, bound directly as
+    // to C -- ed_url_under_cursor/ed_list_urls, bound directly as
     // mep.url_under_cursor and (as mep.list_urls_scan) wrapped by
     // mep.list_urls below.
     "function mep.open_url(url)\n"
@@ -396,7 +396,7 @@ const char *kBuiltinTextTools =
     // on_exit surfaces a clear error instead of a silent no-op if either's
     // missing. This is the *explicit opt-out* path now -- mep.browse_command
     // (:Browse's own handler, below) defaults to the in-house in-pane
-    // renderer (mep.html_open, lua_env.cpp) instead, since the whole point
+    // renderer (mep.html_open, lua_bind_html.c) instead, since the whole point
     // of building one was to not need a real WebKitGTK/deno dependency for
     // the common case.\n"
     "function mep.browse(target)\n"
@@ -420,17 +420,17 @@ const char *kBuiltinTextTools =
     // In-pane default: a real URL is fetched (curl, no TLS/redirect
     // handling of mep's own -- curl does all of that) to a *fresh* temp
     // file every call (os.tmpname(), never reused) specifically so
-    // Editor::OpenHtmlInPlace's dedup-by-source can't mistake a re-fetch
-    // for the same stale page (see its own .cpp comment); a local path
+    // ed_open_html_in_place's dedup-by-source can't mistake a re-fetch
+    // for the same stale page (see its own comment); a local path
     // just opens directly, no fetch needed.
     // Loading a URL is a blocking mep.http_get (http_client.h: plain
     // sockets for http://, so a page served from localhost -- :Serve --
     // needs nothing but mep; a curl subprocess for https://). The body
-    // goes to a *fresh* temp file per load so OpenHtmlInPlace's dedup (by
+    // goes to a *fresh* temp file per load so ed_open_html_in_place's dedup (by
     // source path) can never serve a stale copy, and `land_fn(tmpfile,
     // url)` gets the final URL after redirects as the page's origin --
     // which is what its subresources, fetch() calls and links resolve
-    // against (Editor::PopulateHtmlSession / LoadRemoteHtmlResources).
+    // against (populate_session / html_load_remote_resources, editor_html.c).
     "local function mep_browse_fetch(url, land_fn)\n"
     "  local res = mep.http_get(url)\n"
     "  if not res.ok then\n"
@@ -469,7 +469,7 @@ const char *kBuiltinTextTools =
     "    land_fn(target, target)\n"
     "  end\n"
     "end\n"
-    // 'r' while parked on the in-pane browser (Editor::HandleHtmlInput),
+    // 'r' while parked on the in-pane browser (ed_handle_html_input),
     // or the omnibar's R button, dispatches here via MepBrowseReload:
     // re-fetches HtmlSession::origin if it's a URL, or just re-reads the
     // local file otherwise -- either way picks up whatever changed since
@@ -481,7 +481,7 @@ const char *kBuiltinTextTools =
     "  mep_browse_fetch_then(origin, mep.html_reload)\n"
     "end\n"
     "mep.command('MepBrowseReload', mep.browse_reload)\n"
-    // The omnibar's Enter (Editor::HandleHtmlInput) lands here with the
+    // The omnibar's Enter (ed_handle_html_input) lands here with the
     // typed text: mep.url_normalize turns "localhost:8000" / ":8000/app" /
     // "example.com" into a URL (a URL or a local path passes through), and
     // the current html pane navigates there in place. Outside an html pane
@@ -624,13 +624,13 @@ const char *kBuiltinTextTools =
     "mep.leader_map('bo', 'Browse', mep.browse_command)\n"
     "mep.leader_map('bO', 'Browse (external window)', mep.browse_external_command)\n"
     // :Browser [target] -- the platform's own WebKit (WKWebView on macOS)
-    // as the current pane (Editor::OpenBrowserInPlace, editor_exec.cpp):
+    // as the current pane (ed_open_browser_in_place, editor_exec_impl.c):
     // a full browser engine, unlike :Browse's in-house renderer, and inside
     // mep's window, unlike :BrowseExternal. The target resolves like
     // :Browse's (argument, URL under the cursor, the HTML file being
     // edited) except that with none it opens a blank page with the address
     // bar ready rather than prompting. On Linux the view is mep-webview
-    // (webview_gtk_main.cpp), a WebKitGTK program adopted into the pane;
+    // (webview_gtk_main.c), a WebKitGTK program adopted into the pane;
     // where it was not built, launcher/browser.ts's WebKitGTK window is
     // shown as an :exec pane instead.
     "local function mep_shell_quote(s) return \"'\" .. s:gsub(\"'\", \"'\\\\''\") .. \"'\" end\n"
@@ -665,7 +665,7 @@ const char *kBuiltinTextTools =
     "end)\n"
     "mep.leader_map('bw', 'Browser (WebKit)', mep.browser_command)\n";
 
-// Sidebar popout preview helpers (mod1+m, Editor::ToggleSidebarPopout):
+// Sidebar popout preview helpers (mod1+m, ed_toggle_sidebar_popout):
 // the shared "render these lines / this diff / this path into the popout's
 // preview column" routines the file tree, git status, todo and structure
 // sidebars' own mep.sidebar_set_on_preview callbacks all funnel through,
@@ -792,7 +792,7 @@ const char *kBuiltinFileTree =
     // d=delete, c=copy, ...), nvim-tree style. Opening a directory with
     // :e/mep.open also shows it here (mep.set_on_directory_open).
     // The recursive walk -- hidden/gitignore filtering, expand-driven
-    // recursion, dirs-first-then-alpha order -- is Editor::BuildFileTreeRows/
+    // recursion, dirs-first-then-alpha order -- is ed_build_file_tree_rows/
     // mep.tree_build_rows.
     // These are the *active workspace's* tree: every workspace has a tree
     // of its own -- its own root, expanded directories, ignore set and
@@ -920,7 +920,7 @@ const char *kBuiltinFileTree =
     // answer -- a flash of build/ and .direnv/ on each root change, and
     // pure churn for the fs poll below.
     // git names an ignored *directory* with a trailing slash ("!! build/")
-    // while BuildFileTreeRows matches relpaths without one, so strip it --
+    // while ed_build_file_tree_rows matches relpaths without one, so strip it --
     // left on, no ignored directory ever matched and the filter only ever
     // hid individually-ignored files.
     // (The set is the tree's that asked: a scan finishing after a switch
@@ -1245,8 +1245,8 @@ const char *kBuiltinFileTree =
     "  mep.tree_refresh()\n"
     "  mep_tree_refresh_ignored()\n"
     "end\n"
-    // `?` help view, same shape as a SidebarInstance's (FlattenSidebarHelp,
-    // editor.cpp): the tree's buffer text is swapped for its key list until
+    // `?` help view, same shape as a SidebarInstance's (flatten_sidebar_help,
+    // editor_impl_4.c): the tree's buffer text is swapped for its key list until
     // Escape/`?`/q swaps the tree back (restoring the cursor), and the
     // pane's footer (mep.buffer_set_footer) says which way to go.
     "local MEP_TREE_KEYS = {\n"
@@ -1792,7 +1792,7 @@ const char *kBuiltinFileTree =
     "end)\n"
     // ---- preview float ------------------------------------------------
     // While the tree has focus, a small box beside it shows the row under
-    // the cursor (Editor::FilePreview, drawn by DrawFilePreviewFloat): a
+    // the cursor (the editor's FilePreview, drawn by DrawFilePreviewFloat): a
     // text file's first lines highlighted by its filetype, a directory's
     // entries, an image, or a PDF's first page. Off by default; `P` in the
     // tree, :MepFileTreePreview or <leader>fp toggle it, and
@@ -1949,8 +1949,8 @@ const char *kBuiltinFileTree =
     // README.txt/README present as a file (not a dir) in `dir` wins, so
     // README.mepml is preferred over README.org, which is preferred over
     // README.md etc. by that fixed priority order -- moved
-    // to C++ (Editor::ProjectReadmePath), exposed as
-    // mep.project_readme_path (lua_env.cpp); nil if none match.
+    // to C (ed_project_readme_path), exposed as
+    // mep.project_readme_path (lua_bind_register.c); nil if none match.
     // The legacy "fresh project" startup layout: the file tree full-height
     // on the left, a main pane to its right (the project README if one
     // exists, else the empty starting buffer), and a terminal below that.
@@ -1985,11 +1985,11 @@ const char *kBuiltinFileTree =
     "  mep.terminal_here()\n"
     "  mep.pane_set_share(1/3)\n"
     // Back to the main pane (also drops Mode::Terminal -- see
-    // NavigatePaneDirection); this function's own final focus target.
+    // ed_navigate_pane_direction); this function's own final focus target.
     "  mep.nav_pane('up')\n"
     "end\n"
     // The fallback half of session restore: a workspace whose saved
-    // tabs/panes came back (Editor::RestoreWorkspaceLayout, flagged
+    // tabs/panes came back (ed_restore_workspace_layout, flagged
     // `layout_restored`) is left exactly as the user built it, and only the
     // ones that landed with the single fresh empty tab mep.project_load
     // hands out -- nothing saved for them, a malformed session file, a
@@ -2023,7 +2023,7 @@ const char *kBuiltinFileTree =
     "  mep.notify('Opened project: ' .. dir)\n"
     "end\n"
     // `:projectclear[!]` / <leader>pc: throw away the active workspace's
-    // tabs, panes, buffers and terminals (Editor::WorkspaceReset -- refuses
+    // tabs, panes, buffers and terminals (ed_workspace_reset -- refuses
     // on unsaved buffers unless forced) and rebuild the legacy startup
     // layout on the emptied workspace. Other workspaces of the project are
     // untouched; the autosave picks the new layout up like any other change.
@@ -2815,7 +2815,7 @@ const char *kBuiltinFileTree =
     "    else mep.project_open_or_warn(item) end\n"
     // Enter opens the highlighted project; everything else is a Ctrl key.
     // Each one closes this picker first -- unlike Enter/Esc (which close it
-    // in C++ before on_select even runs), a Ctrl key leaves it open, and
+    // in C before on_select even runs), a Ctrl key leaves it open, and
     // three of these four actions open a picker of their own.
     "  end, nil, function(key)\n"
     "    if key == 'a' then\n"
@@ -2832,8 +2832,8 @@ const char *kBuiltinFileTree =
     "      mep.projects_remove_picker()\n"
     "    end\n"
     "  end, preview_project)\n"
-    // C-n/C-p are the picker's own next/prev everywhere (see Editor::
-    // UpdatePicker), so "new project" takes C-t ("new tab"-style) and
+    // C-n/C-p are the picker's own next/prev everywhere (see
+    // ed_handle_picker_input), so "new project" takes C-t ("new tab"-style) and
     // "add by path" C-f (folder) rather than the obvious initials.
     "  mep.picker_set_hint('C-a: add current dir   C-f: add by path   C-t: new project   C-d: remove project')\n"
     // on_select_change (just wired above) only fires once the highlighted
@@ -3373,8 +3373,8 @@ const char *kBuiltinFileExplorer =
 // (mep_buffers_sidebar_map then maps that back to the buffer id for
 // on_key/trailing_on_click, since a SidebarWidget only ever carries one
 // string id), which is also exactly what a DOCKED sidebar row needs to be
-// draggable onto a pane already (SidebarLineWidgetId + std::filesystem::
-// is_regular_file, main.cpp's UpdatePaneMouseInteraction) -- a buffer
+// draggable onto a pane already (ed_sidebar_line_widget_id + a regular-file
+// check, ui_mouse.c's UpdatePaneMouseInteraction) -- a buffer
 // with no real file (a terminal, a scratch buffer, another sidebar's own
 // pane-buffer) falls back to a synthetic 'buf:N' id instead, which simply
 // never matches is_regular_file -- not draggable, same as it not being a
@@ -3522,19 +3522,19 @@ const char *kBuiltinBuffers =
     "end)\n";
 
 // Git integration (Phase 17): gutter hunks (built on mep.diff_lines, the
-// Myers-diff C++ primitive) + hunk nav/stage/reset + a status sidebar.
-// All git-specific logic lives here in Lua; the only new C++ underneath is
+// Myers-diff C primitive) + hunk nav/stage/reset + a status sidebar.
+// All git-specific logic lives here in Lua; the only new C underneath is
 // the diff algorithm itself and mep.replace_lines (a generic multi-line
 // splice, not git-specific).
 const char *kBuiltinGit =
     // The `git show` job spawn, Myers-diff call, and hunk-to-decoration
-    // rendering all moved to C++ -- Editor::GitGutterRefresh (editor.cpp),
-    // exposed as mep.git_gutter_refresh_native (lua_env.cpp). Unlike
+    // rendering all moved to C -- ed_git_gutter_refresh (editor_git_impl.c),
+    // exposed as mep.git_gutter_refresh_native (lua_bind_register.c). Unlike
     // earlier phases, this one moves the *async orchestration itself* off
-    // Lua refs entirely (JobManager::Spawn already takes real C++
+    // Lua refs entirely (job_manager_spawn already takes real C
     // callbacks -- see LUA_TO_CPP_PLAN.md's "async is not actually the
     // blocker" note) -- mep_git_hunks/mep_git_base_lines are now
-    // Editor-owned state (git_signs_, one entry per buffer), not Lua
+    // editor-owned state (git_signs_, one entry per buffer), not Lua
     // locals.
     "local mep_git_status_sidebar_id = nil\n"
     // Buffer id of the paneable git-status view (mep.git_open_pane below),
@@ -3554,7 +3554,7 @@ const char *kBuiltinGit =
     // owns the latest generation before touching the sections).
     "local mep_git_status_gen = 0\n"
     // Configurable diff base (Phase 17 gap): a single global ref name,
-    // not per-buffer -- same-global convention as the Editor-side hunk
+    // not per-buffer -- same-global convention as the editor-side hunk
     // cache above, and simpler for the common case of reviewing one
     // buffer's history against a moving point (a branch, HEAD~1, a SHA)
     // rather than pinning a base per file. Overridable with
@@ -3569,8 +3569,8 @@ const char *kBuiltinGit =
     // HEAD keeps every change since the last commit marked, staged or
     // not, which is what "show me what I've changed" means to most
     // people. `:MepGitGutter base index` switches to the stage-aware
-    // view. Staging a hunk is unaffected either way -- GitStageHunk
-    // (editor.cpp) re-diffs against the index itself rather than
+    // view. Staging a hunk is unaffected either way -- ed_git_stage_hunk
+    // (editor_git_impl.c) re-diffs against the index itself rather than
     // trusting whatever this is set to.
     "mep.git_gutter_base = 'HEAD'\n"
     // Display name for the base: the empty ref is the index, which has
@@ -3591,9 +3591,9 @@ const char *kBuiltinGit =
     "local function mep_git_maybe_preview_hunk()\n"
     "  if mep.git_hunk_preview_on_jump then mep.git_preview_hunk() end\n"
     "end\n"
-    // The find-next/prev-hunk-relative-to-cursor search moved to C++ --
-    // Editor::GitNextHunkRow/GitPrevHunkRow, exposed as
-    // mep.git_next_hunk_row/mep.git_prev_hunk_row (lua_env.cpp); these
+    // The find-next/prev-hunk-relative-to-cursor search moved to C --
+    // ed_git_next_hunk_row/ed_git_prev_hunk_row, exposed as
+    // mep.git_next_hunk_row/mep.git_prev_hunk_row (lua_bind_register.c); these
     // stay thin Lua wrappers since the cursor move + opt-in preview-on-
     // jump are the only things left to do.
     "function mep.git_next_hunk()\n"
@@ -3606,24 +3606,24 @@ const char *kBuiltinGit =
     "end\n"
     // Preview hunk (Phase 17 gap): shows the hunk under the cursor as a
     // unified-diff body (old lines '-', new lines '+') in a dismiss-on-
-    // any-key float (mep.float_preview -> Editor::BeginPreview,
-    // DrawPreviewOverlay in main.cpp) *before* mep.git_stage_hunk/
+    // any-key float (mep.float_preview -> ed_begin_preview,
+    // DrawPreviewOverlay in ui_layout.c) *before* mep.git_stage_hunk/
     // git_reset_hunk act on it. The hunk-at-cursor lookup + diff-text
-    // build moved to C++ -- Editor::GitPreviewHunkText, exposed as
-    // mep.git_preview_hunk_text (lua_env.cpp).
+    // build moved to C -- ed_git_preview_hunk_text, exposed as
+    // mep.git_preview_hunk_text (lua_bind_register.c).
     "function mep.git_preview_hunk()\n"
     "  local text = mep.git_preview_hunk_text()\n"
     "  if not text then mep.notify('No hunk under cursor', 'warn') return end\n"
     "  mep.float_preview('Hunk preview  (base: ' .. mep.git_gutter_base_label() .. ')', text)\n"
     "end\n"
-    // Reset/stage both moved entirely to C++ -- Editor::GitResetHunk/
-    // GitStageHunk (editor.cpp). GitStageHunk needs no Lua wrapper at all
+    // Reset/stage both moved entirely to C -- ed_git_reset_hunk/
+    // ed_git_stage_hunk (editor_git_impl.c). The latter needs no Lua wrapper at all
     // (mep.git_stage_hunk is bound directly to the C function in
-    // kMepFuncs, lua_env.cpp -- callable as :lua mep.git_stage_hunk(),
+    // kMepFuncs, lua_bind_register.c -- callable as :lua mep.git_stage_hunk(),
     // same as the original; neither it nor mep.git_reset_hunk has ever
     // had its own :MepGit*/leader_map binding) -- its own
     // `git apply --cached` job spawn + WriteStdin/CloseStdin runs with no
-    // Lua ref anywhere in the path, same as GitGutterRefresh's own
+    // Lua ref anywhere in the path, same as ed_git_gutter_refresh's own
     // `git show`.
     "function mep.git_reset_hunk() mep.git_reset_hunk_native(mep.git_gutter_base) end\n"
     // Per-path porcelain status codes of the list currently shown, for
@@ -3647,8 +3647,8 @@ const char *kBuiltinGit =
     // are edited in a floating pane over the repo's own COMMIT_EDITMSG
     // (mep.float_open + on_close, save_on_close=false so any implicit
     // dismiss -- :q, clicking away -- discards rather than commits): ZZ
-    // in Normal mode is the explicit confirm (CloseFloatPane's
-    // force_write, DispatchNormalKey), running
+    // in Normal mode is the explicit confirm (ed_close_float_pane's
+    // force_write, ed_dispatch_normal_key), running
     // `git commit -F <file> --cleanup=strip` against whatever was typed.
     // Escape is deliberately *not* one of those dismissals here
     // (escape_dismiss=false): leaving Insert mode is the one keystroke a
@@ -3696,7 +3696,7 @@ const char *kBuiltinGit =
     "  return w\n"
     "end\n"
     "local function mep_git_root() return mep.workspace_root() end\n"
-    // mep.git.run (lua_env.cpp): the in-house git (src/git/) on a worker
+    // mep.git.run (lua_bind_git_repo.c): the in-house git (src/git/) on a worker
     // thread for every local command -- status, log/graph, diff, show,
     // for-each-ref, stash, commit, checkout, ... -- with the git CLI only
     // for what is not in-house (push/pull/fetch, non-fast-forward merge,
@@ -3712,7 +3712,7 @@ const char *kBuiltinGit =
     // THE "I PULLED AND MY CHANGES VANISHED" FIX, HALF ONE.
     //
     // mep watches no files -- there is no inotify/kqueue/FSEvents anywhere
-    // in this codebase (see DiskStamp in editor.h) -- so a git command
+    // in this codebase (see DiskStamp in editor_buffer_core.h) -- so a git command
     // finishing is the ONLY moment anything in mep knows the working tree
     // just changed under its open buffers. Before this, a `git pull` here
     // refreshed the diff gutter and this sidebar and nothing else: the pane
@@ -4432,7 +4432,7 @@ const char *kBuiltinGit =
     // branch, a SHA, HEAD~1, etc. -- and immediately recomputes against
     // it; `:MepGitGutter base` with no ref just reports the current
     // one. mep.command() callbacks now receive the rest of the command
-    // line verbatim (Editor::ExecuteCommandLine's lua_commands_ lookup),
+    // line verbatim (ed_execute_command_line's lua_commands_ lookup),
     // so one registration covers both forms instead of needing a
     // separate :MepGitGutterBase command.
     // `:MepGitGutter on|off|toggle` -- turning it off clears the marks
@@ -4482,7 +4482,7 @@ const char *kBuiltinGit =
     // the always-reserved sign column means turning it on costs no
     // layout shift either. The cost it *does* have -- a `git show` per
     // recompute -- is what mep.git_gutter_tick's staleness check and
-    // debounce are for (Editor::GitGutterTick): in the steady state, a
+    // debounce are for (ed_git_gutter_tick): in the steady state, a
     // frame where nothing changed spawns nothing at all. Driven off the
     // frame hook rather than mep.on_buffer_changed so switching buffers,
     // opening a file, or moving the diff base refreshes too -- an
@@ -4491,7 +4491,7 @@ const char *kBuiltinGit =
     "mep.git_gutter_auto = true\n"
     // vim-gitgutter's `highlight_lines`: tint the whole line as well as
     // marking the sign column. Off by default -- see
-    // GitGutterRefreshBuffer's own comment (editor.cpp).
+    // ed_git_gutter_refresh_buffer's own comment (editor_git_impl.c).
     "mep.git_gutter_line_hl = false\n"
     "mep.on_frame(function()\n"
     "  if mep.git_gutter_auto then mep.git_gutter_tick(mep.git_gutter_base, mep.git_gutter_line_hl) end\n"
@@ -4503,7 +4503,7 @@ const char *kBuiltinGit =
     // already under. Both are bound; neither shadows anything (nothing
     // else registers a ]/[ suffix of `c` or `g`).
     // mep.map_bracket_next/prev is the general "key after a leading ]/["
-    // registry (Editor::RegisterBracketNextMapping).
+    // registry (ed_register_bracket_next_mapping).
     "mep.map_bracket_next('c', mep.git_next_hunk)\n"
     "mep.map_bracket_prev('c', mep.git_prev_hunk)\n"
     "mep.map_bracket_next('g', mep.git_next_hunk)\n"
@@ -4585,7 +4585,7 @@ const char *kBuiltinGit =
     "mep.command('MepGitWorkspaces', mep.workspace_git_picker)\n"
     "mep.leader_map('gw', 'Git workspaces', mep.workspace_git_picker)\n";
 
-// Direnv status-bar widget: a chip (main.cpp's DrawEditor, docked between
+// Direnv status-bar widget: a chip (ui_layout.c's DrawEditor, docked between
 // the Ln/Col readout and the Pomodoro chip) showing whether the active
 // project's .envrc has been loaded (via `direnv export json`) into this
 // process's own environment, clickable to toggle it back off/on. Auto-
@@ -4593,7 +4593,7 @@ const char *kBuiltinGit =
 // changed, plus one immediate call at load time for the project already
 // open at startup -- that hook's own epoch is seeded at registration and
 // so skips it otherwise, same caveat kBuiltinActivityBar's own todo-clock
-// sync documents). mep.setenv/unsetenv (lua_env.cpp) are the only new
+// sync documents). mep.setenv/unsetenv (lua_bind_misc.c) are the only new
 // primitives this needed -- everything else (mep.job_start, io.open,
 // mep_ai_json_decode, mep.on_workspace_changed) already existed.
 const char *kBuiltinDirenv =
@@ -4754,7 +4754,7 @@ const char *kBuiltinDirenv =
     "  mep_direnv_gen = mep_direnv_gen + 1\n"
     "  local gen = mep_direnv_gen\n"
     "  mep_direnv_pending_root = dir\n"
-    // Notebook runs wait on this (Editor::SetDirenvPending) rather than
+    // Notebook runs wait on this (ed_set_direnv_pending) rather than
     // start a kernel from mep's own PATH.
     "  mep.direnv_set_pending(true)\n"
     "  local started = mep.now()\n"
@@ -4769,7 +4769,7 @@ const char *kBuiltinDirenv =
     "      if code ~= 0 then\n"
     "        mep.direnv_set_active(false)\n"
     "        mep.direnv_set_pending(false)\n"
-    // 127: direnv isn't installed (job.cpp's exec-failed code) -- not
+    // 127: direnv isn't installed (job.c's exec-failed code) -- not
     // worth a warning on every project switch.
     "        if code ~= 127 then\n"
     "          local why = (err[#err] or ''):gsub('\\27%[[%d;]*m', '')\n"
@@ -4871,12 +4871,12 @@ const char *kBuiltinDirenv =
 // matches with a hint) + live in-buffer marking via decorations.
 //
 // The in-buffer scan (which lines/columns TODO/FIXME/HACK/NOTE occur at)
-// is native C++ now -- Editor::TodoScanMatches (editor.cpp), exposed as
-// mep.todo_scan_matches (lua_env.cpp) -- so mep.todo_mark_buffer below is
+// is native C now -- ed_todo_scan_matches (editor_impl_6.c), exposed as
+// mep.todo_scan_matches (lua_bind_register.c) -- so mep.todo_mark_buffer below is
 // just config + wiring: map each match's keyword to a glyph/highlight via
 // mep.todoscan_keywords and call mep.deco_add. MEP_TODO_KEYWORDS here is
 // only the project-wide mep.todoscan()'s own ripgrep pattern source below;
-// TodoScanMatches has its own identical, separately-hardcoded keyword
+// ed_todo_scan_matches has its own identical, separately-hardcoded keyword
 // list for the buffer scan -- add a new keyword in both places.
 const char *kBuiltinTodo =
     "local MEP_TODO_KEYWORDS = {'TODO', 'FIXME', 'HACK', 'NOTE'}\n"
@@ -4937,8 +4937,8 @@ const char *kBuiltinTodo =
     "mep.command('MepTodoScan', mep.todoscan)\n";
 
 // LSP client orchestration (Phase 20): the wire protocol (framing,
-// request/response correlation, JSON<->Lua marshaling) is the new C++ in
-// lua_env.cpp (mep.lsp_*); everything protocol-shaped -- the server
+// request/response correlation, JSON<->Lua marshaling) is the new C in
+// lua_bind_lsp.c (mep.lsp_*); everything protocol-shaped -- the server
 // registry, the initialize handshake, document sync, and the request
 // wrappers + keybindings -- is plain Lua on top of it, same split as every
 // other phase this session.
@@ -5029,12 +5029,12 @@ const char *kBuiltinLsp =
     // it the filetypes back -- `mep.lsp_servers.bashls.filetypes = {'sh',
     // 'bash'}` (and clearing bash_ls's) in init.lua.
     "  bashls = {cmd = {'bash-language-server', 'start'}, filetypes = {}},\n"
-    // mep's own R server (src/r_lsp_server.cpp, built as the `mep-r-lsp`
+    // mep's own R server (src/r_lsp_server.c, built as the `mep-r-lsp`
     // target beside `mep` itself) -- the second entry here that is not an
     // external project's binary, resolved through mep.bundled_tool the
     // same way org_ls below is. It ships with mep and needs no R
     // installed at all: it parses R itself and carries the base
-    // distribution's own name list (src/r_lsp_base_names.cpp), so a user
+    // distribution's own name list (src/r_lsp_base_names.c), so a user
     // who has never run `install.packages("languageserver")` -- or never
     // installed R -- still gets diagnostics, completion, hover and
     // signature help in a .R file.
@@ -5118,7 +5118,7 @@ const char *kBuiltinLsp =
     // in init.lua puts LanguageServer.jl back (help/julia-lsp.org).
     "  julials = {cmd = {'julia', '--startup-file=no', '--history-file=no', '-e', 'using LanguageServer; runserver()'},\n"
     "    filetypes = {}},\n"
-    // mep's own Julia server (src/julia_lsp_server.cpp), bundled like the
+    // mep's own Julia server (src/julia_lsp_server.c), bundled like the
     // others: its reader is a port of JuliaSyntax, so syntax errors are
     // Meta.parseall's, word for word and at the same place; formatting is
     // Runic's layout (help/julia-lsp.org). Also `mep-julia-lsp --lint
@@ -5139,13 +5139,13 @@ const char *kBuiltinLsp =
     "  kotlin_language_server = {cmd = {'kotlin-language-server'}, filetypes = {'kt', 'kts'}},\n"
     "  svelte = {cmd = {'svelteserver', '--stdio'}, filetypes = {'svelte'}},\n"
     "  basedpyright = {cmd = {'basedpyright-langserver', '--stdio'}, filetypes = {}},\n"
-    // mep's own org server (src/org_lsp_server.cpp, built as the
+    // mep's own org server (src/org_lsp_server.c, built as the
     // `mep-org-lsp` target beside `mep` itself). The only entry here that
     // is not an external project's binary, and the only one resolved
     // through mep.bundled_tool rather than named bare: it ships with mep,
     // so a user who never installed anything still gets org diagnostics,
     // while a copy on PATH still wins if `mep` was run from somewhere
-    // without one beside it (see l_bundled_tool, lua_env.cpp).
+    // without one beside it (see l_bundled_tool, lua_bind_runtime.c).
     //
     // Attaching this to an org buffer does NOT displace the per-src-block
     // polyglot bridge (kBuiltinOrgPolyglot): that bridge runs a real
@@ -5155,7 +5155,7 @@ const char *kBuiltinLsp =
     // their diagnostics go through mep_org_diag_set below instead of each
     // overwriting mep_lsp_diagnostics[file] with only its own half.
     "  org_ls = {cmd = {mep.bundled_tool('mep-org-lsp')}, filetypes = {'org'}},\n"
-    // mep's own Python server (src/python_lsp_server.cpp, built as the
+    // mep's own Python server (src/python_lsp_server.c, built as the
     // `mep-python-lsp` target beside `mep` itself), resolved through
     // mep.bundled_tool for the same reason org_ls is. It is an entire
     // Python front end -- tokenizer, parser, scope resolution -- with a
@@ -5171,7 +5171,7 @@ const char *kBuiltinLsp =
     // that guesses about them would be wrong far more often than right
     // (python_lsp.h states the whole scope).
     "  python_ls = {cmd = {mep.bundled_tool('mep-python-lsp')}, filetypes = {'py', 'pyi'}},\n"
-    // mep's own C++ server (src/cpp_lsp_server.cpp, built as the
+    // mep's own C++ server (src/cpp_lsp_server.c, built as the
     // `mep-cpp-lsp` target beside `mep` itself), resolved through
     // mep.bundled_tool for the same reason org_ls and python_ls are. It
     // is an entire C++ front end -- tokenizer, preprocessor, parser,
@@ -5186,7 +5186,7 @@ const char *kBuiltinLsp =
     // cannot see the headers it includes -- beyond the ones sitting next
     // to it, which this server does read -- and a checker that guessed
     // about the rest would be wrong far more often than right
-    // (src/cpp_lsp.h states the whole scope). It takes three optional
+    // (see src/cpp_lsp_server.c). It takes three optional
     // settings through `init_options`: `maxLineLength`, `defines` and
     // `includeDirs`.
     "  cpp_ls = {cmd = {mep.bundled_tool('mep-cpp-lsp')},\n"
@@ -5223,7 +5223,7 @@ const char *kBuiltinLsp =
     // material uses. There is no third-party Maxima language server to
     // defer to -- this is the only one there is.
     "  maxima_ls = {cmd = {mep.bundled_tool('mep-maxima-lsp')}, filetypes = {'mac', 'dem', 'mc', 'max'}},\n"
-    // mep's own Common Lisp server (src/lisp_lsp_server.cpp), bundled the
+    // mep's own Common Lisp server (src/lisp_lsp_server.c), bundled the
     // same way maxima_ls and the others are. It never starts a Lisp image:
     // SLIME, Sly and the image-backed servers are the right tools for an
     // interactive session, and the wrong ones for "open a file and see
@@ -5249,7 +5249,7 @@ const char *kBuiltinLsp =
     "  sql_ls = {cmd = {mep.bundled_tool('mep-sql-lsp')}, filetypes = {'sql'}},\n"
     "  sqls = {cmd = {'sqls'}, filetypes = {}},\n"
     "  sqlls = {cmd = {'sql-language-server', 'up', '--method', 'stdio'}, filetypes = {}},\n"
-    // mep's own Nix server (src/nix_lsp_server.cpp), bundled the same way.
+    // mep's own Nix server (src/nix_lsp_server.c), bundled the same way.
     // It never evaluates anything: its parser runs Nix's own lexer rules
     // and LALR tables, so its errors are `nix-instantiate --parse`'s word
     // for word and at the same line:col, and it resolves variables the way
@@ -5262,7 +5262,7 @@ const char *kBuiltinLsp =
     // mep's own Lua server (src/lua_lsp_server.c), bundled the same way
     // (help/lua-lsp.org). Also `mep-lua-lsp --lint FILE...`.
     "  lua_ls = {cmd = {mep.bundled_tool('mep-lua-lsp')}, filetypes = {'lua'}},\n"
-    // mep's own JavaScript server (src/js_lsp_server.cpp), bundled the same
+    // mep's own JavaScript server (src/js_lsp_server.c), bundled the same
     // way: acorn's parser ported (its syntax errors, word for word), an
     // eslint-scope-style scope analysis with ESLint-named lints, and
     // TypeScript's lib signatures for hover/completion (help/js-lsp.org).
@@ -5271,7 +5271,7 @@ const char *kBuiltinLsp =
     // typescript-eslint's recommended lints. Also `mep-js-lsp --lint FILE...`.
     "  js_ls = {cmd = {mep.bundled_tool('mep-js-lsp')},\n"
     "    filetypes = {'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts'}},\n"
-    // mep's own Scheme server (src/scheme_lsp_server.cpp), bundled the same way
+    // mep's own Scheme server (src/indexed_lsp_server.c), bundled the same way
     // (help/scheme-lsp.org). Also `mep-scheme-lsp --lint FILE...`.
     "  scheme_ls = {cmd = {mep.bundled_tool('mep-scheme-lsp')}, filetypes = {'scm', 'ss', 'sld', 'sls', 'sps'}},\n"
     // mep's own Tcl server (src/tcl_lsp_server.c), bundled the same way
@@ -5298,15 +5298,15 @@ const char *kBuiltinLsp =
     // mep's own Go server (src/go_lsp_server.c), bundled the same way
     // (help/go-lsp.org). Also `mep-go-lsp --lint FILE...`.
     "  go_ls = {cmd = {mep.bundled_tool('mep-go-lsp')}, filetypes = {'go'}},\n"
-    // mep's own GAP server (src/gap_lsp_server.cpp), bundled the same way:
+    // mep's own GAP server (src/gap_lsp_server.c), bundled the same way:
     // its reader's syntax errors are GAP's own, message and line, and its
     // "unbound global variable" warning is GAP's, decided as GAP's reader
     // decides it (help/gap-lsp.org). Also `mep-gap-lsp --lint FILE...`.
     "  gap_ls = {cmd = {mep.bundled_tool('mep-gap-lsp')}, filetypes = {'g', 'gi', 'gd', 'gap'}},\n"
-    // mep's own Rust server (src/rust_lsp_server.cpp), bundled the same way
+    // mep's own Rust server (src/rust_lsp_server.c), bundled the same way
     // (help/rust-lsp.org). Also `mep-rust-lsp --lint FILE...`.
     "  rust_ls = {cmd = {mep.bundled_tool('mep-rust-lsp')}, filetypes = {'rs'}},\n"
-    // mep's own Zig server (src/zig_lsp_server.cpp), bundled the same way
+    // mep's own Zig server (src/zig_lsp_server.c), bundled the same way
     // (help/zig-lsp.org). Also `mep-zig-lsp --lint FILE...`.
     "  zig_ls = {cmd = {mep.bundled_tool('mep-zig-lsp')}, filetypes = {'zig', 'zon'}},\n"
     // mep's own Kotlin server (src/kotlin_lsp_server.c), bundled the same way
@@ -5322,7 +5322,7 @@ const char *kBuiltinLsp =
     // (help/cobol-lsp.org). Also `mep-cobol-lsp --lint FILE...`.
     "  cobol_ls = {cmd = {mep.bundled_tool('mep-cobol-lsp')}, filetypes = {'cob', 'cbl', 'cobol', 'cpy', 'CBL', 'COB', 'CPY', 'COBOL'},\n"
     "    init_options = function(fname) return mep.cobol_lsp_init_options and mep.cobol_lsp_init_options(fname) end},\n"
-    // mep's own Ruby server (src/ruby_lsp_server.cpp), bundled the same way
+    // mep's own Ruby server (src/ruby_lsp_server.c), bundled the same way
     // (help/ruby-lsp.org). Also `mep-ruby-lsp --lint FILE...`.
     "  ruby_ls = {cmd = {mep.bundled_tool('mep-ruby-lsp')}, filetypes = {'rb', 'rake', 'gemspec', 'ru'}},\n"
     // mep's own APL server, GNU APL and Dyalog (src/apl_lsp_server.c),
@@ -5343,7 +5343,7 @@ const char *kBuiltinLsp =
     // .pl that reads as Prolog is not Perl's (mep.buffer_pl_dialect).
     "  perl_ls = {cmd = {mep.bundled_tool('mep-perl-lsp')}, filetypes = {'pl', 'pm', 't'},\n"
     "    accept = function(fname) return mep.buffer_pl_dialect(fname) == 'perl' end},\n"
-    // mep's own Prolog server, SWI-Prolog (src/prolog_lsp_server.cpp), bundled
+    // mep's own Prolog server, SWI-Prolog (src/prolog_lsp_server.c), bundled
     // the same way (help/prolog-lsp.org). Also `mep-prolog-lsp --lint FILE...`,
     // `--doc NAME` and `--outline FILE`. `accept`: a .pl is Prolog's only when
     // it reads as Prolog (mep.buffer_pl_dialect); .pro and .prolog always are.
@@ -5352,7 +5352,7 @@ const char *kBuiltinLsp =
     "      if not fname:match('%.[pP][lL]$') then return true end\n"
     "      return mep.buffer_pl_dialect(fname) == 'prolog'\n"
     "    end},\n"
-    // mep's own Swift server (src/swift_lsp_server.cpp), bundled the same way
+    // mep's own Swift server (src/indexed_lsp_server.c), bundled the same way
     // (help/swift-lsp.org). Also `mep-swift-lsp --lint FILE...`, `--doc NAME`
     // and `--outline FILE` (the Swift UI mode's Help and Members tabs).
     "  swift_ls = {cmd = {mep.bundled_tool('mep-swift-lsp')}, filetypes = {'swift'}},\n"
@@ -5366,13 +5366,13 @@ const char *kBuiltinLsp =
     // completion through the imports. Also `mep-haskell-lsp --lint FILE...`,
     // `--doc NAME` and `--outline FILE`.
     "  haskell_ls = {cmd = {mep.bundled_tool('mep-haskell-lsp')}, filetypes = {'hs'}},\n"
-    // mep's own Dart server (src/dart_lsp_server.cpp), bundled the same way
+    // mep's own Dart server (src/indexed_lsp_server.c), bundled the same way
     // (help/dart-lsp.org): dartdoc on hover and completion, package: imports
     // through package_config.json, `dart analyze` on open/save and
     // `dart format` when dart is on PATH. Also `mep-dart-lsp --lint FILE...`,
     // `--doc NAME`, `--outline FILE` and `--format FILE`.
     "  dart_ls = {cmd = {mep.bundled_tool('mep-dart-lsp')}, filetypes = {'dart'}},\n"
-    // mep's own Ada server (src/ada_lsp_server.cpp), bundled the same way
+    // mep's own Ada server (src/indexed_lsp_server.c), bundled the same way
     // (help/ada-lsp.org): GNATdoc on hover and completion, case-insensitive
     // names, `Obj.Op` primitive operations of tagged types, spec <-> body
     // navigation, `gcc -c -gnats` on open/save when GNAT is on PATH. Also
@@ -5389,7 +5389,7 @@ const char *kBuiltinLsp =
     "    accept = function(fname) return mep.buffer_objc(fname) end},\n"
     "  nil_ls = {cmd = {'nil'}, filetypes = {}},\n"
     "  nixd = {cmd = {'nixd'}, filetypes = {}},\n"
-    // mep's own Clojure server (src/clojure_lsp_server.cpp), bundled the
+    // mep's own Clojure server (src/clojure_lsp_server.c), bundled the
     // same way. No JVM: its reader's errors are the JVM reader's, the
     // vocabulary of clojure.core is generated from Clojure itself, and it
     // indexes the workspace's namespaces for cross-file navigation
@@ -5402,14 +5402,14 @@ const char *kBuiltinLsp =
     // indexes the workspace's .cr files (help/crystal-lsp.org). Also
     // `mep-crystal-lsp --lint FILE...`.
     "  crystal_ls = {cmd = {mep.bundled_tool('mep-crystal-lsp')}, filetypes = {'cr'}},\n"
-    // mep's own C# server (src/csharp_lsp_server.cpp), bundled the same
+    // mep's own C# server (src/csharp_lsp_server.c), bundled the same
     // way. No .NET: it reads with a translation of Roslyn's own lexer and
     // parser (Roslyn's trees and syntax errors, word for word), knows the
     // base class library from a table generated from the reference
     // assemblies, and indexes the workspace's .cs files
     // (help/csharp-lsp.org). Also `mep-csharp-lsp --lint FILE...`.
     "  csharp_ls = {cmd = {mep.bundled_tool('mep-csharp-lsp')}, filetypes = {'cs'}},\n"
-    // mep's own mepml server (src/mepml_lsp_server.cpp), bundled the same
+    // mep's own mepml server (src/mepml_lsp_server.c), bundled the same
     // way as the entries above. It reads a document with mepml_doc.h's
     // parser -- the one the editor renders from -- so it can never
     // disagree with the rendering, and adds what one buffer cannot know
@@ -5477,9 +5477,9 @@ const char *kBuiltinLsp =
     // completion items nearly empty and only fill in detail/documentation
     // lazily via that follow-up request.
     "mep_lsp_server_capabilities = {}\n"
-    // mep_lsp_filetype/mep_lsp_abspath: ported to LspFiletype/LspAbspath
-    // (editor.h/.cpp) and registered as bare globals under these exact
-    // names before any kBuiltin* block runs (LuaEnv::LuaEnv, lua_env.cpp)
+    // mep_lsp_filetype/mep_lsp_abspath: ported to editor_lsp_filetype/editor_lsp_abspath
+    // (editor_bridge.c) and registered as bare globals under these exact
+    // names before any kBuiltin* block runs (lua_bind_register.c)
     // -- LUA_TO_CPP_PLAN.md Phase 5 side quest, see their own comment for
     // why these two (and not the rest of LSP) were safe to pull forward.
     // Diagnostics arrive keyed by the server's own (always-absolute)
@@ -5799,7 +5799,7 @@ const char *kBuiltinLsp =
     // instead of firing yet another LSP request -- lets the popup's own
     // text be navigated/selected/yanked like a normal buffer. Any cursor
     // movement (a genuinely new hover target) resets the count, same as
-    // the popup itself dismissing on cursor move (Editor::MaybeDismissHover).
+    // the popup itself dismissing on cursor move (ed_maybe_dismiss_hover).
     "local mep_hover_focus_presses = 0\n"
     "local mep_hover_focus_row, mep_hover_focus_col = nil, nil\n"
     "function mep.lsp_hover()\n"
@@ -5901,7 +5901,7 @@ const char *kBuiltinLsp =
     "  end)\n"
     "end\n"
     // Word under the cursor -- rename's own default-prefill (mep.ui_input's
-    // second arg). Ported to Editor::LspWordAtCursor (editor.cpp) --
+    // second arg). Ported to ed_lsp_word_at_cursor (editor_impl_1.c) --
     // LUA_TO_CPP_PLAN.md Phase LSP, bound as mep.lsp_word_at_cursor.
     "local function mep_lsp_word_at_cursor() return mep.lsp_word_at_cursor() end\n"
     // Shared by the two new goto-* requests below: same request/response
@@ -5938,7 +5938,7 @@ const char *kBuiltinLsp =
     "local mep_lsp_sig_open = false\n"
     // `hint` marks the while-you-typing auto-trigger below rather than a
     // deliberate <leader>lk: it keeps the popup sticky (see
-    // Editor::ShowHover) and hands ownership of closing it to the frame
+    // ed_show_hover) and hands ownership of closing it to the frame
     // hook further down, so the hint behaves like every other editor's
     // parameter hint instead of like a one-shot hover.
     "function mep.lsp_signature_help(hint)\n"
@@ -5997,7 +5997,7 @@ const char *kBuiltinLsp =
     // cursor moves or Insert mode is entered, which is every keystroke of
     // the call you are trying to fill in, so an auto-triggered hint used
     // to flash for a single frame and vanish. Hence the sticky third
-    // argument (Editor::ShowHover) for the auto path, and the frame hook
+    // argument (ed_show_hover) for the auto path, and the frame hook
     // below to close it once the cursor leaves the argument list.
     "    mep_lsp_sig_open = hint and true or false\n"
     "    mep.hover_show('Signature Help', text, hint)\n"
@@ -6036,7 +6036,7 @@ const char *kBuiltinLsp =
     // walking out of a call with the arrow keys, or typing the closing
     // ')' and moving on, would otherwise leave a stale signature hanging
     // until the next keystroke happened to land. Since the popup is
-    // sticky (Editor::MaybeDismissHover no longer dismisses it on cursor
+    // sticky (ed_maybe_dismiss_hover no longer dismisses it on cursor
     // move, which is the whole point), this hook is the only thing that
     // retires it. Guarded by mep_lsp_sig_open first, so the usual case --
     // no hint open -- is one boolean test per frame, not a line scan.
@@ -6063,7 +6063,7 @@ const char *kBuiltinLsp =
     // "marker\\n" at column 0 during verification (see report) -- a real
     // bug, fixed before ever reaching the live test.
     // mep_lsp_apply_text_edit/mep_lsp_apply_edits_current_buffer ported to
-    // Editor::LspApplyTextEdit/LspApplyEditsCurrentBuffer (editor.cpp) --
+    // ed_lsp_apply_text_edit/ed_lsp_apply_edits_current_buffer (editor_impl_1.c) --
     // LUA_TO_CPP_PLAN.md Phase LSP, bound as mep.lsp_apply_text_edit/
     // mep.lsp_apply_edits_current_buffer.
     "local function mep_lsp_apply_text_edit(e) mep.lsp_apply_text_edit(e) end\n"
@@ -6238,7 +6238,7 @@ const char *kBuiltinLsp =
     "local MEP_DIAG_SIGN = {[1] = {'x', 'circle'}, [2] = {'!', 'triangle'},\n"
     "                       [3] = {'i', 'circle'}, [4] = {'?', 'circle'}}\n"
     "local MEP_DIAG_WRAP_WIDTH = 70\n"
-    // mep_diag_wrap ported to LspDiagWrap (editor.h/.cpp) --
+    // mep_diag_wrap ported to editor_lsp_diag_wrap (editor_bridge.c) --
     // LUA_TO_CPP_PLAN.md Phase LSP, bound as mep.lsp_diag_wrap.
     "local function mep_diag_wrap(text, width) return mep.lsp_diag_wrap(text, width) end\n"
     "local function mep_diag_at_row(row)\n"
@@ -6559,7 +6559,7 @@ const char *kBuiltinLsp =
     // that re-analyses the whole document to answer, so "when you stop
     // typing a word" is the right grain. The colours already in the buffer
     // follow the text through inserts and deletes on their own
-    // (Editor::ShiftDecorationsForLineEdit), so the cadence governs how
+    // (ed_shift_decorations_for_line_edit), so the cadence governs how
     // fast *new* names pick up a semantic colour, not whether the old ones
     // keep theirs.
     "mep.lsp_semantic_auto = true\n"
@@ -6893,8 +6893,8 @@ const char *kBuiltinGoHelp =
 // exactly like any other buffer. Plot is the one exception: it isn't a
 // SidebarInstance at all, just a plain image buffer (a sidebar widget row
 // is text-only, nowhere to put a figure) with a merged-in "<"/">" nav
-// header (mep.image_set_nav, ImageSession::nav_prev_ref/nav_next_ref,
-// DrawPane's image branch in main.cpp) standing in for what used to be a
+// header (mep.image_set_nav, ImageSession's nav_prev_ref/nav_next_ref,
+// DrawPane's image branch in ui_pane_3.c) standing in for what used to be a
 // separate Prev/Next-list picker sidebar. Console is a real `R` REPL
 // (mep.terminal_here_argv); everything else is plain text/image files
 // mep.r_ui_init_template teaches that same R session to keep refreshed,
@@ -7033,7 +7033,7 @@ const char *kBuiltinLanguageUiR =
     // list becomes runnable help(...) lines in the Help tab instead of
     // anything printed to the console at all: multiple matches have their
     // paths written verbatim (one
-    // per line -- mep_r_ui_render_help, main.cpp, derives each one's
+    // per line -- mep_r_ui_render_help, below, derives each one's
     // package name and topic straight out of the standard .../PKG/help/
     // TOPIC path shape, no extra parsing needed here) to
     // .mep_help_choices_path for mep to pick up next poll tick; a single
@@ -7084,7 +7084,7 @@ const char *kBuiltinLanguageUiR =
     "}\n"
     // Picking one of those choices needs no R-side helper of its own: the
     // Help tab renders each candidate as a literal, runnable
-    // `help('topic', package = 'pkg')` line (mep_r_ui_render_help, main.cpp)
+    // `help('topic', package = 'pkg')` line (mep_r_ui_render_help, below)
     // that the user sends to this console with mod1+Enter like any other
     // line there -- a package-qualified lookup is always a single match,
     // so it flows through the ordinary print(h) -> pager -> Help-tab path
@@ -7225,11 +7225,11 @@ const char *kBuiltinLanguageUiR =
     // nowhere in that model to actually show a figure. Merging the old
     // separate Prev/Next-list picker into the image viewer itself instead
     // means: whichever pane is currently showing a figure gets re-pointed
-    // at a different file (mep.open, an *InPlace swap -- Editor::
-    // OpenImageInPlace -- so this never grows into a pile of per-figure
+    // at a different file (mep.open, an *InPlace swap --
+    // ed_open_image_in_place -- so this never grows into a pile of per-figure
     // tabs), and mep.image_set_nav re-applies the "<"/">" callbacks since a
     // different filename is a different buffer id (a fresh ImageSession,
-    // with neither ref set yet). See DrawPane's image branch (main.cpp)
+    // with neither ref set yet). See DrawPane's image branch (ui_pane_3.c)
     // for the nav-header rendering/click side.\n"
     "local function mep_r_ui_figure_goto(tid, i)\n"
     "  local st = mep_r_ui_state[tid]\n"
@@ -7415,7 +7415,7 @@ const char *kBuiltinLanguageUiR =
     "  return lines, decos\n"
     "end\n"
     // Re-clamps the cursor when the help buffer is the focused one
-    // (mep.set_cursor clamps; Editor::SetBufferLinesForLua itself never
+    // (mep.set_cursor clamps; ed_set_buffer_lines_for_lua itself never
     // touches any pane's cursor), since running a choice line from inside
     // the tab replaces its content out from under the cursor.
     "local function mep_r_ui_render_help()\n"
@@ -7565,7 +7565,7 @@ const char *kBuiltinLanguageUiR =
     // inserts right after the current tab and focuses it, the same "open
     // as a new tab" semantics mep.sidebar_open_pane just used four times,
     // so the strip still reads [seed, Data, Objects, Packages, History,
-    // Help]. The path is a fresh, nonexistent session-dir file (LoadFile's
+    // Help]. The path is a fresh, nonexistent session-dir file (ed_load_file's
     // Vim-style "start an empty buffer named that" case) nothing ever
     // writes: `Help` with no extension, so Basename() gives the tab its
     // title and no syntax/LSP client latches onto it. Captured as
@@ -7585,7 +7585,7 @@ const char *kBuiltinLanguageUiR =
     "  mep.pane_close_buffer()\n"
     "\n"
     // bottom_pane: just the figure/placeholder now that Help moved up to
-    // top_pane above -- mep.open (LoadFile's plain-text fallback, same as
+    // top_pane above -- mep.open (ed_load_file's plain-text fallback, same as
     // every *InPlace image/pdf/video/model3d/docx path) replaces
     // bottom_pane's own split-carried seed buffer DIRECTLY, no tab added,
     // so there's nothing left here to switch away from/back to.\n"
@@ -7615,9 +7615,9 @@ const char *kBuiltinLanguageUiR =
     // top_pane/bottom_pane's own buffer tabs (the sidebar-view buffers,
     // plus the figure/placeholder image) are never deleted here, same as
     // console_pane's terminal buffer isn't torn down by closing its pane
-    // alone -- Editor::ClosePane only detaches the pane node, never the
+    // alone -- ed_close_pane only detaches the pane node, never the
     // underlying Buffer, so they're still found (and reused, not
-    // recreated) by the same FindOrCreateBuffer path next time
+    // recreated) by the same ed_find_or_create_buffer path next time
     // mep.sidebar_open_pane/mep.open runs for them.\n"
     "      for _, pid in ipairs({console_pane, top_pane, bottom_pane}) do\n"
     "        if mep.pane_focus(pid) then mep.cmd('close') end\n"
@@ -7673,7 +7673,7 @@ const char *kBuiltinLanguageUiR =
     // matters beyond just avoiding needless work: mep_r_ui_figure_goto
     // briefly focuses st.figure_pane and back (mep.open operates on "the
     // current pane"), and refocusing ANY pane re-syncs its mode from its
-    // buffer's type (Editor::SyncModeToActivePaneBuffer) -- for a sidebar-
+    // buffer's type (ed_sync_mode_to_active_pane_buffer) -- for a sidebar-
     // pane buffer that unconditionally re-enters at row 0 (by design, for a
     // genuine cross-buffer focus change), so doing this every second
     // regardless of real change was resetting whatever sidebar-pane the
@@ -7911,7 +7911,7 @@ const char *kBuiltinLanguageUiCommon =
     "end\n"
     // Tears a mep.language_ui_layout back down: closes the console and
     // right-column panes, deletes the console's terminal buffer (a pane
-    // close alone never deletes the underlying Buffer -- Editor::ClosePane
+    // close alone never deletes the underlying Buffer -- ed_close_pane
     // only detaches the node), and puts focus back on the source. Extra
     // terminal buffers a mode spawned itself go in `extra_term_bufs`.
     "function mep.language_ui_teardown(layout, extra_term_bufs)\n"
@@ -7961,7 +7961,7 @@ const char *kBuiltinLanguageUiCommon =
     // `no_figure_yet.txt` placeholder, i.e. this is the first real
     // figure -- which starts themed, since a plot is much closer in
     // spirit to a PDF page (white background, colored lines) than to an
-    // arbitrary photo. See ImageSession::theme_colors (editor.h) for why
+    // arbitrary photo. See ImageSession's theme_colors (editor_image.h) for why
     // that has to be opt-in per buffer rather than a global default.
     "      local theme_colors = mep.image_get_theme(mep.current_buffer())\n"
     "      mep.open(self.figures[self.findex])\n"
@@ -11956,7 +11956,7 @@ const char *kBuiltinLanguageUiC =
     // matching assembly rows -- only when the source buffer is the focused
     // one and the line actually changed, since re-rendering a few thousand
     // widgets per frame regardless would be real work for nothing; (2)
-    // regenerates the assembly after a save (Editor::SaveEpoch bumps on
+    // regenerates the assembly after a save (ed_save_epoch bumps on
     // every write, of any buffer -- a cheap over-approximation, the compile
     // itself is async and never blocks a frame); (3) drains a deferred run
     // command into a freshly respawned terminal.
@@ -11997,15 +11997,15 @@ const char *kBuiltinLanguageUiC =
 // attached) textDocument/completion results, all through one seen-set so
 // duplicate text offered by more than one source collapses to a single
 // entry, then caps the combined list to MEP_COMPLETION_MAX_ITEMS.
-// UpdateCompletionPopup (editor.cpp) already throttles how often this
+// ed_update_completion_popup (editor_impl_5.c) already throttles how often this
 // whole function runs (skip when the prefix hasn't changed + a 50ms
 // minimum interval between genuine prefix changes) -- everything added
 // below rides that same throttle rather than adding a new one, so none of
 // it reintroduces the per-keystroke cost that throttle exists to prevent
-// (see UpdateCompletionPopup's own comment for the history/motivation).
+// (see ed_update_completion_popup's own comment for the history/motivation).
 const char *kBuiltinCompletion =
-    // Caps the combined candidate list before it ever reaches C++.
-    // DrawCompletionPopup (main.cpp) measures the text width of *every*
+    // Caps the combined candidate list before it ever reaches C.
+    // DrawCompletionPopup (ui_popups.c) measures the text width of *every*
     // item to size the popup box, on every frame the popup is open (not
     // just on keystrokes) -- an unbounded list (thousands of buffer words
     // sharing a common 2-char prefix in a huge file, or an LSP server
@@ -12019,16 +12019,16 @@ const char *kBuiltinCompletion =
     // than a bare string -- sorted/capped by .text, same ranking as
     // before.
     "MEP_COMPLETION_MAX_ITEMS = 50\n"
-    // The sort+cap moved to C++ -- mep.completion_rank(items, max_items)
-    // (lua_env.cpp) -- a thin same-shape wrapper stays here only so every
+    // The sort+cap moved to C -- mep.completion_rank(items, max_items)
+    // (lua_bind_complete.c) -- a thin same-shape wrapper stays here only so every
     // call site below doesn't need to spell out MEP_COMPLETION_MAX_ITEMS
     // itself.
     "function mep_completion_rank(items) return mep.completion_rank(items, MEP_COMPLETION_MAX_ITEMS) end\n"
     // LaTeX command completion source: candidate names (backslash-less --
-    // AcceptCompletion splices over the alnum prefix only, so the '\' the
+    // ed_accept_completion splices over the alnum prefix only, so the '\' the
     // user already typed stays put and the name lands right after it).
     // Offered whenever the character before the completion prefix is '\'
-    // in a tex/sty/cls buffer -- Editor::UpdateCompletionPopup's
+    // in a tex/sty/cls buffer -- ed_update_completion_popup's
     // backslash_trigger lets those queries through at any prefix length,
     // including the empty one right after '\' itself is typed. A curated
     // common-usage list (structure, formatting, math, Greek, arrows/
@@ -12083,7 +12083,7 @@ const char *kBuiltinCompletion =
     "}\n"
     // Path completion source (new): returns dir, base if the text right
     // before the current alnum-prefix (as computed by
-    // UpdateCompletionPopup, editor.cpp) looks like a filesystem path,
+    // ed_update_completion_popup, editor_impl_5.c) looks like a filesystem path,
     // nil otherwise. Two triggers:
     //   1. The character immediately before the prefix is '/' or '.' --
     //      covers `src/ed`, `./sr`, `../foo/ba` (the prefix scan already
@@ -12097,9 +12097,9 @@ const char *kBuiltinCompletion =
     // :e/:w's own convention), not the edited file's directory -- a
     // known, documented simplification; a real `dirname(mep.filename())`
     // base would be a small follow-up.
-    // The path/import-context detection moved to C++ --
-    // Editor::CompletionPathPrefixFor, exposed as mep.completion_path_prefix
-    // (lua_env.cpp) -- the real member-access-vs-path-dot distinction the
+    // The path/import-context detection moved to C --
+    // ed_completion_path_prefix_for, exposed as mep.completion_path_prefix
+    // (lua_bind_register.c) -- the real member-access-vs-path-dot distinction the
     // comment above used to explain lives in that port now, verbatim.
 
     // LSP completion cache (new source): textDocument/completion is
@@ -12117,7 +12117,7 @@ const char *kBuiltinCompletion =
     // text -> LSP InsertTextFormat (1 = PlainText, 2 = Snippet) for
     // whatever candidate text mep_lsp_completion_cache most recently
     // offered -- Phase 23's completion-accept hook (kBuiltinSnippetsParts)
-    // consults this after AcceptCompletion (editor.cpp) splices the raw
+    // consults this after ed_accept_completion (editor_impl_5.c) splices the raw
     // text in, to tell a real `${1:x}`-style Snippet item apart from an
     // ordinary PlainText one before deciding whether to re-expand it
     // through the tabstop engine. Keyed by text rather than by
@@ -12150,9 +12150,9 @@ const char *kBuiltinCompletion =
     // mep_lsp_uri(mep.filename())/mep_lsp_position() this always used.
     "function mep_lsp_completion_request(client, row, start_col, trigger_char, uri_override, position_override)\n"
     // Flush the document to the server first. mep.lsp_did_change is wired
-    // to mep.on_buffer_changed, which polls Editor::change_epoch_ -- and
+    // to mep.on_buffer_changed, which polls the editor's change_epoch_ -- and
     // that epoch deliberately does NOT move during an Insert session (see
-    // Editor::EnterNormal's own comment: PushUndo bumps it once at insert
+    // ed_enter_normal's own comment: ed_push_undo bumps it once at insert
     // *entry*, and again on leaving, so one insert session is one undo
     // step). Completion is the one LSP request that fires *inside* an
     // insert session, so without this the server is answering about a
@@ -12166,7 +12166,7 @@ const char *kBuiltinCompletion =
     // Cheap enough to do per request rather than per keystroke: this runs
     // at most once per word (mep_lsp_completion_pending guards a second
     // request for the same word start), itself behind
-    // UpdateCompletionPopup's prefix-change + 50ms throttle.
+    // ed_update_completion_popup's prefix-change + 50ms throttle.
     //
     // Skipped for the polyglot path (uri_override set): that request is
     // about a shadow file whose own contents kBuiltinOrgPolyglot syncs,
@@ -12204,7 +12204,7 @@ const char *kBuiltinCompletion =
     "    end\n"
     "    mep_lsp_completion_cache = {items = items, row = row, start_col = start_col}\n"
     // The response landed after the keystroke that asked for it, and
-    // UpdateCompletionPopup's throttle would otherwise hold the newly
+    // ed_update_completion_popup's throttle would otherwise hold the newly
     // cached items back until the *next* keystroke changes the prefix.
     // That was invisible for an ordinary word query (buffer words had
     // already opened the popup, and the LSP items joined one character
@@ -12243,7 +12243,7 @@ const char *kBuiltinCompletion =
     // place a backslash-prefixed word appears there, so the command list
     // is just as much the signal as in a .tex file. In every other
     // filetype it merely *suppresses* the sub-2-
-    // char queries Editor::UpdateCompletionPopup's backslash_trigger now
+    // char queries ed_update_completion_popup's backslash_trigger now
     // lets through (see its comment: a '\\n' in a C string must not pop a
     // 1-char buffer-word query), while a 2+ char prefix after a backslash
     // falls through to the ordinary sources exactly as it always did.
@@ -12280,22 +12280,22 @@ const char *kBuiltinCompletion =
     "    if #prefix < 2 then return {} end\n"
     "  end\n"
     // Member-access trigger (NVIM_PARITY_PLAN.md Phase 22 gap: "np." never
-    // reached any completion source at all -- Editor::UpdateCompletionPopup
+    // reached any completion source at all -- ed_update_completion_popup
     // used to require a 2+ char alnum/_ prefix, which a bare '.' can never
     // produce). Independently re-derived here from the live buffer rather
-    // than passed in from C++, same as row/col above -- `prefix == ''`
+    // than passed in from C, same as row/col above -- `prefix == ''`
     // alone isn't enough to detect it (an empty prefix could mean lots of
     // things); specifically checking for '.' is what distinguishes real
     // member access. Only used to tag the request as
     // CompletionTriggerKind.TriggerCharacter below; whether the *popup*
-    // opens at all with nothing typed is UpdateCompletionPopup's call.
+    // opens at all with nothing typed is ed_update_completion_popup's call.
     "  local dot_trigger = prefix == '' and col > 1 and line:sub(col - 1, col - 1) == '.'\n"
     // Buffer words and snippet triggers need something typed to filter
     // against: with prefix '' every word in the whole buffer matches
     // trivially (`#w > #prefix` is true for any word), which would flood
     // the popup with irrelevant identifiers instead of showing only what
     // the context actually asks for -- the LSP's member list after a '.',
-    // its module list after `import` (Editor::SetCompletionKeywordTriggers).
+    // its module list after `import` (ed_set_completion_keyword_triggers).
     "  if prefix ~= '' then\n"
     // Snippet trigger names for the current filetype (Phase 23) count as
     // completion candidates too. In a code buffer accepting one inserts
@@ -12327,9 +12327,9 @@ const char *kBuiltinCompletion =
     "        end\n"
     "      end\n"
     "    end\n"
-    // The buffer-word scan itself moved to C++ -- Editor::
-    // CompletionScanBufferWords, exposed as mep.completion_scan_buffer_words
-    // (lua_env.cpp); it dedupes within the buffer scan only, so `seen`
+    // The buffer-word scan itself moved to C --
+    // ed_completion_scan_buffer_words, exposed as mep.completion_scan_buffer_words
+    // (lua_bind_register.c); it dedupes within the buffer scan only, so `seen`
     // (already carrying any snippet trigger names claimed above) still
     // needs its own filter pass here.
     "    if note then\n"
@@ -12373,13 +12373,13 @@ const char *kBuiltinCompletion =
     "end\n"
     "mep.set_completion_source(mep.completion_buffer_words)\n"
     // Statement forms whose completion list is worth showing before
-    // anything has been typed (Editor::SetCompletionKeywordTriggers):
+    // anything has been typed (ed_set_completion_keyword_triggers):
     // `import <here>` and `from <here>` want modules, `from os import
     // <here>` wants that module's members, and all three are useless if
     // the popup waits for two characters first. mep's Python server
     // answers each of them from its own baked-in stdlib table plus a
-    // listing of the document's directory (PythonLspCompletions,
-    // python_lsp.cpp), so this works with no Python installed.
+    // listing of the document's directory (python_lsp_completions,
+    // python_lsp_completion.c), so this works with no Python installed.
     //
     // Per filetype and deliberately short: a language whose server has no
     // such "the statement says what comes next" form registers nothing
@@ -12390,12 +12390,12 @@ const char *kBuiltinCompletion =
     "  mep.set_completion_keyword_triggers(ft, words)\n"
     "end\n"
     // Completion-resolve hook (NVIM_PARITY_PLAN.md Phase 22 follow-up):
-    // DrawCompletionDetailPanel (main.cpp) calls this once per frame it's
+    // DrawCompletionDetailPanel (ui_popups.c) calls this once per frame it's
     // showing the panel for an LSP item whose initial detail/doc came up
     // empty. Returns {detail=, doc=} the moment they're known (either
     // already resolved, or the async completionItem/resolve response has
     // landed since a previous frame's call kicked it off) -- nil every
-    // frame in between, which the C++ side treats as "nothing to show
+    // frame in between, which the C side treats as "nothing to show
     // yet" rather than an error.
     "function mep_completion_resolve_info(text)\n"
     "  local meta = mep_lsp_completion_meta[text]\n"
@@ -13235,8 +13235,8 @@ const char *const kBuiltinSnippetsParts[] = {
     "  return (map and map[lang]) or lang\n"
     "end\n"
     // The tabstop parser, splice, and jump-state-machine all moved to
-    // C++ -- Editor::SnippetSplice/SnippetJump (editor.cpp), exposed as
-    // mep.snippet_splice/mep.snippet_jump (lua_env.cpp); mep.snippet_jump
+    // C -- ed_snippet_splice/ed_snippet_jump (editor_impl_7.c), exposed as
+    // mep.snippet_splice/mep.snippet_jump (lua_bind_register.c); mep.snippet_jump
     // is bound directly under its original name, no wrapper needed.
     // mep_snippet_splice stays as a same-name local purely so
     // mep.snippet_expand/the completion-accept hook below don't need to
@@ -13276,12 +13276,12 @@ const char *const kBuiltinSnippetsParts[] = {
     // NVIM_PARITY_PLAN.md Phase 23 gap: an LSP completion item with
     // insertTextFormat=Snippet (2, per the LSP spec's InsertTextFormat
     // enum -- 1 is PlainText) got its raw `$1`/`$0' placeholder syntax
-    // spliced in verbatim by AcceptCompletion, with no re-expansion
-    // through the tabstop engine -- the C++ hook this consumes
-    // (Editor::completion_accept_hook_ref_) and the iformat cache it
+    // spliced in verbatim by ed_accept_completion, with no re-expansion
+    // through the tabstop engine -- the C hook this consumes
+    // (the editor's completion_accept_hook_ref_) and the iformat cache it
     // reads (mep_lsp_completion_iformat, kBuiltinCompletion) both already
     // existed; nothing had ever called mep.set_completion_accept_hook to
-    // wire them together. Deletes exactly the span AcceptCompletion just
+    // wire them together. Deletes exactly the span ed_accept_completion just
     // spliced in (computed from `text`'s own line count/last-line length,
     // not a trigger-word guess -- `text` can be multi-line, unlike a
     // registry snippet's fixed trigger word) and re-splices it as a real
@@ -13404,10 +13404,10 @@ const char *const kBuiltinSnippetsParts[] = {
     "mep.command('MepSnippetNext', function() mep.snippet_jump(1) end)\n"
     "mep.command('MepSnippetPrev', function() mep.snippet_jump(-1) end)\n"
     "mep.leader_map('yy', 'Snippets picker', mep.snippets_picker)\n"
-    // <leader>yt: the YouTube player's toggle (Editor::ToggleYoutube, the
+    // <leader>yt: the YouTube player's toggle (ed_toggle_youtube, the
     // tab-bar button's :MepYoutube). Lives here only because `y` is its
     // natural prefix and this is the chunk that owns the `y` group's other
-    // binding; the player itself is C++ (src/youtube_player.*, editor.cpp).
+    // binding; the player itself is C (src/youtube_player.*, editor_youtube_impl.c).
     "mep.leader_map('yt', 'Toggle YouTube player (keeps playing when hidden)', mep.youtube_toggle)\n",
 };
 
@@ -13417,8 +13417,8 @@ const char *const kBuiltinSnippetsParts[] = {
 const char *kBuiltinSymbols =
     "local mep_symbols_sidebar_id = nil\n"
     // The kind-number -> name table and the recursive depth-first
-    // tree-walk both moved to C++ (Editor-independent, so it lives in
-    // lua_env.cpp: FlattenLspSymbols/mep.lsp_symbols_flatten) -- this is
+    // tree-walk both moved to C (editor-independent, so it lives in
+    // lua_bind_lsp_util.c: flatten_lsp_symbols/mep.lsp_symbols_flatten) -- this is
     // now just request orchestration (still Lua-ref-async, see
     // LUA_TO_CPP_PLAN.md's Phase LSP note) and sidebar wiring (each
     // widget needs its own on_click Lua ref regardless, so building that
@@ -13458,7 +13458,7 @@ const char *kBuiltinSymbols =
     "end)\n";
 
 // Document structure outline, Treesitter-powered (mep.ts_structure,
-// lua_env.cpp, backed by TreesitterStructure in treesitter.cpp) rather
+// lua_bind_textutil.c, backed by treesitter_structure_queries.c) rather
 // than LSP-driven like kBuiltinSymbols above -- works with no language
 // server attached at all, just a grammar (treesitter_structure_queries.h's
 // own curated set: c/cpp/lua/python/js/ts/tsx/go/rust/java/rb/cs/php).
@@ -13476,7 +13476,7 @@ const char *kBuiltinSymbols =
 // text -- and mep.map has no buffer-scoped keymap concept (a single-key
 // binding is global across every buffer, see K/Q's own LSP bindings
 // above). <CR> jumping to the entry under the cursor instead uses
-// mep.buffer_set_on_enter (lua_env.cpp/editor.cpp's SetBufferOnEnter), a
+// mep.buffer_set_on_enter (lua_bind_buffer.c/ed_set_buffer_on_enter), a
 // narrower single-slot hook added for exactly this: Normal mode's own
 // bare Enter had no default behavior of its own to preserve, so claiming
 // it for one specific buffer (mep_structure_split_buf below) is safe
@@ -13598,7 +13598,7 @@ const char *kBuiltinStructure =
     // outline draws every markdown/LaTeX heading level with the same
     // "symbol-string" glyph too, relying on indentation alone for
     // hierarchy) -- reusing already-baked codepoints from above (see
-    // kIconCodepointRanges, main.cpp) rather than guessing at an
+    // ui_icon_codepoint_ranges, ui_text.c) rather than guessing at an
     // unbaked one that would just render blank, differentiated by
     // color per depth instead.\n"
     "  part = {icon = utf8.char(0xeb5b), hl = 'Orange'},\n"
@@ -13634,7 +13634,7 @@ const char *kBuiltinStructure =
     "end\n"
 
     // LaTeX *highlighting* now goes through a dynamically-loaded
-    // Treesitter grammar (treesitter.cpp's DynamicLanguageTable "tex"
+    // Treesitter grammar (treesitter_queries.c's dynamic highlight table "tex"
     // entry), but no structure query is registered for it and
     // mep.ts_structure('tex', ...) still returns nil -- deliberately
     // kept that way: this hand-rolled extractor works even where the
@@ -13878,8 +13878,8 @@ const char *kBuiltinStructure =
     // own doc comment) that the click handlers below check for instead
     // of `row`/`col`, since a PDF-backed buffer's `mep.line_count()`/
     // `mep.get_line()` are just a single dummy empty line (real content
-    // lives in the PdfSession, not the Buffer -- see editor.h's own
-    // comment on PdfSession/ImageSession/HtmlSession/OfficeSession/
+    // lives in the PdfSession, not the Buffer -- the
+    // PdfSession/ImageSession/HtmlSession/OfficeSession/
     // VideoSession all sharing this "hollow buffer" shape), so this
     // never touches them at all. Returns nil (no items, not an error)
     // if `mep.pdf_outline` itself returns nil -- the document has no
@@ -13936,7 +13936,7 @@ const char *kBuiltinStructure =
     // the closest preceding one instead, i.e. the last item in document
     // order with start_row <= cur_row. That's the same "last item at or
     // before this position wins" tie-break DrawOfficeSidePanels' own
-    // Outline panel (main.cpp) already uses for its active-heading
+    // Outline panel (ui_pane_office.c) already uses for its active-heading
     // highlight -- deliberately the same rule here rather than inventing
     // a second one. Returns nil (no highlight) if cur_row precedes every
     // item, or if there's no cursor/no items to test at all.
@@ -14068,7 +14068,7 @@ const char *kBuiltinStructure =
     // buffer's cursor even while some other pane (often the source pane
     // itself, sitting right next to this split) has focus -- mep.cursor()
     // alone only ever sees whichever pane is currently focused, so this
-    // uses mep.buffer_cursor_row (editor.cpp's CursorRowForBuffer) against
+    // uses mep.buffer_cursor_row (editor_impl_2.c's ed_cursor_row_for_buffer) against
     // the remembered source buffer id instead. Row-change-gated the same
     // way the sidebar's own poll below is, so a stationary cursor costs
     // nothing beyond the one comparison.
@@ -14136,7 +14136,7 @@ const char *kBuiltinStructure =
     // Jump-and-focus, not just jump: move the cursor in the source
     // buffer *and* hand keyboard focus back to whichever pane shows it
     // (mep.pane_focus_buffer also resyncs mode_ off Mode::Sidebar via
-    // SyncModeToActivePaneBuffer -- see FocusPaneShowingBuffer, editor.cpp)
+    // ed_sync_mode_to_active_pane_buffer -- see ed_focus_pane_showing_buffer, editor_impl_2.c)
     // so <CR>/double-click here lands you editing at that spot instead of
     // silently moving a background pane's cursor while focus stays on the
     // sidebar. Mirrors mep.structure_split_open's own jump-back-into-
@@ -14265,7 +14265,7 @@ const char *kBuiltinStructure =
     // change it, since a sidebar isn't a pane), so both checks below see
     // straight through to the real source pane even while focus is on
     // this very sidebar. Mirrors kBuiltinSyntax's own mep_syntax_last_file
-    // watcher (main.cpp) for the same "switch/move with no edit" gap mep.
+    // watcher (below) for the same "switch/move with no edit" gap mep.
     // on_buffer_changed's epoch alone wouldn't catch; row is now polled
     // alongside buf for the same reason the split pane's own poll above
     // polls a row, just via mep.cursor() since here the tracked pane is
@@ -14446,8 +14446,8 @@ const char *kBuiltinDocs =
     // heuristic) but strictly better than the single opaque signature
     // line this replaces.\n"
     // The parameter-label splitter, the LSP-parameters-to-{name,type}
-    // extraction, and the trailing-return-type scrape all moved to C++ --
-    // mep.docs_signature_info(active, sig) (lua_env.cpp), which does all
+    // extraction, and the trailing-return-type scrape all moved to C --
+    // mep.docs_signature_info(active, sig) (lua_bind_lsp_util.c), which does all
     // three (plus the label-fallback line that used to precede them) in
     // one call -- see its own comment there.
     // Phase 25's original regex/same-line-scan generator, kept verbatim
@@ -14528,8 +14528,8 @@ const char *kBuiltinDocs =
     "  end\n"
     "  if #items == 0 then mep.notify('No described keybindings registered', 'warn') return end\n"
     // Neither registry knows about this one: tapping mod1 on its own to
-    // show/hide the menu bar is recognised in C++ (Editor::
-    // ConsumeMod1Tap), not registered as a mapping, so it would be
+    // show/hide the menu bar is recognised in C
+    // (ed_consume_mod1_tap), not registered as a mapping, so it would be
     // missing from the one list whose whole job is "what is bound right
     // now". Named via mep.mod1_name() rather than hardcoded "Alt", since
     // mep.set_mod1 can move it. Described from the current state, the
@@ -14551,7 +14551,7 @@ const char *kBuiltinDocs =
     "mep.leader_map('hk', 'Help: keymaps', mep.keymaps)\n";
 
 // Deliberate menu-bar toggle bindings. These replace the bare mod1 (Alt) tap
-// gesture, which is off by default now (Editor::MenuBarTapToggleEnabled --
+// gesture, which is off by default now (ed_menu_bar_tap_toggle_enabled --
 // a stray Alt press flipping the bar was more annoying than the gesture was
 // worth). ':Menu' and '<leader>um' (nested under the existing '<leader>u' UI
 // group alongside uu/ut) both call the same mep.menubar_toggle() the tap used
@@ -14585,7 +14585,7 @@ const char *kBuiltinMenubarBindings =
     "mep.leader_map('uw', 'Toggle the window title bar', mep.titlebar_toggle)\n"
     // Every sidebar at once -- file tree, git, Structure, Tests, Todo,
     // Buffers ..., as panes or docked -- hidden and brought back exactly
-    // where they were (Editor::ToggleAllSidebars). Any mode.
+    // where they were (ed_toggle_all_sidebars). Any mode.
     "function mep.sidebars_toggle_notify()\n"
     "  if not mep.sidebars_toggle() then mep.notify('No sidebars open') end\n"
     "end\n"
@@ -14603,10 +14603,10 @@ const char *kBuiltinMenubarBindings =
 // stackTrace -> scopes -> variables, plus a gutter "current line" arrow),
 // `output`/`terminated`/`exited` event handling, and a minimal
 // `runInTerminal` reply now that server-initiated *requests* actually get
-// a JSON-RPC response (lua_env.cpp's DispatchLspMessage/mep.lsp_on_request
+// a JSON-RPC response (lua_bind_lsp.c's dispatch_lsp_message/mep.lsp_on_request
 // -- previously a real protocol gap: such a request fell into the
 // notification branch and never got answered, leaving the adapter waiting
-// forever). `r` uses a TCP transport (mep.lsp_connect, lua_env.cpp/
+// forever). `r` uses a TCP transport (mep.lsp_connect, lua_bind_lsp.c/
 // tcp_client.*) instead of stdio: vscDebugger opens a socket rather than
 // speaking DAP over stdin/stdout the way lldb-dap/debugpy do.
 //
@@ -14696,13 +14696,13 @@ const char *kBuiltinDap =
     // at any frame by calling mep_dap_fetch_scopes again).\n"
     "mep.dap_state = {client = nil, lang = nil, thread_id = 1, stack = {}, scopes = {}, variables = {}, current_frame_id = nil}\n"
     // The breakpoint list + toggle logic (per-file line array, gutter
-    // decoration sync) moved to C++ -- Editor::DapToggleBreakpoint/
-    // DapBreakpointLines (editor.cpp), exposed as
-    // mep.dap_toggle_breakpoint/mep.dap_breakpoint_lines (lua_env.cpp) --
+    // decoration sync) moved to C -- ed_dap_toggle_breakpoint/
+    // ed_dap_breakpoint_lines (editor_impl_6.c), exposed as
+    // mep.dap_toggle_breakpoint/mep.dap_breakpoint_lines (lua_bind_register.c) --
     // so mep.dap_toggle_breakpoint is directly the C function, not a Lua
     // wrapper around one. Its own gutter dot lives in namespace "dap"; the
     // "current line" arrow below deliberately uses a *different*
-    // namespace ("dap_current_line") since DapToggleBreakpoint fully
+    // namespace ("dap_current_line") since ed_dap_toggle_breakpoint fully
     // clears and rebuilds the "dap" namespace on every toggle and would
     // otherwise wipe the current-line arrow out from under a stopped
     // session.\n"
@@ -14717,7 +14717,7 @@ const char *kBuiltinDap =
     "  mep.set_cursor(line, 1)\n"
     // The editor's own CursorLine highlight already shows the stopped
     // line (set_cursor just moved there) -- only a gutter arrow is
-    // needed. priority 20 is above LSP diagnostics' own 10 (main.cpp's
+    // needed. priority 20 is above LSP diagnostics' own 10 (ui_pane_line.c's
     // sign-priority-wins gutter logic) so the arrow always wins the sign
     // slot over a diagnostic on the same line.\n"
     "  mep_dap_clear_current_line()\n"
@@ -14913,7 +14913,7 @@ const char *kBuiltinDap =
     "  mep_dap_r_pending = true\n"
     "  local deadline = mep.now() + 5.0\n"
     "  local next_try = mep.now() + 0.3\n"
-    // Returns true (dropping this hook -- LuaEnv::RunFrameHooks) as soon as
+    // Returns true (dropping this hook -- lua_env_run_frame_hooks) as soon as
     // mep_dap_r_pending goes false, whichever way that happens: connected,
     // timed out, or the R job's own on_exit handler (above) got there
     // first. Without this, every mep.dap_start('r') retry permanently
@@ -15045,7 +15045,7 @@ const char *kBuiltinDebugUi =
     "  if #widgets == 0 then widgets[1] = {id = 'none', text = '(no variables)'} end\n"
     "  return widgets\n"
     "end\n"
-    // No C++ "list every file with a breakpoint" API exists (breakpoints
+    // No C "list every file with a breakpoint" API exists (breakpoints
     // are tracked per-filename, only queryable one file at a time via
     // mep.dap_breakpoint_lines) -- mep_dap_known_bp_files is this chunk's
     // own small registry of files ever toggled via <leader>db, pruned here
@@ -15122,7 +15122,7 @@ const char *kBuiltinDebugUi =
     "  mep.dap_terminate()\n"
     "  if lang then mep.dap_start(lang) else mep.notify('Debug: nothing to restart', 'warn') end\n"
     "end\n"
-    // No C++ "clear every breakpoint in a file" API either -- toggling
+    // No C "clear every breakpoint in a file" API either -- toggling
     // twice would just re-add, so this walks the cursor to each of the
     // file's own breakpoint lines and toggles it off there (the only
     // operation mep.dap_toggle_breakpoint supports), restoring the
@@ -15173,8 +15173,8 @@ const char *kBuiltinDebugUi =
 // vendored libtree-sitter plus a curated set of grammar sources (c, cpp,
 // lua, python, javascript; see CMakeLists.txt) parsing the buffer and
 // running each grammar's own upstream queries/highlights.scm
-// (src/treesitter_queries.h), through mep.ts_captures (lua_env.cpp,
-// backed by src/treesitter.cpp). For any other filetype -- no grammar
+// (src/treesitter_queries.h), through mep.ts_captures (lua_bind_textutil.c,
+// backed by src/treesitter_*.c). For any other filetype -- no grammar
 // vendored -- mep.syntax_highlight() falls back to the original
 // hand-rolled per-line lexer below (comment-prefix / quoted-string /
 // number / keyword-list). Both paths render through the same Phase 4
@@ -15182,8 +15182,8 @@ const char *kBuiltinDebugUi =
 // over on every call: on demand via :MepSyntax, automatically on buffer
 // switch, and debounce-rerun on edits (mep.syntax_auto, on by default --
 // see the two mep.on_buffer_changed/mep.on_frame hooks after
-// :MepSyntax's registration below). mep.ts_captures's own C++ side
-// (treesitter.cpp) reparses each call incrementally against its cached
+// :MepSyntax's registration below). mep.ts_captures's own C side
+// (treesitter_parse_cache.c) reparses each call incrementally against its cached
 // previous TSTree for that filetype rather than from scratch -- but the
 // call *pattern* here is still "hand over the whole current text",
 // consistent with this codebase's existing "on-demand full rescan" scope
@@ -15313,7 +15313,7 @@ const char *kBuiltinSyntax =
     // __index fallback) rather than added to it: names like punctuation.delimiter, property and function.macro
     // are shared with every other grammar's query, and mapping them
     // globally recoloured Lua's `.` and C's macros. Coloured to agree with
-    // what Editor::MepmlScan paints; the emphasis captures (markup.strong,
+    // what ed_mepml_scan paints; the emphasis captures (markup.strong,
     // markup.italic, ...) stay unmapped, since the scan draws those as
     // real styles rather than colours.
     "mep_mepml_capture_hl = {}\n"
@@ -15331,11 +15331,11 @@ const char *kBuiltinSyntax =
     "  property = 'Cyan',\n"
     "}) do mep_mepml_capture_hl[k] = v end\n"
     // The capture->highlight-group resolve (dot-segment fallback) and the
-    // fallback per-line lexer both moved to C++ -- mep.ts_apply_captures
-    // and mep.syntax_highlight_fallback (lua_env.cpp, backed by
-    // Editor::SyntaxHighlightFallback in editor.cpp) -- mep.ts_capture_hl
+    // fallback per-line lexer both moved to C -- mep.ts_apply_captures
+    // and mep.syntax_highlight_fallback (lua_bind_syntax.c, backed by
+    // ed_syntax_highlight_fallback in editor_impl_7.c) -- mep.ts_capture_hl
     // stays here since it's genuinely user-configurable data, passed into
-    // mep.ts_apply_captures each call rather than read by C++ directly.
+    // mep.ts_apply_captures each call rather than read by C directly.
     "local mep_syntax_ns = nil\n"
     "local mep_syntax_org_src_ns = nil\n"
     // Org src-block language injection: `mep.org_babel_langs` (see
@@ -15373,7 +15373,7 @@ const char *kBuiltinSyntax =
     // by default there too) and the *whole* matched span, markers included,
     // gets the styling -- simpler than concealing them, and composes
     // cleanly with the bold/italic/underline/strikethrough Decoration
-    // fields (main.cpp's DrawPane), which style whatever text is actually
+    // fields (ui_pane_3.c's DrawPane), which style whatever text is actually
     // in [col_start, col_end) rather than a separate virt_text substitute.
     //
     // Matching follows real org's own emphasis rules (org-emphasis-regexp-
@@ -15393,9 +15393,9 @@ const char *kBuiltinSyntax =
     // ambiguous the way bare `$` is, so there's no need for the extra
     // not-followed-by-digit refinement that scanner has.
     // Org emphasis markup's scanner (word-boundary marker open/close
-    // rules, the #+begin_X/#+end_X literal-block skip) moved to C++ --
-    // mep.org_highlight_emphasis (lua_env.cpp, backed by
-    // Editor::OrgHighlightEmphasis in editor.cpp), called directly from
+    // rules, the #+begin_X/#+end_X literal-block skip) moved to C --
+    // mep.org_highlight_emphasis (lua_bind_org.c, backed by
+    // ed_org_highlight_emphasis in editor_impl_7.c), called directly from
     // mep.syntax_highlight below.
     // Scans `lines` (a 1-indexed array mirroring the current buffer, same
     // shape mep.syntax_highlight already builds) for
@@ -15439,7 +15439,7 @@ const char *kBuiltinSyntax =
     "  end\n"
     "end\n"
     // Jupyter notebook buffers (.ipynb, opened as percent-format cell text
-    // by Editor::OpenNotebookInPlace -- see notebook_doc.h): no grammar
+    // by ed_open_notebook_in_place -- see notebook_doc.h): no grammar
     // for the file as a whole; instead each cell body is highlighted with
     // its own language (python for code cells, markdown for markdown
     // cells, nothing for raw), the same body-relative capture offsetting
@@ -15494,9 +15494,9 @@ const char *kBuiltinSyntax =
     // mepml: its own grammar (grammars/tree-sitter-mepml) colours the
     // markup's structure -- the delimiters, directives, metadata, callout
     // kinds -- and each ``` code block is highlighted in its own language
-    // over it, the way org's src blocks are; all in C++ and reconciled by
-    // row like a plain file (lua_env.cpp's l_ts_highlight_mepml_buffer).
-    // The styling proper (bold, sizes, concealment) is Editor::MepmlScan's,
+    // over it, the way org's src blocks are; all in C and reconciled by
+    // row like a plain file (lua_bind_syntax.c's l_ts_highlight_mepml_buffer).
+    // The styling proper (bold, sizes, concealment) is ed_mepml_scan's,
     // in its own namespace.
     "  if ft == 'mepml' and mep.ts_highlight_mepml_buffer(mep_syntax_ns, mep_mepml_capture_hl, mep.ts_capture_hl,\n"
     "      mep_org_babel_lang_ts_ft) then\n"
@@ -15504,11 +15504,11 @@ const char *kBuiltinSyntax =
     "  end\n"
     // A plain source file (one grammar, nothing layered into the same
     // namespace): the buffer is read and the decorations reconciled in
-    // C++ (lua_env.cpp's l_ts_highlight_buffer) -- no Lua copy of every
+    // C (lua_bind_syntax.c's l_ts_highlight_buffer) -- no Lua copy of every
     // line, and after a keystroke only the rows whose colours changed are
     // rewritten, where this used to clear the namespace and re-add every
     // span in the file (plans/PERFORMANCE_PLAN.md 2.2/2.3). Keyed per
-    // buffer: treesitter.cpp keeps the most recently used few trees.
+    // buffer: treesitter_parse_cache.c keeps the most recently used few trees.
     // org: the document's own grammar reconciled by row like a plain
     // file, and each src block's language over it in a namespace of its
     // own (ts_highlight_buffer's has to be used for nothing else). Both
@@ -15563,9 +15563,9 @@ const char *kBuiltinSyntax =
     "    return\n"
     "  end\n"
     // Real grammar available: parse + run its highlights.scm query
-    // (mep.ts_captures, backed by src/treesitter.cpp) and stop -- this
+    // (mep.ts_captures, backed by src/treesitter_*.c) and stop -- this
     // *is* Treesitter syntax highlighting, not a fallback path.
-    // Keyed per buffer (treesitter.cpp keeps the most recent few): with
+    // Keyed per buffer (treesitter_parse_cache.c keeps the most recent few): with
     // the bare filetype as the key, two open files of one language kept
     // evicting each other's tree, so every switch reparsed from scratch.
     "  if mep.ts_highlight(mep_syntax_ns, ft, table.concat(lines, '\\n'), mep.ts_capture_hl, 0,\n"
@@ -15589,8 +15589,8 @@ const char *kBuiltinSyntax =
     // effect than coloring it -- defaulting *that* to on-by-default the
     // way syntax highlighting is would surprise every existing user who
     // just opens a file expecting to see it, not see it partially
-    // collapsed. mep.ts_fold_ranges (lua_env.cpp, backed by
-    // TreesitterFoldRanges in treesitter.cpp) returns nil for filetypes
+    // collapsed. mep.ts_fold_ranges (lua_bind_textutil.c, backed by
+    // mep_ts_fold_ranges in treesitter_extract.c) returns nil for filetypes
     // with no fold query (markdown/org keep their own heading-based fold
     // providers already registered elsewhere in this file -- running
     // this too for them would just double up on the same regions under a
@@ -15627,11 +15627,11 @@ const char *kBuiltinSyntax =
     // default: syntax coloring is the one hook you watch update as you type,
     // so at 0.3s freshly typed text visibly stays uncolored until you pause
     // ("highlighting only shows up after I finish the line"). ts_captures
-    // reparses incrementally against its cached tree (treesitter.cpp), so a
+    // reparses incrementally against its cached tree (treesitter_parse_cache.c), so a
     // rerun is cheap; 0.03s (~a couple frames) reads as live without turning
     // into a full re-highlight *every* frame during a held key. Existing
     // colors already follow the text through inserts/deletes on their own
-    // (Editor::ShiftDecorationsForLineEdit), so this interval only governs
+    // (ed_shift_decorations_for_line_edit), so this interval only governs
     // how fast *new* content picks up color, not whether old content keeps
     // it. Tunable: :lua mep.syntax_interval = <sec> before this loads, or
     // re-register the hook, to trade latency for rebuild frequency.
@@ -15656,11 +15656,11 @@ const char *kBuiltinSyntax =
 // Spell checking: a red squiggle (SpellBad underline decoration) under every
 // misspelled word, plus a <leader>z... correction menu (suggestions picker,
 // auto-fix, add/mark-wrong personal dictionary, jump-to-next). All backed by
-// the dependency-free C++ SpellChecker via the mep.spell_* bindings
-// (lua_env.cpp). Modeled directly on kBuiltinSyntax (an on_buffer_changed
+// the dependency-free C spell checker via the mep.spell_* bindings
+// (lua_bind_spell.c). Modeled directly on kBuiltinSyntax (an on_buffer_changed
 // decoration hook) and kBuiltinLsp (which draws diagnostic underlines the
 // same way). The <leader> menu works in Visual mode too now that
-// DispatchVisualKey triggers whichkey on the leader key.
+// ed_dispatch_visual_key triggers whichkey on the leader key.
 const char *kBuiltinSpell =
     "local mep_spell_ns = nil\n"
     // Auto-squiggle prose filetypes only by default (eml: :Mail's drafts), so code buffers aren't
@@ -15673,7 +15673,7 @@ const char *kBuiltinSpell =
     "local function mep_spell_active_here()\n"
     "  if not mep.spell_ready() or not mep.spell_enabled() then return false end\n"
     "  local fn = mep.filename() or ''\n"
-    // A mepml presentation's slides (Editor::MepmlPresentStart) are shown,
+    // A mepml presentation's slides (editor_mepml_present_start) are shown,
     // not edited: no squiggles on them.
     "  if fn:match('%.present%.mepml$') then return false end\n"
     "  if not mep.spell_prose_only then return true end\n"
@@ -15688,7 +15688,7 @@ const char *kBuiltinSpell =
     // apostrophes trimmed off each end (so \"don't\" is one word). Long-bracket
     // pattern to embed the apostrophe without C/Lua quote gymnastics. Shared by
     // the highlighter, the cursor helper and the jump helper so what gets
-    // underlined is exactly what gets corrected (matches C++ TokenizeSpellWords).
+    // underlined is exactly what gets corrected (matches C TokenizeSpellWords).
     "local function mep_spell_each_word(line, fn)\n"
     "  for s, w, e in line:gmatch([==[()([%a']+)()]==]) do\n"
     "    local ws, we = s, e - 1\n"
@@ -15803,7 +15803,7 @@ const char *kBuiltinSpell =
     "end\n"
     // <leader>zf -- fix. In Visual mode (detected via a non-empty selection,
     // which survives the whichkey overlay) correct every flagged word in the
-    // selection; otherwise correct the word under the cursor. The C++ helpers
+    // selection; otherwise correct the word under the cursor. The C helpers
     // make it one undo step.
     "mep.leader_map('zf', 'Spell: fix', function()\n"
     "  if mep.visual_selection() ~= '' then\n"
@@ -16027,8 +16027,8 @@ const char *kBuiltinRun =
     // job_id -> {raw=, buffer_id=}
     "local mep_term_sessions = {}\n"
     // The SGR-code lookup and the whole re-parse-from-scratch ANSI
-    // renderer moved to C++ -- AnsiRender, exposed as mep.ansi_render
-    // (lua_env.cpp) -- returning the exact same {lines, spans} shape
+    // renderer moved to C -- ansi_render, exposed as mep.ansi_render
+    // (lua_bind_textutil.c) -- returning the exact same {lines, spans} shape
     // (spans already {row=, col_start=, col_end=, hl=}) this fed straight
     // into mep.buffer_deco_add below.
     "local function mep_term_redraw(job_id)\n"
@@ -16143,7 +16143,7 @@ const char *kBuiltinRun =
 
 // "gf" ("go format"): run the current buffer's own language formatter
 // over it in place -- clang-format for C/C++, black for Python, and for
-// R mep's own (TODO.org's "r formatter", src/r_format.cpp; the entry
+// R mep's own (TODO.org's "r formatter", src/r_format.c; the entry
 // below says why it replaced the styler TODO.org's earlier gf entry
 // named, and then air). Modeled on kBuiltinRun's mep.run_languages
 // above: one filetype -> argv table (keyed by mep_lsp_filetype's bare
@@ -16186,7 +16186,7 @@ const char *kBuiltinRun =
 // mep.org_format_blocks, `:MepOrgFormatBlock` / `:MepOrgFormatBlocks`).
 // The same three pieces the rest of org's per-block tooling already
 // shares are reused rather than re-derived: mep_org_src_block_at
-// (editor.cpp) finds the block, mep.org_babel_langs supplies its file
+// (ed_org_src_block_at) finds the block, mep.org_babel_langs supplies its file
 // extension -- a block header writes a language *name* ("python"),
 // mep.format_languages is keyed by extension ("py"), the exact mismatch
 // mep_polyglot_server_for documents having been bitten by -- and, when
@@ -16206,7 +16206,7 @@ const char *kBuiltinFormat =
     "mep.format_languages = {\n"
     // Python, R and C++ are the languages here that need nothing
     // installed: all three formatters are mep's own
-    // (src/python_format.c, src/r_format.cpp and src/cpp_format.c),
+    // (src/python_format.c, src/r_format.c and src/cpp_format.c),
     // reached through a `builtin` entry rather than a command line. A
     // `builtin` names a mep.* function taking the text and a width and
     // returning the formatted text (or nil + message + line), which
@@ -16246,42 +16246,42 @@ const char *kBuiltinFormat =
     // one is mep's (src/maxima_format.c), and like the R and C++
     // entries it is a function call rather than a subprocess.
     "  mac = {builtin = 'format_maxima', name = \"mep's Maxima formatter\", width = 80},\n"
-    // Shell scripts: mep's own (src/bash_format.cpp), shfmt's layout over
+    // Shell scripts: mep's own (src/bash_format.c), shfmt's layout over
     // the Bash language server's parser. Bash has no margin to wrap at;
     // `indent` ('\\t' or a number of spaces) and `case_indent` (true or
     // false) force what is otherwise read off the file.
     "  sh = {builtin = 'format_bash', name = \"mep's Bash formatter\"},\n"
-    // SQL: mep's own (src/sql_format.cpp), SQLite's dialect over the SQL
+    // SQL: mep's own (src/sql_format.c), SQLite's dialect over the SQL
     // language server's parser, one clause per line the way sqlfluff and
     // pgFormatter lay it out. `indent` (spaces, or '\\t') and
     // `keyword_case` ('upper' or 'preserve') override its defaults.
     "  sql = {builtin = 'format_sql', name = \"mep's SQL formatter\", width = 80},\n"
-    // Clojure: mep's own (src/clojure_format.cpp), cljfmt's layout with its
+    // Clojure: mep's own (src/clojure_format.c), cljfmt's layout with its
     // default options, checked against cljfmt on a corpus.
     "  clj = {builtin = 'format_clojure', name = \"mep's Clojure formatter\"},\n"
-    // Nix: mep's own (src/nix_format*.cpp), a port of nixfmt -- the official
+    // Nix: mep's own (src/nix_format*.c), a port of nixfmt -- the official
     // style nixpkgs is formatted with -- checked byte for byte against
     // nixfmt on nixpkgs. `indent` (columns) and `strict` (nixfmt --strict)
     // are nixfmt's options; mep.format_languages.nix = {'nixfmt', '-'} puts
     // nixfmt itself back.
     "  nix = {builtin = 'format_nix', name = \"mep's Nix formatter\", width = 100},\n"
     "  vb = {builtin = 'format_vb', name = \"mep's Visual Basic formatter\", width = 100},\n"
-    // PHP: mep's own (src/php_format.cpp), PSR-12 indentation and spacing;
+    // PHP: mep's own (src/php_format.c), PSR-12 indentation and spacing;
     // only whitespace changes, and it refuses a template (`?>` ... `<?php`)
     // or anything whose token stream would change (help/formatting.org).
     "  php = {builtin = 'format_php', name = \"mep's PHP formatter\", width = 120},\n"
-    // Perl: mep's own (src/perl_format.cpp): indentation from the block
+    // Perl: mep's own (src/perl_format.c): indentation from the block
     // structure (the step read off the file), trailing whitespace; POD,
     // heredocs and strings untouched; refuses a file that does not parse or
     // a .pl that reads as Prolog (help/formatting.org).
     "  pl = {builtin = 'format_perl', name = \"mep's Perl formatter\", width = 100},\n"
     "  pm = {builtin = 'format_perl', name = \"mep's Perl formatter\", width = 100},\n"
     "  t = {builtin = 'format_perl', name = \"mep's Perl formatter\", width = 100},\n"
-    // Swift: mep's own (src/swift_format.cpp): indentation from the bracket
+    // Swift: mep's own (src/swift_format.c): indentation from the bracket
     // structure, spacing around operators written without any; only
     // whitespace changes, and an operator never changes role (help/formatting.org).
     "  swift = {builtin = 'format_swift', name = \"mep's Swift formatter\", width = 100},\n"
-    // Pascal: mep's own (src/pascal_format.cpp): indentation from the block
+    // Pascal: mep's own (src/pascal_format.c): indentation from the block
     // structure (two spaces a level), spacing around `:=` and after commas;
     // only whitespace changes, and it refuses when the tokens would change
     // (help/formatting.org).
@@ -16317,7 +16317,7 @@ const char *kBuiltinFormat =
     "  zon = {builtin = 'format_zig', name = \"mep's Zig formatter\", width = 100},\n"
     "  rs = {builtin = 'format_rust', name = \"mep's Rust formatter\", width = 100},\n"
     "  go = {builtin = 'format_go', name = \"mep's Go formatter\", width = 100},\n"
-    // Julia: mep's own (src/julia_format*.cpp), a port of Runic.jl -- which
+    // Julia: mep's own (src/julia_format*.c), a port of Runic.jl -- which
     // has no options -- checked byte for byte against Runic on Julia's own
     // base/stdlib and registry packages. mep.format_languages.jl =
     // {'runic'} puts Runic itself back.
@@ -16375,7 +16375,7 @@ const char *kBuiltinFormat =
     // Octave or C; mep-objc-lsp's formatting runs the same clang-format.
     "  objc = {'clang-format', '--assume-filename={}'},\n"
     "  mm = {'clang-format', '--assume-filename={}'},\n"
-    // Scheme: mep's own (src/scheme_format.cpp), Emacs scheme-mode's
+    // Scheme: mep's own (src/scheme_format.c), Emacs scheme-mode's
     // indentation with no Emacs -- byte-identical to tools/scheme_indent_oracle.el
     // on the corpus. It never re-breaks lines, so no width; `indent` is a
     // table of extra scheme-indent-function specs ({['my-with'] = 1}).
@@ -16391,7 +16391,7 @@ const char *kBuiltinFormat =
     // mep.format_languages.lua = {'stylua', '-'} puts StyLua itself back.
     "  lua = {builtin = 'format_lua', name = \"mep's Lua formatter\", width = 120},\n"
     // JavaScript (and JSX), TypeScript and TSX: mep's own
-    // (src/js_format*.cpp), a port of Prettier 3.6.2 with its default
+    // (src/js_format*.c), a port of Prettier 3.6.2 with its default
     // options -- byte-identical to prettier (--parser acorn for JS,
     // --parser typescript for TS) on the corpora it was checked against.
     // `dialect` ('ts' or 'tsx'; JavaScript without it) picks the parser;
@@ -16406,7 +16406,7 @@ const char *kBuiltinFormat =
     "  mts = {builtin = 'format_js', dialect = 'ts', name = \"mep's TypeScript formatter\", width = 80},\n"
     "  cts = {builtin = 'format_js', dialect = 'ts', name = \"mep's TypeScript formatter\", width = 80},\n"
     "  tsx = {builtin = 'format_js', dialect = 'tsx', name = \"mep's TypeScript formatter\", width = 80},\n"
-    // C: mep's own (src/c_format.cpp), a port of clang-format's pipeline in
+    // C: mep's own (src/c_format.c), a port of clang-format's pipeline in
     // its LLVM style -- byte-identical to clang-format on the corpus it was
     // checked against, except that #includes are never re-sorted. `indent`
     // (columns), `tabs` and `case_indent` override the LLVM defaults;
@@ -16418,16 +16418,16 @@ const char *kBuiltinFormat =
     // checked against Emacs on a corpus. `indent` adds or replaces specs,
     // e.g. indent = {['my-with-macro'] = '1', ['define-thing'] = 'defun'}.
     "  lisp = {builtin = 'format_lisp', name = \"mep's Common Lisp formatter\"},\n"
-    // Crystal: mep's own (src/crystal_format*.cpp), a port of the compiler's
+    // Crystal: mep's own (src/crystal_format*.c), a port of the compiler's
     // formatter -- `crystal tool format`'s one layout, no crystal binary.
     "  cr = {builtin = 'format_crystal', name = \"mep's Crystal formatter\"},\n"
-    // C#: mep's own (src/csharp_format*.cpp), a port of Roslyn's formatting
+    // C#: mep's own (src/csharp_format*.c), a port of Roslyn's formatting
     // engine -- `dotnet format whitespace`'s layout with the default options,
     // no .NET. `indent` (columns) and `tabs` override indent_size and
     // indent_style; mep.format_languages.cs = {'dotnet', 'format', ...} is
     // not a filter, see help/formatting.org for running it instead.
     "  cs = {builtin = 'format_csharp', name = \"mep's C# formatter\"},\n"
-    // mepml: mep's own (src/mepml_format.cpp) -- prose refilled to the
+    // mepml: mep's own (src/mepml_format.c) -- prose refilled to the
     // width, tables aligned, blank lines tidied, and checked to leave the
     // document meaning what it did. No `width` here: it follows `:set
     // textwidth`; set one to pin it. Its code blocks go to their own
@@ -16586,8 +16586,8 @@ const char *kBuiltinFormat =
     "        os.remove(tmp)\n"
     "      end\n"
     "      if code ~= 0 then\n"
-    // 127 is what job.cpp's child _exit()s with when execvp fails, -1
-    // what JobManager reports when the fork/pipe setup itself did --
+    // 127 is what job.c's child _exit()s with when execvp fails, -1
+    // what the job manager reports when the fork/pipe setup itself did --
     // i.e. both mean "that formatter isn't here", which deserves a
     // different message from "that formatter rejected this file".
     "        if code == 127 or code == -1 then\n"
@@ -17060,7 +17060,7 @@ const char *kBuiltinFormat =
     // Bound via mep.map_g, not plain mep.map: only the former can see a
     // key typed after a pending 'g' (see mep.map_g('d', ...) in
     // kBuiltinLsp). 'f' after 'g' is free -- mep's built-in g-motions are
-    // gg/ge/gE/gu/gU/gq/gJ/gv, and DispatchNormalKey checks this table
+    // gg/ge/gE/gu/gU/gq/gJ/gv, and ed_dispatch_normal_key checks this table
     // before f/F/t/T's own pending-find prefix ever sees the key.
     "mep.map_g('f', mep.format_buffer)\n";
 
@@ -17080,14 +17080,14 @@ const char *kBuiltinFormat =
 // mep.terminal_write, added alongside this feature) or one of this same
 // file's own mep.run_file/mep.repl_start output buffers would *not*
 // qualify (they're plain buffers Lua renders into, never registered
-// with Editor::terminals_) -- deliberately scoped to genuine `:terminal`
+// with the editor's terminals_) -- deliberately scoped to genuine `:terminal`
 // panes only, the ones a user would actually open to run something
 // interactively and want code sent into.
 const char *kBuiltinTermSend =
     // The source->target registry, liveness check, and candidate-list
-    // filter moved to C++ -- Editor::TermsendRegister/TermsendTarget/
-    // TermsendUnregister/TermsendCandidates (editor.cpp), exposed as
-    // mep.termsend_register/target/unregister/candidates (lua_env.cpp).
+    // filter moved to C -- ed_termsend_register/ed_termsend_target/
+    // ed_termsend_unregister/ed_termsend_candidates (editor_impl_6.c), exposed as
+    // mep.termsend_register/target/unregister/candidates (lua_bind_register.c).
     // mep.termsend_register is now directly the C function (it already
     // does the is-a-terminal-buffer check + error notify + registration
     // itself); what's left here is the async-prompt flow
@@ -17151,9 +17151,9 @@ const char *kBuiltinTermSend =
     "end\n"
     // Sends the active Visual selection as one submission, then leaves
     // Visual mode (mep.cmd('normal!') from Visual mode always drops
-    // straight to Normal -- Editor::RunNormalKeys bails out of its own
+    // straight to Normal -- ed_run_normal_keys bails out of its own
     // keystroke loop on a non-Normal/Insert mode and then unconditionally
-    // calls EnterNormal(), regardless of what -- if anything -- args
+    // calls ed_enter_normal(), regardless of what -- if anything -- args
     // contains). No cursor movement afterwards: with a manually-
     // highlighted range there's no single "next line" to advance to.
     "function mep.termsend_selection()\n"
@@ -17163,7 +17163,7 @@ const char *kBuiltinTermSend =
     "  if text == '' then return end\n"
     "  mep_termsend_send(source, text, nil)\n"
     "end\n"
-    // One binding for both modes: HandleMod1Shortcuts fires before mode
+    // One binding for both modes: ed_handle_mod1_shortcuts fires before mode
     // dispatch regardless of mode_, so this closure tells Normal from
     // Visual apart itself via mep.visual_selection() rather than needing
     // two separate mep.map registrations (mep.map only covers plain "n"/
@@ -17236,7 +17236,7 @@ const char *kBuiltinMarkdown =
     "  return mep_md_ns\n"
     "end\n"
     // mep.md_toggle_checkbox and mep.md_fold are now the C functions
-    // directly (Editor::MdToggleCheckbox/MdComputeFolds, lua_env.cpp) --
+    // directly (ed_md_toggle_checkbox/ed_md_compute_folds, lua_bind_org.c) --
     // nothing left to define here, just the command registration below.
     "mep.command('MepMdCheckbox', mep.md_toggle_checkbox)\n"
     // Level 1 hottest -> level 6 coolest, same "distinguish nesting depth
@@ -17280,7 +17280,7 @@ const char *kBuiltinMarkdown =
     // never marked these at all (only **bold** and links), so italic text
     // rendered as plain, undecorated body text. `italic = true` reuses the
     // same rlgl-shear renderer org's own *Erm*/_italic_ emphasis already
-    // drives (Decoration.italic, editor.h) rather than adding a second one.
+    // drives (Decoration.italic, editor_decoration.h) rather than adding a second one.
     // `covered` skips single-*-flanking-bold spans already claimed above
     // (Lua patterns can't tell "**" from two adjacent unmatched "*"s).
     "        for s, e in line:gmatch('()%*[^%*\\n]+%*()') do\n"
@@ -17308,8 +17308,8 @@ const char *kBuiltinMarkdown =
     // is its own parser/renderer rather than a literal copy-paste).
     // The GFM pipe-table row parser/renderer and align/insert-row/
     // insert-col commands are now the C functions directly
-    // (Editor::MdTableAlign/MdTableInsertRow/MdTableInsertCol, backed by
-    // a ParseMdTableRow port of mep_md_table_row -- editor.cpp) -- nothing
+    // (ed_md_table_align/ed_md_table_insert_row/ed_md_table_insert_col, backed by
+    // a parse_md_table_row port of mep_md_table_row -- editor_impl_7.c) -- nothing
     // left to define here, just the command registrations below.
     "mep.command('MepMdTableAlign', mep.md_table_align)\n"
     // Insert row/column, mirroring the spirit of the phase-30 tables
@@ -17327,8 +17327,8 @@ const char *kBuiltinMarkdown =
     // and `[`/`]`/`(`/`)`/link-target text, showing plain bold/italic
     // text and just the link's visible text -- except on the cursor's
     // own line, which always renders raw so it can be edited normally.
-    // Built on the `virt_overlay` decoration primitive (src/editor.h's
-    // Decoration::virt_overlay, previously wired up but never actually
+    // Built on the `virt_overlay` decoration primitive (src/editor_decoration.h's
+    // Decoration.virt_overlay, previously wired up but never actually
     // exercised for concealment by any builtin plugin -- see the
     // renderer fix alongside this for why it needed one). A hand-rolled
     // single-pass line scanner, not two independent regexes, specifically
@@ -17338,8 +17338,8 @@ const char *kBuiltinMarkdown =
     // only, not code spans, autolinks, or images).
     "local mep_md_conceal_ns = nil\n"
     "mep.md_conceal_auto = true\n"
-    // The span scan itself (mep_md_conceal_spans) moved to C++ --
-    // Editor::MdConceal, exposed as mep.md_conceal_scan (lua_env.cpp) --
+    // The span scan itself (mep_md_conceal_spans) moved to C --
+    // ed_md_conceal, exposed as mep.md_conceal_scan (lua_bind_org.c) --
     // this keeps just the namespace lifecycle and the auto/filetype
     // gating, matching mep.syntax_highlight/mep.md_conceal's own existing
     // "check mep_lsp_filetype, bail early" idiom.
@@ -17366,7 +17366,7 @@ const char *kBuiltinMarkdown =
     "end\n"
     "mep.command('MarkdownViewToggle', mep.markdown_view_toggle_ui)\n"
     // (A Markdown table wider than the pane is laid out wrapped, as an org
-    // table is: Editor::OrgTableWrapScan reads both.)
+    // table is: ed_org_table_wrap_scan reads both.)
     "mep.on_buffer_changed(function()\n"
     "  if not mep.md_conceal_auto then return end\n"
     "  mep.md_conceal()\n"
@@ -17394,15 +17394,15 @@ const char *kBuiltinMarkdown =
 // Org-mode A: outline, folding, TODO/tags/properties/checkboxes (Phase
 // 29) -- the foundation every later org phase builds on, implemented as a
 // pure line-pattern headline model (`^%*+ `) over plain buffer text, no
-// new C++: folding (Phase 5), decorations (Phase 4), and prompts
+// new C: folding (Phase 5), decorations (Phase 4), and prompts
 // (Phase 3) already cover everything this needs.
 const char *kBuiltinOrg =
     "mep.org_todo_keywords = {'TODO', 'DOING', 'DONE'}\n"
     // mep_org_parse_headline/mep_org_current_headline_row/
-    // mep_org_subtree_end all moved to C++ -- ParseOrgHeadline/
-    // Editor::OrgCurrentHeadlineRow/OrgSubtreeEnd (editor.h/.cpp),
+    // mep_org_subtree_end all moved to C -- ParseOrgHeadline/
+    // editor_org_current_headline_row/editor_org_subtree_end,
     // registered as the same bare Lua globals these used to be
-    // (LuaEnv::LuaEnv, lua_env.cpp) -- see LUA_TO_CPP_PLAN.md's Phase
+    // (lua_bind_register.c) -- see LUA_TO_CPP_PLAN.md's Phase
     // Org-0. Nothing to define here anymore; every downstream call site
     // across the whole org-mode cluster keeps calling these same three
     // names unchanged.
@@ -17555,7 +17555,7 @@ const char *kBuiltinOrg =
     "  end)\n"
     "end\n"
     // Property drawers (:PROPERTIES: ... :END:), buffer-local. Ported to
-    // Editor::OrgPropertyGet/Set/Remove (editor.cpp) -- LUA_TO_CPP_PLAN.md
+    // editor_org_property_get/set/remove (editor_org.c) -- LUA_TO_CPP_PLAN.md
     // Phase 5, done opportunistically while porting kBuiltinOrgClock/
     // kBuiltinOrgDrill (both call these). mep.org_property_get/set/remove
     // are now the native bindings directly, no Lua wrapper needed.
@@ -17586,7 +17586,7 @@ const char *kBuiltinOrg =
     "  mep.org_update_statistics_cookie()\n"
     "end\n"
     // Headline-depth folding (all headlines closed) + <Tab>-equivalent
-    // per-headline toggle (reuses za's C++ implementation directly).
+    // per-headline toggle (reuses za's C implementation directly).
     "function mep.org_fold_all()\n"
     "  mep.fold_clear_provider('org')\n"
     "  local stack = {}\n"
@@ -17970,11 +17970,11 @@ const char *kBuiltinOrg =
 // targets, and mep.pane_open (Phase 14) for file: targets.
 const char *kBuiltinOrgLinks =
     // Table alignment (mep_org_table_row/mep.org_table_align) ported to
-    // Editor::OrgTableAlign (editor.cpp) -- LUA_TO_CPP_PLAN.md Phase 5.
+    // editor_org_table_align (editor_org.c) -- LUA_TO_CPP_PLAN.md Phase 5.
     // mep.org_table_align is now the native binding directly.
     "mep.command('MepOrgTableAlign', mep.org_table_align)\n"
     // Links: [[target]] / [[target][description]]. mep.org_link_at_cursor
-    // ported to Editor::OrgLinkAtCursor (editor.cpp) -- now the native
+    // ported to editor_org_link_at_cursor (editor_org.c) -- now the native
     // binding directly.
     // The target prompt below defaults to the most recently org_store_
     // link-ed target, if any -- see mep.org_store_link further down.
@@ -18023,7 +18023,7 @@ const char *kBuiltinOrgLinks =
     "  if cite_keys and #cite_keys > 0 then mep.org_bib_cite_goto() return end\n"
     "  local target = mep.org_link_at_cursor()\n"
     // A bare `https://...` written straight into the prose is a link too
-    // -- Editor::OrgLinkScan underlines and registers one for clicking,
+    // -- ed_org_link_scan underlines and registers one for clicking,
     // so `gx`/<leader>oo on it has to follow it as well, or the two
     // halves of the same feature would disagree about what a link is.
     "  if not target then target = mep.url_under_cursor() end\n"
@@ -18037,7 +18037,7 @@ const char *kBuiltinOrgLinks =
     "    path = path or path2 or rest\n"
     // Relative to the *org file*, not to mep's working directory --
     // org's own rule, and the only one that makes a file link portable.
-    // mep_org_resolve_path (Editor::OrgResolvePath) is the same resolver
+    // mep_org_resolve_path (ed_org_resolve_path) is the same resolver
     // the inline-image scan already resolves [[file:plot.png]] with;
     // without it, following [[file:notes.org]] from ~/org/index.org
     // silently opened an empty new buffer for <cwd>/notes.org instead.
@@ -18072,10 +18072,10 @@ const char *kBuiltinOrgLinks =
     "  end\n"
     "end\n"
     "mep.command('MepOrgLinkFollow', mep.org_link_follow)\n"
-    // Link rendering: Editor::OrgLinkScan (mep.org_link_scan) does the
+    // Link rendering: ed_org_link_scan (mep.org_link_scan) does the
     // whole job in one pass -- it registers every `[[...]]` and every
     // bare http(s) URL in Buffer::org_link_spans (which is what DrawPane
-    // turns into click regions, main.cpp) *and* emits this namespace's
+    // turns into click regions, ui_pane_line.c) *and* emits this namespace's
     // decorations: a Blue underline over each, plus the virt_overlay that
     // conceals `[[file:notes.org][Notes]]` down to `Notes` while
     // concealment is on. The old Lua version of this only recolored the
@@ -18088,7 +18088,7 @@ const char *kBuiltinOrgLinks =
     "end\n"
     "mep.command('MepOrgLinkScan', mep.org_link_highlight)\n"
     // Emphasis, list markers, rules and heading looks
-    // (Editor::OrgHighlightEmphasis): its own namespace, run on the same
+    // (ed_org_highlight_emphasis): its own namespace, run on the same
     // two hooks as the links -- the cursor's row is the one left
     // unconcealed, so it has to follow the cursor, which the syntax pass
     // it used to ride on (mep.syntax_highlight) never did.
@@ -18101,14 +18101,14 @@ const char *kBuiltinOrgLinks =
     // Two hooks, the same pair every other org rendering pass in this
     // file uses -- except that this one also has to re-run on plain
     // *cursor movement*, since the row the cursor sits on is the one row
-    // left unconcealed (Editor::OrgLinkScan), exactly the reason
+    // left unconcealed (ed_org_link_scan), exactly the reason
     // mep.md_conceal polls the cursor row too.
     "mep.on_buffer_changed(function()\n"
     "  if mep_lsp_filetype(mep.filename()) == 'org' then\n"
     "    mep.org_link_highlight()\n"
     "    mep.org_emphasis_highlight()\n"
     // A table's own width is an edit-time property, so the wrapped
-    // layout (Editor::OrgTableWrapScan) is rebuilt here as well as on
+    // layout (ed_org_table_wrap_scan) is rebuilt here as well as on
     // the cursor moves below -- typing into a cell is exactly what
     // pushes a table past the margin in the first place. `true` forces
     // the re-plan past the scan's own cursor-move early-out.
@@ -18156,17 +18156,17 @@ const char *kBuiltinOrgLinks =
     // is under the cursor externally", which is what this is for an
     // http(s)/mailto target and the nearest thing to it for the rest;
     // <leader>oo is org's own C-c C-o by another name. Clicking a link
-    // goes through the same dispatcher (Editor::OrgFollowLinkAt).
-    // mep.map_g, not mep.map: Editor::TryLuaMapping is only ever consulted
+    // goes through the same dispatcher (ed_org_follow_link_at).
+    // mep.map_g, not mep.map: ed_try_lua_mapping is only ever consulted
     // with a *single* key, so a two-character "gx" registered there would
     // never fire -- a g-prefixed action is its own registry (g_mappings_,
-    // editor.cpp), which is what mep.map_g('d', ...) and friends use.
+    // EditorState), which is what mep.map_g('d', ...) and friends use.
     "mep.leader_map('oo', 'Org: follow link at point', mep.org_link_follow)\n"
     "mep.map_g('x', function()\n"
     "  if mep_lsp_filetype(mep.filename()) == 'org' then mep.org_link_follow() else mep.open_url_under_cursor() end\n"
     "end)\n"
     // Markup concealment and depth-scaled headlines, both on by default
-    // (Editor::OrgConcealVisible/OrgHeadingScaleVisible) -- these toggles
+    // (ed_org_conceal_visible/ed_org_heading_scale_visible) -- these toggles
     // exist to get the raw markup and flat text back, the same way
     // <leader>otb does for block cards.
     "function mep.org_conceal_toggle_ui()\n"
@@ -18201,7 +18201,7 @@ const char *kBuiltinOrgLinks =
     "end\n"
     "mep.command('MepOrgHeadingScaleToggle', mep.org_heading_scale_toggle_ui)\n"
     "mep.leader_map('oth', 'Org: toggle scaled heading sizes', mep.org_heading_scale_toggle_ui)\n"
-    // Laid-out tables (Editor::OrgTableWrapVisible): a table too wide
+    // Laid-out tables (ed_org_table_wrap_visible): a table too wide
     // for `:set textwidth` renders with re-budgeted columns and its long
     // cells wrapped, and a table whose link markup conceals renders with
     // its columns closed up to the widths they draw as. On by default;
@@ -18228,7 +18228,7 @@ const char *kBuiltinOrgLinks =
     "mep.leader_map('otr', 'Org: toggle plain text (no inline rendering)', mep.org_plain_toggle_ui)\n"
     // Plain cursor line: the row the caret is on drops every decoration
     // -- syntax colours included -- and shows its own raw characters.
-    // On by default (Editor::OrgPlainCursorLineVisible); this toggle is
+    // On by default (ed_org_plain_cursor_line_visible); this toggle is
     // for getting the highlighting back on the line being edited.
     "function mep.org_plain_cursor_line_toggle_ui()\n"
     "  local visible = mep.org_plain_cursor_line_toggle()\n"
@@ -18238,14 +18238,14 @@ const char *kBuiltinOrgLinks =
     "mep.leader_map('otc', 'Org: toggle plain (undecorated) cursor line', mep.org_plain_cursor_line_toggle_ui)\n"
     // Footnotes: [fn:name] reference, jump to/from its `[fn:name] body`
     // definition line (or the first other reference if no definition).
-    // mep.org_footnote_jump ported to Editor::OrgFootnoteJump (editor.cpp)
+    // mep.org_footnote_jump ported to editor_org_footnote_jump (editor_org.c)
     // -- now the native binding directly.
     "mep.command('MepOrgFootnoteJump', mep.org_footnote_jump)\n"
     // Timestamps: <active> / [inactive], insert-at-cursor and
     // increment/decrement-by-day (real calendar math). mep_org_timestamp_at/
     // mep.org_timestamp_insert/mep.org_timestamp_shift ported to
-    // Editor::OrgTimestampAt/OrgTimestampInsert/OrgTimestampShift
-    // (editor.cpp) -- LUA_TO_CPP_PLAN.md Phase 5. mep_org_timestamp_at
+    // editor_org_timestamp_at/_insert/_shift
+    // (editor_org.c) -- LUA_TO_CPP_PLAN.md Phase 5. mep_org_timestamp_at
     // survives as a thin wrapper over the native mep.org_timestamp_at
     // (which returns a table, not multiple values) since
     // org_timestamp_set_repeater below still needs the old calling
@@ -18365,7 +18365,7 @@ const char *kBuiltinOrgLinks =
     "mep.command('MepOrgTimestampHighlight', mep.org_timestamp_highlight)\n"
     // SCHEDULED:/DEADLINE: planning lines, inserted directly below the
     // current headline (creating or replacing an existing planning line).
-    // mep.org_set_planning ported to Editor::OrgSetPlanning (editor.cpp)
+    // mep.org_set_planning ported to editor_org_set_planning (editor_org.c)
     // -- now the native binding directly.
     "mep.command('MepOrgScheduled', function() mep.org_set_planning('SCHEDULED') end)\n"
     "mep.command('MepOrgDeadline', function() mep.org_set_planning('DEADLINE') end)\n";
@@ -18373,19 +18373,19 @@ const char *kBuiltinOrgLinks =
 // Org-mode inline images: renders a `[[file:foo.png]]` link's target
 // directly in the buffer instead of its literal text, toggled via
 // <leader>oti (mep.org_images_toggle_ui, wrapping mep.org_images_toggle --
-// lua_env.cpp's own binding onto Editor::ToggleOrgImages()). Detection
+// lua_bind_org.c's own binding, l_org_images_toggle). Detection
 // lives here in Lua (mirrors kBuiltinOrgLinks' own mep.org_link_highlight,
 // just above, which scans every line for `[[...]]` spans the same way);
-// the C++ side (DrawPane's own image branch, main.cpp) only ever sees the
+// the C side (DrawPane's own image branch, ui_pane_3.c) only ever sees the
 // resolved-path -> row registry this populates via mep.buf_set_image_row/
-// buf_clear_image_rows -- the same "Lua decides *what*, C++ decides how to
+// buf_clear_image_rows -- the same "Lua decides *what*, C decides how to
 // render it fast" split every other decoration-backed org feature in this
 // file already uses (see e.g. mep.syntax_highlight -> mep.deco_add).
-// mep_org_resolve_path/mep.org_image_scan ported to Editor::OrgResolvePath/
-// OrgImageScan (editor.cpp) -- LUA_TO_CPP_PLAN.md Phase 5, unblocked by
+// mep_org_resolve_path/mep.org_image_scan ported to ed_org_resolve_path/
+// ed_org_image_scan (editor_impl_1.c) -- LUA_TO_CPP_PLAN.md Phase 5, unblocked by
 // porting mep_lsp_filetype/mep_lsp_abspath (see their own comment,
-// editor.h) ahead of the rest of LSP. mep_org_resolve_path is registered
-// as a bare global (LuaEnv::LuaEnv, lua_env.cpp) under its original name
+// editor_bridge.c) ahead of the rest of LSP. mep_org_resolve_path is registered
+// as a bare global (lua_bind_register.c) under its original name
 // -- still reused cross-chunk by kBuiltinOrgBabel below for :file/:tangle
 // header-arg resolution. mep.org_image_scan is now the native binding
 // directly.
@@ -18397,7 +18397,7 @@ const char *kBuiltinOrgImages =
     // watcher, the exact same two-hook shape mep.syntax_highlight uses in
     // kBuiltinSyntax for the identical "buffer-changed doesn't fire on a
     // plain :e/:bn/picker switch with no edit" reason.
-    // (Markdown too: a `![alt](path)` line is a picture, Editor::OrgImageScan.)
+    // (Markdown too: a `![alt](path)` line is a picture, ed_org_image_scan.)
     "local function mep_org_image_ft(fname)\n"
     "  local ft = mep_lsp_filetype(fname or '')\n"
     "  return ft == 'org' or ft == 'md' or ft == 'markdown'\n"
@@ -18413,12 +18413,12 @@ const char *kBuiltinOrgImages =
     "    if mep_org_image_ft(fname) then mep.org_image_scan() end\n"
     "  end\n"
     "end)\n"
-    // Toggle: mep.org_images_toggle() (lua_env.cpp) flips Editor's own
+    // Toggle: mep.org_images_toggle() (lua_bind_org.c) flips the editor's own
     // org_images_visible_ and returns the new state -- this wrapper just
     // adds the user-facing notify + an immediate rescan when turning on,
     // so <leader>oti shows correct images right away instead of waiting
     // for the next debounced buffer-changed tick. On by default (see
-    // org_images_visible_, editor.h), so like the block-card toggle just
+    // org_images_visible_, editor_state.h), so like the block-card toggle just
     // below this mostly exists to get the raw [[file:...]] markup back.
     "function mep.org_images_toggle_ui()\n"
     "  local visible = mep.org_images_toggle()\n"
@@ -18454,7 +18454,7 @@ const char *kBuiltinOrgCapture =
     // mep_org_expand_template (this block's own placeholder expander --
     // distinct from kBuiltinOrg's *unrelated* mep.org_expand_template,
     // the "<s Tab" easy-templates command, above) ported to
-    // Editor::OrgExpandCaptureTemplate (editor.cpp) -- LUA_TO_CPP_PLAN.md
+    // editor_org_expand_capture_template (editor_org.c) -- LUA_TO_CPP_PLAN.md
     // Phase 5, bound as mep.org_capture_expand_template (a fresh name --
     // the original bare-global mep_org_expand_template would have been
     // collision-free too, but this mep.* name matches this file's other
@@ -18476,7 +18476,7 @@ const char *kBuiltinOrgCapture =
     "    end)\n"
     // Review step: the captured entry is inserted immediately (so it's
     // fully editable in a real buffer -- there's no floating-editable-
-    // popup primitive at the Lua/C++ layer, only single-line ui_input/
+    // popup primitive at the Lua/C layer, only single-line ui_input/
     // modal ui_select/ui_confirm per Phase 3, so this is the closest
     // faithful adaptation of real org-capture's own insert-then-C-c C-c-
     // or-C-c C-k review step), but is tracked as *pending* until
@@ -18536,7 +18536,7 @@ const char *kBuiltinOrgCapture =
     // mep_org_read_file_lines -- closing the "same buffer only" scope cut
     // this file's own plan notes flagged. Cross-file items are prefixed
     // with their filename; picker `data` can only be a string (see
-    // ReadPickerItems in lua_env.cpp), so the target file (empty string
+    // read_picker_items in lua_bind_picker.c), so the target file (empty string
     // for same-buffer) and row are packed into one string joined by a
     // literal \\1 byte that can never appear in a path or line number.
     // Also "refile and follow": the cursor ends up at the refiled
@@ -18588,8 +18588,8 @@ const char *kBuiltinOrgCapture =
     "      return out\n"
     "    end\n"
     "    if target_file == '' then\n"
-    // Same-buffer move + re-level, ported to Editor::OrgRefileMove
-    // (editor.cpp) -- LUA_TO_CPP_PLAN.md Phase 5. The cross-file branch
+    // Same-buffer move + re-level, ported to editor_org_refile_move
+    // (editor_org.c) -- LUA_TO_CPP_PLAN.md Phase 5. The cross-file branch
     // below stays Lua (it touches a second buffer via mep.pane_open).
     "      if mep.org_refile_move(target_row) then mep.notify('Refiled') end\n"
     "    else\n"
@@ -18635,7 +18635,7 @@ const char *kBuiltinOrgCapture =
     "mep.command('MepOrgArchive', mep.org_archive)\n";
 
 // Org-mode D: agenda (Phase 32). "Headless" file loading uses Lua's
-// stdlib `io` directly (real file reads, no new C++) rather than the
+// stdlib `io` directly (real file reads, no new C) rather than the
 // live buffer for files that aren't currently open -- mep_org_parse_
 // headline takes a raw line string, not a buffer row, so it's directly
 // reusable against disk-read lines.
@@ -18655,7 +18655,7 @@ const char *kBuiltinOrgAgenda =
     // Glob expansion (mep_org_glob_to_pattern/mep_org_expand_glob) and the
     // per-file headline+planning-line scan (the body of what used to be
     // mep.org_agenda_collect's inner loop) ported to
-    // Editor::OrgAgendaExpandGlob/OrgAgendaScanLines (editor.cpp) --
+    // editor_org_agenda_expand_glob/_scan_lines (editor_org.c) --
     // LUA_TO_CPP_PLAN.md Phase 5, bound as mep.org_agenda_expand_glob/
     // mep.org_agenda_scan_lines. mep_org_read_file_lines itself stays Lua
     // (see this block's own top comment); org_agenda_collect is now just
@@ -18791,8 +18791,8 @@ const char *kBuiltinOrgAgenda =
 // durable across restarts by construction (matches the plan's own
 // design note).
 // kBuiltinOrgClock (LUA_TO_CPP_PLAN.md Phase 5): org_clock_in/out and the
-// clock-table's per-headline minute totals are now Editor::OrgClockIn/
-// OrgClockOut/OrgClockTableItems (editor.cpp) -- buffer-scan/string logic
+// clock-table's per-headline minute totals are now editor_org_clock_in/
+// editor_org_clock_out/_clock_table_items (editor_org.c) -- buffer-scan/string logic
 // with no async dependency. org_clock_effort stays a thin Lua wrapper --
 // it's just a one-line call into mep.org_property_get (now also native,
 // see kBuiltinOrg above) plus mep_org_current_headline_row, not worth its
@@ -18844,7 +18844,7 @@ const char *kBuiltinOrgBabel =
     "  for _, v in ipairs(src) do dst[#dst + 1] = v end\n"
     "end\n"
     // mep_org_babel_format_literal ported to OrgBabelFormatLiteral
-    // (editor.cpp) -- bound as mep.org_babel_format_literal.
+    // (editor_impl_1.c) -- bound as mep.org_babel_format_literal.
     //
     // Declared up here, with mep_org_babel_extend and *above* the language
     // table, because the table's own closures call it: L.r.graphics_wrap
@@ -18903,7 +18903,7 @@ const char *kBuiltinOrgBabel =
     // execs it directly -- there is no shell anywhere in that chain, so
     // without this pass the compiler is literally given the four words
     // `$(pkg-config`, `--cflags`, `datamunge)`. mep.org_shell_expand
-    // (OrgExpandShellSubstitutions, org_doc.cpp) runs the substitutions
+    // (org_expand_shell_substitutions, org_doc.c) runs the substitutions
     // in `cwd`, which is the block's own run directory, so a
     // substitution may name a relative path exactly as the block's own
     // code would.
@@ -20080,7 +20080,7 @@ const char *kBuiltinOrgBabel =
     // mep_org_babel_should_wrap_main (including the lang key -> :main-
     // absence-default table it closed over, private to this chunk and
     // never Lua-exposed to begin with) ported to OrgBabelShouldWrapMain
-    // (editor.cpp) -- LUA_TO_CPP_PLAN.md Phase 5, registered as the bare
+    // (editor_impl_1.c) -- LUA_TO_CPP_PLAN.md Phase 5, registered as the bare
     // global mep_org_babel_should_wrap_main (kBuiltinOrgPolyglot shares
     // this exact name).
     "\n"
@@ -20147,11 +20147,11 @@ const char *kBuiltinOrgBabel =
     "local mep_org_babel_cache = mep.babel_cache_load()\n"
     "local function mep_org_babel_cache_save() mep.babel_cache_save(mep_org_babel_cache) end\n"
     // mep_org_parse_vars/mep_org_parse_results ported to OrgParseVars/
-    // OrgParseResults (editor.cpp) -- LUA_TO_CPP_PLAN.md Phase 5, bound
+    // OrgParseResults (editor_impl_1.c) -- LUA_TO_CPP_PLAN.md Phase 5, bound
     // as mep.org_parse_vars/mep.org_parse_results.
     "local function mep_org_parse_vars(args_str) return mep.org_parse_vars(args_str) end\n"
     "local function mep_org_parse_results(args_str) return mep.org_parse_results(args_str) end\n"
-    // mep_org_src_block_at ported to Editor::OrgSrcBlockAt (editor.cpp)
+    // mep_org_src_block_at ported to ed_org_src_block_at (editor_impl_1.c)
     // -- LUA_TO_CPP_PLAN.md Phase 5, registered as the bare global
     // mep_org_src_block_at (kBuiltinOrgPolyglot shares this exact name).
     // `:results table` best-effort reformat: tab-separated wins over
@@ -20690,7 +20690,7 @@ const char *kBuiltinOrgBabelRun =
     // launcher block, examples/learn_basic_datastructures.org's
     // `LearnMCFlashCards()`; any :var-free automation of the editor
     // itself) runs here instead: the body is compiled by load() into the
-    // one live LuaEnv, its return values (tostring'd, one per line) become
+    // one live LuaEnvState, its return values (tostring'd, one per line) become
     // the #+RESULTS: unless :results silent, and a compile/runtime error
     // surfaces as a warn toast the way a failed subprocess does. No temp
     // file, no cache, no :var prelude -- the block already sees every
@@ -20785,7 +20785,7 @@ const char *kBuiltinOrgBabelRun =
     "  -- typically, which is otherwise unreachable from a block.\n"
     "  if lang_def.exe_arg then exe = mep_org_babel_arg(blk.args_str, lang_def.exe_arg) or exe end\n"
     // `blk_dir` (the org file's own directory -- mep_org_doc_dir,
-    // Editor::OrgDocumentDir, never mep's own cwd) becomes the spawned
+    // ed_org_document_dir, never mep's own cwd) becomes the spawned
     // subprocess's own cwd (mep_org_babel_spawn's own `cwd` param) --
     // this, not resolved_file below, is what actually makes a plain
     // relative save path in the block's *own source code* (Python's
@@ -21287,7 +21287,7 @@ const char *kBuiltinOrgBabelRun =
 //    its org buffer is. Simpler, and consistent with mep.nvim's own
 //    "don't autostart eagerly, do nothing clever about stopping" bias.
 
-// The Lua half of the pane-header insert-block button (its C++ half is
+// The Lua half of the pane-header insert-block button (its C half is
 // DrawPane's header controls plus DrawOrgInsertBlockMenu, above): writes
 // an empty `#+begin_src <lang>` / `#+end_src` pair into the current org
 // buffer and parks the cursor on its blank body line, ready to type in.
@@ -21353,7 +21353,7 @@ const char *kBuiltinOrgInsertBlock =
     "  if args and args:match('%S') then mep.org_insert_src_block(args) else mep.org_insert_src_block_pick() end\n"
     "end)\n"
     "mep.leader_map('oi', 'Org: insert source block', mep.org_insert_src_block_pick)\n"
-    // The keyboard half of a block card's gear button (its C++ half is
+    // The keyboard half of a block card's gear button (its C half is
     // DrawPane's title-bar control plus DrawOrgBlockSettingsOverlay):
     // the same header-argument popup, for the block the cursor is in.
     "mep.command('MepOrgBlockSettings', function() mep.org_block_settings() end)\n"
@@ -22092,13 +22092,13 @@ const char *kBuiltinOrgPolyglot =
     // reporting *inside this block*. It lands on the `#+end_src` row,
     // which the card already conceals and paints as blank floor, so it
     // costs no extra vertical space and none of the four slot walkers
-    // (see OrgBlockCards' own comment) has to change.
+    // (see ed_org_block_cards' own comment) has to change.
     //
     // The whole point of putting it here rather than in the renderer is
     // that everything it reports on is Lua-side state: mep.lsp_servers,
     // mep_polyglot_shadows, mep_lsp_server_capabilities and
-    // mep_lsp_diagnostics. C++ owns only the wording
-    // (FormatOrgLspStatus, org_doc.cpp) and the drawing (DrawPane).
+    // mep_lsp_diagnostics. C owns only the wording
+    // (org_format_lsp_status, org_doc.c) and the drawing (DrawPane).
     //
     // Reports the *bridge's* view, deliberately: a block whose language
     // has no registered server says so even though mep's own org server
@@ -22234,19 +22234,19 @@ const char *kBuiltinOrgPolyglot =
 // kBuiltinOrgImages (defined earlier in this file): <leader>otl /
 // mep.org_latex_toggle_ui detects $$..$$/\[..\]/\(..\)/$..$ math fragments,
 // display-math environments (\begin{equation}/align/gather/..., see
-// MathEnvOpen in editor.cpp), and -- in org buffers --
+// LatexMathEnvOpen in org_doc.c), and -- in org buffers --
 // #+BEGIN_LaTeX/#+BEGIN_SRC latex "chunks", each rendered offline to a
 // tightly-cropped PNG (tectonic -> pdftoppm, see flake.nix's devShell)
 // and displayed through the same
 // inline-texture pipeline kBuiltinOrgImages uses (GetOrLoadOrgInlineImageTexture,
-// main.cpp), via a parallel, independently-toggled registry
+// ui_state.h), via a parallel, independently-toggled registry
 // (mep.buf_set_latex_row -> Buffer::org_latex_rows) so the two previews
 // can be on independently. Only *whole-line* fragments are recognized --
 // math mixed into a prose line ("the value $x$ matters here") stays plain
-// text: mep's row renderer (DrawLineFast, main.cpp) draws one row as one
+// text: mep's row renderer (DrawLineFast, ui_state.h) draws one row as one
 // run of text with no mechanism to splice a texture into the middle of
 // it, the same "whole row only" constraint org images live under (see
-// OrgImageLayoutFor's own comment). A multi-line fragment's interior/
+// editor_row_image_layout's own comment). A multi-line fragment's interior/
 // closing raw-source lines are hidden behind a 'latex'-provider closed
 // Fold, the same collapse machinery org/markdown headings use for their
 // own folds (mep.fold_create/mep.fold_clear_provider) -- rebuilt
@@ -22255,7 +22255,7 @@ const char *kBuiltinOrgPolyglot =
 // mep.org_fold_all/markdown's own fence folding already behave.
 // The two babel backends whose header arguments the block settings
 // popup has always offered and nothing has ever executed: `sql` and
-// `latex` were both in OrgHeaderArgSpecsFor's language table (org_doc.cpp)
+// `latex` were both in org_header_arg_specs_for's language table (org_doc.c)
 // but in no language table here, so every option under "Language: SQL"
 // and "Language: LaTeX" was decoration. Kept in a chunk of its own
 // rather than appended to kBuiltinOrgBabel for the reason the other
@@ -22891,7 +22891,7 @@ const char *kBuiltinTex =
 const char *kBuiltinOrgLatex =
     // mep_org_latex_trim/mep_org_latex_wrapped/mep_org_latex_scan_inline,
     // and the whole-line/whole-block matching in mep.org_latex_scan's own
-    // loop below, all ported to Editor::OrgLatexScanFragments (editor.cpp)
+    // loop below, all ported to ed_org_latex_scan_fragments (editor_impl_1.c)
     // -- LUA_TO_CPP_PLAN.md Phase 5, bound as mep.org_latex_scan_fragments.
     // Deliberately NOT ported: mep_org_latex_render's compile ->
     // rasterize -> cache -> callback chain below (mep.tex_compile ->
@@ -23033,7 +23033,7 @@ const char *kBuiltinOrgLatex =
     "function mep_org_latex_render(tex_body, on_done, row, alive, font_px, no_stand_in)\n"
     "  local dpi = math.floor(72 * (font_px or mep.font_size()) / 11 + 0.5)\n"
     // One inline formula ($..$, \(..\)) is drawn on the prose's baseline
-    // (Editor::InlineMathTopOffset), and a cropped PNG does not say where
+    // (ed_inline_math_top_offset), and a cropped PNG does not say where
     // its baseline is: TeX measures the formula's box and logs it, and
     // `<key>.base` beside the PNG records the baseline's pixel row.
     // Everything below up to the cache lookup depends only on the
@@ -23181,7 +23181,7 @@ const char *kBuiltinOrgLatex =
     "\n"
     // Render failures are reported through one funnel rather than a bare
     // mep.notify per fragment. With the preview on by default
-    // (Editor::org_latex_visible_, editor.h) every org/tex buffer scans on
+    // (the editor's org_latex_visible_, editor_state.h) every org/tex buffer scans on
     // open and on every debounced edit, so a failure that is identical for
     // every fragment -- above all a TeX backend that cannot run
     // (mep.tex_is_setup_error) -- would otherwise be one notification per
@@ -23243,7 +23243,7 @@ const char *kBuiltinOrgLatex =
     // before it, so a fragment whose TeX does not compile leaves its
     // source fully visible instead of hiding half of it behind nothing.
     // Each part also carries the fragment's whole row range, so a cursor
-    // on any of its rows reveals all of them (Editor::OrgLatexInlineRevealed).
+    // on any of its rows reveals all of them (ed_org_latex_inline_revealed).
     "local function mep_org_latex_register_inline(frag, variant)\n"
     "  local gen, buf = mep_org_latex_gen, mep.current_buffer()\n"
     "  mep_org_latex_render(frag.body, function(png_path, err, cached)\n"
@@ -23254,7 +23254,7 @@ const char *kBuiltinOrgLatex =
     "    end\n"
     "    local first, last = frag.parts[1].row, frag.parts[#frag.parts].row\n"
     // (Recorded as the render of this source at this variant, so the next
-    // scan can keep it: Editor::OrgLatexScanDelta.)
+    // scan can keep it: ed_org_latex_scan_delta.)
     "    for i, part in ipairs(frag.parts) do\n"
     "      mep.buf_add_latex_inline(part.row, part.col_start, part.col_end, i == 1 and png_path or '', first, last,\n"
     "                               variant, frag.body)\n"
@@ -23263,7 +23263,7 @@ const char *kBuiltinOrgLatex =
     "end\n"
     "\n"
     // 'tex' alongside 'org' (here and in the two rescan hooks below):
-    // the whole fragment pipeline -- Editor::OrgLatexScanFragments'
+    // the whole fragment pipeline -- ed_org_latex_scan_fragments'
     // $..$/\[..\]/$$..$$/display-math-environment forms, the tectonic
     // render, the inline/row texture registries -- is not org-specific
     // at all (only the #+BEGIN_LaTeX/#+BEGIN_SRC latex block forms are,
@@ -23276,7 +23276,7 @@ const char *kBuiltinOrgLatex =
     "  local ft = mep_lsp_filetype(fname)\n"
     // .Rmd too: its prose is pandoc markdown, whose $..$ / $$..$$ /
     // \begin{equation} are this scanner's own forms (chunks and inline
-    // code are masked out of the scan, Editor::OrgLatexScanFragments).
+    // code are masked out of the scan, ed_org_latex_scan_fragments).
     "  return ft == 'org' or ft == 'tex' or ft == 'mepml' or (fname or ''):lower():match('%.rmd$') ~= nil\n"
     "end\n"
     // The fragment the cursor is in is not rendered at all while the
@@ -23349,7 +23349,7 @@ const char *kBuiltinOrgLatex =
     // Incremental: an inline fragment whose render is already registered
     // where it now is stays as it is, and only the rest come back here --
     // a keystroke in a table of six hundred formulas re-registers the few
-    // on the edited row, not all of them (Editor::OrgLatexScanDelta). The
+    // on the edited row, not all of them (ed_org_latex_scan_delta). The
     // variant is mep_org_latex_render's own: a zoom or a backend switch
     // makes every render a different one.
     "  local variant = math.floor(72 * mep.font_size() / 11 + 0.5) .. '|' .. mep.tex_backend_key()\n"
@@ -23391,7 +23391,7 @@ const char *kBuiltinOrgLatex =
     "end\n"
     "mep.command('MepOrgLatexToggle', mep.org_latex_toggle_ui)\n"
     "mep.leader_map('otl', 'Toggle LaTeX/math preview (org/tex)', mep.org_latex_toggle_ui)\n"
-    // The popup over the formula being typed (Editor::OrgLatexPopupVisible):
+    // The popup over the formula being typed (ed_org_latex_popup_visible):
     // off, the pending render is dropped too, and the scan asks for none.
     "function mep.org_latex_popup_toggle_ui()\n"
     "  local visible = mep.org_latex_popup_toggle()\n"
@@ -23406,7 +23406,7 @@ const char *kBuiltinOrgLatex =
     "mep.command('MepOrgLatexPopupToggle', mep.org_latex_popup_toggle_ui)\n"
     "mep.leader_map('otp', 'Toggle the preview popup (math, svg, html) while typing', mep.org_latex_popup_toggle_ui)\n"
     // The alt text popup over a hovered mepml block
-    // (Editor::MepmlAltPopupVisible): off by default, since an alt text is
+    // (ed_mepml_alt_popup_visible): off by default, since an alt text is
     // written for the exports' screen-reader path rather than to be read
     // off the page or the slide.
     "function mep.mepml_alt_popup_toggle_ui()\n"
@@ -23445,12 +23445,12 @@ const char *kBuiltinOrgLatex =
 // menu mirroring the annotate-mode single keys and the :pdf* ex-commands,
 // so highlighting/noting is one chord away from a focused PDF pane. Each
 // action is a no-op with a status message outside a PDF pane, so the
-// global binding is harmless elsewhere. See Editor::PdfHighlightCurrentMatch
-// / PdfAddNote / EnterPdfAnnotateMode.
+// global binding is harmless elsewhere. See ed_pdf_highlight_current_match
+// / ed_pdf_add_note / ed_enter_pdf_annotate_mode.
 const char *kBuiltinPdfAnnot =
     // Async LaTeX render for a PDF sticky note: reuses the org-mode
     // tex->PNG pipeline (mep_org_latex_render, itself content-hashed and
-    // disk-cached), reporting the result back to C++ by note-key so the
+    // disk-cached), reporting the result back to C by note-key so the
     // margin-note draw can pick up the PNG. `tex` is the whole note text,
     // rendered as a LaTeX document body so mixed prose + $math$ typesets.
     "function mep_pdf_note_latex(key, tex)\n"
@@ -23518,7 +23518,7 @@ const char *kBuiltinOrgExport =
     "    underline_open = '<u>', underline_close = '</u>', strike_open = '<del>', strike_close = '</del>',\n"
     // kBuiltinOrgNotes' {{{hl(color,text)}}} highlight macro: the class
     // names match the .hl-* CSS rules mep_org_html_wrap_document ships,
-    // and doc_export.cpp's WalkLatexNode maps the same spans to
+    // and doc_export.c's walk_latex_node maps the same spans to
     // \textcolor{mephl<color>} on the PDF path.
     "    hl = function(c, t) return '<span class=\"hl-' .. c .. '\">' .. t .. '</span>' end,\n"
     "    link = function(u, d)\n"
@@ -23538,7 +23538,7 @@ const char *kBuiltinOrgExport =
     "    hl = function(c, t) return t end,\n"
     "    link = function(u, d) return d .. ' <' .. u .. '>' end},\n"
     "}\n"
-    // mep_org_html_escape ported to OrgHtmlEscape (editor.cpp) --
+    // mep_org_html_escape ported to OrgHtmlEscape (editor_impl_1.c) --
     // bound as mep.org_html_escape.
     "local function mep_org_html_escape(s) return mep.org_html_escape(s) end\n"
     // Org's emphasis markers are NOT simply "text between two of the same
@@ -23675,7 +23675,7 @@ const char *kBuiltinOrgExport =
     "  end\n"
     "  return text\n"
     "end\n"
-    // mep_org_export_heading ported to OrgExportHeading (editor.cpp) --
+    // mep_org_export_heading ported to OrgExportHeading (editor_impl_1.c) --
     // LUA_TO_CPP_PLAN.md Phase 5, bound as mep.org_export_heading.
     "local function mep_org_export_heading(format, level, title) return mep.org_export_heading(format, level, title) end\n"
     // Same capture -> highlight-group resolution as kBuiltinSyntax's own
@@ -23695,8 +23695,8 @@ const char *kBuiltinOrgExport =
     // Treesitter-captured ranges (mep.ts_captures' own convention: 1-
     // indexed col_start, exclusive col_end) in <span class=\"tok-X\">, X
     // being the same highlight-group name (Purple/Green/Cyan/...)
-    // mep.ts_capture_hl already maps captures to -- doc_export.cpp's own
-    // WalkLatexNode (PDF export) recognizes these exact class names too,
+    // mep.ts_capture_hl already maps captures to -- doc_export.c's own
+    // walk_latex_node (PDF export) recognizes these exact class names too,
     // via mepTok<X> LaTeX colors sharing the same X suffix, so HTML and
     // PDF export end up with identical highlighting from one computation.
     // Overlapping/nested captures are resolved by keeping whichever one
@@ -23721,15 +23721,15 @@ const char *kBuiltinOrgExport =
     "      local hl = mep_org_export_resolve_hl(sp.capture)\n"
     "      local text = mep_org_html_escape(line:sub(sp.col_start, sp.col_end - 1))\n"
     // Lowercased in the class value itself, not just the CSS rule below --
-    // html_doc.cpp's CollectStyleRules lowercases every selector it parses
+    // html_css.c's collect_style_rules lowercases every selector it parses
     // (tag names are case-insensitive in real HTML, so that's correct for
     // those, but it applies to .class/#id selectors too, which real CSS
-    // keeps case-sensitive) while DomNode::attrs (ParseHtml) keeps
+    // keeps case-sensitive) while DomNode's attrs (html_parse) keeps
     // attribute *values* verbatim -- mep.ts_capture_hl's own highlight-
     // group names (Purple/Green/Comment/...) are capitalized, so a class
     // built from one directly would never match its own lowercased
-    // selector in mep's own in-pane viewer. RenderOrgCodeBlockLatex
-    // (doc_export.cpp) reads this same lowercase suffix back out of the
+    // selector in mep's own in-pane viewer. render_org_code_block_latex
+    // (doc_export.c) reads this same lowercase suffix back out of the
     // class attribute, and its own mepTok<X> LaTeX colors are named to
     // match (lowercase), so both backends stay in sync off this one
     // lowercasing point.
@@ -23751,9 +23751,9 @@ const char *kBuiltinOrgExport =
     // every other Treesitter consumer in this codebase already has.
     //
     // Markup shape is deliberately constrained to what mep's own in-pane
-    // HTML viewer (html_doc.cpp/main.cpp's renderer, not just real
+    // HTML viewer (html_doc.c and the UI's renderer, not just real
     // browsers) can actually lay out -- that renderer's CSS selector
-    // matcher (html_doc.cpp's ApplyMatchingRules) only ever matches a bare
+    // matcher (html_css.c's apply_matching_rules) only ever matches a bare
     // ".class", "#id", or "tag" selector, never a descendant combinator
     // like ".org-code-block pre", so a rule written that way would just
     // silently never match anything there. <pre>/<code> get their own
@@ -23764,7 +23764,7 @@ const char *kBuiltinOrgExport =
     // but class beats tag in this engine's own stated specificity order,
     // so the dedicated classes win inside a code block. The language tag
     // moves to a data-lang attribute rather than living in <code>'s own
-    // class (doc_export.cpp's RenderOrgCodeBlockLatex reads it from
+    // class (doc_export.c's render_org_code_block_latex reads it from
     // there) -- a per-block-varying class value could never be targeted
     // by a single CSS rule anyway. The copy control is a <span> (inline by
     // that renderer's own TagDefaults), not a <button> (defaults to block,
@@ -23805,7 +23805,7 @@ const char *kBuiltinOrgExport =
     // array rather than the live buffer, so tag-based subtree skipping
     // (:noexport:) needs a version indexing into that array instead of
     // calling mep.get_line/mep.line_count.
-    // mep_org_subtree_end_lines ported to OrgSubtreeEndLines (editor.cpp)
+    // mep_org_subtree_end_lines ported to OrgSubtreeEndLines (editor_impl_1.c)
     // -- bound as mep.org_subtree_end_lines.
     "local function mep_org_subtree_end_lines(lines, row) return mep.org_subtree_end_lines(lines, row) end\n"
     // `#+INCLUDE:` resolution (Phase 35 gap): a pre-pass run before the
@@ -23889,7 +23889,7 @@ const char *kBuiltinOrgExport =
     // argument, matching the scope of a best-effort implementation.
     // mep_org_split_args/mep_org_expand_macro_line/mep_org_collect_macros
     // ported to OrgSplitArgs/OrgExpandMacroLine/OrgCollectMacros
-    // (editor.cpp) -- LUA_TO_CPP_PLAN.md Phase 5, bound as
+    // (editor_impl_1.c) -- LUA_TO_CPP_PLAN.md Phase 5, bound as
     // mep.org_expand_macro_line/mep.org_collect_macros (OrgSplitArgs
     // itself has no Lua-facing binding -- only used internally by the
     // native OrgExpandMacroLine now). mep_org_collect_macros survives as
@@ -23951,8 +23951,8 @@ const char *kBuiltinOrgExport =
     // <li>s for the DOM-consuming backends (doc_export.h's ExportHtmlTo
     // Latex/ExportHtmlToOdt, and this file's own ExtractMathSpans-fed
     // renderer) to recognize it as a list at all -- a bare, unwrapped
-    // <li> parses as a generic block element instead (html_doc.cpp's
-    // TagDefaults has no special list-context handling for one seen
+    // <li> parses as a generic block element instead (html_css.c's
+    // tag_defaults has no special list-context handling for one seen
     // outside a <ul>/<ol>), silently losing the bullet/numbering.
     // `list_open` tracks which wrapper (if any) is currently open;
     // close_list() is called at the start of every OTHER branch so a
@@ -24103,8 +24103,8 @@ const char *kBuiltinOrgExport =
     // though: without it, this row would just fall through as literal
     // '|'-delimited text (the pre-existing gap, before this change --
     // org tables were never HTML-ized at all), and more importantly
-    // doc_export.h's DOM-consuming ExportHtmlToLatex/ExportHtmlToOdt
-    // (main.cpp's CollectTableRows/TableMaxCols) have nothing to walk
+    // doc_export.h's DOM-consuming doc_export_html_to_latex/_odt
+    // (doc_export.c's collect_table_rows/table_max_cols) have nothing to walk
     // without a real <table>/<tr>/<td> in the HTML this produces.
     "    elseif format == 'html' and line:match('^%s*|.-|%s*$') then\n"
     "      close_para()\n"
@@ -24213,7 +24213,7 @@ const char *kBuiltinOrgExport =
     "  end\n"
     "  return table.concat(out, '\\n')\n"
     "end\n"
-    // mep_org_doc_base (Editor::OrgDocumentBase) is the document's own
+    // mep_org_doc_base (ed_org_document_base) is the document's own
     // directory plus its own basename, extension stripped -- absolute, so
     // the file lands next to the .org source rather than next to mep's
     // process cwd, which a relative mep.filename() would have meant.
@@ -24327,7 +24327,7 @@ const char *kBuiltinOrgExport =
     "  local prose = fragment:gsub('<pre.-</pre>', ''):gsub('<code.-</code>', '')\n"
     "  if prose:find('\\\\%(') or prose:find('\\\\%[') then return true end\n"
     "  if prose:find('%$%$') then return true end\n"
-    // The same rule html_doc.cpp's own FindNextMathSpan applies to a bare
+    // The same rule html_doc.c's own find_next_math_span applies to a bare
     // `$`: no whitespace just inside either delimiter, and no line break
     // between them. Without the closing half of it, "a price of $5 and
     // $10" reads as maths and would pull in a typesetter that then really
@@ -24339,8 +24339,8 @@ const char *kBuiltinOrgExport =
     "  return prose:find('%$[^%s%$][^%$%c]-[^%s%$]%$') ~= nil\n"
     "end\n"
     // The MathJax loader for the real-browser case. mep's own viewer needs
-    // none of it -- html_doc.cpp's ExtractMathSpans pulls the same
-    // delimiters out into <math> nodes and main.cpp's own layout typesets
+    // none of it -- html_doc.c's html_parse pulls the same
+    // delimiters out into <math> nodes and the UI's own layout typesets
     // them with no JavaScript at all -- but every other browser shows a
     // `$\alpha$` as the four characters "$\alpha$" unless something
     // converts it, which is what makes an exported file look unfinished
@@ -24383,7 +24383,7 @@ const char *kBuiltinOrgExport =
     // left once org tables started exporting as real tables at all. Each
     // rule is a bare tag selector (no descendant combinators, no selector
     // lists needing to match an element twice) so mep's own in-pane CSS
-    // matcher, html_doc.cpp's ApplyMatchingRules, honors them too -- its
+    // matcher, html_css.c's apply_matching_rules, honors them too -- its
     // HtmlLayoutTable draws its own cell borders regardless, so this is
     // really for the real-browser case.
     "    .. 'table{border-collapse:collapse;margin:1.2em 0;width:100%}'\n"
@@ -24409,7 +24409,7 @@ const char *kBuiltinOrgExport =
     "    .. '.tok-orange{color:#953800}.tok-red{color:#cf222e}.tok-yellow{color:#9a6700}'\n"
     // .hl-* rules for the {{{hl(color,text)}}} highlight macro
     // (kBuiltinOrgNotes): the same seven hexes as the .tok-* palette
-    // above and doc_export.cpp's mephl* \definecolor values, so the
+    // above and doc_export.c's mephl* \definecolor values, so the
     // editor render, the HTML export, and the PDF export stay visually
     // consistent. Bold to match the PDF's \textbf-wrapped rendering.
     "    .. '.hl-red{color:#cf222e;font-weight:bold}.hl-orange{color:#953800;font-weight:bold}'\n"
@@ -24501,7 +24501,7 @@ const char *kBuiltinOrgExport =
     "  end)\n"
     "end\n"
     // Markdown goes through mepml's converter (mep.mepml_convert_text:
-    // mepml_import.cpp's Org reader, mepml_export.cpp's Markdown writer) --
+    // mepml_import_org.c's Org reader, mepml_export_text.c's Markdown writer) --
     // the same conversion `mep-mepml convert notes.org notes.md` does.
     // mep.org_export's own markdown backend is a line-by-line rewrite that
     // left tables with Org's `|---+---|` rules (not a table to GFM),
@@ -24525,7 +24525,7 @@ const char *kBuiltinOrgExport =
     "  end)\n"
     "end\n"
     // PDF: org -> HTML (in-process) -> LaTeX (doc_export.h's
-    // ExportHtmlToLatex, C++) -> a real .tex file next to the org file
+    // doc_export_html_to_latex, C) -> a real .tex file next to the org file
     // -> the configured TeX engine (mep.tex_compile, the same switch
     // kBuiltinOrgLatex's mep_org_latex_render uses for math-fragment
     // previews, just compiling the *whole* document here
@@ -24538,7 +24538,7 @@ const char *kBuiltinOrgExport =
     // captured TeX output to a picker on a manual export, since mep
     // has no quickfix list to dump it into.
     // Shared by the PDF backend below and mep.org_export_latex beside it:
-    // org -> HTML -> LaTeX (doc_export.h's ExportHtmlToLatex, C++) written
+    // org -> HTML -> LaTeX (doc_export.h's doc_export_html_to_latex, C) written
     // to a real .tex file next to the org source. Returns that path plus
     // the document's directory (what TeX must be run in, for relative
     // \\includegraphics paths to resolve) and the extension-less base path
@@ -24633,8 +24633,8 @@ const char *kBuiltinOrgExport =
     "    mep_org_pdf_inflight[src] = nil\n"
     "    local existing = mep_org_pdf_pane(pdf)\n"
     "    if existing then\n"
-    // pdf_reload works on the *current* pane (Editor::ReloadPdfBuffer via
-    // CurrentBufferId), so hop to the viewer, reload, hop back.
+    // pdf_reload works on the *current* pane (ed_reload_pdf_buffer via
+    // ed_current_buffer_id), so hop to the viewer, reload, hop back.
     "      local back = mep.current_buffer()\n"
     "      mep.pane_focus_buffer(existing)\n"
     "      mep.pdf_reload(pdf)\n"
@@ -24657,7 +24657,7 @@ const char *kBuiltinOrgExport =
     "  if mep_org_pdf_pane(pdf) then mep_org_export_pdf_run(true) end\n"
     "end)\n"
     // ODT: org -> HTML (in-process) -> a real .odt written directly by
-    // doc_export.h's ExportHtmlToOdt (C++, zipped via miniz) -- no
+    // doc_export.h's doc_export_html_to_odt (C, zipped via miniz) -- no
     // external tool/subprocess needed for this backend, unlike PDF.
     "function mep.org_export_odt(on_done)\n"
     "  mep_org_export_prepare(function(lines)\n"
@@ -24747,8 +24747,8 @@ const char *kBuiltinOrgRoam =
     "mep.org_roam_dirs = {mep_org_roam_default_dir}\n"
     "mep.org_roam_daily_dir = nil\n"
     "local mep_org_roam_sidebar_id = nil\n"
-    // mep.fs_mkdir only creates one level (std::filesystem::create_directory,
-    // not create_directories) -- recurses up to create any missing parent
+    // mep.fs_mkdir only creates one level (fs_mkdir,
+    // not a recursive mkdir) -- recurses up to create any missing parent
     // (~/org-roam itself, for the ~/org-roam/wiki default) before the leaf,
     // same as `mkdir -p`. A no-op, not an error, on a dir that already
     // exists (create_directory's own contract).
@@ -24758,9 +24758,9 @@ const char *kBuiltinOrgRoam =
     "  if parent and parent ~= '' then mep_org_roam_ensure_dir(parent) end\n"
     "  mep.fs_mkdir(dir)\n"
     "end\n"
-    // mep_org_roam_gen_id folded into Editor::OrgRoamEnsureId (editor.cpp).
+    // mep_org_roam_gen_id folded into editor_org_roam_ensure_id (editor_org.c).
     // mep_org_roam_files/mep_org_roam_title_of ported to
-    // Editor::OrgRoamFilesIn/OrgRoamTitleOf (editor.cpp) --
+    // editor_org_roam_files_in/_title_of (editor_org.c) --
     // LUA_TO_CPP_PLAN.md Phase 5, bound as mep.org_roam_files_in/
     // mep.org_roam_title_of (both take already-collected data, no
     // Lua-config access of their own, so `mep.org_roam_dirs` is threaded
@@ -24801,7 +24801,7 @@ const char *kBuiltinOrgRoam =
     "end\n"
     "mep.command('MepOrgRoamSync', mep.org_roam_sync)\n"
     "mep.leader_map('ors', 'Org-roam: sync notes', mep.org_roam_sync)\n"
-    // mep.org_roam_ensure_id ported to Editor::OrgRoamEnsureId (editor.cpp)
+    // mep.org_roam_ensure_id ported to editor_org_roam_ensure_id (editor_org.c)
     // -- now the native binding directly.
     "mep.command('MepOrgRoamEnsureId', mep.org_roam_ensure_id)\n"
     "function mep.org_roam_insert_link()\n"
@@ -24859,7 +24859,7 @@ const char *kBuiltinOrgRoam =
     "  end\n"
     "  if not my_id then mep.notify('This note has no :ID: yet', 'warn') return end\n"
     // Substring search (mep.org_roam_find_backlink_lines) ported to
-    // Editor::OrgRoamFindBacklinkLines (editor.cpp) -- one widget per
+    // editor_org_roam_find_backlink_lines (editor_org.c) -- one widget per
     // *matching line*, not per file, matching the original.
     "  local widgets = {}\n"
     "  for _, path in ipairs(mep_org_roam_files()) do\n"
@@ -24911,7 +24911,7 @@ const char *kBuiltinOrgRoam =
     "mep.leader_map('ora', 'Org-roam: add note', mep.org_roam_new_note)\n"
     // Backlink-graph view (NVIM_PARITY_PLAN.md Phase 37's flagged "no fuzzy
     // backlink-graph visualization" gap, closed): a real nodes+edges graph
-    // rooted at the current note, rendered by main.cpp's DrawRoamGraphOverlay
+    // rooted at the current note, rendered by the UI's DrawRoamGraphOverlay
     // as an actual node-link diagram (not the flat backlinks sidebar above
     // under a different name). Reuses this file's own link-scanning idea
     // (mep_org_roam_files/mep_org_read_file_lines/mep_org_roam_title_of,
@@ -24936,7 +24936,7 @@ const char *kBuiltinOrgRoam =
     // 37 section for the full writeup of this and the ring-layout (vs.
     // force-directed) decision on the rendering side.
     // Per-file id/title/links extraction (mep.org_roam_parse_file_index)
-    // ported to Editor::OrgRoamParseFileIndex (editor.cpp) --
+    // ported to editor_org_roam_parse_file_index (editor_org.c) --
     // LUA_TO_CPP_PLAN.md Phase 5. This function itself stays Lua: the
     // outer "for each roam file, read it, index it" loop and the
     // idx-table assembly.
@@ -25027,8 +25027,8 @@ const char *kBuiltinOrgRoam =
 // properties in each headline's drawer (Phase 29's property machinery),
 // so cards are ordinary org headlines tagged `:drill:` -- no separate
 // storage format.
-// mep_org_sm2/mep.org_drill_grade ported to Editor::OrgDrillGrade
-// (editor.cpp) -- LUA_TO_CPP_PLAN.md Phase 5: pure math + live-buffer
+// mep_org_sm2/mep.org_drill_grade ported to editor_org_drill_grade
+// (editor_org.c) -- LUA_TO_CPP_PLAN.md Phase 5: pure math + live-buffer
 // property mutation, no async/file-I/O dependency. mep.org_drill_grade
 // is now the native binding directly. The rest of this block
 // (org_drill_collect_due/org_drill_review) stays Lua: it reads *other*
@@ -25111,7 +25111,7 @@ const char *kBuiltinOrgDrill =
 // any choice game -- each a :Learn* command, a <leader>o? key and a bare
 // global a deck's own `mep-lua` launcher block can call.
 // The chunk is split into sub-64 KB literals (the concatenated-literal
-// length C++ compilers must support) and joined back into one Lua chunk
+// length C compilers must support) and joined back into one Lua chunk
 // at load time, so every game still shares the shell/engine locals.
 const char *const kBuiltinLearnParts[] = {
     "mep.learn_card_tag = 'card'\n"
@@ -28120,8 +28120,8 @@ const char *const kBuiltinLearnParts[] = {
 // values (titles like `{Foo {Bar} Baz}`), which a naive non-greedy regex
 // can't handle correctly.
 // mep_org_bib_split_top_level/mep_org_bib_expand_value/mep_org_bib_parse/
-// mep_org_bib_resolve_crossrefs ported to Editor::OrgBibParseFiles
-// (editor.cpp) -- LUA_TO_CPP_PLAN.md Phase 5, bound as
+// mep_org_bib_resolve_crossrefs ported to editor_org_bib_parse_files
+// (editor_org.c) -- LUA_TO_CPP_PLAN.md Phase 5, bound as
 // mep.org_bib_parse_files({text1, text2, ...}) (already-disk-read file
 // texts, in resolution order -- reading .bib files off disk stays Lua,
 // same "headless file loading" convention this cluster already uses).
@@ -28183,8 +28183,8 @@ const char *kBuiltinOrgBib =
     "mep.command('MepOrgBibInsertCitation', mep.org_bib_insert_citation)\n"
     // Citation recognition at cursor (modern org-cite `[cite:@key]` /
     // `[cite/style:@key1;@key2]` *and* legacy org-ref `cite:key` /
-    // `citep:key` / etc.) ported to Editor::OrgBibCiteAtCursor
-    // (editor.cpp) -- LUA_TO_CPP_PLAN.md Phase 5, registered as the bare
+    // `citep:key` / etc.) ported to editor_org_bib_cite_at_cursor
+    // (editor_org.c) -- LUA_TO_CPP_PLAN.md Phase 5, registered as the bare
     // global mep_org_bib_cite_at_cursor (same name kBuiltinOrgLinks'
     // org_link_follow already calls it by).
     // Jump-to-entry: a plain byte-search for `{key` immediately followed
@@ -28264,9 +28264,9 @@ const char *kBuiltinOrgBib =
 // was just typed on the cursor's row -- the cursor ADVANCED with the
 // line's content changed, or mep.insert_typed_count() moved (a keystroke
 // that replaced a selected placeholder shrinks the line). It deliberately
-// does NOT watch mep.buffer_change_epoch(): PushUndo bumps that once at
-// Insert-mode entry and EnterNormal once at exit, leaving it frozen for
-// the entire insert session (see EnterNormal's own comment, editor.cpp).
+// does NOT watch mep.buffer_change_epoch(): ed_push_undo bumps that once at
+// Insert-mode entry and ed_enter_normal once at exit, leaving it frozen for
+// the entire insert session (see ed_enter_normal's own comment, editor_impl_5.c).
 // The rule keeps it quiet on cursor motion (line unchanged), backspace,
 // and Enter (row changes); after its own splice it re-primes the tracked
 // state so it never rescans text it just inserted.
@@ -28280,7 +28280,7 @@ const char *kBuiltinOrgBib =
 // (ft -> array of specs; org, tex and markdown share one list). Fields:
 //   trig    literal trigger, matched against the text before the cursor,
 //           case-sensitively
-//   body    tabstop template (Editor::SnippetSplice's syntax, '\n' = new
+//   body    tabstop template (ed_snippet_splice's syntax, '\n' = new
 //           line), spliced through the same engine as mep.snippets bodies
 //   math    require mep_in_mathzone (default true; the openers mk/dk/ck/
 //           flalign set false -- their whole job is opening a zone from
@@ -28297,7 +28297,7 @@ const char *kBuiltinOrgBib =
 // A trigger whose prefix is itself a trigger ('int' after 'in', ';ph'
 // after ';p') is reachable through the absorb rule -- see
 // mep_autosnip_index. One expansion = one undo step
-// (Editor::SnippetSplice pushes exactly one), so `u` restores the
+// (ed_snippet_splice pushes exactly one), so `u` restores the
 // trigger text.
 const char *kBuiltinMathSnippets =
     "mep.autosnippets = mep.autosnippets or {}\n"
@@ -28612,7 +28612,7 @@ const char *kBuiltinMathSnippets =
     // dollar) are dropped before scanning so neither reads as a delimiter.
     // Text inside \text{...} still counts as math: the risky triggers are
     // capitalized (Ind, Pr, Var) instead.
-    // (Scanned in C++, mep.in_mathzone -- the same rules, without
+    // (Scanned in C, mep.in_mathzone -- the same rules, without
     // walking every character of 500 rows in Lua on each keystroke.)
     "function mep_in_mathzone(row, col)\n"
     "  if not row then row, col = mep.cursor() end\n"
@@ -28766,7 +28766,7 @@ const char *kBuiltinOrgSnippets =
     "local O = mep.snippets.org\n"
     // Code/example blocks. ${N|a,b|} is a choice field: Ctrl-J/Ctrl-K cycle
     // it in place (the empty last choice leaves a bare #+begin_src).
-    // OrgSrcBlockAt lowercases the header lang, so the conventional
+    // ed_org_src_block_at lowercases the header lang, so the conventional
     // '#+begin_src R' spelling still resolves to mep.org_babel_langs' r.
     "O.src = {'#+begin_src ${1|python,lua,bash,R,cpp,|}', '$2', '#+end_src'}\n"
     "O.nsrc = {'#+NAME: ${1:name}', '#+begin_src ${2|python,lua,bash,R,cpp,|} :results output', '$3', '#+end_src'}\n"
@@ -28902,7 +28902,7 @@ const char *kBuiltinOrgSnippets =
     "mep.snippet_conditions = mep.snippet_conditions or {}\n"
     "mep.snippet_conditions.org = mep.snippet_conditions.org or {}\n"
     "mep.snippet_conditions.org.cbl = function() return not mep_in_mathzone() end\n"
-    // Insert-mode Tab, once Editor::HandleInsertInput has had first claim
+    // Insert-mode Tab, once ed_handle_insert_input has had first claim
     // (it jumps a live snippet's stops itself): in a code buffer, Tab after a
     // trigger word expands it. Note buffers (org/tex/markdown) never expand
     // on Tab -- 'quote', 'date', 'title' are ordinary words there -- the
@@ -29305,10 +29305,10 @@ const char *kBuiltinA11y =
 // {{{hl(color,text)}}} -- plain org-macro syntax, so a single markup
 // form drives the in-editor render (here), the HTML export (
 // kBuiltinOrgExport expands it to <span class="hl-color"> + ships the
-// matching .hl-* CSS rules) and the PDF export (ExportHtmlToLatex maps
-// that span to \textcolor{mephl<color>}, doc_export.cpp) with no
+// matching .hl-* CSS rules) and the PDF export (doc_export_html_to_latex maps
+// that span to \textcolor{mephl<color>}, doc_export.c) with no
 // editor/export divergence. mep's own macro pass leaves macros with no
-// #+MACRO definition untouched (Editor::OrgExpandMacroLine), so the call
+// #+MACRO definition untouched (OrgExpandMacroLine), so the call
 // survives to those hooks; a buffer that defines its own '#+MACRO: hl'
 // (e.g. for Emacs interop) takes precedence, which is correct org
 // semantics. Literal commas inside the highlighted text are escaped \,
@@ -29335,7 +29335,7 @@ const char *kBuiltinA11y =
 // mepml (src/mepml_doc.h): rendering hooks, running code blocks through
 // kBuiltinOrgBabel's language table (mep_org_babel_resolve_lang/
 // _prepare_script/_spawn), HTML export and link following. The markup
-// itself is drawn by Editor::MepmlScan; this chunk only decides when.
+// itself is drawn by ed_mepml_scan; this chunk only decides when.
 // Rescans on edit and on every cursor-row change -- the cursor's row is
 // the one left unconcealed, the same reveal-to-edit rule org follows.
 const char *kBuiltinMepml =
@@ -29345,7 +29345,7 @@ const char *kBuiltinMepml =
     "  if not mep_mepml_ns then mep_mepml_ns = mep.ns_create('mepml') end\n"
     // No ns_clear here: the scan clears the namespace itself, except when
     // only the cursor moved, where it replaces just the rows that depend
-    // on it (Editor::MepmlScan's patch path).
+    // on it (ed_mepml_scan's patch path).
     "  -- With mep's mepml language server attached (kBuiltinLsp's mepml_ls),\n"
     "  -- its diagnostics -- the parser's plus cross-reference checks -- are\n"
     "  -- the ones drawn; the scan's own would double every underline.\n"
@@ -29354,7 +29354,7 @@ const char *kBuiltinMepml =
     "end\n"
     "mep.command('MepmlRender', mep.mepml_render)\n"
     // A large buffer's parse runs in the background after an edit
-    // (Editor::MepmlParseReady): until it lands, the scan waits rather than
+    // (ed_mepml_parse_ready): until it lands, the scan waits rather than
     // parsing on this thread, and the previous decorations stand.
     "mep.on_buffer_changed(function()\n"
     "  if not mep_mepml_is(mep.filename()) then return end\n"
@@ -29396,7 +29396,7 @@ const char *kBuiltinMepml =
     "-- Runs the code block covering 1-based `row` and writes its output into\n"
     "-- the block's results region; `on_done` (optional) is called once that\n"
     "-- has happened or the block was skipped, so blocks can be chained.\n"
-    // results=web (Editor::MepmlWebStart): a page in mep's own web view
+    // results=web (editor_mepml_web_start): a page in mep's own web view
     // -- the one :Browser uses -- inside the block's results. Given a
     // page it loads it; given a web app's command line it starts the
     // server, waits for the first http(s) address the server prints
@@ -29689,7 +29689,7 @@ const char *kBuiltinMepml =
     "  local fig = blk.options.file\n"
     "  if fig ~= nil then fig = tostring(fig) end\n"
     "  if fig == '' then fig = nil end\n"
-    // A video: file= with a video's extension (mepml::IsVideoPath's list),
+    // A video: file= with a video's extension (mepml_is_video_path's list),
     // or results=video. No plot device is opened for it -- the program
     // writes the file itself (its path is $MEP_FILE, as for a picture),
     // or saves it wherever it likes under the document's directory and
@@ -29764,7 +29764,7 @@ const char *kBuiltinMepml =
     "end\n"
     "function mep.mepml_execute() mep_mepml_run_block((mep.cursor())) end\n"
     // The block at 1-based `row` of the current buffer (a presentation runs
-    // the document's block for the slide's, Editor::MepmlPresentRunBlocks).
+    // the document's block for the slide's, ed_mepml_present_run_blocks).
     // (`on_done` and `opts` as mep_mepml_run_block takes them; mep --run-mepml passes both.)
     "function mep.mepml_run_block_at(row, on_done, opts) mep_mepml_run_block(row, on_done, opts) end\n"
     "mep.command('MepmlExecute', mep.mepml_execute)\n"
@@ -30024,7 +30024,7 @@ const char *kBuiltinMepml =
     "end\n"
     "mep.command('MepmlHeaderToggle', mep.mepml_header_toggle_ui)\n"
     "mep.command('MepmlFoldsRecompute', mep.mepml_folds)\n"
-    // The presentation view (Editor::MepmlPresentStart): :MepmlPresent
+    // The presentation view (editor_mepml_present_start): :MepmlPresent
     // [fill|full|stop], starting at the slide the cursor is on.
     "function mep.mepml_present_ui(mode)\n"
     "  local ok, err = mep.mepml_present(mode)\n"
@@ -30116,7 +30116,7 @@ const char *kBuiltinMepml =
     "mep.command('DocViewToggle', mep.doc_view_toggle_ui)\n"
     "mep.leader_map('kv', 'document: toggle view mode (rendered on every line)', mep.doc_view_toggle_ui)\n"
     // An HTML file: its rendered page or its source text, in the same
-    // buffer (Editor::HtmlToggleView -- what Ctrl-E / Ctrl-V do from the
+    // buffer (ed_html_toggle_view -- what Ctrl-E / Ctrl-V do from the
     // keyboard). The HTML export of a mepml document opened this way is
     // the page the browser pane draws from the same default sheet.
     "function mep.html_view_toggle_ui()\n"
@@ -30126,7 +30126,7 @@ const char *kBuiltinMepml =
     "end\n"
     "mep.command('HtmlViewToggle', mep.html_view_toggle_ui)\n"
     // An SVG: the picture the image viewer draws, or its source text
-    // (Editor::SvgToggleView -- Ctrl-E / Ctrl-V from the keyboard).
+    // (ed_svg_toggle_view -- Ctrl-E / Ctrl-V from the keyboard).
     "function mep.svg_view_toggle_ui()\n"
     "  local picture = mep.svg_view_toggle()\n"
     "  if picture == nil then mep.notify('Not an SVG file', 'warn') return end\n"
@@ -30146,12 +30146,12 @@ const char *kBuiltinMepml =
     // `=` lines a mepml document up with its HTML export in a pane beside
     // it (what alt+r / <leader>rr opens). In the mepml buffer: the cursor's
     // line goes to the middle of the pane (zz) and the page scrolls so the
-    // same place sits in the middle of its own. In the page (HandleHtmlInput
+    // same place sits in the middle of its own. In the page (ed_handle_html_input
     // calls MepmlSyncFromHtml): whatever is in the middle of the page puts
     // its source line in the middle of the document's pane, cursor on it,
     // focus left on the page. The exported file carries the mapping: every
     // block's first element names its source lines (data-line,
-    // mepml::HtmlOptions::source_lines), and mep.html_source_lines reads
+    // MepmlHtmlOptions.source_lines), and mep.html_source_lines reads
     // them back with where the page was laid out; a line between two tagged
     // blocks (or inside a long one) is placed proportionally. Any other
     // buffer gets the builtin `=` (the mapping returns false).
@@ -30617,7 +30617,7 @@ const char *kBuiltinOrgNotes =
 // sections of aligned rows -- trigger | expansion | description -- with
 // per-column colors (SidebarWidget::spans). Hosted on the tabbed-sidebar
 // popout exactly like kBuiltinGit's panel: digits 1-9 / h / l switch tabs
-// (Tab/S-Tab are built into HandleSidebarInput), '/' or 'f' opens a fuzzy
+// (Tab/S-Tab are built into ed_handle_sidebar_input), '/' or 'f' opens a fuzzy
 // picker over every row across tabs, Enter (or click) on a row ACTS --
 // a 'snip' row expands the real registry snippet (tabstops and all) at
 // the cursor of the buffer the popup was opened from, a symbol/'auto'
@@ -30627,7 +30627,7 @@ const char *kBuiltinOrgNotes =
 // 'text' alias -- deliberately absent from the snippet set; mep's own DAP
 // keys), so the popup never advertises a trigger that doesn't fire here.
 //
-// Escape/q while popped out are consumed by HandleSidebarInput before
+// Escape/q while popped out are consumed by ed_handle_sidebar_input before
 // on_key and only dock the popout -- the on_frame watcher below notices
 // the popout collapsing and closes the sidebar outright, so the popup
 // never lingers as a docked panel (one-frame flash accepted).
@@ -31060,7 +31060,7 @@ const char *kBuiltinSnippetHelp =
     // Column layout (port of the reference render): trigger and output
     // padded to the widest entry in THIS tab, description last so its
     // length never shifts the aligned columns. Three spans color the
-    // columns; the hint row rides in a title-less section (FlattenSidebar
+    // columns; the hint row rides in a title-less section (ed_flatten_sidebar
     // skips empty-title headers).
     "local function mep_help_render()\n"
     "  if not mep_help_id then return end\n"
@@ -31165,7 +31165,7 @@ const char *kBuiltinSnippetHelp =
     "  end\n"
     "  mep_help_watch = true\n"
     "end\n"
-    // Escape/q are consumed by HandleSidebarInput before on_key and only
+    // Escape/q are consumed by ed_handle_sidebar_input before on_key and only
     // dock the popout -- watch for the collapse and close outright.
     "mep.on_frame(function()\n"
     "  if not mep_help_watch or not mep_help_id then return end\n"
@@ -31183,7 +31183,7 @@ const char *kBuiltinSnippetHelp =
 // (Todo, Tests) plus one aggregating entry point. The plan's "slim
 // icon-only button column" chrome affordance is scoped down to a picker
 // over the four panels (see Phase 40's plan notes) rather than a new
-// persistent always-visible C++ widget, given the four *panels*
+// persistent always-visible C widget, given the four *panels*
 // themselves are the functional core. (The persistent affordance later
 // arrived anyway as DrawTabBar's right-docked sidebar toggle buttons.)
 // Todo panel: a checklist view of the project's TODO.org (cwd-relative
@@ -31195,18 +31195,18 @@ const char *kBuiltinSnippetHelp =
 // :ARCHIVE:, which hides it and its subtree from the panel while leaving
 // it in the file), Enter/click = start or stop the
 // headline's org clock (a CLOCK entry in its :LOGBOOK: drawer), and the
-// status bar's active-todo chip (main.cpp's status line, fed through
+// status bar's active-todo chip (ui_layout.c's status line, fed through
 // mep.active_todo_set) shows the clocked-in todo with a live timer. The
 // file, not the panel, is the source of truth: rows and the running
 // clock are re-read from it on every render, and the panel re-renders
 // itself whenever TODO.org is being edited in a buffer
 // (on_buffer_changed, current buffer only) or any buffer is saved, so
 // edits made in the editor and keys pressed in the sidebar always agree.
-// Parse/apply live in C++ -- Editor::ActivityTodoLoad/ActivityTodoSave/
-// ActivityTodoRetitle/ActivityTodoArchive/ActivityTodoClock* (editor.cpp)
-// over org_doc.h's OrgTodoListItems/OrgTodoListApply/OrgTodoListRetitle/
-// OrgTodoListArchive/OrgClock*Lines --
-// exposed as mep.activity_todo_* (lua_env.cpp).
+// Parse/apply live in C -- editor_activity_todo_load/_save and the
+// l_activity_todo_* bindings (editor_activity.c, lua_bind_activity.c)
+// over org_doc.h's org_todo_list_items/_apply/_retitle/
+// _archive/org_clock_*_lines --
+// exposed as mep.activity_todo_* (lua_bind_register.c).
 const char *kBuiltinActivityBar =
     "mep.activity_todo_file = nil\n"
     "local mep_activity_todo_sidebar_id = nil\n"
@@ -31303,7 +31303,7 @@ const char *kBuiltinActivityBar =
     // and every call site reaches it by walking mep_activity_todo_load()'s
     // *current* items, keyed by headline text. A todo that got archived
     // (or deleted, or retitled) after 'L'/'gL' started an agent on it drops
-    // out of that load forever (OrgTodoListItems excludes :ARCHIVE:
+    // out of that load forever (org_todo_list_items excludes :ARCHIVE:
     // subtrees -- org_doc.h), so its mep.activity_todo_agents[text] entry
     // is never visited again and never pruned, even once the agent itself
     // is long gone. That standing entry alone is harmless, but the
@@ -31355,7 +31355,7 @@ const char *kBuiltinActivityBar =
     "  return table.concat(parts, '\\n')\n"
     "end\n"
     // The bottom bar's active-todo chip (mep.active_todo_set, drawn by
-    // main.cpp's status line) is re-derived from the file's open CLOCK
+    // ui_layout.c's status line) is re-derived from the file's open CLOCK
     // line -- the same durable source of truth :MepOrgClockIn uses -- on
     // every sidebar action, on any save, while TODO.org is being edited,
     // and once at startup, so it agrees with the file no matter which
@@ -31427,11 +31427,11 @@ const char *kBuiltinActivityBar =
     // itself, so the dots don't jitter the title's start column against
     // the checkbox rows.
     "    local dots = agent_live and (' ' .. mep_todo_agent_dots()) or ''\n"
-    // wrap/wrap_indent (SidebarWidget's own comment, editor.h): a long
+    // wrap/wrap_indent (SidebarWidget's own comment, editor_sidebar.h): a long
     // task title wraps onto continuation rows indented to line up right
     // after the checkbox mark instead of restarting at column 0 --
     // wrap_indent is exactly the width of the indent+mark+dots prefix just
-    // built, so FlattenSidebar knows where the "hanging indent" prefix
+    // built, so ed_flatten_sidebar knows where the "hanging indent" prefix
     // ends and the wrappable title text begins.\n"
     "    widgets[#widgets + 1] = {id = tostring(i), text = indent .. mark .. dots .. it.text,\n"
     "      hl = agent_live and 'Cyan' or running and 'Add' or nil,\n"
@@ -31488,7 +31488,7 @@ const char *kBuiltinActivityBar =
     "end\n"
     // Enter/click: start this todo's clock, or stop it if it's the one
     // running. Only one clock runs at a time (org's own rule, and
-    // OrgClockStartLines refuses a second), so starting one while another
+    // org_clock_start_lines refuses a second), so starting one while another
     // todo is clocked in stops that one first -- switching tasks is one
     // keypress. Clock lines are org's own "CLOCK: [start]--[end] => H:MM"
     // in a :LOGBOOK: drawer under the headline, so :MepOrgClockTable and
@@ -31574,8 +31574,8 @@ const char *kBuiltinActivityBar =
     "end\n"
     // Ctrl-j/Ctrl-k: move the current todo down/up, keeping the cursor on
     // it. An org todo swaps whole headline subtrees with the adjacent
-    // sibling (mep.activity_todo_move -> Editor::ActivityTodoMove ->
-    // OrgTodoListMove) -- a no-op past the first/last sibling, or into a
+    // sibling (mep.activity_todo_move -> l_activity_todo_move ->
+    // org_todo_list_move) -- a no-op past the first/last sibling, or into a
     // different parent's children, same as org's own subtree reordering.
     // The legacy "0|text" format has no siblings to speak of, so it's a
     // plain adjacent swap of the flat list instead.
@@ -31631,7 +31631,7 @@ const char *kBuiltinActivityBar =
     "    mep.workspace_new(name)\n"
     // Each of these two hooks returns `true` once its one-time job is
     // done (or can never complete, e.g. the terminal buffer went away)
-    // so LuaEnv::RunFrameHooks drops it instead of leaving a permanent
+    // so lua_env_run_frame_hooks drops it instead of leaving a permanent
     // no-op behind -- starting an AI agent on a todo item is a repeatable
     // user action (the 'L'/'gL' binding), and before this the pair of
     // "wait for state X" watchers registered here never went away, so
@@ -31731,14 +31731,14 @@ const char *kBuiltinActivityBar =
     // file's own start_agent, not a general org feature -- guarded by
     // filetype the same way every other org-only Normal-mode binding is
     // (mep_lsp_filetype(mep.filename()) ~= 'org' short-circuits it
-    // outside a .org buffer, same pattern as e.g. main.cpp:11587).
+    // outside a .org buffer, same pattern as the other org-only g-mappings).
     "mep.map_g('L', function()\n"
     "  if mep_lsp_filetype(mep.filename()) ~= 'org' then return end\n"
     "  local row = mep_org_current_headline_row()\n"
     "  if not row then mep.notify('No TODO headline at cursor', 'warn') return end\n"
     "  local h = mep_org_parse_headline(mep.get_line(row))\n"
     // mep_org_parse_headline's table has no has_todo boolean (see
-    // PushOrgHeadlineParse, lua_env.cpp) -- absence is just h.todo == nil,
+    // l_org_parse_headline_global, lua_bind_org.c) -- absence is just h.todo == nil,
     // the same convention its priority/tags fields use.
     "  if not h or not h.todo then mep.notify('Not a TODO headline', 'warn') return end\n"
     "  mep.activity_todo_start_agent(h.title)\n"
@@ -32884,8 +32884,8 @@ const char *kBuiltinActivityBar =
     "mep.command('MepActivityTestPanel', function() mep.activity_test_open_pane() end)\n"
     // <leader>tt / <leader>tT / <leader>nn toggles. Todo and Tests are
     // Lua-owned sidebars, so close-if-open else (re)build+open; the
-    // Notifications panel's docked toggle is editor.cpp's own
-    // Editor::ToggleNotifyHistoryPanel (no longer wired to :MepNotifyPanel,
+    // Notifications panel's docked toggle is the editor's own
+    // ed_toggle_notify_history_panel (no longer wired to :MepNotifyPanel,
     // which now opens the paneable view instead -- see mep.notify_open_pane's
     // own mep.command registration below).
     "function mep.activity_todo_toggle()\n"
@@ -32916,8 +32916,8 @@ const char *kBuiltinActivityBar =
     // closes it; open elsewhere just brings it into view (refreshed). The
     // docked view (mep.activity_todo_toggle/activity_test_toggle, still
     // reachable via the activity-bar icon) is untouched for now.
-    // mep.notify_open_pane is editor.cpp's own Editor::NotifyOpenPane, the
-    // C++-owned Notifications panel's counterpart to the two below.
+    // mep.notify_open_pane (defined further below) opens the
+    // C-owned Notifications panel, the counterpart to the two below.
     "local mep_activity_todo_pane_buf = nil\n"
     "function mep.activity_todo_open_pane()\n"
     "  if mep_activity_todo_pane_buf and mep.current_buffer() == mep_activity_todo_pane_buf then\n"
@@ -33058,9 +33058,9 @@ const char *kBuiltinActivityBar =
     "  mep.pane_prev_buffer()\n"
     "  mep.pane_close_buffer()\n"
     "end\n"
-    // mep.notify_sidebar_id/mep.notify_refresh_pane are editor.cpp's own
-    // Editor::NotifySidebarId/RefreshNotifyPane -- the Notifications panel
-    // is owned entirely in C++, so this wrapper is the Lua-side half of
+    // mep.notify_sidebar_id/mep.notify_refresh_pane are the editor's own
+    // ed_notify_sidebar_id/ed_refresh_notify_pane -- the Notifications panel
+    // is owned entirely in C, so this wrapper is the Lua-side half of
     // the exact same shape as the two above.
     "local mep_notify_pane_buf = nil\n"
     "function mep.notify_open_pane()\n"
@@ -33078,8 +33078,8 @@ const char *kBuiltinActivityBar =
     "  mep.pane_prev_buffer()\n"
     "  mep.pane_close_buffer()\n"
     "end\n"
-    // Was a hardcoded C++ dispatch straight to the docked Editor::
-    // ToggleNotifyHistoryPanel (editor.cpp's ExecuteCommandLine); now
+    // Was a hardcoded C dispatch straight to the docked
+    // ed_toggle_notify_history_panel (ed_execute_command_line); now
     // routed through the generic lua_commands_ fallback there instead, so
     // the tabbar button/activity-bar picker's :MepNotifyPanel matches
     // <leader>nn's paneable behavior (same fix as MepGitStatus/MepStructure/
@@ -33115,8 +33115,8 @@ const char *kBuiltinActivityBar =
 // inlineCompletion, textDocument/copilotPanelCompletion), so none of
 // mep.lsp_start/lsp_request/lsp_on_notification needed changing to talk
 // to it. The genuinely new editor-side piece is the inline suggestion
-// ("ghost text") widget the completions are drawn in -- Editor::
-// SetInlineSuggestion and friends (editor.h), which the completion
+// ("ghost text") widget the completions are drawn in --
+// ed_set_inline_suggestion and friends (editor_api.h), which the completion
 // popup's own bordered list could not stand in for: a Copilot
 // suggestion is usually a dozen lines of code shown in place, not a
 // word picked from a list.
@@ -33620,7 +33620,7 @@ const char *kBuiltinCopilot =
     "\n"
     // Automatic trigger. Runs off on_frame rather than a buffer-change hook
     // because mep's change epoch deliberately does not tick per keystroke
-    // inside an insert session (Editor::EnterNormal's comment explains why),
+    // inside an insert session (ed_enter_normal's comment explains why),
     // and because plain cursor movement inside Insert mode should re-trigger
     // too. The dedupe key is therefore the thing that actually determines
     // the answer: where the cursor is and what the line under it says.
@@ -33988,7 +33988,7 @@ const char *kBuiltinAi =
     // request was stopped rather than finished.
     "local mep_ai_cancelled_jobs = {}\n"
     // mep_ai_json_encode/mep_ai_utf8_encode/mep_ai_json_decode ported to
-    // reuse this file's own Json engine (json.h/lua_env.cpp -- now with
+    // reuse this file's own Json engine (json.h/lua_bind_lsp_util.c -- now with
     // real surrogate-pair \u handling, a genuine latent-bug fix along the
     // way) -- LUA_TO_CPP_PLAN.md Phase AI, registered as the bare globals
     // mep_ai_json_encode/mep_ai_json_decode (kBuiltinLeetcode shares these
@@ -33996,7 +33996,7 @@ const char *kBuiltinAi =
     // API key: explicit override, else env var, else a prompt (kept only
     // in the Lua variable for the session -- never written to disk). The
     // fallback prompt passes opts.masked so the key is never shown in the
-    // clear while being typed (main.cpp's DrawPromptOverlay renders '*'
+    // clear while being typed (the UI's DrawPromptOverlay renders '*'
     // in its place; the real text still reaches `cb` below unmasked).
     // mep.ai_api_key_cmd = {'pass', 'show', 'anthropic/api'} -- a command
     // that prints the key on its first line. The point is that the key
@@ -34255,10 +34255,10 @@ const char *kBuiltinAi =
     // gravity-tracked without needing a dedicated decoration-based tracker.
     //
     // While the stream runs, a synthetic 'ai-stream' participant (see
-    // mep.participant_set/Editor::SetLocalParticipant) rides the same
+    // mep.participant_set/editor_collab_local_set) rides the same
     // cursor: this gets the response the same tab-bar robot-icon chip +
     // in-buffer colored cursor label a real connected mep-agent gets via
-    // agent_rpc.cpp, for free, via the existing per-frame Participants()
+    // agent_rpc_*.c, for free, via the existing per-frame ed_participants()
     // polling in DrawTabBar/DrawPane -- no redraw call needed here.
     // `on_complete`, if given, runs once the response finishes streaming
     // in, before the "AI response complete" notification -- e.g.
@@ -34308,10 +34308,10 @@ const char *kBuiltinAi =
     "end\n"
     // True Visual-mode "send selection": mep.visual_selection() only
     // returns real text while a Visual selection is still live (it reads
-    // Editor::mode_ directly), and the only way a piece of Lua runs
+    // the editor's mode_ directly), and the only way a piece of Lua runs
     // *while* mep's mode_ is still Visual -- rather than after Escape/':'
     // has already dropped back to Normal, losing the selection -- is a
-    // mep.map('v', ...) callback (TryLuaMapping calls straight into Lua
+    // mep.map('v', ...) callback (ed_try_lua_mapping calls straight into Lua
     // without an intervening mode change). So this is bound directly to a
     // Visual-mode key below, not just left as an ex-command someone has
     // to type ':' to reach (typing ':' would already have exited Visual
@@ -34394,7 +34394,7 @@ const char *kBuiltinAi =
     "mep.command('MepAiSend', mep.ai_send_buffer)\n"
     "mep.map_g('l', mep.ai_send_buffer)\n"
     // Visual mode's own 'gl': Normal mode's g_mappings_ and Visual mode's
-    // visual_g_mappings_ are two entirely separate tables (DispatchVisualKey
+    // visual_g_mappings_ are two entirely separate tables (ed_dispatch_visual_key
     // has its own pending-g dispatch, see mep.map_g_visual's doc comment),
     // so this needs its own registration even though it's the same 'gl'
     // spelling -- and deliberately means something different here: replace
@@ -34481,7 +34481,7 @@ const char *kBuiltinAi =
     "  local highlighted = items[1] and items[1].data or nil\n"
     "  mep.picker_open('AI context', items,\n"
     "    function(data)\n"
-    // Editor::HandlePickerInput's escape branch tears the picker down
+    // ed_handle_picker_input's escape branch tears the picker down
     // completely -- mode_ restored, callbacks unreffed -- *before* ever
     // calling on_select(nil), so there is no way to veto or intercept the
     // close itself. The only way to make Escape require two presses is to
@@ -34716,7 +34716,7 @@ const char *kBuiltinAi =
     "function mep.stt_toggle()\n"
     "  if mep_stt_job then\n"
     // mep.job_kill only ever sends SIGTERM and returns immediately (see
-    // Job::Kill, job.cpp) -- it does NOT wait for ffmpeg to actually exit.
+    // job_kill, job.c) -- it does NOT wait for ffmpeg to actually exit.
     // ffmpeg only finalizes a segment's real size/duration fields (each
     // one starts with a placeholder) once it finishes handling the signal
     // and closes its current output, so grabbing the last segment right
@@ -35024,8 +35024,8 @@ const char *kBuiltinAi =
 // tab. The first press opens a fresh `:terminal` in a full-width bottom
 // pane (mep.pane_split_bottom, not `:split`, so it spans the whole tab
 // even from inside a vsplit) and focuses it; pressing again while that
-// pane is showing closes the pane but keeps the shell running (Editor::
-// ClosePane's own "a terminal outlives its pane" rule); the next press
+// pane is showing closes the pane but keeps the shell running
+// (ed_close_pane's own "a terminal outlives its pane" rule); the next press
 // brings the same buffer back at the bottom. A shell that has exited is
 // swept (buffer deleted) and replaced by a fresh one on the next open.
 //
@@ -35033,7 +35033,7 @@ const char *kBuiltinAi =
 // never the tab index) in mep.tab_terminals, tab id -> {buf=,
 // return_pane=}; return_pane is where the human was when they opened it,
 // so hiding it from inside the terminal lands them back there instead
-// of on ClosePane's default (the tab's first leaf). Hiding from another
+// of on ed_close_pane's default (the tab's first leaf). Hiding from another
 // pane leaves focus where it was.
 //
 // In Terminal mode every key goes to the shell, so the leader can't
@@ -35097,7 +35097,7 @@ const char *kBuiltinTabTerminal =
     "mep.command('tabterm', mep.tab_terminal_toggle)\n"
     "mep.leader_map('<CR>', 'terminal', mep.tab_terminal_toggle, 0xf120, 'Green')\n";
 
-// RUNBUTTON_PLAN: the pane-header Run button (main.cpp's DrawPane, next to
+// RUNBUTTON_PLAN: the pane-header Run button (ui_pane_3.c's DrawPane, next to
 // the vsplit/hsplit/close controls) for R/Python/C/C++ source files.
 // R/Python are a single interpreter invocation; C/C++ compile to a temp
 // file first, then run that. Either way the command lands in *this tab's*
@@ -35114,7 +35114,7 @@ const char *kBuiltinTabTerminal =
 // so `pkg-config --cflags --libs gtk+-3.0` (backticks and all) just works
 // once the assembled line reaches a real shell. Saved per mep.getcwd()
 // (project root) via mep.run_config_load/save (JSON on disk, same
-// MepDataDir() convention as the babel cache -- lua_env.cpp), so it
+// persist_data_dir() convention as the babel cache -- lua_bind_settings.c), so it
 // survives a restart and doesn't leak between unrelated projects.
 const char *kBuiltinRunButton =
     "mep.opt = mep.opt or {}\n"
@@ -35550,9 +35550,9 @@ const char *kBuiltinRunButton =
     // button below -- just wrote) in a vertical split, reusing one that's
     // already open next to the source buffer instead of stacking up a new
     // split on every run. Refreshes in place via the html/pdf/office
-    // *_reload primitives (editor.cpp, lua_env.cpp) when the existing
+    // *_reload primitives (src/pure_c/, lua_bind_*.c) when the existing
     // pane is already that viewer type -- mep.open's own dedup-by-
-    // filename lookup in LoadFile/OpenPdfInPlace/OpenOfficeInPlace would
+    // filename lookup in ed_load_file/ed_open_pdf_in_place/ed_open_office_in_place would
     // otherwise just find and reuse the STALE session from the previous
     // run instead of picking up the freshly recompiled bytes, exactly the
     // gap mep.html_reload already existed to cover for HTML alone.
@@ -35576,7 +35576,7 @@ const char *kBuiltinRunButton =
     "      mep.cmd('e!')\n"
     "    end\n"
     "  else\n"
-    // vsplit_right (Editor::SplitPaneRight), not mep.cmd('vsplit'): a bare
+    // vsplit_right (ed_split_pane_right), not mep.cmd('vsplit'): a bare
     // vsplit opens to the left of the org buffer being run (vim's own
     // splitright=off default) -- the preview reads better on the right,
     // source-on-the-left/output-on-the-right, and takes a single call
@@ -35599,7 +35599,7 @@ const char *kBuiltinRunButton =
     // even registered still clears the flag instead of wedging that file's
     // Run button forever; mep.job_start's own on_exit contract (always
     // fires, code -1 if the process never started -- see l_job_start,
-    // lua_env.cpp) guarantees the async side reaches the callback below
+    // lua_bind_job.c) guarantees the async side reaches the callback below
     // the same way.\n"
     "local mep_run_button_org_running = {}\n"
     // The whole export-and-show pipeline, shared by the Run button (which
@@ -35762,7 +35762,7 @@ const char *kBuiltinRunButton =
     // one, rather than letting it fail with a confusing "missing
     // \\documentclass" error. Deliberately NOT done as a Run-button
     // *visibility* gate (RunButtonSupportsExtension/DrawPane's
-    // show_run_button, main.cpp): that check runs every frame for every
+    // run-button check, ui_pane_1.c): that check runs every frame for every
     // visible .tex pane's header, so scanning file content there the way
     // this scans the buffer's own already-in-memory lines once per click
     // would instead mean re-scanning on every single frame -- real, easy-
@@ -35819,8 +35819,8 @@ const char *kBuiltinRunButton =
     "    mep.cmd('write')\n"
     // mep.filename() is whatever raw path this buffer was opened with --
     // often relative to wherever mep's own process happened to be
-    // launched from (LspAbspath/mep_lsp_abspath just prepends the
-    // process's real cwd to a relative path, editor.cpp's LspAbspath),
+    // launched from (editor_lsp_abspath/mep_lsp_abspath just prepends the
+    // process's real cwd to a relative path, editor_bridge.c's editor_lsp_abspath),
     // which is NOT necessarily the file's own directory. Passing that
     // same possibly-relative fname straight to TeX while ALSO
     // setting the job's own cwd to the file's directory (below) only
@@ -35875,8 +35875,8 @@ const char *kBuiltinRunButton =
     // (unrelated to jQuery -- just document.querySelectorAll +
     // removeAttribute) silently blanks the ENTIRE rendered page when left
     // in, even with theme/highlight/mathjax all otherwise disabled --
-    // whatever it does to the DOM trips something in RunScripts/
-    // js_engine.cpp this repo hasn't chased down. Stripping every script
+    // whatever it does to the DOM trips something in js_run_scripts/
+    // js_runtime.c this repo hasn't chased down. Stripping every script
     // unconditionally sidesteps both problems at once without needing the
     // .Rmd's own YAML to opt out of anything (theme/highlight/CSS are
     // untouched -- only script *execution* is a no-op here, not the
@@ -36043,7 +36043,7 @@ const char *kBuiltinRunButton =
     "  return nil\n"
     "end\n"
     // Runs (or compiles-then-runs) the *focused pane's* current file --
-    // main.cpp's Run button click handler focuses that pane first, same
+    // ui_pane_header.c's Run button click handler focuses that pane first, same
     // convention as its vsplit/hsplit/close neighbors, so mep.filename()/
     // mep.getcwd() here are always the clicked pane's, not whichever pane
     // had focus before the click.
@@ -36157,7 +36157,7 @@ const char *kBuiltinRunButton =
     "mep.map_g('r', mep.run_button_run)\n"
     // mod1+r: the same run from any mode, without leaving Insert first.
     "mep.map_mod1('r', mep.run_button_run)\n"
-    // The Setup popup main.cpp's Run-button right-click menu opens
+    // The Setup popup the Run button's right-click menu (ui_pane_header.c) opens
     // ("Setup..."): asks for the interpreter/compiler, then the one
     // free-form flags string, pre-filled with whatever's already in
     // effect (a per-project override if Setup has run before here,
@@ -36193,7 +36193,7 @@ const char *kBuiltinRunButton =
     "mep.leader_map('rs', 'Run button: setup current filetype', mep.run_button_setup)\n";
 
 // Pane zoom (<leader>zz): non-destructively renders just the active pane
-// full-screen (Editor::TogglePaneZoom/ZoomedPaneId, DrawEditor's own
+// full-screen (ed_toggle_pane_zoom/ed_zoomed_pane_id, DrawEditor's own
 // zoomed-pane branch) in place of the whole split tree -- toggling again
 // (or navigating away and back) restores the normal layout, since the
 // underlying split tree is never touched.
@@ -36205,13 +36205,13 @@ const char *kBuiltinPaneZoom =
 // splits the current pane and runs Claude Code in a real :terminal pane
 // *below* it, with a system prompt (mep.opt.ai_terminal_instructions)
 // telling it that it lives inside this mep window and exactly how to
-// drive it through the mep-agent MCP server (src/mcp_bridge.cpp, built as
+// drive it through the mep-agent MCP server (src/mcp_bridge.c, built as
 // mep-mcp -- see MEP_AGENT_API.md) -- the tool names, 0-indexed/end-
 // exclusive conventions, the virtual-cursor model, the UI-automation/
 // image-editor cheat sheet, and the "edit open files through mep, not
 // behind its back" rule that mep_* tool descriptions alone don't convey.
 //
-// Which window it drives: Editor::TerminalSpawn exports MEP_AGENT_SOCKET
+// Which window it drives: ed_terminal_spawn exports MEP_AGENT_SOCKET
 // = this instance's own agent socket into the terminal's environment,
 // and the MCP server (a child of claude, so it inherits that) honors it
 // ahead of its directory scan -- so even with several mep windows open,
@@ -36225,7 +36225,7 @@ const char *kBuiltinPaneZoom =
 // an agent developing mep itself is running as a child (in the process
 // group) of the very instance it would want to rebuild and test, so
 // restarting that instance to pick up a change kills the agent's own
-// session along with it (see JobManager::ShutdownAll). The "developing
+// session along with it (see job_manager_shutdown_all). The "developing
 // mep itself" section tells it never to do that, and instead to launch
 // a separate, detached instance (`setsid ... &`) to test against.
 //
@@ -36334,7 +36334,7 @@ const char *kBuiltinPdfAi =
     // The popup's `o`: carry the same passage over to Claude Code, which
     // keeps its own history and needs no API key. This used to promote the
     // exchange into the API-backed AI Agent sidebar; that route is gone
-    // (see PdfAskAboutSelection's own note on the removed `A`), but the
+    // (see ed_pdf_ask_about_selection's own note on the removed `A`), but the
     // affordance it offered -- "that short answer wasn't enough, let's
     // actually talk about it" -- is worth keeping, pointed somewhere
     // better.
@@ -36492,7 +36492,7 @@ const char *kBuiltinPdfAi =
     "    mep.notify('Starting Claude Code; sending the passage when it is ready')\n"
     "  end\n"
     "end\n"
-    // What the PDF pane's `C` key calls: Editor::PdfAskAboutSelection hands
+    // What the PDF pane's `C` key calls: ed_pdf_ask_about_selection hands
     // off by this global's name, so it stays, forwarding to the general one.
     "function mep_pdf_ai_claude(passage, where) mep.claude_send(passage, where) end\n"
 
@@ -36503,7 +36503,7 @@ const char *kBuiltinPdfAi =
     // Deliberately a KEY, with no ex-command twin. An ex-command cannot see
     // a Visual selection here: typing ':' leaves Visual mode and the
     // selection is gone before the command runs. vim's usual answer is
-    // `gv`, and mep does track a last-visual (Editor::has_last_visual_),
+    // `gv`, and mep does track a last-visual (the editor's has_last_visual_),
     // but `normal gv` does not restore it through this path -- measured,
     // not assumed. A command that can never find a selection is worse than
     // no command, so there isn't one; bind this function yourself if you
@@ -36531,7 +36531,7 @@ const char *kBuiltinPdfAi =
     "end\n"
     // `C` in Visual mode, the same key the PDF pane uses, so the gesture is
     // one thing to learn rather than two. Free in Visual mode (DispatchVisual
-    // Key has no case for it; it falls through to TryLuaMapping).
+    // Key has no case for it; it falls through to ed_try_lua_mapping).
     "mep.map('v', 'C', mep.claude_send_selection, {desc = 'Claude Code: send selection'})\n"
 
     // A cheatsheet for the whole highlight-then-ask surface, because none
@@ -37070,8 +37070,8 @@ const char *kBuiltinLeetcode =
     "local function mep_leetcode_csrf_of(cookie)\n"
     "  return cookie:match('csrftoken=([^;%s]+)')\n"
     "end\n"
-    // Moved to C++ -- LeetcodeHtmlToText, exposed as
-    // mep.leetcode_html_to_text (lua_env.cpp): the tag-stripping/entity-
+    // Moved to C -- leetcode_html_to_text, exposed as
+    // mep.leetcode_html_to_text (lua_bind_textutil.c): the tag-stripping/entity-
     // decoding/blank-line-collapsing pass, byte-for-byte the same
     // sequential order (mirrors mep.nvim's mep/leetcode/create.lua
     // html_to_text almost line for line, same as the original comment
@@ -37234,18 +37234,18 @@ const char *kBuiltinLeetcode =
 // actual majority of what's bound there -- if "buffer" was the intended
 // meaning of <leader>b, bo/bO should move to a different prefix (e.g.
 // <leader>wo for "web") to free it up.
-// Jupyter notebook mode (notebook_doc.h, Editor::Notebook* in editor.cpp,
-// DrawPane's notebook branch in this file): the user-facing commands and
-// keybindings over the C++ core. Opening a .ipynb already lands in the
-// cell view (Editor::LoadFile), so there's nothing to "enter" here --
+// Jupyter notebook mode (notebook_doc.h, ed_notebook_* in src/pure_c/,
+// DrawPane's notebook branch): the user-facing commands and
+// keybindings over the C core. Opening a .ipynb already lands in the
+// cell view (ed_load_file), so there's nothing to "enter" here --
 // unlike the language UI modes, which build a whole layout around a
 // source file, a notebook IS its own pane. Every binding is global but
 // no-ops (with a notification for the leader/command forms) outside a
 // notebook buffer, the same "gate on state, fall through otherwise"
 // pattern R's gh/mep.r_ui_help_at_cursor uses, since mep.map/leader_map
 // have no buffer-local flavor. Enter/Shift+Enter/Ctrl+Enter/mod1+Enter
-// and the Ctrl-C Ctrl-C chord are C++ (HandleNormalInput/
-// HandleInsertInput/HandleMod1Shortcuts) -- mep.map can't bind Enter or
+// and the Ctrl-C Ctrl-C chord are C (ed_handle_normal_input/
+// ed_handle_insert_input/ed_handle_mod1_shortcuts) -- mep.map can't bind Enter or
 // modifier combos.
 //
 // Leader keys follow Jupyter's own command-mode letters under <leader>j:
@@ -37277,8 +37277,8 @@ const char *kBuiltinNotebook =
     "  end\n"
     "end\n"
     // Re-applied every frame (a cheap string compare) rather than only
-    // from the Lua-side commands: the Enter/Shift+Enter run path is C++
-    // (HandleNormalInput) and never passes through this chunk, so an
+    // from the Lua-side commands: the Enter/Shift+Enter run path is C
+    // (ed_handle_normal_input) and never passes through this chunk, so an
     // init.lua that sets mep.opt.notebook_python must still take effect
     // before the first kernel launch.
     "mep.on_frame(mep_nb_apply_python)\n"
@@ -37379,7 +37379,7 @@ const char *kBuiltinNotebook =
     "mep.map_bracket_next('j', mep_nb_guard(function() mep_nb_step(1) end, true))\n"
     "mep.map_bracket_prev('j', mep_nb_guard(function() mep_nb_step(-1) end, true))\n"
     // :NotebookNew [path]: a fresh one-cell notebook file (written to
-    // disk first, since Editor::LoadFile's .ipynb branch reads a file).
+    // disk first, since ed_load_file's .ipynb branch reads a file).
     "mep.command('NotebookNew', function(args)\n"
     "  local path = args and args:match('^%s*(.-)%s*$') or ''\n"
     "  if path == '' then path = 'untitled.ipynb' end\n"
@@ -38347,7 +38347,7 @@ const char *kBuiltinRunners =
 // for .go, pytest/unittest for .py, testthat for .R, the file's gtest/
 // catch2 binary for .c/.cpp, cargo/vitest/jest/busted/rspec/Pkg.test()/
 // zig test for the rest. Same shape as `gd`/`gh` (mep.map_g, checked
-// before the built-in gg/ge/gE fallback -- see Editor::HandleNormalKey):
+// before the built-in gg/ge/gE fallback in Normal-mode key dispatch):
 // a freestanding Normal-mode action, never a motion an operator can act
 // on.
 //
@@ -38356,7 +38356,7 @@ const char *kBuiltinRunners =
 // which runs one configured project-wide command): from a source file
 // each handler first resolves the *test* file that covers it -- foo.go's
 // package, calc.py's tests/test_calc.py, R/util.R's tests/testthat/
-// test-util.R, pdf_text.cpp's pdf_text_test.cpp -- and only then builds a
+// test-util.R, pdf_text.c's pdf_text_test.c -- and only then builds a
 // command scoped to it. A .go test file additionally narrows `go test` to
 // the Test/Fuzz/Example functions actually defined in the buffer (-run
 // '^(TestA|TestB)$'), which is as close to "just this file" as go's
@@ -38553,7 +38553,7 @@ const char *kBuiltinLangTest =
     // no such directory (a non-CMake build) is run as-is, and a project
     // that registers its tests with ctest gets `ctest -R <name>` instead.
     // Name match is separator-insensitive and suffix-anchored, so
-    // src/pdf_text_test.cpp finds the target `mep-pdf-text-test`.
+    // src/pdf_text_test.c finds the target `mep-pdf-text-test`.
     "local function mep_lt_c_source(path)\n"
     "  local name = mep_lt_stem(path)\n"
     "  if name:match('_test$') or name:match('^test_') or name:match('_tests$') or name:match('_spec$') then return path end\n"
@@ -38825,7 +38825,7 @@ const char *kBuiltinWhichKeyGroups =
     "mep.leader_group('b', 'buffers/browse', 0xf0c5, 'Blue')\n"
     "mep.leader_group('c', 'code', 0xf121, 'Purple')\n"
     "mep.leader_group('d', 'debug', 0xf188, 'Red')\n"
-    // 'e' = email (the :Mail pane, editor_mail.cpp).
+    // 'e' = email (the :Mail pane, editor_mail.c).
     "mep.leader_group('e', 'email', 0xf0e0, 'Orange')\n"
     "mep.leader_map('ee', 'Open mail (:Mail)', function() mep.cmd('Mail') end)\n"
     "mep.leader_map('ec', 'Compose a message (:MailCompose)', function() mep.cmd('MailCompose') end)\n"
@@ -39147,20 +39147,20 @@ const char *kBuiltinPickerSources =
     "mep.leader_map('ut', 'Theme picker', mep.themes)\n"
     // mep.picker_preview_file(path, max_lines): reads up to max_lines (40
     // default) of `path` and sets it as the picker preview -- the Phase 8
-    // preview-pane gap, closed. Now a real C function (Editor::PreviewFile,
-    // editor.cpp), which is what makes it usable as a proper mep.* global
+    // preview-pane gap, closed. Now a real C function (ed_preview_file,
+    // editor_impl_8.c), which is what makes it usable as a proper mep.* global
     // from every other builtin chunk's own preview callback (find_files
     // below, live_grep further down, the project picker in kBuiltinFileTree,
     // the roam note-browser in kBuiltinOrgRoam) -- as a Lua *local* it used
     // to only ever actually work from calls inside this same chunk; every
     // other caller was silently calling a nil global. mod1+j/k scrolls
-    // within whatever got loaded (Editor::HandleMod1Shortcuts' Mode::Picker
+    // within whatever got loaded (ed_handle_mod1_shortcuts' Mode::Picker
     // case), but a file longer than max_lines is still truncated here, not
     // read in full -- the "..." marker makes that cutoff visible rather
     // than silently showing an incomplete file with no sign anything's
     // missing.\n"
-    // Moved to C++ -- Editor::PreviewFile, bound directly as
-    // mep.picker_preview_file (lua_env.cpp) -- both call sites below just
+    // Moved to C -- ed_preview_file, bound directly as
+    // mep.picker_preview_file (lua_bind_register.c) -- both call sites below just
     // pass their path/max_lines through to it now.
     // Asynchronous population (NVIM_PARITY_PLAN.md Phase 8 gap, closed):
     // the picker now opens as soon as the *first* result line arrives
@@ -39170,13 +39170,13 @@ const char *kBuiltinPickerSources =
     // finished. Results still stream in afterward via periodic
     // mep.picker_set_items flushes (debounced to ~12/sec, mep.now() --
     // same idiom as mep.on_buffer_changed's interval check above) rather
-    // than one C++ call per line, which would re-copy/re-clamp the
+    // than one C call per line, which would re-copy/re-clamp the
     // picker's item list thousands of times for a big repo. Preview pane:
     // on_select_change (5th arg... 4th is nil for "no on_query_change")
     // shows the highlighted file's first lines via the helper above.\n"
     // Project searches written as rg argvs run on mep's builtin searcher
     // (project_search.h); true runs the system ripgrep instead when it is
-    // installed (lua_env.cpp's l_job_start).
+    // installed (lua_bind_job.c's l_job_start).
     "mep.opt = mep.opt or {}\n"
     "if mep.opt.search_system_rg == nil then mep.opt.search_system_rg = false end\n"
     "function mep.find_files()\n"
@@ -39199,9 +39199,9 @@ const char *kBuiltinPickerSources =
     // whatever's already showing there -- picker_close (not letting Enter's
     // on_select run too) since the file's already open at this point.
     // Ctrl-E/Ctrl-V: html view-toggle escape hatch, same meaning as
-    // Editor::HandleSidebarInput's own Ctrl-E/Ctrl-V (mep.tree_on_key) --
+    // ed_handle_sidebar_input's own Ctrl-E/Ctrl-V (mep.tree_on_key) --
     // `:e` (mep.cmd), not mep.open, is what gives Ctrl-E force-text
-    // semantics (LoadFile's own comment).\n"
+    // semantics (ed_load_file's own comment).\n"
     "      if key == 'i' and highlighted and highlighted ~= '' then\n"
     "        mep.pane_open(highlighted)\n"
     "        mep.picker_close()\n"
@@ -39260,13 +39260,13 @@ const char *kBuiltinPickerSources =
     // shape as mep.on_buffer_changed. A monotonic generation counter
     // guards against a just-superseded search's late stdout/on_exit
     // (already-running job killed, but any in-flight callback queued
-    // before the kill still fires once via JobManager::PollAll) from
+    // before the kill still fires once via job_manager_poll_all) from
     // clobbering a newer search's results. Opened with raw_results=true
     // (mep.picker_open's 7th arg) since ripgrep already did the
     // filtering -- Phase 8's own client-side fuzzy re-filter would
     // otherwise redundantly re-match every line and could even hide a
     // real regex match whose special characters aren't literally present
-    // in the matched text (see Editor::OpenPicker's comment).\n"
+    // in the matched text (see ed_open_picker's comment).\n"
     "local mep_live_grep_state = {active = false, pending_query = nil, pending_time = 0, job_id = nil, gen = 0}\n"
     "function mep.live_grep()\n"
     "  local st = mep_live_grep_state\n"
@@ -39311,7 +39311,7 @@ const char *kBuiltinPickerSources =
     // Explicit trailing '.' path (not just relying on rg's "no PATH
     // argument -> search cwd" default): with no PATH argument at all,
     // ripgrep instead reads stdin whenever stdin isn't a tty -- true of
-    // every mep.job_start child (job.cpp always wires stdin to a pipe,
+    // every mep.job_start child (job.c always wires stdin to a pipe,
     // never left open+unwritten+unclosed on purpose since mep.job_write/
     // job_close_stdin exist for callers that *do* want to feed one) -- a
     // real hang caught during this feature's own Xvfb verification: the
@@ -39332,21 +39332,21 @@ const char *kBuiltinPickerSources =
     "  })\n"
     "end)\n"
     // '/' buffer-wide fuzzy line search: overrides Vim's own hardcoded
-    // incremental '/' (Editor::DispatchNormalKey's case '/', still what
+    // incremental '/' (ed_dispatch_normal_key's case '/', still what
     // runs if this mapping is ever cleared -- mep.map's own doc comment,
-    // lua_env.cpp, "Overrides the builtin for that key") with a picker
+    // lua_bind_keymap.c, "Overrides the builtin for that key") with a picker
     // over every line of the *current* buffer, same shape as find_files/
     // live_grep above but sourced from mep.get_line/mep.line_count
     // instead of a job. Preview is centered on the highlighted line
     // (kBufferSearchContext lines either side) rather than
     // mep.picker_preview_file's top-of-file default -- a match deep in a
     // long file is exactly the case that needs surrounding context shown,
-    // which is what distinguishes this from just reusing PreviewFile.
+    // which is what distinguishes this from just reusing ed_preview_file.
     //
     // Both the results list and the preview are Treesitter-highlighted
     // via mep.ts_captures (same call kBuiltinSyntax's mep.syntax_highlight
     // uses for the real buffer view), routed through PickerItem/preview
-    // `hl` spans (PickerHlSpan, editor.h; DrawPickerOverlay, main.cpp)
+    // `hl` spans (PickerHlSpan, editor_picker.h; DrawPickerOverlay, ui_state.h)
     // instead of mep.deco_add -- those decorations are buffer-anchored,
     // but a picker row/preview line is synthetic text (a line-number
     // prefix and, in the preview, a '> '/'  ' gutter marker prepended to
@@ -39432,7 +39432,7 @@ const char *kBuiltinPickerSources =
     "    if item and item ~= '' then show_preview(tonumber(item)) end\n"
     "  end)\n"
     // Primes the preview against item[1] (n == 0 has no item to prime,
-    // and OpenPicker always starts with picker_selected_ == 0) -- matches
+    // and ed_open_picker always starts with picker_selected_ == 0) -- matches
     // find_files' own `highlighted = lines[1]` priming just above so the
     // preview column is never blank until the first arrow/Ctrl-N press.\n"
     "  if n > 0 then show_preview(1) end\n"
@@ -39440,8 +39440,8 @@ const char *kBuiltinPickerSources =
     "mep.command('MepBufferSearch', mep.buffer_search)\n"
     "mep.leader_map('/', 'search', mep.buffer_search, 0xf002, 'Yellow')\n"
     "mep.map('n', '/', mep.buffer_search, {desc = 'Buffer fuzzy find (picker)'})\n"
-    // '/' in a PDF pane (Editor::HandlePdfInput calls mep_pdf_search) or
-    // an html page (Editor::SetHtmlLines calls mep_html_search): find in
+    // '/' in a PDF pane (ed_handle_pdf_input calls mep_pdf_search) or
+    // an html page (ed_set_html_lines calls mep_html_search): find in
     // the document. Every exact occurrence of what is typed (a word or a
     // phrase, case-insensitive) is a row, the text around it with the
     // match picked out; the preview column shows the document itself
@@ -39586,8 +39586,8 @@ const char *kBuiltinPickerSources =
     "  preview(highlighted and tonumber(highlighted))\n"
     "end\n"
     "mep.leader_map('bb', 'Buffers', mep.buffers)\n"
-    // The unsaved-buffer save/discard popup. Editor::QuitAll (:qa, scope
-    // 'all') and QuitCurrent (:q, scope 'current') hand off here via
+    // The unsaved-buffer save/discard popup. ed_quit_all (:qa, scope
+    // 'all') and ed_quit_current (:q, scope 'current') hand off here via
     // mep.set_on_quit_unsaved instead of printing E37. It's the mep.buffers()
     // picker specialized to modified buffers: telescope-style list + live
     // in-memory preview on the right; Enter on a row opens a yes/no save
@@ -39692,7 +39692,7 @@ const char *kBuiltinPickerSources =
     // word "Save". (The row preview is already a diff against the file on
     // disk, so what would be overwritten is on screen while this is asked.)
     //
-    // Without this branch the SaveBuffer guard would simply refuse here and
+    // Without this branch the ed_save_buffer guard would simply refuse here and
     // this picker would re-list the buffer and ask again, forever, with Esc
     // (cancel the quit) the only way out -- correct about the data, useless
     // as an interface.
@@ -39877,15 +39877,15 @@ const char *kBuiltinPickerSources =
     // mep.opt: the small options table WORKSPACES_PLAN.md introduces
     // (worktree_dir, restore_workspaces, restore_layouts, workspace_git_dirty; plus
     // blend_importer, see model3d_blend_import.h). Assignments
-    // are forwarded to the C++ side immediately so init.lua's
+    // are forwarded to the C side immediately so init.lua's
     // `mep.opt.worktree_dir = '...'` takes effect for the very next :wsnew.
     //
     // THE VALUES LIVE IN A SHADOW TABLE, NOT IN mep.opt ITSELF, and that is
     // the whole point. The first version of this did `rawset(t, k, v)` inside
     // __newindex -- which made the key *present* on mep.opt, and Lua only
-    // calls __newindex for an ABSENT key. So the forward to C++ fired exactly
+    // calls __newindex for an ABSENT key. So the forward to C fired exactly
     // once per key, on the first assignment ever, and every later assignment
-    // silently updated the Lua table while the C++ side kept its old value.
+    // silently updated the Lua table while the C side kept its old value.
     // init.lua assigns each option once, so this never showed; the Settings
     // panel toggling restore_layouts twice in one session is what finds it.
     // Keeping mep.opt permanently empty and answering reads from `store`
@@ -39919,7 +39919,7 @@ const char *kBuiltinPickerSources =
     "  __pairs = function() return next, mep_opt_store, nil end,\n"
     "})\n"
     // Re-forward whatever the earlier chunks had already set, since those
-    // writes happened before this metatable existed and so never reached C++.
+    // writes happened before this metatable existed and so never reached C.
     "for _, k in ipairs({'worktree_dir', 'restore_workspaces', 'restore_layouts', 'blend_importer'}) do\n"
     "  if mep_opt_store[k] ~= nil then mep_opt_forward(k, mep_opt_store[k]) end\n"
     "end\n"
@@ -39942,7 +39942,7 @@ const char *kBuiltinPickerSources =
     "mep.map_mod1('x', mep.commands)\n"
     // Default winbar breadcrumb click handler (Phase 11 click-dispatch
     // gap): clicking a directory segment of the per-pane header's path
-    // (main.cpp's DrawPane) navigates into it by opening a file picker
+    // (ui_pane_3.c's DrawPane) navigates into it by opening a file picker
     // scoped to that directory, same rg listing as mep.find_files above
     // (the builtin searcher when ripgrep is not installed), just rooted at
     // `dir` instead of '.'.
@@ -40524,7 +40524,7 @@ const char *kBuiltinSettings =
 // APL language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in an
 // .apl/.apls/.aplf/.aplo/.apln/.aplc/.apli/.dyalog buffer), built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) like the other modes.
-// Included by main.cpp only; BuiltinLanguageUiApl() is the Lua chunk
+// Loaded by startup.c only; kBuiltinLanguageUiApl is the Lua chunk
 // (help/apl-mode.org is the user's page).
 //
 // The console is GNU APL's own interactive session -- `apl --silent
@@ -40559,8 +40559,8 @@ const char *const kBuiltinLanguageUiApl = kEmbed_language_ui_apl_lua;
 
 // COBOL language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in a
 // .cob/.cbl/.cobol/.cpy buffer), built on kBuiltinLanguageUiCommon
-// (mep.language_ui_layout) like the C/C++ mode it is modelled on. Included
-// by main.cpp only; BuiltinLanguageUiCobol() is the Lua chunk.
+// (mep.language_ui_layout) like the C/C++ mode it is modelled on. Loaded
+// by startup.c only; kBuiltinLanguageUiCobol is the Lua chunk.
 //
 // COBOL has no REPL, so the console is a plain shell below the source
 // (where the compiled program runs), and the right column holds:
@@ -40585,17 +40585,17 @@ const char *const kBuiltinLanguageUiApl = kEmbed_language_ui_apl_lua;
 // executable in the shell below.
 const char *const kBuiltinLanguageUiCobol = kEmbed_language_ui_cobol_lua;
 
-// C++ language UI runtime adapters and crepl session panels. Included by main.cpp only.
+// C++ language UI runtime adapters and crepl session panels. Loaded by startup.c only.
 const char *const kBuiltinLanguageUiCpp = kEmbed_language_ui_cpp_lua;
 
 // Document UI and embedded-source adapters for the shared per-tab UI toggle.
-// Included by main.cpp only; loaded after the document and Run commands.
+// Loaded by startup.c only; loaded after the document and Run commands.
 const char *const kBuiltinLanguageUiDocument = kEmbed_language_ui_document_lua;
 
 // Fortran language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in a
 // .f90/.f95/.f03/.f08/.f/.for buffer), kBuiltinLanguageUi's Fortran consumer,
 // built on kBuiltinLanguageUiCommon (mep.language_ui_layout) in the Julia
-// mode's shape. Included by main.cpp only; BuiltinLanguageUiFortran() is the
+// mode's shape. Loaded by startup.c only; kBuiltinLanguageUiFortran is the
 // Lua chunk (help/fortran-mode.org is the user's page).
 //
 // Fortran has no REPL gfortran can drive (LFortran is not packaged), so the
@@ -40633,14 +40633,14 @@ const char *const kBuiltinLanguageUiDocument = kEmbed_language_ui_document_lua;
 // docs, or inside a program the statement or construct there, bringing the
 // program's use statements along); a Visual selection is sent as is.
 // <leader>rr builds and runs a program file -- or runs its `CMD:` line, the
-// Run button's own header (main.cpp's mep_run_button_cmd_override) -- and
+// Run button's own header (kBuiltinRunButton's mep_run_button_cmd_override) -- and
 // loads a file of modules into the session.
 const char *const kBuiltinLanguageUiFortran = kEmbed_language_ui_fortran_lua;
 
 // Go language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in a .go
 // buffer), kBuiltinLanguageUi's Go consumer, built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) in the Fortran mode's
-// shape. Included by main.cpp only; BuiltinLanguageUiGo() is the Lua chunk
+// shape. Loaded by startup.c only; kBuiltinLanguageUiGo is the Lua chunk
 // (help/go-mode.org is the user's page).
 //
 // Go has no REPL, so the console is run output plus docs: a Python program
@@ -40648,7 +40648,7 @@ const char *const kBuiltinLanguageUiFortran = kEmbed_language_ui_fortran_lua;
 // `python3 mep_go_console.py ...`; mep.opt.go_ui_cmd or a `// REPL:` comment
 // replaces the python3) that runs the file and shows godoc:
 //   - :run (<leader>rr, the Run button, <leader>re): the file's `CMD:`
-//     header (main.cpp's mep_run_button_cmd_override) typed in mep's
+//     header (kBuiltinRunButton's mep_run_button_cmd_override) typed in mep's
 //     directory, else `go run .` in the file's directory for a package main
 //     of several files, `go run FILE` for one, `go build .` for a library.
 //     :MepGoRunOnSave (mep.opt.go_ui_run_on_save) re-runs it whenever a .go
@@ -40668,7 +40668,7 @@ const char *const kBuiltinLanguageUiGo = kEmbed_language_ui_go_lua;
 // Guile Scheme language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in
 // a .scm buffer), kBuiltinLanguageUi's Guile consumer, built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) in the Ruby mode's shape.
-// Included by main.cpp only; BuiltinLanguageUiGuile() is the Lua chunk
+// Loaded by startup.c only; kBuiltinLanguageUiGuile is the Lua chunk
 // (help/guile-mode.org is the user's page).
 //
 // The console is the stock Guile REPL -- `guile -q -l mep_init.scm`
@@ -40709,7 +40709,7 @@ const char *const kBuiltinLanguageUiGuile = kEmbed_language_ui_guile_lua;
 // Java language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in a .java
 // or .jsh buffer), kBuiltinLanguageUi's Java consumer, built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) in the Fortran and C#
-// modes' shape. Included by main.cpp only; BuiltinLanguageUiJava() is the Lua
+// modes' shape. Loaded by startup.c only; kBuiltinLanguageUiJava is the Lua
 // chunk (help/java-mode.org is the user's page).
 //
 // The console is jshell's engine driven by the editor: console_source below
@@ -40747,8 +40747,8 @@ const char *const kBuiltinLanguageUiJava = kEmbed_language_ui_java_lua;
 // JavaScript (Node.js) language UI mode (<leader>uu / <leader>lu /
 // :MepLanguageUi in a .js / .mjs / .cjs buffer), built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) like the Julia and Lua
-// modes, whose shape it follows. Included by main.cpp only;
-// BuiltinLanguageUiJavascript() is the Lua chunk (help/javascript-mode.org
+// modes, whose shape it follows. Loaded by startup.c only;
+// kBuiltinLanguageUiJavascript is the Lua chunk (help/javascript-mode.org
 // is the user's page).
 //
 // The console is the stock `node` REPL -- `node mep_init.js`
@@ -40796,7 +40796,7 @@ const char *const kBuiltinLanguageUiJavascript = kEmbed_language_ui_javascript_l
 // Julia language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in a .jl
 // buffer), kBuiltinLanguageUi's Julia consumer, built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) like the Lua mode, whose
-// shape it follows. Included by main.cpp only; BuiltinLanguageUiJulia() is
+// shape it follows. Loaded by startup.c only; kBuiltinLanguageUiJulia is
 // the Lua chunk (help/julia-mode.org is the user's page).
 //
 // The console is the stock REPL -- `julia -i -L mep_init.jl`
@@ -40835,7 +40835,7 @@ const char *const kBuiltinLanguageUiJulia = kEmbed_language_ui_julia_lua;
 // Lua language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in a .lua
 // buffer), kBuiltinLanguageUi's Lua consumer, built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) like the Bash and SQL
-// modes. Included by main.cpp only; BuiltinLanguageUiLua() is the Lua chunk
+// modes. Loaded by startup.c only; kBuiltinLanguageUiLua is the Lua chunk
 // (help/lua-mode.org is the user's page).
 //
 // The console is the stock interactive interpreter -- `lua -i mep_init.lua`
@@ -40874,8 +40874,8 @@ const char *const kBuiltinLanguageUiLua = kEmbed_language_ui_lua_lua;
 // OCaml language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in a .ml
 // buffer), kBuiltinLanguageUi's OCaml consumer, built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) like the Ruby and Julia
-// modes, whose shape it follows. Included by main.cpp only;
-// BuiltinLanguageUiOcaml() is the Lua chunk (help/ocaml-mode.org is the
+// modes, whose shape it follows. Loaded by startup.c only;
+// kBuiltinLanguageUiOcaml is the Lua chunk (help/ocaml-mode.org is the
 // user's page).
 //
 // The console is utop when it is on PATH, else the stock `ocaml` toplevel
@@ -40916,7 +40916,7 @@ const char *const kBuiltinLanguageUiOcaml = kEmbed_language_ui_ocaml_lua;
 // Octave language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in a .m
 // buffer), kBuiltinLanguageUi's Octave consumer, built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) in the Ruby mode's shape.
-// Included by main.cpp only; BuiltinLanguageUiOctave() is the Lua chunk
+// Loaded by startup.c only; kBuiltinLanguageUiOctave is the Lua chunk
 // (help/octave-mode.org is the user's page).
 //
 // The console is the stock `octave-cli -q --persist --eval "source('mep_init.m')"`
@@ -40958,7 +40958,7 @@ const char *const kBuiltinLanguageUiOctave = kEmbed_language_ui_octave_lua;
 // Perl language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in a .pl,
 // .pm or .t buffer), kBuiltinLanguageUi's Perl consumer, built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) in language_ui_php.h's
-// shape. Included by main.cpp only; BuiltinLanguageUiPerl() is the Lua chunk
+// shape. Loaded by startup.c only; kBuiltinLanguageUiPerl is the Lua chunk
 // (help/perl-mode.org is the user's page).
 //
 // The console is run output plus docs: a Python program (console_source
@@ -40966,7 +40966,7 @@ const char *const kBuiltinLanguageUiOctave = kEmbed_language_ui_octave_lua;
 // `python3 mep_perl_console.py ...`; mep.opt.perl_ui_cmd replaces the python3)
 // that runs the file and shows its POD:
 //   - :run (<leader>rr, the Run button, <leader>re): the file's `CMD:`
-//     header (main.cpp's mep_run_button_cmd_override; datamunge's examples
+//     header (kBuiltinRunButton's mep_run_button_cmd_override; datamunge's examples
 //     carry `# CMD: just TARGET=x run-perl`) typed in mep's directory, else
 //     `perl FILE` (mep.opt.perl_ui_perl) in the file's directory.
 //     :MepPerlRunOnSave (mep.opt.perl_ui_run_on_save) re-runs it on every save
@@ -40980,14 +40980,14 @@ const char *const kBuiltinLanguageUiOctave = kEmbed_language_ui_octave_lua;
 //   - History: runs and commands; clicking one runs it again.
 //
 // .pl is also Prolog's extension: mep.language_ui_extensions.pl is a function
-// that answers 'perl' only when mep.buffer_pl_dialect does (main.cpp), so a
+// that answers 'perl' only when mep.buffer_pl_dialect does (pl_dialect.c), so a
 // Prolog mode can claim the rest.
 const char *const kBuiltinLanguageUiPerl = kEmbed_language_ui_perl_lua;
 
 // PHP language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in a .php
 // buffer), kBuiltinLanguageUi's PHP consumer, built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) in language_ui_vb.h's
-// shape. Included by main.cpp only; BuiltinLanguageUiPhp() is the Lua chunk
+// shape. Loaded by startup.c only; kBuiltinLanguageUiPhp is the Lua chunk
 // (help/php-mode.org is the user's page).
 //
 // The console is run output plus docs: a Python program (console_source
@@ -40995,7 +40995,7 @@ const char *const kBuiltinLanguageUiPerl = kEmbed_language_ui_perl_lua;
 // `python3 mep_php_console.py ...`; mep.opt.php_ui_cmd replaces the python3)
 // that runs the file and shows its PHPDoc:
 //   - :run (<leader>rr, the Run button, <leader>re): the file's `CMD:`
-//     header (main.cpp's mep_run_button_cmd_override; datamunge's examples
+//     header (kBuiltinRunButton's mep_run_button_cmd_override; datamunge's examples
 //     carry `// CMD: just TARGET=x run-php`) typed in mep's directory, else
 //     `php FILE` (mep.opt.php_ui_php) in the file's directory.
 //     :MepPhpRunOnSave (mep.opt.php_ui_run_on_save) re-runs it on every save
@@ -41012,7 +41012,7 @@ const char *const kBuiltinLanguageUiPhp = kEmbed_language_ui_php_lua;
 // Ruby language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in a .rb
 // buffer), kBuiltinLanguageUi's Ruby consumer, built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) like the Julia mode,
-// whose shape it follows. Included by main.cpp only; BuiltinLanguageUiRuby()
+// whose shape it follows. Loaded by startup.c only; kBuiltinLanguageUiRuby
 // is the Lua chunk (help/ruby-mode.org is the user's page).
 //
 // The console is the stock irb -- `irb -r mep_init.rb` (mep.opt.ruby_ui_cmd,
@@ -41056,7 +41056,7 @@ const char *const kBuiltinLanguageUiRuby = kEmbed_language_ui_ruby_lua;
 // Rust language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in a .rs
 // buffer), kBuiltinLanguageUi's Rust consumer, built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) in the Visual Basic
-// mode's shape. Included by main.cpp only; BuiltinLanguageUiRust() is the
+// mode's shape. Loaded by startup.c only; kBuiltinLanguageUiRust is the
 // Lua chunk (help/rust-mode.org is the user's page).
 //
 // Rust has no REPL, so the console is cargo output plus docs: a Python
@@ -41064,7 +41064,7 @@ const char *const kBuiltinLanguageUiRuby = kEmbed_language_ui_ruby_lua;
 // started as `python3 mep_rust_console.py ...`; mep.opt.rust_ui_cmd replaces
 // the python3) that runs, builds and tests the file and shows its /// docs:
 //   - :run (<leader>rr, the Run button, <leader>re): the file's `CMD:`
-//     header (main.cpp's mep_run_button_cmd_override; `// CMD: just
+//     header (kBuiltinRunButton's mep_run_button_cmd_override; `// CMD: just
 //     TARGET=lm_ex run-rust`) typed in mep's directory, else `cargo run`
 //     in the nearest Cargo package (`--example NAME` for an example,
 //     `--bin NAME` for src/bin/NAME.rs; `mep-rust-lsp --cargo-command`),
@@ -41080,14 +41080,14 @@ const char *const kBuiltinLanguageUiRuby = kEmbed_language_ui_ruby_lua;
 //     nesting; clicking one shows its doc.
 //   - History: runs and commands; clicking one runs it again.
 // Without the mode, the Run button still runs `cargo run` for a .rs file of
-// a Cargo package (mep.rust_cargo_command below, from main.cpp's
+// a Cargo package (mep.rust_cargo_command below, from kBuiltinRunButton's
 // mep.run_button_run) unless Setup gave .rs a command of its own.
 const char *const kBuiltinLanguageUiRust = kEmbed_language_ui_rust_lua;
 
 // SQL language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in a .sql
 // buffer), kBuiltinLanguageUi's SQL consumer, built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) like the Bash and Clojure
-// modes. Included by main.cpp only; BuiltinLanguageUiSql() is the Lua chunk
+// modes. Loaded by startup.c only; kBuiltinLanguageUiSql is the Lua chunk
 // (help/sql-mode.org is the user's page). SQLite dialect.
 //
 // The console is the sqlite3 shell (under rlwrap when present). sqlite3 has
@@ -41110,7 +41110,7 @@ const char *const kBuiltinLanguageUiSql = kEmbed_language_ui_sql_lua;
 // Swift language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in a .swift
 // buffer), kBuiltinLanguageUi's Swift consumer, built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) in language_ui_vb.h's
-// shape. Included by main.cpp only; BuiltinLanguageUiSwift() is the Lua chunk
+// shape. Loaded by startup.c only; kBuiltinLanguageUiSwift is the Lua chunk
 // (help/swift-mode.org is the user's page).
 //
 // The console is run output plus docs: a Python program (console_source
@@ -41118,7 +41118,7 @@ const char *const kBuiltinLanguageUiSql = kEmbed_language_ui_sql_lua;
 // `python3 mep_swift_console.py ...`; mep.opt.swift_ui_cmd replaces the python3)
 // that runs the file and shows its DocC doc:
 //   - :run (<leader>rr, the Run button, <leader>re): the file's `CMD:`
-//     header (main.cpp's mep_run_button_cmd_override; datamunge's examples
+//     header (kBuiltinRunButton's mep_run_button_cmd_override; datamunge's examples
 //     carry `// CMD: just TARGET=x run-swift`) typed in mep's directory, else
 //     `swift FILE` (mep.opt.swift_ui_swift) in the file's directory.
 //     :MepSwiftRunOnSave (mep.opt.swift_ui_run_on_save) re-runs it on every save
@@ -41138,7 +41138,7 @@ const char *const kBuiltinLanguageUiSwift = kEmbed_language_ui_swift_lua;
 // Tcl language UI mode (<leader>uu / <leader>lu / :MepLanguageUi in a .tcl
 // buffer), kBuiltinLanguageUi's Tcl consumer, built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) in the Ruby mode's shape.
-// Included by main.cpp only; BuiltinLanguageUiTcl() is the Lua chunk
+// Loaded by startup.c only; kBuiltinLanguageUiTcl is the Lua chunk
 // (help/tcl-mode.org is the user's page).
 //
 // The console is `tclsh mep_init.tcl` (mep.opt.tcl_ui_cmd, default
@@ -41180,7 +41180,7 @@ const char *const kBuiltinLanguageUiTcl = kEmbed_language_ui_tcl_lua;
 // Visual Basic (VB.NET) language UI mode (<leader>uu / <leader>lu /
 // :MepLanguageUi in a .vb buffer), kBuiltinLanguageUi's VB consumer, built on
 // kBuiltinLanguageUiCommon (mep.language_ui_layout) in the Go mode's shape.
-// Included by main.cpp only; BuiltinLanguageUiVb() is the Lua chunk
+// Loaded by startup.c only; kBuiltinLanguageUiVb is the Lua chunk
 // (help/vb-mode.org is the user's page).
 //
 // VB has no REPL, so the console is run output plus docs: a Python program
@@ -41188,7 +41188,7 @@ const char *const kBuiltinLanguageUiTcl = kEmbed_language_ui_tcl_lua;
 // `python3 mep_vb_console.py ...`; mep.opt.vb_ui_cmd replaces the python3)
 // that runs the file and shows its XML doc comments:
 //   - :run (<leader>rr, the Run button, <leader>re): the file's `CMD:`
-//     header (main.cpp's mep_run_button_cmd_override; `' CMD: just
+//     header (kBuiltinRunButton's mep_run_button_cmd_override; `' CMD: just
 //     TARGET=x run-vb`) typed in mep's directory, else `dotnet run
 //     --project P` where P is the nearest .vbproj above the file or one
 //     generated for just that file (`mep-vb-lsp --run-project FILE`).
@@ -41205,7 +41205,7 @@ const char *const kBuiltinLanguageUiVb = kEmbed_language_ui_vb_lua;
 
 // C# language UI mode (<leader>uu in a .cs buffer), kBuiltinLanguageUi's
 // C# consumer, built on kBuiltinLanguageUiCommon like the Crystal and Clojure
-// modes. Included by main.cpp only; BuiltinLanguageUiCsharp() is the Lua
+// modes. Loaded by startup.c only; builtin_language_ui_csharp() builds the Lua
 // chunk (help/csharp-mode.org is the user's page).
 //
 // The .NET SDK has no C# REPL and no Microsoft.CodeAnalysis.CSharp.Scripting,

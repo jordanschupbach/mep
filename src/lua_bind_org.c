@@ -1,7 +1,7 @@
 // mep.org_* / mep.md_* / mep.buf_*_latex/image rows and the mep_org_* bare
 // globals over the current buffer: editor_org.c, editor_org_render.c and
-// org_doc.c directly, the Org/Markdown editor methods still in C++ through
-// editor_bridge.h.
+// org_doc.c directly, the Org/Markdown editor functions (src/pure_c/)
+// through editor_bridge.h.
 
 #include "lua_bind_org.h"
 
@@ -38,7 +38,7 @@ static void host_get_cursor(void *ctx, int *row, int *col) { editor_lua_cursor(c
 static void host_set_cursor(void *ctx, int row, int col) { editor_lua_set_cursor(ctx, row, col); }
 static void host_notify(void *ctx, StrView text, bool warn) { editor_mepml_host_notify(ctx, text, warn); }
 
-// The Org commands' view of the editor (Editor's OrgEditHostFor): the current
+// The Org commands' view of the editor: the current
 // pane's buffer through the Lua-facing edit calls.
 static EditorOrgEditHost org_edit_host(EditorState *ed) {
     EditorOrgEditHost host = {ed, host_lines, host_replace_lines, host_set_line, host_get_cursor, host_set_cursor,
@@ -76,7 +76,7 @@ static void push_str_or_nil(lua_State *L, bool has, const Str *s) {
 // --- Rendering toggles and scans ----------------------------------------------
 
 // mep.org_highlight_emphasis(ns): org emphasis markup over the *current*
-// buffer -- see Editor::OrgHighlightEmphasis.
+// buffer -- see ed_org_highlight_emphasis.
 /**
  * @brief Implements mep.org_highlight_emphasis(ns): highlights org emphasis markup over the current buffer.
  * @param L Lua state; arg 1 is the namespace id.
@@ -90,8 +90,8 @@ int l_org_highlight_emphasis(lua_State *L) {
 
 // mep.org_link_scan(ns): rebuilds the current buffer's org link registry
 // and emits its conceal/underline decorations into `ns` -- see
-// Editor::OrgLinkScan. The registry half is what makes links clickable
-// (DrawPane, main.cpp), so this runs whether or not concealment is on.
+// ed_org_link_scan. The registry half is what makes links clickable
+// (DrawPane, src/pure_c/ui_pane_3.c), so this runs whether or not concealment is on.
 /**
  * @brief Implements mep.org_link_scan(ns): rescans the current org buffer's links.
  * @param L Lua state; arg 1 is the namespace id.
@@ -122,7 +122,7 @@ int l_org_rescan_rows(lua_State *L) {
 }
 
 // mep.org_table_auto_align(): realigns a table the cursor has just left
-// -- see Editor::OrgTableAutoAlign. Called from the org rescan frame hook.
+// -- see ed_org_table_auto_align. Called from the org rescan frame hook.
 /**
  * @brief Implements mep.org_table_auto_align(): realigns the org table the cursor just moved out of.
  * @param L Lua state.
@@ -158,7 +158,7 @@ int l_org_conceal_visible(lua_State *L) {
 }
 
 // mep.org_heading_scale_toggle(): depth-scaled headline text
-// (<leader>oth) -- see Editor::OrgHeadingScaleVisible.
+// (<leader>oth) -- see ed_org_heading_scale_visible.
 /**
  * @brief Implements mep.org_heading_scale_toggle(): toggles depth-scaled org headline text.
  * @param L Lua state.
@@ -173,7 +173,7 @@ int l_org_heading_scale_toggle(lua_State *L) {
 
 // mep.org_plain_toggle()/mep.org_plain_visible(): plain-text (unrendered)
 // display of org buffers in the *active pane* (<leader>otr) -- see
-// Pane::org_plain / Editor::PaneOrgPlain. Per pane, unlike every other
+// Pane::org_plain / ed_pane_org_plain. Per pane, unlike every other
 // org toggle here, so the state a getter can report is the active pane's.
 /**
  * @brief Implements mep.org_plain_toggle(): toggles plain-text org display in the active pane.
@@ -197,7 +197,7 @@ int l_org_plain_visible(lua_State *L) {
 
 // mep.org_plain_cursor_line_toggle(): plain (undecorated) rendering of
 // the cursor's own row (<leader>otc) -- see
-// Editor::OrgPlainCursorLineVisible.
+// ed_org_plain_cursor_line_visible.
 /**
  * @brief Implements mep.org_plain_cursor_line_toggle(): toggles plain rendering of the cursor's own row.
  * @param L Lua state.
@@ -222,7 +222,7 @@ int l_org_plain_cursor_line_visible(lua_State *L) {
 
 // mep.org_latex_popup_toggle()/mep.org_latex_popup_visible(): the math
 // preview popup over the formula being edited (<leader>otp) -- see
-// Editor::OrgLatexPopupVisible.
+// ed_org_latex_popup_visible.
 /**
  * @brief Implements mep.org_latex_popup_toggle(): toggles the math preview popup.
  * @param L Lua state.
@@ -247,7 +247,7 @@ int l_org_latex_popup_visible(lua_State *L) {
 
 // mep.org_table_wrap_toggle()/mep.org_table_wrap_scan(): wrapped
 // rendering of a table too wide for `:set textwidth` (<leader>otw) --
-// see Editor::OrgTableWrapVisible/OrgTableWrapScan. The scan rides the
+// see ed_org_table_wrap_visible/ed_org_table_wrap_scan. The scan rides the
 // same per-frame org hook as mep.org_table_auto_align, since it is
 // cursor-driven too (the table the cursor is in stays unwrapped).
 /**
@@ -285,10 +285,10 @@ int l_org_table_wrap_stale(lua_State *L) {
 
 // mep.md_toggle_checkbox()/mep.md_fold()/mep.md_table_align()/
 // mep.md_table_insert_row()/mep.md_table_insert_col(): kBuiltinMarkdown's
-// (main.cpp) checkbox toggle, fold computation, and GFM table commands --
-// see the matching Editor:: methods (editor.cpp) for the ported logic.
-// Bound directly under their original mep.* names since each is now
-// fully self-contained in C++, with no surrounding Lua glue left to keep.
+// (builtin_lua.c) checkbox toggle, fold computation, and GFM table commands --
+// see the matching ed_md_* functions (src/pure_c/editor_impl_7.c) for the
+// ported logic. Bound directly under their original mep.* names since each
+// is now fully self-contained in C, with no surrounding Lua glue left to keep.
 /**
  * @brief Implements mep.md_toggle_checkbox(): toggles the Markdown checkbox on the current line.
  * @param L Lua state.
@@ -336,7 +336,7 @@ int l_md_table_insert_col(lua_State *L) {
 }
 
 // mep.md_conceal_scan(ns): the link/emphasis concealment scan itself
-// (Editor::MdConceal) -- kBuiltinMarkdown's mep.md_conceal keeps the
+// (ed_md_conceal) -- kBuiltinMarkdown's mep.md_conceal keeps the
 // namespace create/clear and the auto/filetype gating in Lua, calling
 // this once those checks pass.
 /**
@@ -397,7 +397,7 @@ int l_org_images_toggle(lua_State *L) {
 // disk unconditionally, instead of trusting the mtime-based cache
 // GetOrLoadOrgInlineImageTexture otherwise uses. Called by
 // mep.org_babel_execute (kBuiltinOrgBabel) right after a :file block
-// finishes -- see InvalidateOrgInlineImageTexture's own comment (main.cpp)
+// finishes -- see InvalidateOrgInlineImageTexture's own comment (src/pure_c/main.c)
 // for the race this closes.
 /**
  * @brief Implements mep.org_image_invalidate(path): forces the next render of an inline org image to reload from disk, bypassing the mtime cache.
@@ -463,7 +463,7 @@ int l_org_latex_toggle(lua_State *L) {
 // mep.org_block_cards_toggle() -> new visibility (bool). Bound to
 // <leader>otb via kBuiltinOrgImages' own mep.leader_map call. Unlike the
 // two toggles above there's no scan to (re)run on the way in -- the
-// renderer parses the blocks itself, per frame (Editor::OrgBlockCards).
+// renderer parses the blocks itself, per frame (ed_org_block_cards).
 /**
  * @brief Implements mep.org_block_cards_toggle(): toggles org block-card rendering on/off.
  * @param L Lua state.
@@ -490,7 +490,7 @@ int l_org_block_cards_visible(lua_State *L) {
 // mep.org_block_settings() -> opened (bool). <leader>os /
 // `:MepOrgBlockSettings` -- opens the header-argument popup for the
 // block the cursor is in, the same popup a card's gear button opens
-// (Editor::OpenOrgBlockSettingsAtCursor, which toasts and returns false
+// (ed_open_org_block_settings_at_cursor, which toasts and returns false
 // when the cursor isn't in a block that has any).
 /**
  * @brief Implements mep.org_block_settings(): opens the block settings popup at the cursor.
@@ -627,7 +627,7 @@ int l_buf_add_latex_inline(lua_State *L) {
     const int first_row = (int)luaL_optinteger(L, 5, 0) - 1;
     const int last_row = (int)luaL_optinteger(L, 6, 0) - 1;
     // Optional 7/8: the render variant and the fragment's source, which
-    // the span is recorded as the render of (Editor::OrgLatexScanDelta).
+    // the span is recorded as the render of (ed_org_latex_scan_delta).
     size_t identity = 0;
     if (lua_isstring(L, 7) && lua_isstring(L, 8))
         identity = editor_org_latex_fragment_identity(sv_from_cstr(lua_tostring(L, 7)), sv_from_cstr(lua_tostring(L, 8)));
@@ -791,8 +791,8 @@ static int roam_int_field(lua_State *L, const char *key) {
 
 // mep.roam_graph_open(title, nodes, edges, on_select): opens the Roam
 // backlink-graph view (NVIM_PARITY_PLAN.md Phase 37's flagged "no fuzzy
-// backlink-graph visualization" gap, closed -- see Editor::OpenRoamGraph's
-// own comment, and main.cpp's DrawRoamGraphOverlay, for the deterministic
+// backlink-graph visualization" gap, closed -- see ed_open_roam_graph's
+// own comment, and DrawRoamGraphOverlay (src/pure_c/), for the deterministic
 // ring-layout scope decision this makes instead of a full force-directed
 // simulation). `nodes` is an array of {id=, title=, path=, hop=} tables
 // (exactly one node should have hop=0: the note the view is centered on);
@@ -875,9 +875,8 @@ static void push_headline_parse(lua_State *L, const OrgHeadlineParse *h) {
 }
 
 // mep_org_parse_headline(line) -> {level=,todo=,priority=,title=,tags=}
-// or nil: see ParseOrgHeadline (editor.h/.cpp). Registered as a *bare
-// global* (lua_register, not the mep.* table) -- see editor.h's own
-// comment on OrgHeadlineParse for why.
+// or nil: see ParseOrgHeadline (src/pure_c/editor_impl_1.c). Registered
+// as a *bare global* (lua_register, not the mep.* table).
 /**
  * @brief Implements the bare global mep_org_parse_headline(line): parses an org headline into its components.
  * @param L Lua state; arg 1 is the line text to parse.
@@ -898,7 +897,7 @@ int l_org_parse_headline_global(lua_State *L) {
 }
 
 // mep_org_current_headline_row([row]) -> row or nil: see
-// Editor::OrgCurrentHeadlineRow. Bare global, same reason.
+// editor_org_current_headline_row. Bare global, same reason.
 /**
  * @brief Implements the bare global mep_org_current_headline_row([row]): finds the nearest headline row at or above the given/current row.
  * @param L Lua state; optional arg 1 is the row to search from (defaults to 0, meaning the current cursor row).
@@ -928,7 +927,7 @@ int l_org_current_headline_row_global(lua_State *L) {
     return 1;
 }
 
-// mep_org_subtree_end(row) -> row: see Editor::OrgSubtreeEnd. Bare
+// mep_org_subtree_end(row) -> row: see editor_org_subtree_end. Bare
 // global, same reason.
 /**
  * @brief Implements the bare global mep_org_subtree_end(row): finds the last row belonging to the subtree rooted at a headline row.
@@ -949,7 +948,7 @@ int l_org_subtree_end_global(lua_State *L) {
     return 1;
 }
 
-// mep.org_clock_in()/mep.org_clock_out(): see Editor::OrgClockIn/OrgClockOut.
+// mep.org_clock_in()/mep.org_clock_out(): see editor_org_clock_in/editor_org_clock_out.
 /**
  * @brief Implements mep.org_clock_in(): starts an org clock entry at the current headline.
  * @param L Lua state.
@@ -977,7 +976,7 @@ int l_org_clock_out(lua_State *L) {
 }
 
 // mep.org_clock_table_items() -> array of "indent+title  H:MM" strings:
-// see Editor::OrgClockTableItems. kBuiltinOrgClock's own
+// see editor_org_clock_table_items. kBuiltinOrgClock's own
 // mep.org_clock_table() is a thin wrapper feeding this into
 // mep.picker_open (which needs a Lua callback ref, so stays Lua glue).
 /**
@@ -999,7 +998,7 @@ int l_org_clock_table_items(lua_State *L) {
     return 1;
 }
 
-// mep.org_property_get(row, key) -> value or nil: see Editor::OrgPropertyGet.
+// mep.org_property_get(row, key) -> value or nil: see editor_org_property_get.
 // row may be nil/0 ("use the nearest headline at/above the cursor").
 /**
  * @brief Implements mep.org_property_get(row, key): reads an org property drawer value from a headline.
@@ -1028,7 +1027,7 @@ int l_org_property_get(lua_State *L) {
     return 1;
 }
 
-// mep.org_property_set(row, key, value): see Editor::OrgPropertySet.
+// mep.org_property_set(row, key, value): see editor_org_property_set.
 /**
  * @brief Implements mep.org_property_set(row, key, value): writes an org property drawer value on a headline.
  * @param L Lua state; arg 1 is the headline row (0/nil for the nearest headline), arg 2 is the property key, arg 3 is the value to set.
@@ -1047,7 +1046,7 @@ int l_org_property_set(lua_State *L) {
     return 0;
 }
 
-// mep.org_property_remove(row, key): see Editor::OrgPropertyRemove.
+// mep.org_property_remove(row, key): see editor_org_property_remove.
 /**
  * @brief Implements mep.org_property_remove(row, key): removes a property from a headline's property drawer.
  * @param L Lua state; arg 1 is the headline row (0/nil for the nearest headline), arg 2 is the property key to remove.
@@ -1065,7 +1064,7 @@ int l_org_property_remove(lua_State *L) {
     return 0;
 }
 
-// mep.org_drill_grade(row, quality): see Editor::OrgDrillGrade.
+// mep.org_drill_grade(row, quality): see editor_org_drill_grade.
 /**
  * @brief Implements mep.org_drill_grade(row, quality): records a spaced-repetition drill grade against a headline.
  * @param L Lua state; arg 1 is the headline row, arg 2 is the recall quality score.
@@ -1084,7 +1083,7 @@ int l_org_drill_grade(lua_State *L) {
 }
 
 // mep.org_agenda_expand_glob(pattern) -> array of paths: see
-// Editor::OrgAgendaExpandGlob.
+// editor_org_agenda_expand_glob.
 /**
  * @brief Implements mep.org_agenda_expand_glob(pattern): expands a glob pattern into matching agenda file paths.
  * @param L Lua state; arg 1 is the glob pattern.
@@ -1101,7 +1100,7 @@ int l_org_agenda_expand_glob(lua_State *L) {
 
 // mep.org_agenda_scan_lines(lines, path) -> array of
 // {file=,line=,todo=,title=,tags=,priority=,scheduled=,deadline=}: see
-// Editor::OrgAgendaScanLines.
+// editor_org_agenda_scan_lines.
 /**
  * @brief Implements mep.org_agenda_scan_lines(lines, path): scans a set of lines for org agenda entries (headlines with TODO/scheduling info).
  * @param L Lua state; arg 1 is a Lua array of line strings, arg 2 is the source file path to attach to each entry.
@@ -1156,7 +1155,7 @@ int l_org_agenda_scan_lines(lua_State *L) {
 }
 
 // mep.org_capture_expand_template(tmpl) -> expanded string: see
-// Editor::OrgExpandCaptureTemplate. (kBuiltinOrgCapture's own
+// editor_org_expand_capture_template. (kBuiltinOrgCapture's own
 // mep_org_expand_template port -- named differently to avoid colliding
 // with kBuiltinOrg's unrelated mep.org_expand_template, the "<s Tab"
 // easy-templates command.)
@@ -1178,7 +1177,7 @@ int l_org_expand_capture_template(lua_State *L) {
 }
 
 // mep.org_refile_move(target_row) -> new cursor row or nil: see
-// Editor::OrgRefileMove.
+// editor_org_refile_move.
 /**
  * @brief Implements mep.org_refile_move(target_row): moves the current subtree under a target headline.
  * @param L Lua state; arg 1 is the row of the destination headline.
@@ -1300,7 +1299,7 @@ int l_org_latex_scan_fragments(lua_State *L) {
 
 // mep.org_latex_scan_delta(cursor_row|nil, variant) -> the same shape as
 // mep.org_latex_scan_fragments, less every inline fragment whose render is
-// still registered where it is (Editor::OrgLatexScanDelta, which drops
+// still registered where it is (ed_org_latex_scan_delta, which drops
 // every span that is not). `variant` is the render's size and backend.
 /**
  * @brief Implements mep.org_latex_scan_delta(cursor_row, variant): the fragment scan, keeping the inline renders that are still right.
@@ -1384,7 +1383,7 @@ int l_org_bib_parse_files(lua_State *L) {
 }
 
 // mep_org_bib_cite_at_cursor() -> array of citation keys under the
-// cursor, or an empty table if none: see Editor::OrgBibCiteAtCursor.
+// cursor, or an empty table if none: see editor_org_bib_cite_at_cursor.
 // Bare global, same reason as the Org-0/mep_lsp_*/mep_org_resolve_path
 // primitives.
 /**
@@ -1402,7 +1401,7 @@ int l_org_bib_cite_at_cursor_global(lua_State *L) {
 }
 
 // mep.org_roam_files_in({dir1, dir2, ...}) -> array of paths: see
-// Editor::OrgRoamFilesIn.
+// editor_org_roam_files_in.
 /**
  * @brief Implements mep.org_roam_files_in({dir1, dir2, ...}): lists org-roam note files under the given directories.
  * @param L Lua state; arg 1 is a Lua array of directory paths.
@@ -1423,7 +1422,7 @@ int l_org_roam_files_in(lua_State *L) {
 }
 
 // mep.org_roam_title_of({line1, line2, ...}) -> title string or nil:
-// see Editor::OrgRoamTitleOf.
+// see editor_org_roam_title_of.
 /**
  * @brief Implements mep.org_roam_title_of({line1, line2, ...}): extracts an org-roam note's title from its file lines.
  * @param L Lua state; arg 1 is a Lua array of the file's lines.
@@ -1449,7 +1448,7 @@ int l_org_roam_title_of(lua_State *L) {
     return 1;
 }
 
-// mep.org_roam_ensure_id() -> id string: see Editor::OrgRoamEnsureId.
+// mep.org_roam_ensure_id() -> id string: see editor_org_roam_ensure_id.
 /**
  * @brief Implements mep.org_roam_ensure_id(): ensures the current org-roam note has an :ID:, generating one if missing.
  * @param L Lua state.
@@ -1465,7 +1464,7 @@ int l_org_roam_ensure_id(lua_State *L) {
 }
 
 // mep.org_roam_find_backlink_lines({line1, ...}, target_id) -> array of
-// 1-indexed line numbers: see Editor::OrgRoamFindBacklinkLines.
+// 1-indexed line numbers: see editor_org_roam_find_backlink_lines.
 /**
  * @brief Implements mep.org_roam_find_backlink_lines({line1, ...}, target_id): finds lines linking to a given org-roam ID.
  * @param L Lua state; arg 1 is a Lua array of the file's lines, arg 2 is the target note's ID.
@@ -1493,7 +1492,7 @@ int l_org_roam_find_backlink_lines(lua_State *L) {
 
 // mep.org_roam_parse_file_index({line1, ...}) -> {has_id=,id=,title=,
 // links={...}} or {has_id=false} if the file has no :ID:: see
-// Editor::OrgRoamParseFileIndex.
+// editor_org_roam_parse_file_index.
 /**
  * @brief Implements mep.org_roam_parse_file_index({line1, ...}): extracts an org-roam file's ID, title, and outgoing links for index-building.
  * @param L Lua state; arg 1 is a Lua array of the file's lines.
@@ -1531,7 +1530,7 @@ int l_org_roam_parse_file_index(lua_State *L) {
     return 1;
 }
 
-// mep.org_table_align(): see Editor::OrgTableAlign.
+// mep.org_table_align(): see editor_org_table_align.
 /**
  * @brief Implements mep.org_table_align(): reformats the org table under the cursor to align its columns.
  * @param L Lua state.
@@ -1544,7 +1543,7 @@ int l_org_table_align(lua_State *L) {
 }
 
 // mep.org_link_at_cursor() -> target, desc (desc nil if none), or nil:
-// see Editor::OrgLinkAtCursor.
+// see editor_org_link_at_cursor.
 /**
  * @brief Implements mep.org_link_at_cursor(): reads the org link under the cursor, if any.
  * @param L Lua state.
@@ -1567,7 +1566,7 @@ int l_org_link_at_cursor(lua_State *L) {
     return 2;
 }
 
-// mep.org_timestamp_insert(active): see Editor::OrgTimestampInsert.
+// mep.org_timestamp_insert(active): see editor_org_timestamp_insert.
 /**
  * @brief Implements mep.org_timestamp_insert(active): inserts an org timestamp at the cursor.
  * @param L Lua state; arg 1 is a boolean, true for an active (<...>) timestamp, false for inactive ([...]).
@@ -1580,7 +1579,7 @@ int l_org_timestamp_insert(lua_State *L) {
     return 0;
 }
 
-// mep.org_timestamp_shift(delta_days): see Editor::OrgTimestampShift.
+// mep.org_timestamp_shift(delta_days): see editor_org_timestamp_shift.
 /**
  * @brief Implements mep.org_timestamp_shift(delta_days): shifts the org timestamp under/near the cursor by a number of days.
  * @param L Lua state; arg 1 is the number of days to shift by (may be negative).
@@ -1594,7 +1593,7 @@ int l_org_timestamp_shift(lua_State *L) {
 }
 
 // mep.org_timestamp_at(line, col) -> {col_start=,col_end=,body=,
-// active=} or nil: see Editor::OrgTimestampAt. Exposed so the still-Lua
+// active=} or nil: see editor_org_timestamp_at. Exposed so the still-Lua
 // mep.org_timestamp_set_repeater can keep calling it.
 /**
  * @brief Implements mep.org_timestamp_at(line, col): finds an org timestamp overlapping a given column in a line.
@@ -1622,7 +1621,7 @@ int l_org_timestamp_at(lua_State *L) {
     return 1;
 }
 
-// mep.org_footnote_jump(): see Editor::OrgFootnoteJump.
+// mep.org_footnote_jump(): see editor_org_footnote_jump.
 /**
  * @brief Implements mep.org_footnote_jump(): jumps between an org footnote reference and its definition.
  * @param L Lua state.
@@ -1634,7 +1633,7 @@ int l_org_footnote_jump(lua_State *L) {
     return 0;
 }
 
-// mep.org_set_planning(kind): see Editor::OrgSetPlanning.
+// mep.org_set_planning(kind): see editor_org_set_planning.
 /**
  * @brief Implements mep.org_set_planning(kind): sets/updates a SCHEDULED or DEADLINE planning line on the current headline.
  * @param L Lua state; arg 1 is the planning kind ("SCHEDULED" or "DEADLINE").
@@ -1684,7 +1683,7 @@ static void push_src_block(lua_State *L, const EditorOrgSrcBlock *blk) {
 
 // mep_org_src_block_at(row) -> {start_row=,end_row=,lang=,vars=,
 // tangle=,cache=,file=,results_modes=,args_str=,body=} or nil: see
-// Editor::OrgSrcBlockAt. Bare global, same reason as the Org-0/
+// ed_org_src_block_at. Bare global, same reason as the Org-0/
 // mep_lsp_*/mep_org_resolve_path/mep_org_bib_cite_at_cursor primitives
 // -- kBuiltinOrgPolyglot shares this exact name.
 /**
@@ -1709,7 +1708,7 @@ int l_org_src_block_at_global(lua_State *L) {
     return 1;
 }
 
-// mep_org_resolve_path(path) -> resolved path: see Editor::OrgResolvePath.
+// mep_org_resolve_path(path) -> resolved path: see ed_org_resolve_path.
 // Bare global, same reason as the Org-0/mep_lsp_* primitives.
 /**
  * @brief Implements the bare global mep_org_resolve_path(path): resolves an org file/link path relative to the current buffer.
@@ -1726,7 +1725,7 @@ int l_org_resolve_path_global(lua_State *L) {
 }
 
 // mep_org_doc_dir() -> the current document's own directory: see
-// Editor::OrgDocumentDir. Bare global, same reason as
+// ed_org_document_dir. Bare global, same reason as
 // mep_org_resolve_path -- kBuiltinOrgBabel/kBuiltinOrgExport/
 // kBuiltinOrgBib are separate DoString chunks that each need it.
 /**
@@ -1743,7 +1742,7 @@ int l_org_doc_dir_global(lua_State *L) {
 }
 
 // mep_org_doc_base() -> the current document's extension-less absolute
-// path: see Editor::OrgDocumentBase. Bare global, same reason as
+// path: see ed_org_document_base. Bare global, same reason as
 // mep_org_doc_dir.
 /**
  * @brief Implements the bare global mep_org_doc_base(): the current document's absolute path with ".org" stripped.
@@ -1758,7 +1757,7 @@ int l_org_doc_base_global(lua_State *L) {
     return 1;
 }
 
-// mep.org_image_scan(): see Editor::OrgImageScan.
+// mep.org_image_scan(): see ed_org_image_scan.
 /**
  * @brief Implements mep.org_image_scan(): scans the current org buffer for image links to render inline.
  * @param L Lua state.

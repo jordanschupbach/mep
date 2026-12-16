@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     PHP_TOK_INLINE_HTML,
     PHP_TOK_OPEN_TAG,
@@ -38,7 +34,4 @@ PhpTokens php_lex(StrView source, bool code);
 void php_tokens_free(PhpTokens *tokens);
 bool php_is_keyword(StrView word);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

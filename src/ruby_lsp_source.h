@@ -5,10 +5,6 @@
 #include "base/str.h"
 #include <tree_sitter/api.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     RUBY_PARAM_REQ,
     RUBY_PARAM_OPT,
@@ -70,7 +66,4 @@ Str ruby_lsp_param_label(RubyParamKind kind, StrView name, StrView value);
 Str ruby_lsp_signature(StrView name, const RubyParamView *params, size_t count);
 bool ruby_lsp_magic_comment(StrView body);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "crystal_lsp_project.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     StrView label, detail, documentation, sort_prefix;
     int kind;
@@ -52,9 +48,5 @@ typedef struct {
 void crystal_completion_collect(CrystalCompletion* completion, StrView line, char before, int separator,
                                 size_t file_count, const CrystalProjectDefinitions* project,
                                 const CrystalCompletionOps* ops, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

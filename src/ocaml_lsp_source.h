@@ -5,10 +5,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 TSTree *ocaml_lsp_parse_tree(StrView source, bool interface);
 StrView ocaml_lsp_node_text(TSNode node, StrView source);
 TSNode ocaml_lsp_field(TSNode node, const char *name);
@@ -21,7 +17,4 @@ Str ocaml_lsp_raw_text(TSNode node, StrView source);
 Str ocaml_lsp_strip_comments(StrView source);
 Str ocaml_lsp_doc_comment(StrView source);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

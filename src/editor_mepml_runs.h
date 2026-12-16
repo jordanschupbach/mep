@@ -7,7 +7,7 @@
 // their own, so nothing that treats a terminal buffer specially
 // (IsTerminalBuffer, ReapExitedTerminals) sees them. The runs live in
 // EditorMepmlStyles (`terms`, boxed, by ascending id); run ids share
-// EditorState::next_mepml_term_ with the GUI runs (still C++).
+// EditorState::next_mepml_term_ with the GUI runs.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -18,10 +18,6 @@
 #include "editor_term.h"
 #include "gui_embed.h"
 #include "mepml_doc.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 struct EditorState;
 
@@ -65,7 +61,7 @@ void editor_mepml_run_finished(int fence_row, double started_at, StrView outcome
 void editor_mepml_screen_text(const Vt *vt, StrList *out);
 
 // Runs block `fence_row` of buffer `buffer_id` in a terminal inside its
-// results (Editor::MepmlTerminalStart): `argv` the prepared program (NULL:
+// results: `argv` the prepared program (NULL:
 // the block's own command in its shell); `temp_files` removed once it has
 // run (or now, when it does not start); `started_at` <= 0: now. The run's
 // id, or -1 (the status line says why).
@@ -137,7 +133,7 @@ bool editor_mepml_gui_keep_picture_on_disk(const GuiEmbedSnapshot *snap, const c
 bool editor_mepml_gui_save_snapshot(const GuiEmbedSnapshot *snap, const char *path);
 
 // Starts block `fence_row` of buffer `buffer_id` with its window inside its
-// results (Editor::MepmlGuiStart / MepmlWebStart): `argv` the prepared
+// results: `argv` the prepared
 // program (NULL: the block's own command, with /bin/sh -c); `web_url`
 // non-NULL shows a web view instead (loading *web_url, or the first
 // address `server_argv` prints). The run's id, or -1 (the status line
@@ -146,11 +142,11 @@ int editor_mepml_gui_start(struct EditorState *editor, int buffer_id, int fence_
                            const StrList *temp_files, const StrView *web_url, const StrList *server_argv, double started_at);
 int editor_mepml_web_start(struct EditorState *editor, int buffer_id, int fence_row, StrView url, const StrList *server_argv,
                            const StrList *temp_files, double started_at);
-// What the draw needs (Editor::MepmlGuiViewOf); false when there is no such run. *status replaced.
+// What the draw needs (ed_mepml_gui_view_of); false when there is no such run. *status replaced.
 bool editor_mepml_gui_view_of(struct EditorState *editor, int run_id, int *cols, bool *shown, bool *focused, Str *status);
 void editor_mepml_gui_place(struct EditorState *editor, int run_id, GuiEmbedRect full, GuiEmbedRect clip);
 GuiEmbedApp *editor_mepml_gui_app_of(const struct EditorState *editor, int run_id);
-// Once a frame, after drawing / before it (Editor::MepmlGuisEndFrame / MepmlGuisTick).
+// Once a frame, after drawing / before it (ed_mepml_guis_end_frame / ed_mepml_guis_tick).
 void editor_mepml_guis_end_frame(struct EditorState *editor);
 void editor_mepml_guis_tick(struct EditorState *editor);
 // The web address a server's output line names: its first http:// or
@@ -170,31 +166,27 @@ bool editor_mepml_run_focus(struct EditorState *editor, int run_id);
 // The run (terminal or GUI) of buffer `buffer_id`'s block at `fence_row` running `code`, or -1.
 int editor_mepml_run_at_fence(const struct EditorState *editor, int buffer_id, int fence_row, StrView code);
 
-// The current buffer's document as an export tagged `tags` sees it
-// (Editor::MepmlParseForExport): a GUI block whose program still runs has
+// The current buffer's document as an export tagged `tags` sees it:
+// a GUI block whose program still runs has
 // a picture of its window for results (taken now, else the one on disk).
 void editor_mepml_parse_for_export(struct EditorState *editor, const StrList *tags, MepmlDocument *out);
 
-// --- Host (editor_mepml.cpp) ---
+// --- Host (pure_c/editor_mepml_impl.c) ---
 // The windowing backend (created first when `create`; NULL when it does not exist and !create).
 GuiEmbedBackend *editor_mepml_host_gui_backend(struct EditorState *editor, bool create);
 // A new web view themed like :Browser's own page (NULL with *why set when there is none).
 GuiEmbedWindow *editor_mepml_host_create_web_view(struct EditorState *editor, Str *why);
-// Editor::ExecAppsTick.
+// ed_exec_apps_tick.
 void editor_mepml_host_exec_apps_tick(struct EditorState *editor, bool allow_unowned);
-// Editor::RunReservedChord.
+// ed_run_reserved_chord.
 void editor_mepml_host_run_reserved_chord(struct EditorState *editor, StrView key, unsigned mods);
 // The inline-image cache's copy of `path` is stale (InvalidateOrgInlineImageTexture).
 void editor_mepml_host_invalidate_image(StrView path);
-// The theme's colour of highlight group `name` (Editor::ResolveHighlight), as rgb.
+// The theme's colour of highlight group `name` (ed_resolve_highlight), as rgb.
 void editor_mepml_host_highlight_rgb(const struct EditorState *editor, const char *name, unsigned char rgb[3]);
 // The active workspace's root (replacing *out).
 void editor_mepml_host_active_root(const struct EditorState *editor, Str *out);
-// Editor::Notify (`warn`: NotifyLevel::Warn, else Info).
+// ed_notify (`warn`: NotifyLevel::Warn, else Info).
 void editor_mepml_host_notify(struct EditorState *editor, StrView text, bool warn);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

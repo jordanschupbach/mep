@@ -8,10 +8,6 @@
 #include <stddef.h>
 #include <stdbool.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TclLspApi {
     const char *name;   // "set", "string length", "abs" (a function), "env" (a variable)
     const char *kind;   // "command", "ensemble", "subcommand", "function", "variable"
@@ -23,6 +19,3 @@ typedef struct TclLspApi {
 
 const TclLspApi *TclLspApiTable(size_t *count);
 
-#ifdef __cplusplus
-}
-#endif

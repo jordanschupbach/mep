@@ -3,10 +3,6 @@
 
 #include "csharp_variable_grammar.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     CS_EXPR_Expression = 0,
     CS_EXPR_Assignment = CS_EXPR_Expression,
@@ -363,9 +359,5 @@ CsGreenNode* cs_expression_consume_unexpected(void* parser, const CsUsingParserO
                                                CsGreenNode* (*error)(void*, CsGreenNode*, CsGreenNode*));
 bool cs_expression_contains_error(CsGreenNode* node, CsSyntaxBuilder* pending, bool (*is_error)(uint16_t),
                                    bool* found);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

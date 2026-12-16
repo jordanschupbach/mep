@@ -54,10 +54,6 @@
 #include "js_format_doc.h"
 #include "js_parse.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // ESTree field names (Prettier's path.call(print, "callee") keys).
 typedef enum JsfKey {
     K_None,
@@ -531,9 +527,5 @@ bool jsf_IsPrettierIgnoreComment(const JsfComment *c);
 StrView jsf_TrimJs(StrView s);  // String.prototype.trim
 StrView jsf_PrintNumber(JsfPrinter *pr, StrView raw);  // in the doc arena
 StrView jsf_Raw(const JsNode *n);  // getRaw
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_JS_FORMAT_INTERNAL_H

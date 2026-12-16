@@ -17,28 +17,7 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief Appends the standard (padded, `+/`) base64 encoding of `len` bytes at `data` to `out`. */
 void base64_encode(Str *out, const unsigned char *data, size_t len);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-
-#include "base/cxx_shim.h"
-
-namespace base64 {
-inline std::string Encode(const unsigned char *data, size_t len) {
-    Str s = STR_INIT;
-    base64_encode(&s, data, len);
-    return mepc::take_std(s);
-}
-}  // namespace base64
-#endif
 
 #endif  // MEP_BASE64_H

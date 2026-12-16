@@ -4,17 +4,16 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "base/defaults.h"
 #include "base/mem.h"
 #include "base/str.h"
 #include "base/umap.h"
 
 // Deliberately raylib-free (same reasoning as office_doc.h/image_doc.h/
 // pdf_doc.h): parsing and the DOM/computed-style model are pure CPU-side
-// data structures, usable/testable without a GL context -- main.cpp is the
-// only place that turns a laid-out node tree into word-wrapped, positioned
-// text (see its own comment on why word-wrap specifically isn't baked in
-// here, mirroring OfficeDoc's paragraphs-not-lines split).
+// data structures, usable/testable without a GL context -- the layout pass
+// (pure_c/ui_html_*.c) is the only place that turns a laid-out node tree
+// into word-wrapped, positioned text (see its own comment on why word-wrap
+// specifically isn't baked in here, mirroring OfficeDoc's paragraphs-not-lines split).
 //
 // A hand-rolled, intentionally minimal HTML+CSS renderer -- not a spec-
 // compliant browser engine. No flexbox/grid, no floats, no positioning
@@ -29,52 +28,14 @@
 // a local-file <img src> is supported. See js_engine.h for the paired
 // (also intentionally tiny) JS interpreter this hands its DOM tree to.
 //
-// One struct for both languages (C_MIGRATION_PLAN.md): the DOM is a live
-// tree that scripts mutate and that C++ callers (main.cpp's layout and
-// paint, the editor, the exporters) read and edit field by field, and a
-// node's identity matters (scripts hold node pointers, layout stamps
-// boxes onto them). So C++ uses these very structs: C sees Str / UMap /
-// {items,len,cap} arrays / owned pointers / C enums, C++ sees the
-// base/cxx_fields.h wrappers with the same layout (MEP_HTML_FIELD below)
-// and the old enum classes, so `node->attrs["id"]`, `n->style.bold` and
-// `parent->children.push_back(std::make_unique<DomNode>())` read as they
-// did. Structs that own memory get C++ constructors/destructors (declared
-// under __cplusplus, defined in the shim at the bottom) that call the C
-// init/copy/free functions, so the C side owns every allocation either
-// way. Ownership is unchanged from the C++ original: a node owns its
-// children and shadow root; detached nodes are owned by their document.
+// The DOM is a live tree that scripts mutate and that the layout and
+// paint pass (pure_c/ui_html_*.c), the editor and the exporters read and
+// edit field by field, and a node's identity matters (scripts hold node
+// pointers, layout stamps boxes onto them). Structs that own memory have C init/copy/free
+// functions. A node owns its children and shadow root; detached nodes are
+// owned by their document.
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
 
-enum class DomNodeType : int { Element, Text };
-
-// The small generic-family set the in-pane renderer can resolve without
-// fetching web fonts.  Unknown author-specified families intentionally fall
-// back to Sans, matching the browser convention of trying the next generic
-// family rather than making text disappear.
-enum class HtmlFontFamily : int { Sans, Serif, Mono };
-enum class HtmlTextAlign : int { Left, Center, Right, Justify };
-enum class HtmlWhiteSpace : int { Normal, Pre, NoWrap };
-enum class HtmlVerticalAlign : int { Unset, Top, Middle, Bottom };
-// What an element is to table layout: <table>/<tr>/<td>... by tag, or a
-// display:table/table-row/table-cell box (how HTML email builds columns
-// out of divs).
-enum class HtmlTableRole : int { None, Table, RowGroup, Row, Cell };
-// CSS `position`. Only Fixed is laid out out-of-flow by main.cpp today (a
-// pinned viewport panel -- the standard left/right sidebar); Sticky is treated
-// like Fixed; Static/Relative/Absolute all lay out in normal flow (Relative's
-// own offset and true Absolute containing-block positioning aren't modelled).
-enum class CssPosition : int { Static, Relative, Absolute, Fixed, Sticky };
-
-#define MEP_HTML_FIELD(cxx, c) cxx
-#else
-#define MEP_HTML_FIELD(cxx, c) c
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef enum DomType { DOM_ELEMENT, DOM_TEXT } DomType;
 typedef enum HtmlFamily { HTML_FAMILY_SANS, HTML_FAMILY_SERIF, HTML_FAMILY_MONO } HtmlFamily;
@@ -101,7 +62,7 @@ typedef enum CanvasCommandKind {
     CANVAS_IMAGE_DATA,
 } CanvasCommandKind;
 
-// Plain growable arrays (std::vector<float/unsigned/unsigned char> to C++).
+// Plain growable arrays (float / unsigned / unsigned char).
 typedef struct HtmlFloatList {
     float *items;
     size_t len, cap;
@@ -116,13 +77,13 @@ typedef struct HtmlByteList {
 } HtmlByteList;
 
 // A compact, renderer-independent display list for a canvas element.  The
-// JavaScript binding records commands here; main.cpp replays them into the
+// JavaScript binding records commands here; ui_html_paint.c replays them into the
 // page's raylib render pass.  Keeping it on the DOM node means a canvas has
 // browser-like persistent pixels across layout frames instead of disappearing
 // whenever the preview is redrawn.
 typedef struct CanvasGradientStop {
-    float offset MEP_DEFAULT(0.0f);
-    unsigned char r MEP_DEFAULT(0), g MEP_DEFAULT(0), b MEP_DEFAULT(0), a MEP_DEFAULT(255);
+    float offset /* default: 0.0f */;
+    unsigned char r /* default: 0 */, g /* default: 0 */, b /* default: 0 */, a /* default: 255 */;
 } CanvasGradientStop;
 
 typedef struct CanvasGradientStopList {
@@ -135,39 +96,26 @@ typedef struct CanvasGradientStopList {
 // actively recolor pixels already "painted" -- the same snapshot semantics
 // a real bitmap canvas has.
 typedef struct CanvasGradient {
-#ifdef __cplusplus
-    CanvasGradient();
-    CanvasGradient(const CanvasGradient &o);
-    CanvasGradient &operator=(const CanvasGradient &o);
-    ~CanvasGradient();
-#endif
     bool present;
     bool radial;
     float x0, y0, r0, x1, y1, r1;
-    MEP_HTML_FIELD(mep_cxx::ListField<CanvasGradientStop>, CanvasGradientStopList) stops;
+    CanvasGradientStopList stops;
 } CanvasGradient;
 
 typedef struct CanvasCommand {
-#ifdef __cplusplus
-    enum class Kind : int { FillRect, StrokeRect, ClearRect, StrokePath, FillPath, FillText, ImageData };
-    CanvasCommand();
-    CanvasCommand(const CanvasCommand &o);
-    CanvasCommand &operator=(const CanvasCommand &o);
-    ~CanvasCommand();
-#endif
-    MEP_HTML_FIELD(Kind, CanvasCommandKind) kind;
+    CanvasCommandKind kind;
     float x, y, w, h;
     unsigned char r, g, b, a;  // flat paint (globalAlpha already applied)
     CanvasGradient gradient;   // when present, overrides r/g/b (see CanvasGradientColorAt)
     float line_width;
     float font_size;  // FillText: canvas-space font size, 0 = renderer default
     // Path geometry, already transformed by the CTM current at record time.
-    MEP_HTML_FIELD(mep_cxx::ListField<float>, HtmlFloatList) points;
+    HtmlFloatList points;
     // FillPath: index triples into `points`, wound for raylib's DrawTriangle
     // (see SvgShape::triangles in svg_doc.h for the convention).
-    MEP_HTML_FIELD(mep_cxx::ListField<unsigned>, HtmlUintList) triangles;
-    MEP_HTML_FIELD(mep_cxx::StrField, Str) text;
-    MEP_HTML_FIELD(mep_cxx::ListField<unsigned char>, HtmlByteList) pixels;
+    HtmlUintList triangles;
+    Str text;
+    HtmlByteList pixels;
 } CanvasCommand;
 
 typedef struct CanvasCommandList {
@@ -196,13 +144,10 @@ bool canvas_gradient_color_at(const CanvasGradient *gradient, float x, float y, 
 // effective font size are available. `auto_value` is meaningful for margins;
 // other properties simply treat it as their normal automatic value.
 typedef struct CssLength {
-#ifdef __cplusplus
-    enum class Unit : int { Px, Percent, Em, Rem, Vw, Vh };
-#endif
-    bool set MEP_DEFAULT(false);
-    bool auto_value MEP_DEFAULT(false);
-    float value MEP_DEFAULT(0.0f);
-    MEP_HTML_FIELD(Unit, CssUnit) unit MEP_DEFAULT(Unit::Px);
+    bool set /* default: false */;
+    bool auto_value /* default: false */;
+    float value /* default: 0.0f */;
+    CssUnit unit /* default: Unit::Px */;
 } CssLength;
 
 typedef struct CssEdges {
@@ -216,15 +161,15 @@ typedef struct CssEdges {
 // spec-compliant" scope, html_doc.c's apply_declarations). Borders
 // never inherit (real CSS doesn't either), so these default to absent
 // on every node the way html_compute_styles' walk already resets
-// most non-inherited fields. (ComputedStyle::BorderEdge to C++.)
+// most non-inherited fields.
 typedef struct HtmlBorderEdge {
     // Drawn: a style (solid, dashed...) and a nonzero width, the two
     // set apart by the longhands (border-style / border-width).
-    bool present MEP_DEFAULT(false);
-    bool styled MEP_DEFAULT(false);
-    bool clear MEP_DEFAULT(false);  // color: transparent
-    float width_px MEP_DEFAULT(1.0f);
-    unsigned char r MEP_DEFAULT(0), g MEP_DEFAULT(0), b MEP_DEFAULT(0);
+    bool present /* default: false */;
+    bool styled /* default: false */;
+    bool clear /* default: false */;  // color: transparent
+    float width_px /* default: 1.0f */;
+    unsigned char r /* default: 0 */, g /* default: 0 */, b /* default: 0 */;
 } HtmlBorderEdge;
 
 struct DomNode;
@@ -235,19 +180,10 @@ struct DomNode;
 // actually specifies) -- html_compute_styles (below) is the only thing that
 // produces one of these; nothing else in this file mutates `style` on a
 // node after that pass. `display_none` aside, none of this says anything
-// about *position* -- that's main.cpp's word-wrap layout pass, driven by
+// about *position* -- that's the word-wrap layout pass, driven by
 // `block` (own line) vs inline (flows with surrounding text) and the
 // heading/list bookkeeping below.
 typedef struct ComputedStyle {
-#ifdef __cplusplus
-    using BorderEdge = HtmlBorderEdge;
-    enum class TextTransform : int { None, Upper, Lower, Capitalize };
-    ComputedStyle();
-    ComputedStyle(const ComputedStyle &o);
-    ComputedStyle &operator=(const ComputedStyle &o);
-    ~ComputedStyle();
-    bool Invisible() const { return visibility_hidden || faded; }
-#endif
     bool display_none;
     // Laid out (takes its space) but not painted: `visibility: hidden`
     // inherits and a descendant's `visibility: visible` shows it again;
@@ -258,27 +194,27 @@ typedef struct ComputedStyle {
     bool faded;
     bool block;  // false = inline (flows with surrounding text)
     // display:inline-block (or inline-table): flows like a word, but as one
-    // box laid out as a block inside (main.cpp's HtmlCollectInlineChild) --
+    // box laid out as a block inside (HtmlCollectInlineChild) --
     // side-by-side email columns, padded button links. Implies !block.
     bool inline_block;
-    MEP_HTML_FIELD(HtmlTableRole, HtmlTableKind) table_role;
+    HtmlTableKind table_role;
     bool bold;
     bool italic;
     bool underline;
     bool strikethrough;
     bool monospace;  // <code>/<pre> -- purely cosmetic here (everything's monospace already), kept for a future proportional-font pass
-    MEP_HTML_FIELD(HtmlFontFamily, HtmlFamily) font_family;
-    MEP_HTML_FIELD(HtmlTextAlign, HtmlAlign) text_align;
-    MEP_HTML_FIELD(HtmlWhiteSpace, HtmlWs) white_space;
+    HtmlFamily font_family;
+    HtmlAlign text_align;
+    HtmlWs white_space;
     // `vertical-align` (or a cell's/row's `valign`), acted on only for
     // table cells (HtmlLayoutTable): Unset there means the row's, else
     // middle -- a browser's default. Does not inherit.
-    MEP_HTML_FIELD(HtmlVerticalAlign, HtmlVAlign) vertical_align;
+    HtmlVAlign vertical_align;
     // HTML's align="center"/"right" (on a cell, div, p...) also places the
     // block-level boxes inside, a narrower table above all -- what CSS
     // text-align does not (a browser's -webkit-center). Inherits with
     // text_align; any CSS text-align resets it.
-    MEP_HTML_FIELD(HtmlTextAlign, HtmlAlign) block_align;
+    HtmlAlign block_align;
     // A positive unitless value is a multiplier of the resolved font size;
     // otherwise line_height_length carries a CSS px/em/rem/% length.
     float line_height_multiplier;
@@ -322,7 +258,7 @@ typedef struct ComputedStyle {
     // does exactly this). `max_width_em` is a multiple of *this element's
     // own* resolved font size (font_scale × the pane's base size), same
     // "resolve against ctx at layout time" convention font_scale itself
-    // uses -- only main.cpp's layout pass can turn it into actual pixels.
+    // uses -- only the layout pass can turn it into actual pixels.
     // Percentage/other units aren't supported (silently ignored, matching
     // this file's own tolerance convention); neither field inherits (real
     // CSS doesn't either).
@@ -331,19 +267,19 @@ typedef struct ComputedStyle {
     bool margin_h_auto;
     // CSS positioning. `position` and its offsets do not inherit (real CSS
     // doesn't either) -- they reset to the defaults here on every node. Only
-    // Fixed/Sticky are acted on by the layout pass (main.cpp): the element is
+    // Fixed/Sticky are acted on by the layout pass (pure_c/ui_html_*.c): the element is
     // pulled out of normal flow and painted pinned to the pane viewport at
     // (pos_left/pos_right, pos_top/pos_bottom) with its own `width`. `overflow`
     // (hidden/auto/scroll on any axis) sets overflow_clip so the layout clips
     // that box's content to its bounds -- what keeps a fixed sidebar's long
     // labels from spilling past its width, matching a browser's overflow.
-    MEP_HTML_FIELD(CssPosition, CssPositionKind) position;
+    CssPositionKind position;
     CssLength pos_top, pos_right, pos_bottom, pos_left;
     bool overflow_clip;
     // `text-overflow: ellipsis` -- a clipped, non-wrapping box (typically a nav
     // label) whose text is too wide gets its tail replaced with an ellipsis
     // rather than hard-cut at the clip edge. Acted on for fixed-panel content by
-    // main.cpp's LayoutFixedElement. Does not inherit (real CSS doesn't either).
+    // LayoutFixedElement. Does not inherit (real CSS doesn't either).
     bool text_overflow_ellipsis;
     // CSS `transform` -- only the translate family is modelled
     // (translateX/translateY/translate(x,y)), which is what the off-canvas
@@ -351,7 +287,7 @@ typedef struct ComputedStyle {
     // width, translateX(0) brings it back. Percentages resolve against the
     // element's own box at layout time, so they stay as CssLength. Other
     // functions (scale/rotate/...) are ignored. Applied to position:fixed
-    // elements by main.cpp's LayoutFixedElement; does not inherit.
+    // elements by LayoutFixedElement; does not inherit.
     bool has_transform;
     CssLength transform_x, transform_y;
     // CSS generated content: the decoded string value of a matching
@@ -362,8 +298,8 @@ typedef struct ComputedStyle {
     // control (the classic collapse-caret <button>) is visible and clickable
     // through exactly this. Does not inherit (real CSS pseudo-elements
     // don't either).
-    MEP_HTML_FIELD(mep_cxx::StrField, Str) content_before;
-    MEP_HTML_FIELD(mep_cxx::StrField, Str) content_after;
+    Str content_before;
+    Str content_after;
     // display:flex/inline-flex bookkeeping. Real flex layout isn't modelled;
     // html_compute_styles approximates a ROW-direction flex container by flowing its
     // element children inline on one line (the `.nav-row` toggle+label idiom),
@@ -378,10 +314,10 @@ typedef struct ComputedStyle {
     bool flex_wrap;
     bool flex_full_basis;
     // `order`: a row flex container lays its children out in ascending
-    // order, equal values keeping document order (main.cpp's HtmlLayoutBlock).
+    // order, equal values keeping document order (HtmlLayoutBlock).
     int flex_order;
     // Flex alignment -- only the `center` value is modelled, and only
-    // main.cpp's LayoutFixedElement acts on it (centering an icon button's
+    // LayoutFixedElement acts on it (centering an icon button's
     // glyph inside its fixed box). Non-inherited.
     bool align_items_center;
     bool justify_content_center;
@@ -397,14 +333,14 @@ typedef struct ComputedStyle {
     unsigned char shadow_r, shadow_g, shadow_b, shadow_a;
     // text-transform -- INHERITS (a child resets it with `none`, exactly how
     // the site's .toc-count opts back out of its header's uppercase).
-    MEP_HTML_FIELD(TextTransform, CssTextTransform) text_transform;
+    CssTextTransform text_transform;
     // CSS multi-column (`columns: N` / `column-count: N`); 0 = normal flow.
-    // main.cpp lays each child block out whole into the shortest column
+    // The layout pass lays each child block out whole into the shortest column
     // (which is also what the site's break-inside:avoid asks for).
     int column_count;
     CssLength column_gap;  // unset = the CSS `normal` default (1em)
     bool border_collapse;  // table only: shared grid lines, not doubled per-cell edges
-    // Block-level vertical spacing, in *lines* (not px -- main.cpp's
+    // Block-level vertical spacing, in *lines* (not px -- the
     // layout pass multiplies by whatever line height it's using for that
     // node's own font_scale), before/after this element's own content.
     int margin_top_lines, margin_bottom_lines;
@@ -417,12 +353,12 @@ typedef struct ComputedStyle {
     int list_item_index;     // 1-based position within its <ol>, for ordered markers
     // `list-style: none` / `list-style-type: none` -- suppress the bullet/
     // number marker on this list's items. Inherits like real CSS (setting
-    // it on the <ul>/<ol> applies to every <li> inside), so main.cpp's
-    // marker code can read it straight off the <li>'s own cascaded style.
+    // it on the <ul>/<ol> applies to every <li> inside), so the layout
+    // pass's marker code can read it straight off the <li>'s own cascaded style.
     // A common pattern for nav menus / any list styled as plain rows.
     bool list_marker_none;
     // The nearest enclosing <a href>'s own href value, inherited down to
-    // every descendant the same way color/bold/etc. do -- lets main.cpp's
+    // every descendant the same way color/bold/etc. do -- lets the
     // word-splitting layout (which only ever sees a leaf text/img/etc.
     // node's own cascaded style, never walks back up to find an <a>
     // ancestor itself) stamp each laid-out run with the link it belongs
@@ -431,9 +367,9 @@ typedef struct ComputedStyle {
     // like every other malformed-markup case this renderer sees) simply
     // overrides its ancestor's href for its own subtree, same as any other
     // cascaded property a descendant re-specifies.
-    MEP_HTML_FIELD(mep_cxx::StrField, Str) link_href;
+    Str link_href;
     // The <a> element link_href came from (null when link_href is empty)
-    // -- an identity key so main.cpp can group multiple runs belonging to
+    // -- an identity key so the layout pass can group multiple runs belonging to
     // the SAME anchor (e.g. "click <b>here</b> now") into one merged hint
     // target instead of one per run, and tell apart two distinct <a>
     // elements that happen to share the same href text (grouping by the
@@ -450,8 +386,8 @@ void html_style_assign(ComputedStyle *dst, const ComputedStyle *src);
 
 typedef struct DomNode DomNode;
 
-// A node's children, in order; the node owns them (std::vector<std::
-// unique_ptr<DomNode>> to C++). Pointers stay stable: only the array of
+// A node's children, in order; the node owns them (an array of owned
+// pointers). Pointers stay stable: only the array of
 // pointers moves.
 typedef struct DomNodeList {
     DomNode **items;
@@ -465,34 +401,16 @@ typedef struct DomNodePtrList {
 } DomNodePtrList;
 
 struct DomNode {
-#ifdef __cplusplus
-    DomNode();
-    DomNode(const DomNode &) = delete;
-    DomNode &operator=(const DomNode &) = delete;
-    ~DomNode();
-    static void *operator new(size_t size) { return xmalloc(size); }
-    static void operator delete(void *p) { free(p); }
-    /**
-     * @brief Returns this node's "id" attribute value, or an empty string if it has none.
-     * @return The "id" attribute value, or a shared empty string if absent.
-     */
-    const mep_cxx::StrField &Id() const;
-    /**
-     * @brief Returns this node's "class" attribute value, or an empty string if it has none.
-     * @return The "class" attribute value, or a shared empty string if absent.
-     */
-    const mep_cxx::StrField &Class() const;
-#endif
-    MEP_HTML_FIELD(DomNodeType, DomType) type;
-    MEP_HTML_FIELD(mep_cxx::StrField, Str) tag;   // lowercase; empty for Text nodes
-    MEP_HTML_FIELD(mep_cxx::StrField, Str) text;  // Text node content verbatim (whitespace-collapsed at layout time, not here -- see main.cpp)
+    DomType type;
+    Str tag;   // lowercase; empty for Text nodes
+    Str text;  // Text node content verbatim (whitespace-collapsed at layout time, not here -- see main.cpp)
     // In std::unordered_map order (base/umap.h): outerHTML serializes it.
-    MEP_HTML_FIELD(mep_cxx::UMapField, UMap) attrs;
-    MEP_HTML_FIELD(mep_cxx::OwnedPtrList<DomNode>, DomNodeList) children;
+    UMap attrs;
+    DomNodeList children;
     // A host-owned shadow root.  It is intentionally separate from light DOM
     // children so DOM APIs retain both trees while layout renders the shadow
     // subtree when present.
-    MEP_HTML_FIELD(mep_cxx::OwnedPtr<DomNode>, DomNode *) shadow_root;
+    DomNode * shadow_root;
     // Non-owning; valid for the node's whole lifetime since nothing in
     // this file or js_engine ever frees a node a script can still reach
     // (a node a script drops from the tree is parked on its document's
@@ -504,17 +422,17 @@ struct DomNode {
     // Form/details state is DOM-owned rather than reconstructed by layout.
     // This makes the initial HTML attributes observable now and gives the
     // future input/event layer stable state to mutate.
-    MEP_HTML_FIELD(mep_cxx::StrField, Str) form_value;
+    Str form_value;
     bool form_checked;
     bool form_disabled;
     bool details_open;
     // Independent scroll offset (px) of a `position:fixed`/sticky panel whose
     // content overflows its box -- a scrollable sidebar. Lives on the node (not
     // the per-frame HtmlFixedLayer) so it survives relayout; driven by the wheel
-    // when the pointer is over the panel (main.cpp records the panel rects;
-    // Editor::WheelScrollHtml routes the wheel here instead of the page).
+    // when the pointer is over the panel (the layout pass records the panel
+    // rects; ed_wheel_scroll_html routes the wheel here instead of the page).
     float fixed_scroll_y;
-    // Laid-out border box in page-content coordinates, stamped by main.cpp's
+    // Laid-out border box in page-content coordinates, stamped by
     // HtmlLayoutBlock on every layout pass (for a node inside a fixed panel
     // these are the panel's local coordinates). What getBoundingClientRect
     // and scrollIntoView read; viewport-relative conversion subtracts
@@ -522,7 +440,7 @@ struct DomNode {
     float layout_x, layout_y, layout_w, layout_h;
     // Animated translateX state for a fixed panel with `transition: transform`
     // (the off-canvas drawer): the CURRENT offset in px, advanced toward the
-    // cascade's target each frame by main.cpp's LayoutFixedElement. On the
+    // cascade's target each frame by LayoutFixedElement. On the
     // node (not the per-frame layer) so it survives relayout, like
     // fixed_scroll_y above.
     float anim_translate_x;
@@ -541,15 +459,15 @@ struct DomNode {
     double media_duration;
     bool media_ended;
     int media_ready_state;
-    MEP_HTML_FIELD(mep_cxx::StrField, Str) media_error;
-    MEP_HTML_FIELD(mep_cxx::StrField, Str) media_source_path;  // resolved local path, "" for remote/none
+    Str media_error;
+    Str media_source_path;  // resolved local path, "" for remote/none
 
     // Canvas's coordinate space is separate from its CSS layout size.  These
     // are initialized from width/height attributes (or the HTML defaults)
     // and the command list is populated by CanvasRenderingContext2D.
     int canvas_width;
     int canvas_height;
-    MEP_HTML_FIELD(mep_cxx::ListField<CanvasCommand>, CanvasCommandList) canvas_commands;
+    CanvasCommandList canvas_commands;
 };
 
 /** @brief A fresh element node (empty tag), as `std::make_unique<DomNode>()` made. */
@@ -577,17 +495,10 @@ StrView dom_node_class(const DomNode *n);
 const Str *dom_attr(const DomNode *n, const char *name);
 bool dom_has_attr(const DomNode *n, const char *name);
 
-// Where each <script> came from (HtmlDoc::ScriptInfo to C++).
+// Where each <script> came from.
 typedef struct HtmlScriptInfo {
-#ifdef __cplusplus
-    HtmlScriptInfo();
-    HtmlScriptInfo(bool module, std::string_view script_url);
-    HtmlScriptInfo(const HtmlScriptInfo &o);
-    HtmlScriptInfo &operator=(const HtmlScriptInfo &o);
-    ~HtmlScriptInfo();
-#endif
     bool is_module;
-    MEP_HTML_FIELD(mep_cxx::StrField, Str) url;  // absolute URL of an external script; empty for an inline one
+    Str url;  // absolute URL of an external script; empty for an inline one
 } HtmlScriptInfo;
 
 typedef struct HtmlScriptInfoList {
@@ -599,22 +510,13 @@ typedef struct HtmlScriptInfoList {
 typedef struct HtmlCssRuleCache HtmlCssRuleCache;
 
 typedef struct HtmlDoc {
-#ifdef __cplusplus
-    using ScriptInfo = HtmlScriptInfo;
-    HtmlDoc();
-    HtmlDoc(const HtmlDoc &) = delete;
-    HtmlDoc &operator=(const HtmlDoc &) = delete;
-    HtmlDoc(HtmlDoc &&o) noexcept;
-    HtmlDoc &operator=(HtmlDoc &&o) noexcept;
-    ~HtmlDoc();
-#endif
-    MEP_HTML_FIELD(mep_cxx::OwnedPtr<DomNode>, DomNode *) root;  // synthetic node wrapping the whole document; never null after a successful parse
+    DomNode * root;  // synthetic node wrapping the whole document; never null after a successful parse
     // html_parse turns \(..\) / $..$ spans into <math> (org/markdown exports
     // carry TeX that way). Off for content where a '$' is just a dollar --
     // an email's "$50 - $100 an hour".
     bool extract_math;
     // The hosting pane's live view state, synced every frame by the editor
-    // (Editor::SyncHtmlViewportState): current scroll offset and viewport
+    // (ed_sync_html_viewport_state): current scroll offset and viewport
     // size in layout px. getBoundingClientRect converts layout coordinates
     // to viewport space with these; window `scroll`/`resize` events fire
     // when they change.
@@ -631,35 +533,35 @@ typedef struct HtmlDoc {
     // stylesheet.
     HtmlCssRuleCache *css_rules_cache;
     size_t css_rules_key;
-    MEP_HTML_FIELD(mep_cxx::StrField, Str) title;  // <title> text, "" if absent -- kept denormalized (not re-walked from the tree) since js_engine's document.title can rewrite it directly
+    Str title;  // <title> text, "" if absent -- kept denormalized (not re-walked from the tree) since js_engine's document.title can rewrite it directly
 
     // Every <script> element's own text content, in document order, *not*
     // yet executed -- js_engine runs these once, after the DOM finishes
     // parsing, in one shared global scope (real multi-<script> pages rely
     // on exactly that: a later block seeing an earlier one's globals).
     // External <script src> is out of scope entirely (never populated).
-    MEP_HTML_FIELD(mep_cxx::StrListField, StrList) scripts;
+    StrList scripts;
     // Parallel to `scripts`: what kind each one is and where it came from.
     // A classic script runs in document order in the shared global scope; a
     // module (<script type="module">) runs after them, in its own scope, with
     // `url` as the base its import specifiers resolve against. Shorter than
     // `scripts` (or empty) means "all classic, at the document's URL".
-    MEP_HTML_FIELD(mep_cxx::ListField<HtmlScriptInfo>, HtmlScriptInfoList) script_info;
+    HtmlScriptInfoList script_info;
     // Nodes made through document.createElement/createTextNode remain here
     // until insertion. This gives detached DOM wrappers stable ownership.
-    MEP_HTML_FIELD(mep_cxx::OwnedPtrList<DomNode>, DomNodeList) detached_nodes;
+    DomNodeList detached_nodes;
     // Base directory for local subresources, assigned by session/resource
     // loading. Empty means page-side fetch has no local origin to resolve.
-    MEP_HTML_FIELD(mep_cxx::StrField, Str) resource_base_dir;
+    Str resource_base_dir;
     // The document's own absolute URL when it came over the network
     // (http:// or https://) -- the base a relative href/src/fetch()
     // resolves against and the origin page-side requests are confined to.
     // Empty for a local file, where resource_base_dir plays that role.
-    MEP_HTML_FIELD(mep_cxx::StrField, Str) resource_base_url;
+    Str resource_base_url;
     // What window.location reports: resource_base_url for a network
     // document, a file:// URL for a local one. Set by the session before
     // scripts run; pushState/replaceState then move it in-interpreter.
-    MEP_HTML_FIELD(mep_cxx::StrField, Str) document_url;
+    Str document_url;
     // Interpreter-private, document-lifetime state for JS listener
     // registries, freed with the document through js_event_state_free.
     // Kept opaque here so the DOM model remains independent of the JS
@@ -675,7 +577,7 @@ void html_doc_reset_js_event_state(HtmlDoc *doc);
 
 // Renderer-independent accessibility projection.  The editor can later map
 // this to its platform accessibility bridge without reinterpreting HTML or
-// ARIA at every call site. (AccessibleNode to C++.)
+// ARIA at every call site.
 typedef struct HtmlA11yNode HtmlA11yNode;
 typedef struct HtmlA11yNodeList {
     HtmlA11yNode *items;
@@ -737,7 +639,7 @@ void html_check_radio(DomNode *radio);
 // Sets the viewport size and dark-mode preference that `@media` queries are
 // evaluated against by the NEXT html_compute_styles call (min/max-width, min/max-
 // height, prefers-color-scheme). Without this a page's mobile `max-width` rules
-// and desktop `min-width` rules would all apply at once. main.cpp calls it with
+// and desktop `min-width` rules would all apply at once. editor_html.c calls it with
 // the browser pane's own size before re-styling on resize/theme change.
 void html_set_css_media_context(float viewport_w, float viewport_h, bool dark);
 
@@ -773,8 +675,7 @@ void html_load_media(HtmlDoc *doc, StrView base_dir);
 // rebuilt in document order alongside inline scripts.
 void html_load_local_resources(HtmlDoc *doc, StrView base_dir);
 
-// One fetched network resource, as the page-facing layers need it
-// (HtmlFetchResult to C++).
+// One fetched network resource, as the page-facing layers need it.
 typedef struct HtmlFetchResponse {
     int status;        // HTTP status; 0 = transport failure
     Str content_type;  // media type without parameters, lower-cased
@@ -822,219 +723,5 @@ void html_advance_media_clock(HtmlDoc *doc, double seconds);
  * @return True if `path` ends in .html or .htm (any case).
  */
 bool html_is_path(StrView path);
-
-#ifdef __cplusplus
-}
-#endif
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#ifdef __cplusplus
-#include <functional>
-#include <memory>
-#include <string>
-#include <vector>
-
-static_assert(sizeof(DomNodeType) == sizeof(DomType), "DomNodeType must match DomType");
-static_assert(static_cast<int>(DomNodeType::Text) == DOM_TEXT, "DomNodeType must match DomType");
-static_assert(sizeof(HtmlFontFamily) == sizeof(HtmlFamily) && static_cast<int>(HtmlFontFamily::Mono) == HTML_FAMILY_MONO, "HtmlFontFamily");
-static_assert(sizeof(HtmlTextAlign) == sizeof(HtmlAlign) && static_cast<int>(HtmlTextAlign::Justify) == HTML_ALIGN_JUSTIFY, "HtmlTextAlign");
-static_assert(sizeof(HtmlWhiteSpace) == sizeof(HtmlWs) && static_cast<int>(HtmlWhiteSpace::NoWrap) == HTML_WS_NOWRAP, "HtmlWhiteSpace");
-static_assert(sizeof(HtmlVerticalAlign) == sizeof(HtmlVAlign) && static_cast<int>(HtmlVerticalAlign::Bottom) == HTML_VALIGN_BOTTOM, "HtmlVerticalAlign");
-static_assert(sizeof(HtmlTableRole) == sizeof(HtmlTableKind) && static_cast<int>(HtmlTableRole::Cell) == HTML_TABLE_CELL, "HtmlTableRole");
-static_assert(sizeof(CssPosition) == sizeof(CssPositionKind) && static_cast<int>(CssPosition::Sticky) == CSS_POS_STICKY, "CssPosition");
-static_assert(sizeof(CssLength::Unit) == sizeof(CssUnit) && static_cast<int>(CssLength::Unit::Vh) == CSS_UNIT_VH, "CssLength::Unit");
-static_assert(sizeof(ComputedStyle::TextTransform) == sizeof(CssTextTransform) &&
-                  static_cast<int>(ComputedStyle::TextTransform::Capitalize) == CSS_TT_CAPITALIZE,
-              "TextTransform");
-static_assert(sizeof(CanvasCommand::Kind) == sizeof(CanvasCommandKind) &&
-                  static_cast<int>(CanvasCommand::Kind::ImageData) == CANVAS_IMAGE_DATA,
-              "CanvasCommand::Kind");
-static_assert(sizeof(mep_cxx::ListField<float>) == sizeof(HtmlFloatList), "ListField must match HtmlFloatList");
-static_assert(sizeof(mep_cxx::OwnedPtrList<DomNode>) == sizeof(DomNodeList), "OwnedPtrList must match DomNodeList");
-
-inline CanvasGradient::CanvasGradient() { canvas_gradient_init(this); }
-inline CanvasGradient::CanvasGradient(const CanvasGradient &o) {
-    canvas_gradient_init(this);
-    canvas_gradient_assign(this, &o);
-}
-inline CanvasGradient &CanvasGradient::operator=(const CanvasGradient &o) {
-    canvas_gradient_assign(this, &o);
-    return *this;
-}
-inline CanvasGradient::~CanvasGradient() { canvas_gradient_free(this); }
-
-inline CanvasCommand::CanvasCommand() { canvas_command_init(this); }
-inline CanvasCommand::CanvasCommand(const CanvasCommand &o) {
-    canvas_command_init(this);
-    canvas_command_assign(this, &o);
-}
-inline CanvasCommand &CanvasCommand::operator=(const CanvasCommand &o) {
-    canvas_command_assign(this, &o);
-    return *this;
-}
-inline CanvasCommand::~CanvasCommand() { canvas_command_free(this); }
-
-inline ComputedStyle::ComputedStyle() { html_style_init(this); }
-inline ComputedStyle::ComputedStyle(const ComputedStyle &o) {
-    html_style_init(this);
-    html_style_assign(this, &o);
-}
-inline ComputedStyle &ComputedStyle::operator=(const ComputedStyle &o) {
-    html_style_assign(this, &o);
-    return *this;
-}
-inline ComputedStyle::~ComputedStyle() { html_style_free(this); }
-
-inline DomNode::DomNode() { dom_node_init(this); }
-inline DomNode::~DomNode() { dom_node_destroy(this); }
-inline const mep_cxx::StrField &DomNode::Id() const {
-    static const mep_cxx::StrField kEmpty{};
-    auto it = attrs.find("id");
-    return it == attrs.end() ? kEmpty : it->second;
-}
-inline const mep_cxx::StrField &DomNode::Class() const {
-    static const mep_cxx::StrField kEmpty{};
-    auto it = attrs.find("class");
-    return it == attrs.end() ? kEmpty : it->second;
-}
-
-inline HtmlScriptInfo::HtmlScriptInfo() : is_module(false) { str_init(url.c()); }
-inline HtmlScriptInfo::HtmlScriptInfo(bool module, std::string_view script_url) : is_module(module) {
-    str_init(url.c());
-    url = script_url;
-}
-inline HtmlScriptInfo::HtmlScriptInfo(const HtmlScriptInfo &o) : is_module(o.is_module) {
-    str_init(url.c());
-    url = o.url;
-}
-inline HtmlScriptInfo &HtmlScriptInfo::operator=(const HtmlScriptInfo &o) {
-    is_module = o.is_module;
-    url = o.url;
-    return *this;
-}
-inline HtmlScriptInfo::~HtmlScriptInfo() { str_free(url.c()); }
-
-inline HtmlDoc::HtmlDoc() { html_doc_init(this); }
-inline HtmlDoc::HtmlDoc(HtmlDoc &&o) noexcept {
-    std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(HtmlDoc));
-    html_doc_init(&o);
-}
-inline HtmlDoc &HtmlDoc::operator=(HtmlDoc &&o) noexcept {
-    if (this != &o) {
-        html_doc_free(this);
-        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(HtmlDoc));
-        html_doc_init(&o);
-    }
-    return *this;
-}
-inline HtmlDoc::~HtmlDoc() { html_doc_free(this); }
-
-struct AccessibleNode {
-    std::string role;
-    std::string name;
-    std::string description;
-    bool disabled = false;
-    bool checked = false;
-    std::vector<AccessibleNode> children;
-};
-
-inline bool CanvasGradientColorAt(const CanvasGradient &gradient, float x, float y, unsigned char &r, unsigned char &g,
-                                  unsigned char &b, unsigned char &a) {
-    return canvas_gradient_color_at(&gradient, x, y, &r, &g, &b, &a);
-}
-inline void ParseHtml(const std::string &html, HtmlDoc &out, bool full_document = true, bool compute_styles = true) {
-    html_parse(sv_make(html.data(), html.size()), &out, full_document, compute_styles);
-}
-inline void ComputeStyles(HtmlDoc &doc) { html_compute_styles(&doc); }
-inline void CheckHtmlRadio(DomNode *radio) { html_check_radio(radio); }
-inline void SetCssMediaContext(float viewport_w, float viewport_h, bool dark) { html_set_css_media_context(viewport_w, viewport_h, dark); }
-inline bool CssEvalMediaQuery(const std::string &query) { return html_css_eval_media_query(sv_make(query.data(), query.size())); }
-inline DomNode *QuerySelector(DomNode *root, const std::string &selector) {
-    return html_query_selector(root, sv_make(selector.data(), selector.size()));
-}
-inline std::vector<DomNode *> QuerySelectorAll(DomNode *root, const std::string &selector) {
-    DomNodePtrList l = {nullptr, 0, 0};
-    html_query_selector_all(root, sv_make(selector.data(), selector.size()), &l);
-    std::vector<DomNode *> out(l.items, l.items + l.len);
-    free(l.items);
-    return out;
-}
-namespace html_shim {
-inline std::string Std(const Str &s) { return std::string(str_cstr(&s), s.len); }
-inline AccessibleNode FromC(const HtmlA11yNode &n) {
-    AccessibleNode o;
-    o.role = Std(n.role);
-    o.name = Std(n.name);
-    o.description = Std(n.description);
-    o.disabled = n.disabled;
-    o.checked = n.checked;
-    o.children.reserve(n.children.len);
-    for (size_t i = 0; i < n.children.len; i++) o.children.push_back(FromC(n.children.items[i]));
-    return o;
-}
-}  // namespace html_shim
-inline AccessibleNode BuildAccessibilityTree(const HtmlDoc &doc) {
-    HtmlA11yNode n;
-    html_build_accessibility_tree(&doc, &n);
-    AccessibleNode o = html_shim::FromC(n);
-    html_a11y_node_free(&n);
-    return o;
-}
-inline void LoadHtmlMedia(HtmlDoc &doc, const std::string &base_dir) { html_load_media(&doc, sv_make(base_dir.data(), base_dir.size())); }
-inline void LoadLocalHtmlResources(HtmlDoc &doc, const std::string &base_dir) {
-    html_load_local_resources(&doc, sv_make(base_dir.data(), base_dir.size()));
-}
-
-struct HtmlFetchResult {
-    int status = 0;            // HTTP status; 0 = transport failure
-    std::string content_type;  // media type without parameters, lower-cased
-    std::string url;           // final URL after redirects
-    std::string body;
-    std::string error;  // set when status == 0
-};
-using HtmlUrlFetcher = std::function<HtmlFetchResult(const std::string &url)>;
-namespace html_shim {
-inline HtmlUrlFetcher &FetcherSlot() {
-    static HtmlUrlFetcher fetcher;
-    return fetcher;
-}
-inline void FetchThunk(void *, StrView url, HtmlFetchResponse *out) {
-    HtmlFetchResult r = FetcherSlot()(std::string(url.ptr ? url.ptr : "", url.len));
-    out->status = r.status;
-    str_set(&out->content_type, sv_make(r.content_type.data(), r.content_type.size()));
-    str_set(&out->url, sv_make(r.url.data(), r.url.size()));
-    str_set(&out->body, sv_make(r.body.data(), r.body.size()));
-    str_set(&out->error, sv_make(r.error.data(), r.error.size()));
-}
-}  // namespace html_shim
-inline void SetHtmlUrlFetcher(HtmlUrlFetcher fetcher) {
-    html_shim::FetcherSlot() = std::move(fetcher);
-    html_set_url_fetcher(html_shim::FetcherSlot() ? html_shim::FetchThunk : nullptr, nullptr);
-}
-// The installed hook, whichever language installed it (empty when none).
-inline const HtmlUrlFetcher &GetHtmlUrlFetcher() {
-    static const HtmlUrlFetcher none;
-    static const HtmlUrlFetcher via_c = [](const std::string &url) {
-        HtmlFetchResponse r;
-        html_fetch_response_init(&r);
-        html_fetch_url(sv_make(url.data(), url.size()), &r);
-        HtmlFetchResult out;
-        out.status = r.status;
-        out.content_type.assign(r.content_type.ptr ? r.content_type.ptr : "", r.content_type.len);
-        out.url.assign(r.url.ptr ? r.url.ptr : "", r.url.len);
-        out.body.assign(r.body.ptr ? r.body.ptr : "", r.body.len);
-        out.error.assign(r.error.ptr ? r.error.ptr : "", r.error.len);
-        html_fetch_response_free(&r);
-        return out;
-    };
-    if (html_shim::FetcherSlot()) return html_shim::FetcherSlot();
-    return html_have_url_fetcher() ? via_c : none;
-}
-inline void LoadRemoteHtmlResources(HtmlDoc &doc, const std::string &base_url) {
-    html_load_remote_resources(&doc, sv_make(base_url.data(), base_url.size()));
-}
-inline void AdvanceHtmlMediaClock(HtmlDoc &doc, double seconds) { html_advance_media_clock(&doc, seconds); }
-inline bool IsHtmlPath(const std::string &path) { return html_is_path(sv_make(path.data(), path.size())); }
-#endif
 
 #endif

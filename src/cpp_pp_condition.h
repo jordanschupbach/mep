@@ -3,10 +3,6 @@
 
 #include "cpp_ast_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppPpToken {
     CppLexKind kind;
     StrView text;
@@ -22,7 +18,4 @@ CppPpDirectiveKind cpp_pp_directive_kind(StrView word);
 /** @brief Evaluates already-expanded condition tokens. Unresolved identifiers clear certain. */
 int64_t cpp_pp_condition(const CppPpToken *tokens, size_t count, bool *certain);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

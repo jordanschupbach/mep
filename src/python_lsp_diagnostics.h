@@ -5,10 +5,6 @@
 #include "python_ast_native.h"
 #include "python_lsp_analysis.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     PY_DIAG_ERROR = 1, PY_DIAG_WARNING = 2, PY_DIAG_INFORMATION = 3, PY_DIAG_HINT = 4,
 } PythonTreeSeverity;
@@ -27,7 +23,4 @@ PythonTreeDiagnostics python_lsp_diagnostics(PythonLspSource source, const Pytho
 PythonTreeDiagnostics python_lsp_tree_diagnostics(PythonLspSource source, const PyNode *module);
 void python_lsp_tree_diagnostics_free(PythonTreeDiagnostics *diagnostics);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

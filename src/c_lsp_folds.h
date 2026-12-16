@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CLspFoldKind {
     C_LSP_FOLD_REGION,
     C_LSP_FOLD_IMPORTS,
@@ -45,7 +41,4 @@ CLspFoldRanges c_lsp_folds(const StrView *lines, size_t line_count);
 StrView c_lsp_fold_kind_name(CLspFoldKind kind);
 void c_lsp_fold_ranges_free(CLspFoldRanges *ranges);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

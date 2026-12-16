@@ -5,10 +5,6 @@
 #include "apl_lsp_docs.h"
 #include "base/array.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct AplControlFrame {
     const AplControlPair *pair;
     const AplToken *token;
@@ -43,7 +39,4 @@ void apl_lsp_control_free(AplControlStack *stack);
 /** @brief Extracts the name and source views for an opening namespace/class declaration. */
 AplScopeHeader apl_lsp_scope_header(const AplToken *opener, const AplToken *next, StrView line, StrView path);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

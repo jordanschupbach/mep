@@ -5,10 +5,6 @@
 #include "folds.h"
 #include "json.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct EditorState;
 struct BufferCore;
 
@@ -194,9 +190,5 @@ bool editor_workspace_persist_fold(const FoldSpan *fold);
 void editor_workspace_append_fold(JsonValue *ranges, const FoldSpan *fold, StrView head, StrView tail,
                                   StrView before, StrView after);
 void editor_workspace_append_fold_file(JsonValue *files, StrView path, JsonValue *ranges);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

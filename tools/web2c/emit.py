@@ -298,10 +298,6 @@ class Emitter:
         w('#include "tex/gen/tex_consts.h"')
         w('#include "tex/tex_runtime.h"')
         w('')
-        w('#ifdef __cplusplus')
-        w('extern "C" {')
-        w('#endif')
-        w('')
         # The program's own constants, beside the WEB macros of tex_consts.h.
         ints = [(n, v) for n, v in self.consts.items() if isinstance(v, int)]
         if ints:
@@ -355,10 +351,6 @@ class Emitter:
                 # a forward with no body: hand-written
                 continue
             w(f'{self.signature(r)};  // §{r.mod}')
-        w('')
-        w('#ifdef __cplusplus')
-        w('}')
-        w('#endif')
         w('')
         w(f'#include "{routines_include}"')
         w('')

@@ -4,10 +4,6 @@
 #include "apl_lsp_bindings.h"
 #include "apl_lsp_diagnostics.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct AplWalkSink {
     void *context;
     void (*diagnostic)(void *context, int row, int col, int end, AplDiagnosticSeverity severity,
@@ -30,7 +26,4 @@ size_t apl_lsp_code_count(const AplTokens *tokens);
 void apl_lsp_walk_line(const AplTokens *tokens, int row, bool tradfn, bool file_function,
                       AplBracketStack *brackets, const AplWalkSink *sink);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

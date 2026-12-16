@@ -3,10 +3,6 @@
 
 #include "julia_parse_stream.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JuliaImportParser {
     JuliaParseStream *stream;
     bool skip_newlines;
@@ -16,7 +12,4 @@ typedef struct JuliaImportParser {
 
 void julia_parse_imports(const JuliaImportParser *parser);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

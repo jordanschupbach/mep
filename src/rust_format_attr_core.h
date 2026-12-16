@@ -4,10 +4,6 @@
 #include "rust_format_text.h"
 #include "rust_lex_token.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct { bool before, after; } RustFormatAttrSpacing;
 RustFormatAttrSpacing rust_format_attr_spacing(StrView gap);
 void rust_format_spell_derive(Str* out, StrView prefix, StrView items, StrView inner, StrView outer,
@@ -42,9 +38,5 @@ typedef struct {
 } RustFormatMetaValueOps;
 enum { RUST_META_WORD, RUST_META_LIST, RUST_META_VALUE, RUST_META_INVALID };
 uint8_t rust_format_meta_value(uint32_t* index, uint32_t end, const RustFormatMetaValueOps* ops, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

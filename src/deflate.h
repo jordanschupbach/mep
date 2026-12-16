@@ -4,10 +4,10 @@
 // mep's own in-house DEFLATE (RFC 1951) codec + CRC-32 + Adler-32 -- see
 // MINIZ_REMOVAL_PLAN.md for the full writeup. A standalone, container-
 // agnostic module (raw byte-in/byte-out): src/zip_archive.h wraps the
-// raw-DEFLATE entry points in ZIP framing for office_doc.cpp/
-// doc_export.cpp's DOCX/ODT/XLSX/ODS support, and the zlib-wrapped entry
+// raw-DEFLATE entry points in ZIP framing for office_doc.c/
+// doc_export.c's DOCX/ODT/XLSX/ODS support, and the zlib-wrapped entry
 // points are shared by STB_IMAGE_REMOVAL_PLAN.md's PNG decode/encode and
-// gfx/backend_native_model_m3d.cpp's compressed mesh chunks (both use
+// gfx/backend_native_model_m3d.c's compressed mesh chunks (both use
 // zlib framing, not ZIP's -- see that plan's Scoping decision 3).
 //
 // deflate_raw() only ever emits fixed Huffman blocks (see deflate.c's own note on
@@ -22,10 +22,6 @@
 #include <stdint.h>
 
 #include "base/str.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 uint32_t deflate_crc32(uint32_t crc, const unsigned char *data, size_t len);
 uint32_t deflate_adler32(uint32_t adler, const unsigned char *data, size_t len);
@@ -60,46 +56,5 @@ void deflate_raw(const unsigned char *data, size_t len, Str *out);
 bool deflate_inflate_zlib(const unsigned char *data, size_t len, Str *out);
 /** @brief Appends the zlib-wrapped encoding of `len` bytes to `out`. */
 void deflate_zlib(const unsigned char *data, size_t len, Str *out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstddef>
-#include <cstdint>
-#include <string>
-
-#include "base/cxx_shim.h"
-
-namespace deflate {
-inline uint32_t Crc32(uint32_t crc, const unsigned char *data, size_t len) { return deflate_crc32(crc, data, len); }
-inline uint32_t Adler32(uint32_t adler, const unsigned char *data, size_t len) {
-    return deflate_adler32(adler, data, len);
-}
-inline bool InflateRaw(const unsigned char *data, size_t len, std::string &out, size_t *out_consumed = nullptr) {
-    Str s = STR_INIT;
-    const bool ok = deflate_inflate_raw(data, len, &s, out_consumed);
-    out = mepc::take_std(s);
-    return ok;
-}
-inline std::string DeflateRaw(const unsigned char *data, size_t len) {
-    Str s = STR_INIT;
-    deflate_raw(data, len, &s);
-    return mepc::take_std(s);
-}
-inline bool InflateZlib(const unsigned char *data, size_t len, std::string &out) {
-    // Seeded with `out`: a header rejected before inflating leaves it untouched, as the C++ did.
-    Str s = str_from(mepc::sv(out));
-    const bool ok = deflate_inflate_zlib(data, len, &s);
-    out = mepc::take_std(s);
-    return ok;
-}
-inline std::string DeflateZlib(const unsigned char *data, size_t len) {
-    Str s = STR_INIT;
-    deflate_zlib(data, len, &s);
-    return mepc::take_std(s);
-}
-}  // namespace deflate
-#endif
 
 #endif  // MEP_DEFLATE_H

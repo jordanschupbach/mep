@@ -10,10 +10,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FishVocabEntry {
     const char *name;
     const char *synopsis;  // one usage line per '\n'
@@ -23,13 +19,5 @@ typedef struct FishVocabEntry {
 
 const FishVocabEntry *fish_vocab_entries(size_t *count);
 const FishVocabEntry *fish_vocab_find(const char *name, size_t len);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim
-inline const FishVocabEntry *FishVocab(size_t *count) { return fish_vocab_entries(count); }
-inline const FishVocabEntry *FishVocabFind(const char *name, size_t len) { return fish_vocab_find(name, len); }
-#endif
 
 #endif  // MEP_FISH_LSP_VOCAB_H

@@ -3,10 +3,6 @@
 
 #include "perl_lsp_target.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     Str label, documentation;
     const StrList *params;  /* Borrowed from the resolved declaration. */
@@ -17,7 +13,4 @@ PerlSignatureHelp perl_lsp_signature_at(const PerlLspTypeContext *ctx, StrView t
 Str perl_lsp_hover_text(const PerlLspTypeContext *ctx, PerlLspTargetKind kind, StrView name,
                          StrView receiver, bool receiver_is_class, struct TSNode node, int line);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

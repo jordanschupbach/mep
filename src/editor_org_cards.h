@@ -6,12 +6,8 @@
 // Markdown ``` fence) becomes an OrgBlockCard -- a rounded card whose
 // header lines are concealed behind a title bar built from the parsed
 // pieces, revealed again as raw text the moment the cursor enters it.
-// A mepml document's cards are built by its own scan (Editor::MepmlScan)
+// A mepml document's cards are built by its own scan (ed_mepml_scan)
 // into the same record.
-//
-// Shared with C++ as one struct (C_MIGRATION_PLAN.md, pattern 2): C++
-// sees the strings as std::string-shaped fields and `options` as a
-// vector-shaped list, with value semantics.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -19,12 +15,7 @@
 #include "base/str.h"
 #include "editor_mepml.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#define MEP_ORG_CARDS_FIELD(cxx, c) cxx
-#else
-#define MEP_ORG_CARDS_FIELD(cxx, c) c
-#endif
+
 
 struct EditorState;
 
@@ -33,17 +24,8 @@ struct EditorState;
 // line itself or from an affiliated `#+HEADER:` line above it, and the
 // title bar draws them all together regardless of which.
 typedef struct OrgBlockOption {
-#ifdef __cplusplus
-    OrgBlockOption();
-    OrgBlockOption(std::string_view k, std::string_view v, int r);
-    ~OrgBlockOption();
-    OrgBlockOption(const OrgBlockOption &other);
-    OrgBlockOption &operator=(const OrgBlockOption &other);
-    OrgBlockOption(OrgBlockOption &&other) noexcept;
-    OrgBlockOption &operator=(OrgBlockOption &&other) noexcept;
-#endif
-    MEP_ORG_CARDS_FIELD(mep_cxx::StrField, Str) key;    // without the leading colon ("tangle", "exports", "var")
-    MEP_ORG_CARDS_FIELD(mep_cxx::StrField, Str) value;  // "" for a bare flag key; quotes stripped
+    Str key;    // without the leading colon ("tangle", "exports", "var")
+    Str value;  // "" for a bare flag key; quotes stripped
     int row;
 } OrgBlockOption;
 
@@ -52,17 +34,9 @@ typedef struct OrgBlockOptions {
     size_t len, cap;
 } OrgBlockOptions;
 
-// One block as the renderer draws it. See DrawPane (ui_pane.cpp) for the
+// One block as the renderer draws it. See DrawPane (pure_c/ui_pane_3.c) for the
 // drawing half, editor_org_scan_block_cards for the scan.
 typedef struct OrgBlockCard {
-#ifdef __cplusplus
-    OrgBlockCard();
-    ~OrgBlockCard();
-    OrgBlockCard(const OrgBlockCard &other);
-    OrgBlockCard &operator=(const OrgBlockCard &other);
-    OrgBlockCard(OrgBlockCard &&other) noexcept;
-    OrgBlockCard &operator=(OrgBlockCard &&other) noexcept;
-#endif
     OrgCardLook look;
     // First affiliated-keyword row (`#+NAME:`/`#+CAPTION:`/`#+HEADER:`/
     // `#+ATTR_*`) attached to this block, or begin_row when it has none.
@@ -75,24 +49,24 @@ typedef struct OrgBlockCard {
     // Lowercased block word: "src", "example", "quote", "export", ...
     // Only "src" is a code chunk (drawn in the theme's accent); the rest
     // get the same card in a muted outline.
-    MEP_ORG_CARDS_FIELD(mep_cxx::StrField, Str) kind;
+    Str kind;
     bool is_src;
-    MEP_ORG_CARDS_FIELD(mep_cxx::StrField, Str) lang;   // src blocks only, as written ("python", "C++")
-    MEP_ORG_CARDS_FIELD(mep_cxx::StrField, Str) title;  // #+NAME:/#+CAPTION:/:title value, "" when absent
+    Str lang;   // src blocks only, as written ("python", "C++")
+    Str title;  // #+NAME:/#+CAPTION:/:title value, "" when absent
     // The kind chip's text when it isn't `lang`/`kind` ("Slide 3").
-    MEP_ORG_CARDS_FIELD(mep_cxx::StrField, Str) chip;
-    MEP_ORG_CARDS_FIELD(mep_cxx::ListField<OrgBlockOption>, OrgBlockOptions) options;
+    Str chip;
+    OrgBlockOptions options;
     // Display columns of the block's widest line, counted over every row
     // the card encloses (`#+NAME:`/`#+HEADER:` stack, `#+begin_`, body,
     // `#+end_`) -- not just the body, so a long header arg list can't
     // spill past the card's own right edge on the frame the cursor moves
     // onto it and reveals the raw line. DrawPane sizes the card to
-    // max(this, Editor::TextWidth()), clamped to the pane. Codepoints, not
+    // max(this, ed_text_width()), clamped to the pane. Codepoints, not
     // bytes, since that's the unit DrawLineFast advances its column grid by.
     int content_cols;
     // No title bar and no floor: every row from begin_row to end_row is
     // content, drawn over a plain wash (a mepml document header -- its
-    // `//?` lines are rendered in place, see Editor::MepmlScan).
+    // `//?` lines are rendered in place, see ed_mepml_scan).
     bool bare;
     // No card at all -- no title bar, wash or outline: its content is
     // drawn as it is, its header and floor rows left empty (a block's
@@ -102,9 +76,9 @@ typedef struct OrgBlockCard {
     // a style sheet gives its `::end`): the row of its `)` stays, for it.
     bool end_mark;
     // A mepml block whose program is running in a terminal inside its
-    // results (Editor::MepmlTerminalStart): the bar shows a stop button.
+    // results (editor_mepml_terminal_start): the bar shows a stop button.
     int term_run;
-    // A mepml card's own fold (Editor::RecomputeMepmlFolds): the row it
+    // A mepml card's own fold (ed_recompute_mepml_folds): the row it
     // starts on, or -1 when the card has none. Closed, the card collapses
     // to its title bar on that row instead of dropping to plain text, and
     // the bar carries a minimize/restore button toggling it.
@@ -116,11 +90,6 @@ typedef struct OrgBlockCardList {
     size_t len, cap;
 } OrgBlockCardList;
 
-#undef MEP_ORG_CARDS_FIELD
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 void org_block_option_init(OrgBlockOption *o);
 void org_block_option_free(OrgBlockOption *o);
@@ -166,42 +135,5 @@ typedef enum EditorCardScanKind { EDITOR_CARDS_ORG, EDITOR_CARDS_MARKDOWN } Edit
 // notebook's knitr chunks are drawn as notebook cells, so get no card.
 void editor_org_scan_block_cards(struct EditorState *editor, const StrView *lines, size_t n, EditorCardScanKind kind,
                                  bool rmd_notebook, OrgBlockCardList *out);
-
-#ifdef __cplusplus
-}
-
-inline OrgBlockOption::OrgBlockOption() { org_block_option_init(this); }
-inline OrgBlockOption::OrgBlockOption(std::string_view k, std::string_view v, int r) : OrgBlockOption() {
-    key = k;
-    value = v;
-    row = r;
-}
-inline OrgBlockOption::~OrgBlockOption() { org_block_option_free(this); }
-inline OrgBlockOption::OrgBlockOption(const OrgBlockOption &other) : OrgBlockOption() { org_block_option_copy(this, &other); }
-inline OrgBlockOption &OrgBlockOption::operator=(const OrgBlockOption &other) {
-    org_block_option_copy(this, &other);
-    return *this;
-}
-inline OrgBlockOption::OrgBlockOption(OrgBlockOption &&other) noexcept : OrgBlockOption() { org_block_option_move(this, &other); }
-inline OrgBlockOption &OrgBlockOption::operator=(OrgBlockOption &&other) noexcept {
-    org_block_option_move(this, &other);
-    return *this;
-}
-
-inline OrgBlockCard::OrgBlockCard() { org_block_card_init(this); }
-inline OrgBlockCard::~OrgBlockCard() { org_block_card_free(this); }
-inline OrgBlockCard::OrgBlockCard(const OrgBlockCard &other) : OrgBlockCard() { org_block_card_copy(this, &other); }
-inline OrgBlockCard &OrgBlockCard::operator=(const OrgBlockCard &other) {
-    org_block_card_copy(this, &other);
-    return *this;
-}
-inline OrgBlockCard::OrgBlockCard(OrgBlockCard &&other) noexcept : OrgBlockCard() { org_block_card_move(this, &other); }
-inline OrgBlockCard &OrgBlockCard::operator=(OrgBlockCard &&other) noexcept {
-    org_block_card_move(this, &other);
-    return *this;
-}
-
-static_assert(sizeof(mep_cxx::ListField<OrgBlockOption>) == sizeof(OrgBlockOptions), "options layout");
-#endif
 
 #endif

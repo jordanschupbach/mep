@@ -4,10 +4,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum { RUST_ESCAPE_Char, RUST_ESCAPE_Byte, RUST_ESCAPE_Str, RUST_ESCAPE_RawStr, RUST_ESCAPE_ByteStr, RUST_ESCAPE_RawByteStr, RUST_ESCAPE_CStr, RUST_ESCAPE_RawCStr } RustLexMode;
 
 typedef enum {
@@ -37,9 +33,5 @@ void rust_lex_escape_diagnostic(const char* literal, size_t size, RustLexMode mo
                                 size_t lo, size_t hi, RustLexEscErr error,
                                 RustLexEscapeDiagnostic* output);
 void rust_lex_escaped_char(uint32_t c, char text[16]);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

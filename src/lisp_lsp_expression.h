@@ -3,10 +3,6 @@
 
 #include "lisp_lsp_local.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LispExpressionWalk {
     const LispLocalWalk *local;
     const IntMap *definition_forms;
@@ -32,7 +28,4 @@ bool lisp_lsp_walk_feature_clause(const LispExpressionWalk *walker, int clause, 
 void lisp_lsp_walk_class(const LispExpressionWalk *walker, int form, int scope);
 void lisp_lsp_walk_struct(const LispExpressionWalk *walker, int form, int scope);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

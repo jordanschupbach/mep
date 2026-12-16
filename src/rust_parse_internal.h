@@ -1,781 +1,872 @@
-// rust_parse_internal.h -- the Parser class shared by rust_parse*.cpp.
-//
-// Ported from rustc_parse/src/parser (rust-lang/rust 1.97.1, MIT OR
-// Apache-2.0). Conventions of the port:
-//
-//  - `PResult<'a, T>` is a C++ return value plus exceptions: `return Err(e)`
-//    / `?` is `throw PErr{...}` (propagates by itself); `e.emit()` is
-//    `emit(e)`; `e.cancel()` is just catching and dropping it.
-//    `FatalError.raise()` is `throw FatalAbort{}`.
-//  - Options become nullable pointers (Box<T>) or std::optional; tuples
-//    become std::pair / small structs.
-//  - Snapshots (`create_snapshot_for_diagnostic` / `restore_snapshot`) copy
-//    and restore ParserState; already-emitted diagnostics are not rolled
-//    back (rustc does not roll them back either).
-//  - `collect_tokens(...)` wrappers do nothing: call the body directly with
-//    the outer attributes.
-//  - Every `check`/`eat`/`expect` that records an expected token type in
-//    rustc does so here too: that is what makes "expected one of ..."
-//    messages match.
-//  - Diagnostics keep only the primary message and span: suggestions, notes
-//    and labels are dropped.
-//
-// The class is split across files; each file owns the declarations in its
-// rust_parse_<file>.inc, included inside the class body below.
 #pragma once
-
-#include <cstdint>
-#include <initializer_list>
-#include <optional>
-#include <string>
-#include <utility>
-#include <vector>
-
-#include "rust_ast.h"
-#include "rust_lex.h"
+// Derived from rustc 1.97.1 (MIT OR Apache-2.0). Text and node arrays
+// borrow the parse arena unless the API specifies otherwise.
 #include "rust_parse.h"
 #include "rust_parse_token.h"
 #include "rust_parse_attr.h"
 #include "rust_parse_path.h"
 #include "rust_parse_generics.h"
 #include "rust_parse_recovery.h"
-
-namespace rust {
-namespace detail {
-
-// ---------------------------------------------------------------------------
-// token_type.rs
-
-enum class TokenType : uint8_t {
-    Eq = RUST_EXPECT_Eq, Lt = RUST_EXPECT_Lt, Le = RUST_EXPECT_Le, EqEq = RUST_EXPECT_EqEq, Gt = RUST_EXPECT_Gt,
-    AndAnd = RUST_EXPECT_AndAnd, OrOr = RUST_EXPECT_OrOr, Bang = RUST_EXPECT_Bang, Tilde = RUST_EXPECT_Tilde,
-    Plus = RUST_EXPECT_Plus, Minus = RUST_EXPECT_Minus, Star = RUST_EXPECT_Star, And = RUST_EXPECT_And, Or =
-    RUST_EXPECT_Or, At = RUST_EXPECT_At, Dot = RUST_EXPECT_Dot, DotDot = RUST_EXPECT_DotDot, DotDotDot =
-    RUST_EXPECT_DotDotDot, DotDotEq = RUST_EXPECT_DotDotEq, Comma = RUST_EXPECT_Comma, Semi = RUST_EXPECT_Semi,
-    Colon = RUST_EXPECT_Colon, PathSep = RUST_EXPECT_PathSep, RArrow = RUST_EXPECT_RArrow, FatArrow =
-    RUST_EXPECT_FatArrow, Pound = RUST_EXPECT_Pound, Question = RUST_EXPECT_Question, OpenParen =
-    RUST_EXPECT_OpenParen, CloseParen = RUST_EXPECT_CloseParen, OpenBrace = RUST_EXPECT_OpenBrace, CloseBrace =
-    RUST_EXPECT_CloseBrace, OpenBracket = RUST_EXPECT_OpenBracket, CloseBracket = RUST_EXPECT_CloseBracket, Eof
-    = RUST_EXPECT_Eof, Operator = RUST_EXPECT_Operator, Ident = RUST_EXPECT_Ident, Lifetime =
-    RUST_EXPECT_Lifetime, Path = RUST_EXPECT_Path, Type = RUST_EXPECT_Type, Const = RUST_EXPECT_Const, KwAs =
-    RUST_EXPECT_KwAs, KwAsync = RUST_EXPECT_KwAsync, KwAuto = RUST_EXPECT_KwAuto, KwAwait = RUST_EXPECT_KwAwait,
-    KwBecome = RUST_EXPECT_KwBecome, KwBox = RUST_EXPECT_KwBox, KwBreak = RUST_EXPECT_KwBreak, KwCatch =
-    RUST_EXPECT_KwCatch, KwConst = RUST_EXPECT_KwConst, KwContinue = RUST_EXPECT_KwContinue, KwContractEnsures =
-    RUST_EXPECT_KwContractEnsures, KwContractRequires = RUST_EXPECT_KwContractRequires, KwCrate =
-    RUST_EXPECT_KwCrate, KwDefault = RUST_EXPECT_KwDefault, KwDyn = RUST_EXPECT_KwDyn, KwElse =
-    RUST_EXPECT_KwElse, KwEnum = RUST_EXPECT_KwEnum, KwExtern = RUST_EXPECT_KwExtern, KwFinal =
-    RUST_EXPECT_KwFinal, KwFn = RUST_EXPECT_KwFn, KwFor = RUST_EXPECT_KwFor, KwGen = RUST_EXPECT_KwGen, KwIf =
-    RUST_EXPECT_KwIf, KwImpl = RUST_EXPECT_KwImpl, KwIn = RUST_EXPECT_KwIn, KwLet = RUST_EXPECT_KwLet, KwLoop =
-    RUST_EXPECT_KwLoop, KwMacro = RUST_EXPECT_KwMacro, KwMacroRules = RUST_EXPECT_KwMacroRules, KwMatch =
-    RUST_EXPECT_KwMatch, KwMod = RUST_EXPECT_KwMod, KwMove = RUST_EXPECT_KwMove, KwMut = RUST_EXPECT_KwMut,
-    KwPub = RUST_EXPECT_KwPub, KwRaw = RUST_EXPECT_KwRaw, KwRef = RUST_EXPECT_KwRef, KwReturn =
-    RUST_EXPECT_KwReturn, KwReuse = RUST_EXPECT_KwReuse, KwSafe = RUST_EXPECT_KwSafe, KwSelfUpper =
-    RUST_EXPECT_KwSelfUpper, KwStatic = RUST_EXPECT_KwStatic, KwStruct = RUST_EXPECT_KwStruct, KwSuper =
-    RUST_EXPECT_KwSuper, KwTrait = RUST_EXPECT_KwTrait, KwTry = RUST_EXPECT_KwTry, KwType = RUST_EXPECT_KwType,
-    KwUnderscore = RUST_EXPECT_KwUnderscore, KwUnsafe = RUST_EXPECT_KwUnsafe, KwUse = RUST_EXPECT_KwUse, KwWhere
-    = RUST_EXPECT_KwWhere, KwWhile = RUST_EXPECT_KwWhile, KwYield = RUST_EXPECT_KwYield, SymAttSyntax =
-    RUST_EXPECT_SymAttSyntax, SymBikeshed = RUST_EXPECT_SymBikeshed, SymClobberAbi = RUST_EXPECT_SymClobberAbi,
-    SymInlateout = RUST_EXPECT_SymInlateout, SymInout = RUST_EXPECT_SymInout, SymIs = RUST_EXPECT_SymIs,
-    SymLabel = RUST_EXPECT_SymLabel, SymLateout = RUST_EXPECT_SymLateout, SymMayUnwind =
-    RUST_EXPECT_SymMayUnwind, SymNomem = RUST_EXPECT_SymNomem, SymNoreturn = RUST_EXPECT_SymNoreturn, SymNostack
-    = RUST_EXPECT_SymNostack, SymNull = RUST_EXPECT_SymNull, SymOptions = RUST_EXPECT_SymOptions, SymOut =
-    RUST_EXPECT_SymOut, SymPin = RUST_EXPECT_SymPin, SymPreservesFlags = RUST_EXPECT_SymPreservesFlags, SymPure
-    = RUST_EXPECT_SymPure, SymReadonly = RUST_EXPECT_SymReadonly, SymSym = RUST_EXPECT_SymSym, Count_ =
-    RUST_EXPECT_Count_,
-};
-std::string token_type_to_string(TokenType t);
-
+typedef uint8_t Restrictions;
+enum { R_EMPTY=0,R_STMT_EXPR=1,R_NO_STRUCT_LITERAL=2,R_CONST_EXPR=4,R_ALLOW_LET=8,R_IN_IF_GUARD=16,R_IS_PAT=32 };
+typedef uint8_t TokenType;
+typedef uint8_t SemiColonMode;
+enum {SemiColonMode_Break=0,SemiColonMode_Ignore=1,SemiColonMode_Comma=2};
+typedef uint8_t BlockMode;
+enum {BlockMode_Break=0,BlockMode_Ignore=1};
+typedef uint8_t ForceCollect;
+enum {ForceCollect_Yes=0,ForceCollect_No=1};
+typedef uint8_t AllowConstBlockItems;
+enum {AllowConstBlockItems_Yes=0,AllowConstBlockItems_No=1,AllowConstBlockItems_DoesNotMatter=2};
+typedef uint8_t Recovery;
+enum {Recovery_Allowed=0,Recovery_Forbidden=1};
+typedef uint8_t FollowedByType;
+enum {FollowedByType_Yes=0,FollowedByType_No=1};
+typedef uint8_t Trailing;
+enum {Trailing_No=0,Trailing_Yes=1};
+typedef uint8_t Case;
+enum {Case_Sensitive=0,Case_Insensitive=1};
+typedef uint8_t PathStyle;
+enum {PathStyle_Expr=0,PathStyle_Pat=1,PathStyle_Type=2,PathStyle_Mod=3};
+typedef uint8_t Expected;
+enum {Expected_None=0,Expected_ParameterName=1,Expected_ArgumentName=2,Expected_Identifier=3,Expected_BindingPattern=4};
+typedef uint8_t RecoverComma;
+enum {RecoverComma_Yes=0,RecoverComma_No=1};
+typedef uint8_t RecoverColon;
+enum {RecoverColon_Yes=0,RecoverColon_No=1};
+typedef uint8_t CommaRecoveryMode;
+enum {CommaRecoveryMode_LikelyTuple=0,CommaRecoveryMode_EitherTupleOrPipe=1};
+typedef uint8_t PatternLocation;
+enum {PatternLocation_None=0,PatternLocation_LetBinding=1,PatternLocation_FunctionParameter=2};
+typedef uint8_t AllowPlus;
+enum {AllowPlus_Yes=0,AllowPlus_No=1};
+typedef uint8_t RecoverQPath;
+enum {RecoverQPath_Yes=0,RecoverQPath_No=1};
+typedef uint8_t RecoverReturnSign;
+enum {RecoverReturnSign_Yes=0,RecoverReturnSign_OnlyFatArrow=1,RecoverReturnSign_No=2};
+typedef uint8_t AllowCVariadic;
+enum {AllowCVariadic_Yes=0,AllowCVariadic_No=1};
+typedef uint8_t FnContext;
+enum {FnContext_Free=0,FnContext_Trait=1,FnContext_Impl=2};
+typedef uint8_t IsDotDotDot;
+enum {IsDotDotDot_Yes=0,IsDotDotDot_No=1};
+typedef uint8_t ReqName;
+enum {ReqName_Always=0,ReqName_Never=1,ReqName_Edition2018=2,ReqName_NotDotDotDot=3};
+typedef uint8_t FrontMatterParsingMode;
+enum {FrontMatterParsingMode_Function=0,FrontMatterParsingMode_FunctionPtrType=1};
+typedef uint8_t InnerAttrForbiddenReasonKind;
+enum {InnerAttrForbiddenReasonKind_InCodeBlock=0,InnerAttrForbiddenReasonKind_AfterOuterDocComment=1,InnerAttrForbiddenReasonKind_AfterOuterAttribute=2};
+typedef uint8_t AttemptLocalParseRecovery;
+enum {AttemptLocalParseRecovery_Yes=0,AttemptLocalParseRecovery_No=1};
+typedef uint8_t LetChainsPolicy;
+enum {LetChainsPolicy_AlwaysAllowed=0,LetChainsPolicy_EditionDependent=1};
+typedef uint8_t UsePreAttrPos;
+enum {UsePreAttrPos_No=0,UsePreAttrPos_Yes=1};
+typedef uint8_t ExprPrecedence;
+enum {ExprPrecedence_Jump=0,ExprPrecedence_Assign=1,ExprPrecedence_Range=2,ExprPrecedence_LOr=3,ExprPrecedence_LAnd=4,ExprPrecedence_Compare=5,ExprPrecedence_BitOr=6,ExprPrecedence_BitXor=7,ExprPrecedence_BitAnd=8,ExprPrecedence_Shift=9,ExprPrecedence_Sum=10,ExprPrecedence_Product=11,ExprPrecedence_Cast=12,ExprPrecedence_Prefix=13,ExprPrecedence_Unambiguous=14};
+typedef uint8_t PrecBoundKind;
+enum {PrecBound_Unbounded=0,PrecBound_Included=1,PrecBound_Excluded=2};
+typedef uint8_t AssocOpKind;
+typedef uint8_t DestructuredFloatKind;
+enum {DestructuredFloat_Single=0,DestructuredFloat_TrailingDot=1,DestructuredFloat_MiddleDot=2,DestructuredFloat_Error=3};
+typedef uint8_t EatOrResult;
+enum {EatOrResult_TrailingVert=0,EatOrResult_AteOr=1,EatOrResult_None=2};
+typedef struct ExpTok ExpTok;
+typedef struct ExpKw ExpKw;
+typedef struct TokenTypeSet TokenTypeSet;
+typedef struct PErr PErr;
+typedef struct FnParseMode FnParseMode;
+typedef struct InnerAttrPolicy InnerAttrPolicy;
+typedef struct PrecBound PrecBound;
+typedef struct AssocOp AssocOp;
+typedef struct OptSpan OptSpan;
+typedef struct AttrWrapper AttrWrapper;
+typedef struct SeqSep SeqSep;
+typedef struct ClosureSpans ClosureSpans;
+typedef struct ParserState ParserState;
+typedef struct ByRef ByRef;
+typedef struct DestructuredFloat DestructuredFloat;
+typedef struct StructFields StructFields;
+typedef struct ModParse ModParse;
+typedef struct TreeAhead TreeAhead;
+typedef struct ConstParts ConstParts;
+typedef struct FnParts FnParts;
+typedef struct Parser Parser;
+typedef ARRAY(PErr) PErrVec;
+typedef ARRAY(Span) SpanVec;
 struct ExpTok {
-    Tok tok;
-    TokenType tt;
+Tok tok;
+TokenType tt;
 };
 struct ExpKw {
-    Kw kw;
-    TokenType tt;
-    const char* name;  // for keyword-like symbols without a Kw id (bikeshed ...): compared by text
+Kw kw;
+TokenType tt;
+const char * name;
 };
-
-// exp!(Comma) -> EXP(Comma); exp!(Fn) -> KW(Fn); exp!(Is) -> SYM(Is)
-#define EXP(name) (::rust::detail::ExpTok{::rust::Tok::name, ::rust::detail::TokenType::name})
-#define KW(name) (::rust::detail::ExpKw{::rust::Kw::name, ::rust::detail::TokenType::Kw##name, nullptr})
-#define SYM(name) (::rust::detail::ExpKw{::rust::Kw::Sym##name, ::rust::detail::TokenType::Sym##name, nullptr})
-
-class TokenTypeSet {
-public:
-    bool is_empty() const { return rust_parse_expected_empty(&expected_); }
-    void insert(TokenType t) { rust_parse_expected_insert(&expected_, static_cast<unsigned>(t)); }
-    void clear() { expected_ = {}; }
-    bool contains(TokenType t) const {
-        return rust_parse_expected_contains(&expected_, static_cast<unsigned>(t));
-    }
-    std::vector<TokenType> items() const {
-        uint8_t types[RUST_EXPECT_Count_];
-        size_t count = rust_parse_expected_items(&expected_, types);
-        std::vector<TokenType> v;
-        v.reserve(count);
-        for (size_t i = 0; i < count; ++i) v.push_back(static_cast<TokenType>(types[i]));
-        return v;
-    }
-
-private:
-    RustParseExpected expected_{};
+struct TokenTypeSet {
+RustParseExpected expected_;
 };
-
-// ---------------------------------------------------------------------------
-// Errors.
-
-/// A diagnostic created but not yet emitted (rustc's `Diag`).
 struct PErr {
-    std::string msg;
-    Span span;
+StrView msg;
+Span span;
 };
-/// FatalError.raise(): abandon the parse (what was emitted so far stands).
-struct FatalAbort {};
-
-// ---------------------------------------------------------------------------
-// Parser enums (mod.rs, path.rs, pat.rs, ty.rs, item.rs, attr.rs, ...).
-
-using Restrictions = uint8_t;
-constexpr Restrictions R_EMPTY = 0;
-constexpr Restrictions R_STMT_EXPR = 1 << 0;
-constexpr Restrictions R_NO_STRUCT_LITERAL = 1 << 1;
-constexpr Restrictions R_CONST_EXPR = 1 << 2;
-constexpr Restrictions R_ALLOW_LET = 1 << 3;
-constexpr Restrictions R_IN_IF_GUARD = 1 << 4;
-constexpr Restrictions R_IS_PAT = 1 << 5;
-
-enum class SemiColonMode : uint8_t {
-    Break = RUST_RECOVERY_BREAK, Ignore = RUST_RECOVERY_IGNORE, Comma = RUST_RECOVERY_COMMA,
-};
-enum class BlockMode : uint8_t { Break, Ignore };
-enum class ForceCollect : uint8_t { Yes, No };
-enum class AllowConstBlockItems : uint8_t { Yes, No, DoesNotMatter };
-enum class Recovery : uint8_t { Allowed, Forbidden };
-enum class FollowedByType : uint8_t { Yes, No };
-enum class Trailing : uint8_t { No, Yes };
-enum class Case : uint8_t { Sensitive, Insensitive };
-enum class PathStyle : uint8_t {
-    Expr = RUST_PATH_Expr, Pat = RUST_PATH_Pat, Type = RUST_PATH_Type, Mod = RUST_PATH_Mod,
-};
-/// pat.rs `Option<Expected>` (None = no expectation).
-enum class Expected : uint8_t { None, ParameterName, ArgumentName, Identifier, BindingPattern };
-enum class RecoverComma : uint8_t { Yes, No };
-enum class RecoverColon : uint8_t { Yes, No };
-enum class CommaRecoveryMode : uint8_t { LikelyTuple, EitherTupleOrPipe };
-/// pat.rs `Option<PatternLocation>` (None = no location).
-enum class PatternLocation : uint8_t { None, LetBinding, FunctionParameter };
-enum class AllowPlus : uint8_t { Yes, No };
-enum class RecoverQPath : uint8_t { Yes, No };
-enum class RecoverReturnSign : uint8_t { Yes, OnlyFatArrow, No };
-enum class AllowCVariadic : uint8_t { Yes, No };
-enum class FnContext : uint8_t { Free, Trait, Impl };
-enum class IsDotDotDot : uint8_t { Yes, No };
-/// item.rs `ReqName = fn(Edition, IsDotDotDot) -> bool`, as the closures rustc passes.
-enum class ReqName : uint8_t { Always, Never, Edition2018, NotDotDotDot };
 struct FnParseMode {
-    ReqName req_name = ReqName::Always;
-    FnContext context = FnContext::Free;
-    bool req_body = true;
+ReqName req_name;
+FnContext context;
+bool req_body;
 };
-enum class FrontMatterParsingMode : uint8_t { Function, FunctionPtrType };
-enum class InnerAttrForbiddenReasonKind : uint8_t { InCodeBlock, AfterOuterDocComment, AfterOuterAttribute };
 struct InnerAttrPolicy {
-    bool permitted = true;
-    bool has_reason = false;
-    InnerAttrForbiddenReasonKind reason = InnerAttrForbiddenReasonKind::InCodeBlock;
-    Span prev_span;
-    static InnerAttrPolicy Permitted() { return InnerAttrPolicy(); }
-    static InnerAttrPolicy Forbidden() {
-        InnerAttrPolicy p;
-        p.permitted = false;
-        return p;
-    }
-    static InnerAttrPolicy Forbidden(InnerAttrForbiddenReasonKind r, Span sp = Span()) {
-        InnerAttrPolicy p;
-        p.permitted = false;
-        p.has_reason = true;
-        p.reason = r;
-        p.prev_span = sp;
-        return p;
-    }
+bool permitted;
+bool has_reason;
+InnerAttrForbiddenReasonKind reason;
+Span prev_span;
 };
-enum class AttemptLocalParseRecovery : uint8_t { Yes, No };
-enum class LetChainsPolicy : uint8_t { AlwaysAllowed, EditionDependent };
-enum class UsePreAttrPos : uint8_t { No, Yes };
-
-/// rustc_ast::util::parser::ExprPrecedence
-enum class ExprPrecedence : uint8_t {
-    Jump = RUST_PREC_Jump,
-    Assign = RUST_PREC_Assign,
-    Range = RUST_PREC_Range,
-    LOr = RUST_PREC_LOr,
-    LAnd = RUST_PREC_LAnd,
-    Compare = RUST_PREC_Compare,
-    BitOr = RUST_PREC_BitOr,
-    BitXor = RUST_PREC_BitXor,
-    BitAnd = RUST_PREC_BitAnd,
-    Shift = RUST_PREC_Shift,
-    Sum = RUST_PREC_Sum,
-    Product = RUST_PREC_Product,
-    Cast = RUST_PREC_Cast,
-    Prefix = RUST_PREC_Prefix,
-    Unambiguous = RUST_PREC_Unambiguous
-};
-/// std::ops::Bound<ExprPrecedence>
 struct PrecBound {
-    enum Kind : uint8_t { Unbounded, Included, Excluded } kind = Unbounded;
-    ExprPrecedence prec = ExprPrecedence::Jump;
-    static PrecBound unbounded() { return PrecBound(); }
-    static PrecBound included(ExprPrecedence p) {
-        PrecBound b;
-        b.kind = Included;
-        b.prec = p;
-        return b;
-    }
-    static PrecBound excluded(ExprPrecedence p) {
-        PrecBound b;
-        b.kind = Excluded;
-        b.prec = p;
-        return b;
-    }
+PrecBoundKind kind;
+ExprPrecedence prec;
 };
-
-/// rustc_ast::util::parser::AssocOp (with the operator's span when checked).
 struct AssocOp {
-    enum Kind : uint8_t {
-        Binary = RUST_ASSOC_Binary, AssignOp = RUST_ASSOC_AssignOp, Assign = RUST_ASSOC_Assign,
-        Cast = RUST_ASSOC_Cast, Range = RUST_ASSOC_Range,
-    } kind = Binary;
-    BinOpKind bin = BinOpKind::Add;
-    AssignOpKind assign = AssignOpKind::AddAssign;
-    RangeLimits range = RangeLimits::HalfOpen;
-    Span span;
+AssocOpKind kind;
+BinOpKind bin;
+AssignOpKind assign;
+RangeLimits range;
+Span span;
 };
-
-/// An optional span.
 struct OptSpan {
-    bool has = false;
-    Span span;
-    OptSpan() = default;
-    explicit OptSpan(Span s) : has(true), span(s) {}
+bool has;
+Span span;
 };
-
-/// attr_wrapper.rs AttrWrapper: the outer attributes of the next node.
 struct AttrWrapper {
-    AttrVec attrs;
-    uint32_t start_pos = 0;
-    bool has_start_pos = false;
-    bool is_empty() const { return attrs.empty(); }
-    static AttrWrapper empty() { return AttrWrapper(); }
+AttrVec attrs;
+uint32_t start_pos;
+bool has_start_pos;
 };
-
 struct SeqSep {
-    bool has_sep = false;
-    ExpTok sep{Tok::Comma, TokenType::Comma};
-    bool trailing_sep_allowed = false;
-    static SeqSep trailing_allowed(ExpTok s) {
-        SeqSep r;
-        r.has_sep = true;
-        r.sep = s;
-        r.trailing_sep_allowed = true;
-        return r;
-    }
-    static SeqSep none() { return SeqSep(); }
+bool has_sep;
+ExpTok sep;
+bool trailing_sep_allowed;
 };
-
 struct ClosureSpans {
-    Span whole_closure;
-    Span closing_pipe;
-    Span body;
+Span whole_closure;
+Span closing_pipe;
+Span body;
 };
-
-/// The parser's mutable state, copied by snapshots.
 struct ParserState {
-    Token token;
-    Spacing token_spacing = Spacing::Alone;
-    Token prev_token;
-    Restrictions restrictions = R_EMPTY;
-    TokenTypeSet expected_token_types;
-    RustParseCursor cursor{};
-    uint16_t unmatched_angle_bracket_count = 0;
-    uint16_t angle_bracket_nesting = 0;
-    bool parsing_generics = false;
-    OptSpan last_unexpected_token_span;
-    bool has_current_closure = false;
-    ClosureSpans current_closure;
-    Recovery recovery = Recovery::Allowed;
-    bool in_fn_body = false;
-    bool fn_body_missing_semi_guar = false;
+Token token;
+Spacing token_spacing;
+Token prev_token;
+Restrictions restrictions;
+TokenTypeSet expected_token_types;
+RustParseCursor cursor;
+uint16_t unmatched_angle_bracket_count;
+uint16_t angle_bracket_nesting;
+bool parsing_generics;
+OptSpan last_unexpected_token_span;
+bool has_current_closure;
+ClosureSpans current_closure;
+Recovery recovery;
+bool in_fn_body;
+bool fn_body_missing_semi_guar;
 };
-
-// ---------------------------------------------------------------------------
-// The parser.
-
-class Parser {
-public:
-    Parser(ParseResult& file, uint32_t tok_lo, uint32_t tok_hi, const char* subparser_name);
-
-    // Entry points (rust_parse.cpp).
-    Crate* parse_crate_root();
-    void finish();  // flush late (stashed) errors
-
-    /// Diagnostics emitted so far, in order.
-    std::vector<PErr> diags;
-
-    // ===== mod.rs: the core (rust_parse.cpp) ===============================
-
-    ParseResult& file_;
-    std::string_view src_;
-    const Token* toks_;
-    const uint32_t* partner_;
-    uint32_t tok_lo_;
-    uint32_t tok_hi_;   // index of the token that acts as Eof
-    Edition edition_;
-    const char* subparser_name_;
-    Arena& arena_;
-    ParserState st_;
-    // Shortcuts to the hot state (references into st_).
-    Token& token;
-    Token& prev_token;
-    uint32_t depth_ = 0;
-    uint32_t max_depth_;
-    uint64_t work_ = 0;
-    uint64_t work_budget_;
-    std::vector<PErr> late_;  // stashed lexer errors (LifetimeIsChar ...)
-
-    template <class T>
-    T* mk() { return arena_.make<T>(); }
-
-    // -- errors
-    [[noreturn]] void fail(std::string msg, Span sp) { throw PErr{std::move(msg), sp}; }
-    void emit(std::string msg, Span sp) { diags.push_back(PErr{std::move(msg), sp}); }
-    void emit(const PErr& e) { diags.push_back(e); }
-    PErr make_err(std::string msg, Span sp) const { return PErr{std::move(msg), sp}; }
-    /// try_steal_modify_and_emit_err: emit the stashed error at `sp` now, if any.
-    bool steal_late_error(Span sp);
-
-    // -- snapshots
-    ParserState create_snapshot_for_diagnostic() const { return st_; }
-    void restore_snapshot(const ParserState& s) { st_ = s; }
-
-    /// Depth guard for the recursive productions.
-    struct DepthGuard {
-        Parser& p;
-        explicit DepthGuard(Parser& pp) : p(pp) {
-            if (++p.depth_ > p.max_depth_) {
-                --p.depth_;
-                p.fail("nesting too deep for mep's parser", p.token.span);
-            }
-        }
-        ~DepthGuard() { --p.depth_; }
-        DepthGuard(const DepthGuard&) = delete;
-        DepthGuard& operator=(const DepthGuard&) = delete;
-    };
-
-    // -- tokens
-    std::string_view text(Span s) const { return src_.substr(s.lo, s.hi - s.lo); }
-    Token next_token_from_vec(uint32_t idx) const;  // toks_[idx], or Eof past the end
-    void bump();
-    void bump_with(const Token& next, Spacing spacing);
-    /// look_ahead(dist, |t| ...): the token `dist` ahead (0 = current).
-    const Token& look_ahead_tok(size_t dist) const;
-    template <class F>
-    auto look_ahead(size_t dist, F f) const { return f(look_ahead_tok(dist)); }
-    bool is_keyword_ahead(size_t dist, std::initializer_list<Kw> kws) const;
-    /// Index of the current token in toks_ (meaningless for split tokens).
-    uint32_t cur_index() const { return st_.cursor.pos - 1; }
-
-    bool may_recover() const { return st_.recovery == Recovery::Allowed; }
-    template <class F>
-    auto with_recovery(Recovery r, F f) {
-        Recovery old = st_.recovery;
-        st_.recovery = r;
-        struct Restore {
-            Parser& p;
-            Recovery old;
-            ~Restore() { p.st_.recovery = old; }
-        } restore{*this, old};
-        return f();
-    }
-    template <class F>
-    auto with_res(Restrictions r, F f) {
-        Restrictions old = st_.restrictions;
-        st_.restrictions = r;
-        struct Restore {
-            Parser& p;
-            Restrictions old;
-            ~Restore() { p.st_.restrictions = old; }
-        } restore{*this, old};
-        return f();
-    }
-
-    [[noreturn]] void unexpected_any();
-    [[noreturn]] void unexpected() { unexpected_any(); }
-    /// Ok(Recovered::No) -> false, Ok(Recovered::Yes) -> true.
-    bool expect(ExpTok exp);
-    bool expect_one_of(std::initializer_list<ExpTok> edible, std::initializer_list<ExpTok> inedible);
-    Ident parse_ident();
-    Ident parse_ident_common(bool recover);
-    /// ident_or_err: the current token's ident (and raw flag) or the recovery.
-    std::pair<Ident, bool> ident_or_err(bool recover);
-    bool check(ExpTok exp);
-    bool check_noexpect(Tok t) const { return token.kind == t; }
-    bool check_noexpect_past_close_delim(Tok t) const;
-    bool eat_noexpect(Tok t) {
-        bool p = check_noexpect(t);
-        if (p) bump();
-        return p;
-    }
-    bool eat(ExpTok exp) {
-        bool p = check(exp);
-        if (p) bump();
-        return p;
-    }
-    bool check_keyword(ExpKw exp);
-    bool check_keyword_case(ExpKw exp, Case c);
-    bool eat_keyword(ExpKw exp);
-    bool eat_keyword_case(ExpKw exp, Case c);
-    bool eat_keyword_noexpect(Kw k);
-    void expect_keyword(ExpKw exp);
-    bool is_kw_followed_by_ident(Kw k) const;
-    bool check_or_expected(bool ok, TokenType tt) {
-        if (!ok) st_.expected_token_types.insert(tt);
-        return ok;
-    }
-    bool check_ident() { return check_or_expected(tok_is_ident(token), TokenType::Ident); }
-    bool check_path() { return check_or_expected(tok_is_path_start(token), TokenType::Path); }
-    bool check_type() { return check_or_expected(tok_can_begin_type(token), TokenType::Type); }
-    bool check_const_arg();
-    bool check_const_closure() const;
-    bool check_inline_const(size_t dist) const;
-    bool check_plus() { return check_or_expected(token.kind == Tok::Plus || token.kind == Tok::PlusEq, TokenType::Plus); }
-    bool break_and_eat(ExpTok exp);
-    bool eat_plus() { return break_and_eat(EXP(Plus)); }
-    void expect_and() {
-        if (!break_and_eat(EXP(And))) unexpected();
-    }
-    void expect_or() {
-        if (!break_and_eat(EXP(Or))) unexpected();
-    }
-    bool eat_lt();
-    void expect_lt() {
-        if (!eat_lt()) unexpected();
-    }
-    void expect_gt();
-    bool expect_any_with_type(std::initializer_list<ExpTok> closes_expected, std::initializer_list<Tok> closes_not_expected);
-
-    /// parse_seq_to_before_tokens. `f` parses one element and returns it.
-    template <class T, class F>
-    std::vector<T> parse_seq_to_before_tokens(std::initializer_list<ExpTok> closes_expected,
-                                              std::initializer_list<Tok> closes_not_expected, SeqSep sep, F f,
-                                              Trailing* trailing_out = nullptr, bool* recovered_out = nullptr);
-    template <class T, class F>
-    std::vector<T> parse_seq_to_before_end(ExpTok close, SeqSep sep, F f, Trailing* trailing = nullptr,
-                                           bool* recovered = nullptr) {
-        return parse_seq_to_before_tokens<T>({close}, {}, sep, f, trailing, recovered);
-    }
-    template <class T, class F>
-    std::vector<T> parse_seq_to_end(ExpTok close, SeqSep sep, F f, Trailing* trailing = nullptr) {
-        bool recovered = false;
-        std::vector<T> v = parse_seq_to_before_end<T>(close, sep, f, trailing, &recovered);
-        if (!recovered) (void)eat(close);
-        return v;
-    }
-    template <class T, class F>
-    std::vector<T> parse_unspanned_seq(ExpTok open, ExpTok close, SeqSep sep, F f, Trailing* trailing = nullptr) {
-        expect(open);
-        return parse_seq_to_end<T>(close, sep, f, trailing);
-    }
-    template <class T, class F>
-    std::vector<T> parse_delim_comma_seq(ExpTok open, ExpTok close, F f, Trailing* trailing = nullptr) {
-        return parse_unspanned_seq<T>(open, close, SeqSep::trailing_allowed(EXP(Comma)), f, trailing);
-    }
-    template <class T, class F>
-    std::vector<T> parse_paren_comma_seq(F f, Trailing* trailing = nullptr) {
-        return parse_delim_comma_seq<T>(EXP(OpenParen), EXP(CloseParen), f, trailing);
-    }
-    void recover_missing_braces_around_closure_body(ClosureSpans closure_spans, PErr expect_err);
-
-    CoroutineKind parse_coroutine_kind(Case c);
-    Safety parse_safety(Case c);
-    Constness parse_constness(Case c) { return parse_constness_(c, false); }
-    Constness parse_closure_constness() { return parse_constness_(Case::Sensitive, true); }
-    Constness parse_constness_(Case c, bool is_closure);
-    Expr* parse_const_block(Span span, bool pat);
-    Mutability parse_mutability() { return eat_keyword(KW(Mut)) ? Mutability::Mut : Mutability::Not; }
-    /// parse_byref: ByRef::Yes(pinnedness, mutability) or No.
-    struct ByRef {
-        bool yes = false;
-        Pinnedness pinned = Pinnedness::Not;
-        Mutability mutbl = Mutability::Not;
-    };
-    ByRef parse_byref();
-    /// parse_mut_or_const: None when neither.
-    std::optional<Mutability> parse_mut_or_const();
-    Ident parse_field_name();
-    DelimArgs parse_delim_args();
-    AttrArgs parse_attr_args();
-    std::optional<DelimArgs> parse_delim_args_inner();
-    /// parse_token_tree: skips one token tree; returns [first, last] token span.
-    Span parse_token_tree();
-    Visibility parse_visibility(FollowedByType fbt);
-    void recover_incorrect_vis_restriction();
-    ImplRestriction parse_impl_restriction();
-    Extern parse_extern(Case c);
-    std::optional<StrLit> parse_abi();
-    bool check_path_sep_and_look_ahead(bool (*looker)(const Token&));
-    bool is_import_coupler();
-    Span token_uninterpolated_span() const { return token.span; }
-    Span prev_token_uninterpolated_span() const { return prev_token.span; }
-    /// missing_semi_from_binop: Some(lhs span) when it emitted the error.
-    std::optional<Span> missing_semi_from_binop(const char* kind_desc, const Expr* expr, OptSpan decl_lo);
-
-    // -- token predicates (rustc_ast::token::Token methods; edition-aware)
-    bool tok_is_ident(const Token& t) const { return t.kind == Tok::Ident; }
-    bool tok_is_lifetime(const Token& t) const { return t.kind == Tok::Lifetime; }
-    bool tok_is_keyword(const Token& t, Kw k) const { return t.kind == Tok::Ident && !t.raw && t.kw == k; }
-    bool tok_is_ident_named(const Token& t, std::string_view name) const { return t.kind == Tok::Ident && t.sym == name; }
-    bool tok_is_reserved_ident(const Token& t) const {
-        return t.kind == Tok::Ident && !t.raw && kw_is_reserved(t.kw, edition_);
-    }
-    bool tok_is_non_reserved_ident(const Token& t) const {
-        return t.kind == Tok::Ident && (t.raw || !kw_is_reserved(t.kw, edition_));
-    }
-    bool tok_is_used_keyword(const Token& t) const {
-        return t.kind == Tok::Ident && !t.raw && kw_is_used_keyword(t.kw, edition_);
-    }
-    bool tok_is_unused_keyword(const Token& t) const {
-        return t.kind == Tok::Ident && !t.raw && kw_is_unused_keyword(t.kw, edition_);
-    }
-    bool tok_is_special_ident(const Token& t) const { return t.kind == Tok::Ident && !t.raw && kw_is_special(t.kw); }
-    bool tok_is_path_segment_keyword(const Token& t) const {
-        return t.kind == Tok::Ident && !t.raw && kw_is_path_segment_keyword(t.kw);
-    }
-    bool tok_is_bool_lit(const Token& t) const {
-        return t.kind == Tok::Ident && !t.raw && (t.kw == Kw::True || t.kw == Kw::False);
-    }
-    bool tok_is_lit(const Token& t) const { return t.kind == Tok::Literal; }
-    bool tok_is_numeric_lit(const Token& t) const {
-        return t.kind == Tok::Literal && (t.lit == LitKind::Integer || t.lit == LitKind::Float);
-    }
-    bool tok_is_integer_lit(const Token& t) const { return t.kind == Tok::Literal && t.lit == LitKind::Integer; }
-    bool tok_is_qpath_start(const Token& t) const { return t.kind == Tok::Lt || t.kind == Tok::Shl; }
-    bool tok_is_path_start(const Token& t) const {
-        return t.kind == Tok::PathSep || tok_is_qpath_start(t) || tok_is_path_segment_keyword(t) ||
-               tok_is_non_reserved_ident(t);
-    }
-    bool tok_is_mutability(const Token& t) const { return tok_is_keyword(t, Kw::Mut) || tok_is_keyword(t, Kw::Const); }
-    bool tok_is_range_separator(const Token& t) const {
-        return t.kind == Tok::DotDot || t.kind == Tok::DotDotDot || t.kind == Tok::DotDotEq;
-    }
-    bool tok_is_like_plus(const Token& t) const { return t.kind == Tok::Plus || t.kind == Tok::PlusEq; }
-    bool tok_is_punct(const Token& t) const { return ::rust::tok_is_punct(t.kind); }
-    bool tok_is_close_delim_or_eof(const Token& t) const {
-        return t.kind == Tok::CloseParen || t.kind == Tok::CloseBrace || t.kind == Tok::CloseBracket || t.kind == Tok::Eof;
-    }
-    bool tok_is_open_delim(const Token& t) const {
-        return t.kind == Tok::OpenParen || t.kind == Tok::OpenBrace || t.kind == Tok::OpenBracket;
-    }
-    bool ident_can_begin_expr(const Token& t) const;
-    bool ident_can_begin_type(const Token& t) const;
-    bool tok_can_begin_expr(const Token& t) const;
-    bool tok_can_begin_pattern(const Token& t, bool pat_with_or) const;
-    bool tok_can_begin_type(const Token& t) const;
-    bool tok_can_begin_const_arg(const Token& t) const;
-    bool tok_can_begin_item(const Token& t) const;
-    bool tok_can_begin_literal_maybe_minus(const Token& t) const;
-    bool tok_can_begin_string_literal(const Token& t) const { return t.kind == Tok::Literal; }
-    /// Token::ident() as an AST Ident.
-    Ident tok_ident(const Token& t) const {
-        Ident id;
-        id.name = t.sym;
-        id.span = t.span;
-        id.raw = t.raw;
-        return id;
-    }
-    /// Ident::is_reserved on an AST ident (raw idents are never reserved).
-    bool ident_is_reserved(const Ident& id) const {
-        return !id.raw && kw_is_reserved(kw_lookup(id.name), edition_);
-    }
-    bool ident_is_raw_guess(const Ident& id) const;
-    /// Is the source between two positions multi-line (SourceMap::is_multiline)?
-    bool is_multiline(Span s) const;
-    /// pprust token_to_string / token_descr.
-    std::string token_str(const Token& t) const { return token_to_string(t, src_); }
-    std::string token_descr(const Token& t) const;
-    /// SourceMap::start_point: the first character of a span.
-    Span start_point(Span s) const;
-
-    // -- diagnostics.rs (core part, rust_parse.cpp)
-    PErr expected_ident_found_err();
-    std::pair<Ident, bool> expected_ident_found(bool recover);
-    std::optional<std::pair<size_t, std::string_view>> is_lit_bad_ident();
-    /// expected_one_of_not_found: Ok(guar) -> returns (an error was emitted, parsing goes on).
-    void expected_one_of_not_found(std::initializer_list<ExpTok> edible, std::initializer_list<ExpTok> inedible);
-    PErr unexpected_err(Tok t);
-    bool check_too_many_raw_str_terminators(PErr& err);
-    void label_expected_raw_ref() {}
-
-    // -- AST builders shared by every file
-    Expr* mk_expr(Span sp, ExprKind k) {
-        Expr* e = mk<Expr>();
-        e->span = sp;
-        e->kind = k;
-        return e;
-    }
-    Expr* mk_expr_with_attrs(Span sp, ExprKind k, AttrVec attrs) {
-        Expr* e = mk_expr(sp, k);
-        e->attrs = std::move(attrs);
-        return e;
-    }
-    Expr* mk_expr_err(Span sp) { return mk_expr(sp, ExprKind::Err); }
-    Expr* mk_unit_expr(Span sp) { return mk_expr(sp, ExprKind::Tup); }
-    Expr* mk_closure_expr(Span sp, Expr* body);
-    Pat* mk_pat(Span sp, PatKind k) {
-        Pat* p = mk<Pat>();
-        p->span = sp;
-        p->kind = k;
-        return p;
-    }
-    Ty* mk_ty(Span sp, TyKind k) {
-        Ty* t = mk<Ty>();
-        t->span = sp;
-        t->kind = k;
-        return t;
-    }
-    Stmt* mk_stmt(Span sp, StmtKind k) {
-        Stmt* s = mk<Stmt>();
-        s->span = sp;
-        s->kind = k;
-        return s;
-    }
-    Block* mk_block(std::vector<Stmt*> stmts, BlockCheckMode rules, Span sp) {
-        Block* b = mk<Block>();
-        b->stmts = std::move(stmts);
-        b->rules = rules;
-        b->span = sp;
-        return b;
-    }
-    Block* mk_block_err(Span sp) {
-        Stmt* s = mk_stmt(sp, StmtKind::Expr);
-        s->expr = mk_expr_err(sp);
-        std::vector<Stmt*> v{s};
-        return mk_block(std::move(v), BlockCheckMode::Default, sp);
-    }
-    Path* mk_path(Span sp) {
-        Path* p = mk<Path>();
-        p->span = sp;
-        return p;
-    }
-
-    /// parse_builtin(|this, lo, ident| ...): `parse` returns true and fills
-    /// its result when it knows the construct, false for "unknown".
-    template <class F>
-    void parse_builtin(F parse);
-    bool is_builtin() const { return tok_is_keyword(token, Kw::Builtin) && look_ahead(1, [](const Token& t) { return t.kind == Tok::Pound; }); }
-
-    // ===== per-file declarations ===========================================
-#include "rust_parse_expr.inc"
-#include "rust_parse_item.inc"
-#include "rust_parse_pat.inc"
+struct ByRef {
+bool yes;
+Pinnedness pinned;
+Mutability mutbl;
 };
+struct DestructuredFloat {
+DestructuredFloatKind kind;
+StrView sym1;
+StrView sym2;
+Span span1;
+Span dot_span;
+Span span2;
+};
+struct StructFields {
+ExprFieldVec fields;
+StructRestKind rest;
+Expr * base;
+Span rest_span;
+bool recovered_async;
+};
+struct ModParse {
+AttrVec attrs;
+ItemPtrVec items;
+Span inner_span;
+};
+struct TreeAhead {
+bool delimited;
+Token tok;
+};
+struct ConstParts {
+Ident ident;
+Generics generics;
+Ty * ty;
+Expr * rhs;
+bool type_const;
+};
+struct FnParts {
+Ident ident;
+FnSig sig;
+Generics generics;
+FnContract * contract;
+Block * body;
+};
+struct Parser {
+PErrVec diags;
+ParseResult * file_;
+StrView src_;
+const Token * toks_;
+const uint32_t * partner_;
+uint32_t tok_lo_;
+uint32_t tok_hi_;
+Edition edition_;
+const char * subparser_name_;
+Arena * arena_;
+ParserState st_;
+uint32_t depth_;
+uint32_t max_depth_;
+uint64_t work_;
+uint64_t work_budget_;
+PErrVec late_;
+SpanVec expr_in_pat_stash_;
+bool failed,fatal;PErr error;
+};
+#define INIT_FnParseMode {.req_body=true}
+#define INIT_InnerAttrPolicy {.permitted=true}
+#define INIT_SeqSep {.sep={RUST_TOK_Comma,RUST_EXPECT_Comma}}
+#define INIT_ParserState {.token={.kind=RUST_TOK_Question,.lit=RUST_LIT_Err},.prev_token={.kind=RUST_TOK_Question,.lit=RUST_LIT_Err}}
+#define INIT_DestructuredFloat {.kind=DestructuredFloat_Error}
+#define INIT_TreeAhead {.tok={.kind=RUST_TOK_Question,.lit=RUST_LIT_Err}}
+#define INIT_Parser {.st_={.token={.kind=RUST_TOK_Question,.lit=RUST_LIT_Err},.prev_token={.kind=RUST_TOK_Question,.lit=RUST_LIT_Err}}}
+#define EXP(name) ((ExpTok){RUST_TOK_##name,RUST_EXPECT_##name})
+#define KW(name) ((ExpKw){RUST_KW_##name,RUST_EXPECT_Kw##name,NULL})
+#define SYM(name) ((ExpKw){RUST_KW_Sym##name,RUST_EXPECT_Sym##name,NULL})
+typedef bool (*TokenPredicate)(Parser *,Token);
+static inline void *rust_copy(Arena *a,const void *value,size_t size){return memcpy(arena_alloc(a,size),value,size);}
+static inline void rp_raise(Parser *self,PErr err){if(!self->failed){self->failed=true;self->error=err;}}
+static inline void rp_abort(Parser *self){self->fatal=true;self->failed=true;}
+#include "rust_parse_ty.h"
+#include "rust_parse_item.h"
+#include "rust_parse_pat.h"
+#include <ctype.h>
+static inline uint32_t rust_decode_utf8(StrView s,size_t i,size_t *len){return rust_lex_decode_utf8(s.ptr,s.len,i,len);}
+typedef ARRAY(TokenType) TokenTypeVec;
 
-// ---------------------------------------------------------------------------
-// Template definitions.
-
-template <class F>
-void Parser::parse_builtin(F parse) {
-    Span lo = token.span;
-    bump();  // `builtin`
-    bump();  // `#`
-    if (token.kind != Tok::Ident || token.raw) fail("expected identifier after `builtin #`", token.span);
-    Ident ident = tok_ident(token);
-    bump();
-    expect(EXP(OpenParen));
-    if (!parse(lo, ident)) fail("unknown `builtin #` construct `" + std::string(ident.name) + "`", lo.to(ident.span));
-    expect(EXP(CloseParen));
-}
-
-template <class T, class F>
-std::vector<T> Parser::parse_seq_to_before_tokens(std::initializer_list<ExpTok> closes_expected,
-                                                  std::initializer_list<Tok> closes_not_expected, SeqSep sep, F f,
-                                                  Trailing* trailing_out, bool* recovered_out) {
-    bool first = true;
-    bool recovered = false;
-    Trailing trailing = Trailing::No;
-    std::vector<T> v;
-    while (!expect_any_with_type(closes_expected, closes_not_expected)) {
-        if (tok_is_close_delim_or_eof(token)) break;
-        if (sep.has_sep) {
-            if (first) {
-                first = false;
-            } else {
-                bool rec = false;
-                bool have_err = false;
-                PErr expect_err;
-                try {
-                    rec = expect(sep.sep);
-                } catch (PErr& e) {
-                    have_err = true;
-                    expect_err = e;
-                }
-                if (!have_err) {
-                    st_.has_current_closure = false;
-                    if (rec) {
-                        recovered = true;
-                        break;
-                    }
-                } else {
-                    bool had_closure = st_.has_current_closure;
-                    ClosureSpans closure_spans = st_.current_closure;
-                    st_.has_current_closure = false;
-                    if (had_closure && token.kind == Tok::Semi) {
-                        recover_missing_braces_around_closure_body(closure_spans, expect_err);
-                        continue;
-                    }
-                    // similar_tokens: Comma -> [Dot, Lt, Semi], Semi -> [Colon, Comma], Colon -> [Semi], FatArrow -> [Eq, RArrow, Ge, Gt]
-                    Tok s = sep.sep.tok;
-                    Tok k = token.kind;
-                    bool similar = (s == Tok::Comma && (k == Tok::Dot || k == Tok::Lt || k == Tok::Semi)) ||
-                                   (s == Tok::Semi && (k == Tok::Colon || k == Tok::Comma)) ||
-                                   (s == Tok::Colon && k == Tok::Semi) ||
-                                   (s == Tok::FatArrow && (k == Tok::Eq || k == Tok::RArrow || k == Tok::Ge || k == Tok::Gt));
-                    if (similar) bump();
-                    if (prev_token.kind == Tok::Ident && token.kind == Tok::DotDot) {
-                        emit(expect_err);
-                        break;
-                    }
-                    st_.last_unexpected_token_span = OptSpan();
-                    bool ok = false;
-                    T t{};
-                    try {
-                        t = f();
-                        ok = true;
-                    } catch (PErr&) {
-                    }
-                    if (ok) {
-                        emit(expect_err);
-                        v.push_back(t);
-                        continue;
-                    }
-                    if (token.kind == Tok::Colon) throw expect_err;
-                    if (closes_expected.size() == 1 && closes_expected.begin()->tt == TokenType::CloseParen)
-                        throw expect_err;
-                    emit(expect_err);
-                    break;
-                }
-            }
-        }
-        if (sep.trailing_sep_allowed && expect_any_with_type(closes_expected, closes_not_expected)) {
-            trailing = Trailing::Yes;
-            break;
-        }
-        v.push_back(f());
-    }
-    if (trailing_out) *trailing_out = trailing;
-    if (recovered_out) *recovered_out = recovered;
-    return v;
-}
-
-}  // namespace detail
-}  // namespace rust
+typedef ARRAY(Kw) KwVec;
+typedef ARRAY(KwVec) KwVecVec;
+typedef ARRAY(char) charVec;
+typedef ARRAY(GenericArg) GenericArgVec;
+typedef ARRAY(Lifetime) LifetimeVec;
+typedef struct {const Kw *items;size_t len;} KwList;
+typedef struct {const ExpTok *items;size_t len;} ExpTokList;
+typedef struct {Ident first;bool second;} IdentboolPair;
+typedef struct {const Tok *items;size_t len;} TokList;
+typedef struct {AttrVec first;Block * second;} AttrVecBlockPtrPair;
+typedef struct {Pinnedness first;Mutability second;} PinnednessMutabilityPair;
+typedef struct {bool has;Mutability value;} MaybeMutability;
+typedef struct {bool has;DelimArgs value;} MaybeDelimArgs;
+typedef struct {bool has;StrLit value;} MaybeStrLit;
+typedef struct {bool has;Span value;} MaybeSpan;
+typedef struct {size_t first;StrView second;} size_tStrViewPair;
+typedef struct {bool has;size_tStrViewPair value;} Maybesize_tStrViewPair;
+typedef struct {StrView first;TokenType second;} StrViewTokenTypePair;
+typedef struct {bool has;AssocOp value;} MaybeAssocOp;
+typedef struct {bool has;StrView value;} MaybeStrView;
+typedef struct {Expr * first;bool second;} ExprPtrboolPair;
+typedef struct {Span first;Expr * second;} SpanExprPtrPair;
+typedef struct {bool has;Lifetime value;} MaybeLifetime;
+typedef struct {BorrowKind first;Mutability second;} BorrowKindMutabilityPair;
+typedef struct {bool has;Label value;} MaybeLabel;
+typedef struct {QSelf * first;Path * second;} QSelfPtrPathPtrPair;
+typedef struct {GenericParamPtrVec first;OptSpan second;} GenericParamPtrVecOptSpanPair;
+typedef struct {Pat * first;Expr * second;} PatPtrExprPtrPair;
+typedef struct {Pat * first;Guard * second;} PatPtrGuardPtrPair;
+typedef struct {bool has;PErr value;} MaybePErr;
+typedef struct {bool has;Ident value;} MaybeIdent;
+typedef struct {bool has;ExprField value;} MaybeExprField;
+typedef struct {Tok first;int64_t second;} Tokint64_tPair;
+typedef struct {const Tokint64_tPair *items;size_t len;} Tokint64_tPairList;
+typedef struct {const BinOpKind *items;size_t len;} BinOpKindList;
+typedef struct {bool has;FieldDefPtrVec value;} MaybeFieldDefPtrVec;
+typedef struct {WhereClause first;MaybeFieldDefPtrVec second;} WhereClauseMaybeFieldDefPtrVecPair;
+typedef struct {Pat * first;Ty * second;} PatPtrTyPtrPair;
+typedef struct {bool has;Safety value;} MaybeSafety;
+typedef struct {bool first;Item * second;} boolItemPtrPair;
+typedef struct {FieldDefPtrVec first;bool second;} FieldDefPtrVecboolPair;
+typedef struct {Pat * first;bool second;} PatPtrboolPair;
+typedef struct {RangeEndKind first;Span second;} RangeEndKindSpanPair;
+typedef struct {bool has;RangeEndKindSpanPair value;} MaybeRangeEndKindSpanPair;
+typedef struct {bool has;GenericArg value;} MaybeGenericArg;
+typedef ARRAY(StrViewTokenTypePair) StrViewTokenTypePairVec;
+bool token_type_set_is_empty(TokenTypeSet *self);
+void token_type_set_insert(TokenTypeSet *self,TokenType t);
+void token_type_set_clear(TokenTypeSet *self);
+bool token_type_set_contains(TokenTypeSet *self,TokenType t);
+TokenTypeVec token_type_set_items(TokenTypeSet *self,Arena *arena);
+InnerAttrPolicy inner_attr_policy_permitted(void);
+InnerAttrPolicy inner_attr_policy_forbidden(void);
+InnerAttrPolicy inner_attr_policy_forbidden_after(InnerAttrForbiddenReasonKind r,Span sp);
+PrecBound prec_bound_unbounded(void);
+PrecBound prec_bound_included(ExprPrecedence p);
+PrecBound prec_bound_excluded(ExprPrecedence p);
+bool attr_wrapper_is_empty(AttrWrapper *self);
+AttrWrapper attr_wrapper_empty(void);
+SeqSep seq_sep_trailing_allowed(ExpTok s);
+SeqSep seq_sep_none(void);
+void rp_fail(Parser *self,StrView msg,Span sp);
+void rp_emit(Parser *self,StrView msg,Span sp);
+void rp_emit_err(Parser *self,PErr e);
+PErr rp_make_err(Parser *self,StrView msg,Span sp);
+ParserState rp_create_snapshot_for_diagnostic(Parser *self);
+void rp_restore_snapshot(Parser *self,ParserState s);
+StrView rp_text(Parser *self,Span s);
+uint32_t rp_cur_index(Parser *self);
+bool rp_may_recover(Parser *self);
+void rp_unexpected(Parser *self);
+bool rp_check_noexpect(Parser *self,Tok t);
+bool rp_eat_noexpect(Parser *self,Tok t);
+bool rp_eat(Parser *self,ExpTok exp);
+bool rp_check_or_expected(Parser *self,bool ok,TokenType tt);
+bool rp_check_ident(Parser *self);
+bool rp_check_path(Parser *self);
+bool rp_check_type(Parser *self);
+bool rp_check_plus(Parser *self);
+bool rp_eat_plus(Parser *self);
+void rp_expect_and(Parser *self);
+void rp_expect_or(Parser *self);
+void rp_expect_lt(Parser *self);
+Constness rp_parse_constness(Parser *self,Case c);
+Constness rp_parse_closure_constness(Parser *self);
+Mutability rp_parse_mutability(Parser *self);
+Span rp_token_uninterpolated_span(Parser *self);
+Span rp_prev_token_uninterpolated_span(Parser *self);
+bool rp_tok_is_ident(Parser *self,Token t);
+bool rp_tok_is_lifetime(Parser *self,Token t);
+bool rp_tok_is_keyword(Parser *self,Token t,Kw k);
+bool rp_tok_is_ident_named(Parser *self,Token t,StrView name);
+bool rp_tok_is_reserved_ident(Parser *self,Token t);
+bool rp_tok_is_non_reserved_ident(Parser *self,Token t);
+bool rp_tok_is_used_keyword(Parser *self,Token t);
+bool rp_tok_is_unused_keyword(Parser *self,Token t);
+bool rp_tok_is_special_ident(Parser *self,Token t);
+bool rp_tok_is_path_segment_keyword(Parser *self,Token t);
+bool rp_tok_is_bool_lit(Parser *self,Token t);
+bool rp_tok_is_lit(Parser *self,Token t);
+bool rp_tok_is_numeric_lit(Parser *self,Token t);
+bool rp_tok_is_integer_lit(Parser *self,Token t);
+bool rp_tok_is_qpath_start(Parser *self,Token t);
+bool rp_tok_is_path_start(Parser *self,Token t);
+bool rp_tok_is_mutability(Parser *self,Token t);
+bool rp_tok_is_range_separator(Parser *self,Token t);
+bool rp_tok_is_like_plus(Parser *self,Token t);
+bool rp_tok_is_punct(Parser *self,Token t);
+bool rp_tok_is_close_delim_or_eof(Parser *self,Token t);
+bool rp_tok_is_open_delim(Parser *self,Token t);
+bool rp_tok_can_begin_string_literal(Parser *self,Token t);
+Ident rp_tok_ident(Parser *self,Token t);
+bool rp_ident_is_reserved(Parser *self,Ident id);
+StrView rp_token_str(Parser *self,Token t);
+void rp_label_expected_raw_ref(Parser *self);
+Expr * rp_mk_expr(Parser *self,Span sp,ExprKind k);
+Expr * rp_mk_expr_with_attrs(Parser *self,Span sp,ExprKind k,AttrVec attrs);
+Expr * rp_mk_expr_err(Parser *self,Span sp);
+Expr * rp_mk_unit_expr(Parser *self,Span sp);
+Pat * rp_mk_pat(Parser *self,Span sp,PatKind k);
+Ty * rp_mk_ty(Parser *self,Span sp,TyKind k);
+Stmt * rp_mk_stmt(Parser *self,Span sp,StmtKind k);
+Block * rp_mk_block(Parser *self,StmtPtrVec stmts,BlockCheckMode rules,Span sp);
+Block * rp_mk_block_err(Parser *self,Span sp);
+Path * rp_mk_path(Parser *self,Span sp);
+bool rp_is_builtin(Parser *self);
+Guard * rp_eat_metavar_guard(Parser *self);
+StrView rp_token_type_to_string(TokenType type);
+Token rp_next_token_from_vec(Parser *self,uint32_t idx);
+void rp_bump(Parser *self);
+void rp_bump_with(Parser *self,Token next,Spacing spacing);
+Token rp_look_ahead_tok(Parser *self,size_t dist);
+bool rp_is_keyword_ahead(Parser *self,size_t dist,KwList kws);
+bool rp_steal_late_error(Parser *self,Span sp);
+void rp_finish(Parser *self);
+void rp_unexpected_any(Parser *self);
+bool rp_expect(Parser *self,ExpTok exp);
+bool rp_expect_one_of(Parser *self,ExpTokList edible,ExpTokList inedible);
+Ident rp_parse_ident(Parser *self);
+Ident rp_parse_ident_common(Parser *self,bool recover);
+IdentboolPair rp_ident_or_err(Parser *self,bool recover);
+bool rp_check(Parser *self,ExpTok exp);
+bool rp_check_noexpect_past_close_delim(Parser *self,Tok t);
+bool rp_check_keyword(Parser *self,ExpKw exp);
+bool rp_eq_ignore_ascii_case(StrView a,StrView b);
+bool rp_check_keyword_case(Parser *self,ExpKw exp,Case c);
+bool rp_eat_keyword(Parser *self,ExpKw exp);
+bool rp_eat_keyword_case(Parser *self,ExpKw exp,Case c);
+bool rp_eat_keyword_noexpect(Parser *self,Kw k);
+void rp_expect_keyword(Parser *self,ExpKw exp);
+bool rp_is_kw_followed_by_ident(Parser *self,Kw k);
+bool rp_check_const_arg(Parser *self);
+bool rp_check_const_closure(Parser *self);
+bool rp_check_inline_const(Parser *self,size_t dist);
+bool rp_break_and_eat(Parser *self,ExpTok exp);
+bool rp_eat_lt(Parser *self);
+void rp_expect_gt(Parser *self);
+bool rp_expect_any_with_type(Parser *self,ExpTokList closes_expected,TokList closes_not_expected);
+void rp_recover_missing_braces_around_closure_body(Parser *self,ClosureSpans closure_spans,PErr expect_err);
+CoroutineKind rp_parse_coroutine_kind(Parser *self,Case c);
+Safety rp_parse_safety(Parser *self,Case c);
+Constness rp_parse_constness_(Parser *self,Case c,bool is_closure);
+Expr * rp_parse_const_block(Parser *self,Span span,bool pat);
+ByRef rp_parse_byref(Parser *self);
+MaybeMutability rp_parse_mut_or_const(Parser *self);
+Ident rp_parse_field_name(Parser *self);
+DelimArgs rp_parse_delim_args(Parser *self);
+AttrArgs rp_parse_attr_args(Parser *self);
+MaybeDelimArgs rp_parse_delim_args_inner(Parser *self);
+Span rp_parse_token_tree(Parser *self);
+Visibility rp_parse_visibility(Parser *self,FollowedByType fbt);
+void rp_recover_incorrect_vis_restriction(Parser *self);
+ImplRestriction rp_parse_impl_restriction(Parser *self);
+Extern rp_parse_extern(Parser *self,Case c);
+MaybeStrLit rp_parse_abi(Parser *self);
+bool rp_check_path_sep_and_look_ahead(Parser *self,TokenPredicate looker);
+bool rp_is_import_coupler(Parser *self);
+bool rp_expr_requires_semi_to_be_stmt(const Expr * e);
+MaybeSpan rp_missing_semi_from_binop(Parser *self,const char * kind_desc,const Expr * expr,OptSpan decl_lo);
+bool rp_ident_can_begin_expr(Parser *self,Token t);
+bool rp_ident_can_begin_type(Parser *self,Token t);
+bool rp_tok_can_begin_expr(Parser *self,Token t);
+bool rp_tok_can_begin_pattern(Parser *self,Token t,bool pat_with_or);
+bool rp_tok_can_begin_type(Parser *self,Token t);
+bool rp_tok_can_begin_const_arg(Parser *self,Token t);
+bool rp_tok_can_begin_item(Parser *self,Token t);
+bool rp_tok_can_begin_literal_maybe_minus(Parser *self,Token t);
+bool rp_ident_is_raw_guess(Parser *self,Ident id);
+bool rp_is_multiline(Parser *self,Span s);
+StrView rp_token_descr(Parser *self,Token t);
+Span rp_start_point(Parser *self,Span s);
+Expr * rp_mk_closure_expr(Parser *self,Span sp,Expr * body);
+PErr rp_expected_ident_found_err(Parser *self);
+Maybesize_tStrViewPair rp_is_lit_bad_ident(Parser *self);
+IdentboolPair rp_expected_ident_found(Parser *self,bool recover);
+void rp_expected_one_of_not_found(Parser *self,ExpTokList edible,ExpTokList inedible);
+bool rp_check_too_many_raw_str_terminators(Parser *self,PErr * err);
+PErr rp_unexpected_err(Parser *self,Tok t);
+Crate * rp_parse_crate_root(Parser *self);
+Attribute rp_mk_doc_comment_attr(Parser *self,Token doc_tok,AttrStyle style);
+AttrWrapper rp_parse_outer_attributes(Parser *self);
+Attribute rp_parse_attribute(Parser *self,InnerAttrPolicy inner_parse_policy);
+void rp_error_on_forbidden_inner_attr(Parser *self,Span attr_sp,InnerAttrPolicy policy,bool suggest_to_outer);
+void rp_parse_attr_item(Parser *self,Attribute * out);
+AttrVec rp_parse_inner_attributes(Parser *self);
+Expr * rp_parse_expr(Parser *self);
+Expr * rp_parse_expr_force_collect(Parser *self);
+AnonConst rp_parse_expr_anon_const(Parser *self,bool direct);
+Expr * rp_parse_expr_catch_underscore(Parser *self,Restrictions restrictions);
+ExprPtrVec rp_parse_expr_paren_seq(Parser *self);
+ExprPtrboolPair rp_parse_expr_res(Parser *self,Restrictions r,AttrWrapper attrs);
+ExprPtrboolPair rp_parse_expr_assoc_with(Parser *self,PrecBound min_prec,AttrWrapper attrs);
+ExprPtrboolPair rp_parse_expr_assoc_rest_with(Parser *self,PrecBound min_prec,bool starts_stmt,Expr * lhs);
+bool rp_should_continue_as_assoc_expr(Parser *self,Expr * lhs);
+void rp_error_found_expr_would_be_stmt(Parser *self,Expr * unused0);
+MaybeAssocOp rp_check_assoc_op(Parser *self);
+bool rp_expr_is_complete(Parser *self,const Expr * e);
+Expr * rp_parse_expr_range(Parser *self,ExprPrecedence prec,Expr * lhs,RangeLimits limits,Span cur_op_span);
+bool rp_is_at_start_of_range_notation_rhs(Parser *self);
+Expr * rp_parse_expr_prefix_range(Parser *self,AttrWrapper attrs);
+Expr * rp_parse_expr_prefix(Parser *self,AttrWrapper attrs);
+SpanExprPtrPair rp_parse_expr_prefix_common(Parser *self,Span lo);
+Expr * rp_parse_expr_unary(Parser *self,Span lo,UnOp op);
+Expr * rp_recover_tilde_expr(Parser *self,Span lo);
+Expr * rp_parse_expr_box(Parser *self,Span box_kw);
+Expr * rp_parse_expr_move(Parser *self,Span move_kw);
+bool rp_is_mistaken_not_ident_negation(Parser *self);
+Expr * rp_recover_not_expr(Parser *self,Span lo);
+Expr * rp_parse_assoc_op_cast(Parser *self,Expr * lhs,Span lhs_span,Span op_span,ExprKind expr_kind);
+StrView rp_path_to_string(Parser *self,const Path * path);
+Expr * rp_parse_expr_borrow(Parser *self,Span lo);
+BorrowKindMutabilityPair rp_parse_borrow_modifiers(Parser *self);
+Expr * rp_parse_expr_dot_or_call(Parser *self,AttrWrapper attrs);
+Expr * rp_parse_expr_dot_or_call_with(Parser *self,AttrVec attrs,Expr * e,Span lo);
+Expr * rp_parse_dot_suffix_expr(Parser *self,Span lo,Expr * base);
+void rp_error_unexpected_after_dot(Parser *self);
+DestructuredFloat rp_break_up_float(Parser *self,StrView float_str,Span span);
+IdentVec rp_parse_floating_field_access(Parser *self);
+Expr * rp_mk_expr_tuple_field_access(Parser *self,Span lo,Span ident_span,Expr * base,StrView field,StrView suffix);
+Expr * rp_parse_expr_fn_call(Parser *self,Span lo,Expr * fun);
+Expr * rp_parse_expr_index(Parser *self,Span lo,Expr * base);
+Expr * rp_parse_dot_suffix(Parser *self,Expr * self_arg,Span lo);
+Expr * rp_parse_expr_bottom(Parser *self);
+Expr * rp_parse_expr_lit(Parser *self);
+Expr * rp_parse_expr_tuple_parens(Parser *self,Restrictions restrictions);
+Expr * rp_parse_expr_array_or_repeat(Parser *self,ExpTok close);
+Expr * rp_parse_expr_path_start(Parser *self);
+Expr * rp_parse_expr_labeled(Parser *self,Label label_,bool consume_colon);
+Expr * rp_recover_unclosed_char_expr(Parser *self,Ident lifetime_ident,StrView err_msg,Span err_span);
+Lit rp_mk_token_lit_char(Parser *self,Ident lifetime_ident);
+Expr * rp_recover_do_catch(Parser *self);
+Expr * rp_parse_expr_opt(Parser *self);
+Expr * rp_parse_expr_return(Parser *self);
+Expr * rp_parse_expr_yeet(Parser *self);
+Expr * rp_parse_expr_become(Parser *self);
+Expr * rp_parse_expr_break(Parser *self);
+Expr * rp_parse_expr_continue(Parser *self,Span lo);
+Expr * rp_parse_expr_yield(Parser *self);
+Expr * rp_parse_expr_builtin(Parser *self);
+Expr * rp_parse_expr_offset_of(Parser *self,Span lo);
+Expr * rp_parse_expr_type_ascribe(Parser *self,Span lo);
+Expr * rp_parse_expr_unsafe_binder_cast(Parser *self,Span lo,UnsafeBinderCastKind kind);
+bool rp_parse_str_lit(Parser *self,StrLit * out,Lit * non_str_lit,bool * had_lit);
+Lit rp_handle_missing_lit(Parser *self);
+Lit rp_parse_token_lit(Parser *self);
+Lit rp_parse_meta_item_lit(Parser *self);
+void rp_recover_after_dot(Parser *self);
+bool rp_eat_token_lit(Parser *self,Lit * out);
+bool rp_parse_opt_token_lit(Parser *self,Lit * out);
+bool rp_parse_opt_meta_item_lit(Parser *self,Lit * out);
+Expr * rp_parse_literal_maybe_minus(Parser *self);
+bool rp_is_array_like_block(Parser *self);
+Expr * rp_maybe_suggest_brackets_instead_of_braces(Parser *self,Span unused0);
+void rp_suggest_missing_semicolon_before_array(Parser *self,Span prev_span,Span open_delim_span);
+Expr * rp_parse_expr_block(Parser *self,MaybeLabel opt_label,Span lo,BlockCheckMode blk_mode);
+Expr * rp_parse_simple_block(Parser *self);
+bool rp_enclosing_delim_is_paren(Parser *self);
+Expr * rp_parse_expr_closure(Parser *self);
+Expr * rp_parse_closure_block_body(Parser *self,Span unused0);
+CaptureBy rp_parse_capture_clause(Parser *self,Span * kw_span);
+FnDecl * rp_parse_fn_block_decl(Parser *self,Span * arg_span);
+Param * rp_parse_fn_block_param(Parser *self);
+Expr * rp_parse_expr_if(Parser *self);
+Expr * rp_parse_if_after_cond(Parser *self,Span lo,Expr * cond);
+Expr * rp_parse_expr_cond(Parser *self,LetChainsPolicy let_chains_policy);
+Expr * rp_parse_expr_let(Parser *self,Restrictions restrictions);
+Expr * rp_parse_expr_else(Parser *self);
+void rp_error_on_if_block_attrs(Parser *self,Span unused0,bool unused1,Span unused2,AttrWrapper attrs);
+void rp_error_on_extra_if(Parser *self,const Expr * cond);
+PatPtrExprPtrPair rp_parse_for_head(Parser *self);
+Expr * rp_parse_expr_for(Parser *self,MaybeLabel opt_label,Span lo);
+void rp_recover_loop_else(Parser *self,const char * loop_kind,Span unused1);
+void rp_error_missing_in_for_loop(Parser *self);
+Expr * rp_parse_expr_while(Parser *self,MaybeLabel opt_label,Span lo);
+Expr * rp_parse_expr_loop(Parser *self,MaybeLabel opt_label,Span lo);
+MaybeLabel rp_eat_label(Parser *self);
+Expr * rp_parse_expr_match(Parser *self);
+Expr * rp_parse_match_block(Parser *self,Span lo,Span unused1,Expr * scrutinee,MatchKind match_kind);
+MaybeSpan rp_parse_arm_body_missing_braces(Parser *self,Expr * first_expr,Span unused1);
+Arm rp_parse_arm(Parser *self);
+Guard * rp_parse_match_arm_guard(Parser *self);
+Guard * rp_expect_match_arm_guard_cond(Parser *self);
+PatPtrGuardPtrPair rp_parse_match_arm_pat_and_guard(Parser *self);
+Expr * rp_parse_match_guard_condition(Parser *self);
+Expr * rp_parse_try_block(Parser *self,Span span_lo);
+bool rp_is_do_catch_block(Parser *self);
+bool rp_is_do_yeet(Parser *self);
+bool rp_is_try_block(Parser *self);
+Expr * rp_parse_gen_block(Parser *self);
+bool rp_is_gen_block(Parser *self,Kw kw,size_t lookahead);
+bool rp_is_async_gen_block(Parser *self);
+bool rp_is_likely_struct_lit(Parser *self);
+Expr * rp_maybe_parse_struct_expr(Parser *self,QSelf * qself,Path * path,bool * some);
+Expr * rp_maybe_recover_bad_struct_literal_path(Parser *self,bool is_underscore_entry_point);
+StructFields rp_parse_struct_fields(Parser *self,Path * pth,bool recover,ExpTok close);
+Expr * rp_parse_expr_struct(Parser *self,QSelf * qself,Path * pth,bool recover);
+void rp_recover_struct_comma_after_dotdot(Parser *self,Span span);
+bool rp_recover_struct_field_dots(Parser *self,Tok close);
+Label rp_recover_ident_into_label(Parser *self,Ident ident);
+ExprField rp_parse_expr_field(Parser *self);
+void rp_error_on_eq_field_init(Parser *self,Ident unused0);
+void rp_err_dotdotdot_syntax(Parser *self,Span span);
+void rp_err_larrow_operator(Parser *self,Span span);
+Expr * rp_mk_range(Parser *self,Span span,Expr * start,Expr * end,RangeLimits limits);
+Expr * rp_mk_await_expr(Parser *self,Expr * self_arg,Span lo);
+Expr * rp_mk_use_expr(Parser *self,Expr * self_arg,Span lo);
+Span rp_mk_expr_sp(Parser *self,const Expr * lhs,Span lhs_span,Span op_span,Span rhs_span);
+PErr rp_expected_expression_found(Parser *self);
+void rp_maybe_recover_unexpected_block_label(Parser *self);
+bool rp_try_recover_unexpected_block_label(Parser *self,OptSpan unused0);
+void rp_maybe_recover_from_ternary_operator(Parser *self,OptSpan cond);
+bool rp_is_vcs_conflict_marker(Parser *self,Tok long_kind,Tok short_kind);
+bool rp_conflict_marker(Parser *self,Tok long_kind,Tok short_kind,size_t expected,Span * out_span,size_t * out_len);
+void rp_recover_vcs_conflict_marker(Parser *self);
+void rp_recover_stmt(Parser *self);
+void rp_recover_stmt_(Parser *self,SemiColonMode break_on_semi,BlockMode break_on_block);
+Expr * rp_check_no_chained_comparison(Parser *self,Expr * inner_op,AssocOp outer_op);
+bool rp_attempt_chained_comparison_suggestion(Parser *self,Expr * inner_op,AssocOp outer_op);
+void rp_consume_tts(Parser *self,int64_t acc,Tokint64_tPairList modifier);
+bool rp_consume_fn_args(Parser *self);
+void rp_check_turbofish_missing_angle_brackets(Parser *self,PathSegment * segment);
+void rp_check_for_for_in_in_typo(Parser *self,Span unused0);
+Expr * rp_recover_closure_body(Parser *self,PErr err,Token before,Token unused2,Token tok,Span lo,Span unused5);
+void rp_eat_to_tokens(Parser *self,ExpTokList closes);
+void rp_recover_from_await_method_call(Parser *self);
+void rp_recover_from_use(Parser *self);
+Expr * rp_recover_from_inc_dec(Parser *self,Expr * unused0,bool is_inc,bool is_pre,Span op_span,bool unused4);
+Expr * rp_recover_seq_parse_error(Parser *self,ExpTok open,ExpTok close,Span lo,PErr err);
+void rp_consume_block(Parser *self,ExpTok open,ExpTok close,bool consume_close);
+Expr * rp_try_macro_suggestion(Parser *self);
+Expr * rp_recover_incorrect_await_syntax(Parser *self,Span await_sp);
+Ty * rp_expr_to_ty(Parser *self,const Expr * e);
+Expr * rp_maybe_recover_from_bad_qpath(Parser *self,Expr * base);
+GenericBounds rp_parse_lt_param_bounds(Parser *self);
+GenericParam * rp_parse_ty_param(Parser *self,AttrVec preceding_attrs);
+GenericParam * rp_parse_const_param(Parser *self,AttrVec preceding_attrs);
+GenericParam * rp_recover_const_param_with_mistyped_const(Parser *self,AttrVec preceding_attrs,Ident mistyped_const_ident);
+GenericParamPtrVec rp_parse_generic_params(Parser *self);
+RustParseGenericStep rp_parse_one_generic_param(Parser *self,GenericParamPtrVec * params,bool prev);
+Generics rp_parse_generics(Parser *self);
+void rp_expect_gt_or_maybe_suggest_closing_generics(Parser *self,GenericParamPtrVec params);
+FnContract * rp_parse_contract(Parser *self);
+WhereClause rp_parse_where_clause(Parser *self);
+WhereClauseMaybeFieldDefPtrVecPair rp_parse_struct_where_clause(Parser *self,Ident struct_name,Span body_insertion_point);
+WhereClauseMaybeFieldDefPtrVecPair rp_parse_where_clause_common(Parser *self,bool has_struct,Ident struct_name,Span body_insertion_point);
+WherePredicate * rp_parse_ty_where_predicate_kind_or_recover_tuple_struct_body(Parser *self,bool has_struct,Ident struct_name,Span body_insertion_point,Span pred_lo,Span where_sp,MaybeFieldDefPtrVec * body);
+WherePredicate * rp_parse_ty_where_predicate_kind(Parser *self);
+bool rp_choose_generics_over_qpath(Parser *self,size_t start);
+bool rp_tok_is_keyword_case(Parser *self,Token t,Kw k,Case c);
+bool rp_tree_look_ahead(Parser *self,size_t dist,TreeAhead * out);
+void rp_expect_semi(Parser *self);
+bool rp_recover_colon_as_semi(Parser *self);
+bool rp_maybe_consume_incorrect_semicolon(Parser *self,const Item * previous_item);
+Param * rp_dummy_arg(Parser *self,Ident ident);
+void rp_eat_incorrect_doc_comment_for_param_type(Parser *self);
+bool rp_parameter_without_type(Parser *self,Pat * pat,bool require_name,bool first_param,Ident * out);
+PatPtrTyPtrPair rp_recover_arg_parse(Parser *self);
+Param * rp_recover_bad_self_param(Parser *self,Param * param);
+void rp_deduplicate_recovered_params_names(Parser *self,ParamPtrVec * fn_inputs);
+Span rp_guess_head_span(Parser *self,Span sp);
+Crate * rp_parse_crate_mod(Parser *self);
+Item * rp_parse_item_mod(Parser *self,AttrVec * attrs);
+ModParse rp_parse_mod(Parser *self,ExpTok term);
+Item * rp_parse_item(Parser *self,ForceCollect force_collect,AllowConstBlockItems allow_const_block_items);
+Item * rp_parse_item_(Parser *self,FnParseMode fn_parse_mode,ForceCollect force_collect,AllowConstBlockItems const_block_items_allowed);
+Item * rp_parse_item_common(Parser *self,AttrWrapper attrs_w,bool mac_allowed,bool attrs_allowed,FnParseMode fn_parse_mode,ForceCollect force_collect,AllowConstBlockItems allow_const_block_items);
+void rp_error_on_unconsumed_default(Parser *self,Defaultness def,ItemKind kind);
+Item * rp_parse_item_kind(Parser *self,AttrVec * attrs,bool macros_allowed,AllowConstBlockItems allow_const_block_items,Span lo,Visibility vis,Defaultness * def,FnParseMode fn_parse_mode,Case c);
+Item * rp_recover_import_as_use(Parser *self);
+Item * rp_parse_use_item(Parser *self);
+bool rp_is_path_start_item(Parser *self);
+int rp_is_reuse_item(Parser *self);
+bool rp_isnt_macro_invocation(Parser *self);
+void rp_recover_missing_kw_before_item(Parser *self);
+MacCall * rp_parse_item_macro(Parser *self,Visibility vis);
+void rp_recover_attrs_no_item(Parser *self,AttrVec attrs);
+bool rp_is_async_fn(Parser *self);
+bool rp_parse_polarity(Parser *self,Span * neg_span);
+Item * rp_parse_item_impl(Parser *self,AttrVec * attrs,Defaultness defaultness,bool is_reuse);
+Item * rp_parse_item_delegation(Parser *self,AttrVec * attrs,Defaultness defaultness,int kind);
+Block * rp_parse_delegation_body(Parser *self);
+Item * rp_parse_impl_delegation(Parser *self,Span span,AttrVec * attrs,Defaultness defaultness);
+Item * rp_parse_path_like_delegation(Parser *self);
+ItemPtrVec rp_parse_item_list(Parser *self,AttrVec * attrs,ItemContext which);
+bool rp_recover_doc_comment_before_brace(Parser *self);
+Defaultness rp_parse_defaultness(Parser *self);
+bool rp_check_trait_front_matter(Parser *self);
+Item * rp_parse_item_trait(Parser *self,AttrVec * attrs,Span lo);
+boolItemPtrPair rp_parse_impl_item(Parser *self,ForceCollect force_collect);
+boolItemPtrPair rp_parse_trait_item(Parser *self,ForceCollect force_collect);
+boolItemPtrPair rp_parse_assoc_item(Parser *self,FnParseMode fn_parse_mode,ForceCollect force_collect,ItemContext ctx);
+Item * rp_parse_type_alias(Parser *self,Defaultness defaultness);
+UseTree * rp_parse_use_tree(Parser *self);
+void rp_parse_use_tree_glob_or_nested(Parser *self,UseTree * tree);
+UseTreePtrVec rp_parse_use_tree_list(Parser *self);
+bool rp_parse_rename(Parser *self,Ident * out);
+Ident rp_parse_ident_or_underscore(Parser *self);
+Item * rp_parse_item_extern_crate(Parser *self);
+Ident rp_parse_crate_name_with_dashes(Parser *self);
+Item * rp_parse_item_foreign_mod(Parser *self,AttrVec * attrs,Safety safety);
+boolItemPtrPair rp_parse_foreign_item(Parser *self,ForceCollect force_collect);
+Item * rp_error_bad_item_kind(Parser *self,Span span,ItemKind kind,const char * ctx);
+bool rp_is_use_closure(Parser *self);
+bool rp_is_unsafe_foreign_mod(Parser *self);
+MaybeSafety rp_parse_global_static_front_matter(Parser *self,Case c);
+void rp_recover_const_mut(Parser *self,Span const_span);
+Item * rp_parse_const_block_item(Parser *self);
+Item * rp_parse_static_item(Parser *self,Safety safety,Mutability mutability);
+ConstParts rp_parse_const_item(Parser *self,bool const_arg,Span const_span);
+Ty * rp_recover_missing_global_item_type(Parser *self,bool colon_present,const char * kind);
+Item * rp_parse_item_enum(Parser *self);
+Variant * rp_parse_enum_variant(Parser *self,Span span);
+Item * rp_parse_item_struct(Parser *self);
+Item * rp_parse_item_union(Parser *self);
+FieldDefPtrVecboolPair rp_parse_record_struct_body(Parser *self,const char * adt_ty,Span ident_span,bool parsed_where);
+Safety rp_parse_unsafe_field(Parser *self);
+FieldDefPtrVec rp_parse_tuple_struct_body(Parser *self);
+FieldDef * rp_parse_field_def(Parser *self,const char * adt_ty,Span ident_span);
+FieldDef * rp_parse_single_struct_field(Parser *self,const char * adt_ty,Span lo,Visibility vis,Safety safety,AttrVec attrs,Span ident_span);
+void rp_expect_field_ty_separator(Parser *self);
+FieldDef * rp_parse_name_and_ty(Parser *self,const char * adt_ty,Span lo,Visibility vis,Safety safety,AttrVec attrs);
+Ident rp_parse_field_ident(Parser *self,const char * adt_ty,Span lo);
+Item * rp_parse_item_decl_macro(Parser *self,Span lo);
+int rp_is_macro_rules_item(Parser *self);
+Item * rp_parse_item_macro_rules(Parser *self,Visibility vis,bool has_bang);
+void rp_complain_if_pub_macro(Parser *self,Visibility vis,bool macro_rules);
+void rp_eat_semi_for_macro_if_needed(Parser *self,DelimArgs args);
+bool rp_recover_nested_adt_item(Parser *self,Kw keyword);
+FnParts rp_parse_fn(Parser *self,AttrVec * attrs,FnParseMode fn_parse_mode,Span sig_lo,Visibility vis,Case c);
+void rp_error_fn_body_not_found(Parser *self,Span ident_span,bool req_body,OptSpan fn_params_end);
+Block * rp_parse_fn_body(Parser *self,AttrVec * attrs,Ident ident,Span * sig_hi,bool req_body,OptSpan fn_params_end);
+bool rp_check_impl_frontmatter(Parser *self,size_t look_ahead_n);
+bool rp_check_fn_front_matter(Parser *self,bool check_pub,Case c);
+FnHeader rp_parse_fn_front_matter(Parser *self,Visibility orig_vis,Case c,FrontMatterParsingMode parsing_mode);
+FnDecl * rp_parse_fn_decl(Parser *self,FnParseMode fn_parse_mode,AllowPlus ret_allow_plus,RecoverReturnSign recover_return_sign);
+ParamPtrVec rp_parse_fn_params(Parser *self,FnParseMode fn_parse_mode);
+Param * rp_parse_param_general(Parser *self,FnParseMode fn_parse_mode,bool first_param,bool recover_arg_parse_);
+Param * rp_parse_self_param(Parser *self);
+bool rp_is_named_param(Parser *self);
+bool rp_recover_self_param(Parser *self);
+Pat * rp_parse_pat_allow_top_guard(Parser *self,Expected expected,RecoverComma rc,RecoverColon ra,CommaRecoveryMode rt);
+Pat * rp_parse_pat_no_top_alt(Parser *self,Expected expected,PatternLocation syntax_loc);
+Pat * rp_parse_pat_no_top_guard(Parser *self,Expected expected,RecoverComma rc,RecoverColon ra,CommaRecoveryMode rt);
+PatPtrboolPair rp_parse_pat_no_top_guard_inner(Parser *self,Expected expected,RecoverComma rc,RecoverColon ra,CommaRecoveryMode rt,PatternLocation syntax_loc);
+PatPtrboolPair rp_parse_pat_before_ty(Parser *self,Expected expected,RecoverComma rc,PatternLocation syntax_loc);
+PatPtrboolPair rp_parse_fn_param_pat_colon(Parser *self);
+EatOrResult rp_eat_or_separator(Parser *self,OptSpan lo);
+bool rp_recover_trailing_vert(Parser *self,OptSpan lo);
+OptSpan rp_maybe_recover_trailing_expr(Parser *self,Span pat_span,bool is_end_bound);
+void rp_maybe_augment_stashed_expr_in_pats_with_suggestions(Parser *self,const Stmt * stmt);
+Pat * rp_parse_pat_with_range_pat(Parser *self,bool allow_range_pat,Expected expected,PatternLocation syntax_loc);
+Pat * rp_recover_dotdotdot_rest_pat(Parser *self,Span lo,Expected expected);
+Pat * rp_recover_intersection_pat(Parser *self,Pat * lhs);
+void rp_ban_pat_range_if_ambiguous(Parser *self,const Pat * pat);
+Pat * rp_parse_pat_deref(Parser *self,Expected expected);
+Pat * rp_parse_pat_tuple_or_parens(Parser *self);
+Pat * rp_parse_pat_ident_mut(Parser *self);
+bool rp_make_all_value_bindings_mutable(Parser *self,Pat * pat);
+void rp_ban_mut_general_pat(Parser *self,Span lo,const Pat * pat,bool changed_any_binding);
+void rp_recover_additional_muts(Parser *self);
+Pat * rp_parse_pat_mac_invoc(Parser *self,Path * path);
+void rp_fatal_unexpected_non_pat(Parser *self,Expected expected);
+MaybeRangeEndKindSpanPair rp_parse_range_end(Parser *self);
+Pat * rp_parse_pat_range_begin_with(Parser *self,Expr * begin,RangeEndKindSpanPair re);
+void rp_inclusive_range_with_incorrect_end(Parser *self);
+Pat * rp_parse_pat_range_to(Parser *self,RangeEndKindSpanPair re);
+bool rp_is_pat_range_end_start(Parser *self,size_t dist);
+Expr * rp_parse_pat_range_end(Parser *self);
+bool rp_is_start_of_pat_with_path(Parser *self);
+bool rp_can_be_ident_pat(Parser *self);
+Pat * rp_parse_pat_ident(Parser *self,ByRef by_ref,Mutability mutbl,PatternLocation syntax_loc);
+Pat * rp_parse_pat_struct(Parser *self,QSelf * qself,Path * path);
+Pat * rp_parse_pat_tuple_struct(Parser *self,QSelf * qself,Path * path);
+bool rp_isnt_pattern_start(Parser *self);
+Pat * rp_parse_pat_builtin(Parser *self);
+Pat * rp_parse_pat_box(Parser *self);
+void rp_parse_pat_fields(Parser *self,Pat * out);
+PErr rp_report_misplaced_at_in_struct_pat(Parser *self,Ident prev_field);
+void rp_recover_bad_dot_dot(Parser *self);
+PatField rp_parse_pat_field(Parser *self,Span lo,AttrVec attrs);
+bool rp_pat_could_be_never_pattern(Pat * pat);
+Ty * rp_pat_to_ty(Parser *self,const Pat * pat);
+Pat * rp_maybe_recover_from_bad_qpath_pat(Parser *self,Pat * pat);
+Pat * rp_recover_colon_colon_in_pat_typo(Parser *self,Pat * first_pat,Expected expected);
+void rp_maybe_recover_unexpected_comma(Parser *self,Span lo,CommaRecoveryMode rt);
+void rp_recover_unexpected_comma(Parser *self,Span lo,CommaRecoveryMode rt);
+void rp_skip_pat_list(Parser *self);
+Span rp_generic_arg_span(GenericArg a);
+Span rp_angle_arg_span(AngleBracketedArg a);
+Span rp_path_segment_span(PathSegment s);
+QSelfPtrPathPtrPair rp_parse_qpath(Parser *self,PathStyle style);
+bool rp_recover_colon_before_qpath_proj(Parser *self);
+Path * rp_parse_path(Parser *self,PathStyle style);
+Path * rp_parse_path_inner(Parser *self,PathStyle style,const Generics * ty_generics);
+void rp_parse_path_segments(Parser *self,PathSegmentVec * segments,PathStyle style,const Generics * ty_generics);
+bool rp_eat_path_sep(Parser *self);
+PathSegment rp_parse_path_segment(Parser *self,PathStyle style,const Generics * ty_generics);
+Ty * rp_parse_path_paren_arg(Parser *self);
+Ident rp_parse_path_segment_ident(Parser *self);
+void rp_recover_fn_call_leading_path_sep(Parser *self,PathStyle style);
+AngleBracketedArgVec rp_parse_angle_args_with_leading_angle_bracket_recovery(Parser *self,PathStyle style,Span lo,const Generics * ty_generics);
+AngleBracketedArgVec rp_parse_angle_args(Parser *self,const Generics * ty_generics);
+bool rp_parse_angle_arg(Parser *self,const Generics * ty_generics,AngleBracketedArg * out);
+void rp_parse_assoc_equality_term(Parser *self,Ident ident,GenericArgs * gen_args,AssocItemConstraint * c);
+bool rp_expr_is_valid_const_arg(Parser *self,const Expr * expr);
+AnonConst rp_parse_const_arg(Parser *self);
+AnonConst rp_parse_unambiguous_unbraced_const_arg(Parser *self);
+MaybeGenericArg rp_parse_generic_arg(Parser *self,const Generics * ty_generics);
+bool rp_get_ident_from_generic_arg(Parser *self,GenericArg gen_arg,bool * binder,Ident * ident,GenericArgs * * args);
+bool rp_check_trailing_angle_brackets(Parser *self,PathSegment segment,ExpTokList end);
+void rp_check_mistyped_turbofish_with_multiple_type_params(Parser *self,PErr e,Expr * * expr);
+bool rp_handle_ambiguous_unbraced_const_arg(Parser *self,AngleBracketedArgVec * args);
+MaybeGenericArg rp_recover_const_param_decl(Parser *self,const Generics * ty_generics);
+MaybeGenericArg rp_recover_const_param_declaration(Parser *self,const Generics * ty_generics);
+bool rp_assoc_op_from_token_is_op(Parser *self,Token t);
+GenericArg rp_recover_const_arg(Parser *self,Span start,PErr err);
+Expr * rp_recover_unbraced_const_arg_that_can_begin_ty(Parser *self,ParserState snapshot);
+GenericArg rp_dummy_const_arg_needs_braces(Parser *self,PErr err,Span span);
+Stmt * rp_parse_stmt(Parser *self,ForceCollect force_collect);
+Stmt * rp_parse_stmt_without_recovery(Parser *self,bool capture_semi,ForceCollect force_collect,bool force_full_expr);
+Stmt * rp_parse_stmt_path_start(Parser *self,Span lo,AttrWrapper attrs);
+Stmt * rp_parse_stmt_mac(Parser *self,Span lo,AttrVec attrs,Path * path);
+Expr * rp_maybe_recover_from_bad_qpath_mac_expr(Parser *self,Expr * base);
+void rp_error_outer_attrs(Parser *self,AttrWrapper attrs);
+Stmt * rp_recover_stmt_local_after_let(Parser *self,Span lo,AttrWrapper attrs);
+Local * rp_parse_local(Parser *self,OptSpan super_,AttrVec attrs);
+void rp_check_let_else_init_bool_expr(Parser *self,const Expr * init);
+void rp_check_let_else_init_trailing_brace(Parser *self,const Expr * init);
+Expr * rp_parse_initializer(Parser *self,bool eq_optional);
+Block * rp_parse_block(Parser *self);
+bool rp_is_line_before_span_empty(Parser *self,Span sp);
+PErr rp_error_block_no_opening_brace_msg(Parser *self,StrView msg);
+void rp_error_block_no_opening_brace(Parser *self);
+AttrVecBlockPtrPair rp_parse_inner_attrs_and_block(Parser *self,OptSpan loop_header);
+AttrVecBlockPtrPair rp_parse_block_common(Parser *self,Span lo,BlockCheckMode blk_mode,OptSpan loop_header);
+bool rp_maybe_suggest_struct_literal(Parser *self,Span lo,BlockCheckMode s,Token maybe_struct_name,Block * * tail);
+Block * rp_parse_block_tail(Parser *self,Span lo,BlockCheckMode s,AttemptLocalParseRecovery recover);
+void rp_recover_vcs_conflict_marker_in(Parser *self,ParserState * snapshot);
+void rp_recover_missing_let_else(Parser *self,const Pat * pat);
+Stmt * rp_parse_full_stmt(Parser *self,AttemptLocalParseRecovery recover);
+bool rp_try_recover_let_missing_semi(Parser *self,Local * local);
+void rp_attr_on_non_tail_expr(Parser *self,const Expr * expr);
+Stmt * rp_mk_stmt_err(Parser *self,Span span);
+bool rp_can_begin_dyn_bound_in_edition_2015(Parser *self,Token t);
+Ty * rp_parse_ty(Parser *self);
+Ty * rp_parse_ty_with_generics_recovery(Parser *self,Generics ty_params);
+Ty * rp_parse_ty_for_param(Parser *self);
+Ty * rp_parse_ty_no_plus(Parser *self);
+Ty * rp_parse_as_cast_ty(Parser *self);
+Ty * rp_parse_ty_no_question_mark_recover(Parser *self);
+Ty * rp_parse_ty_for_where_clause(Parser *self);
+FnRetTy rp_parse_ret_ty(Parser *self,AllowPlus allow_plus,RecoverQPath recover_qpath,RecoverReturnSign recover_return_sign);
+Ty * rp_parse_ty_common(Parser *self,AllowPlus allow_plus,AllowCVariadic allow_c_variadic,RecoverQPath recover_qpath,RecoverReturnSign recover_return_sign,const Generics * ty_generics,bool recover_question_mark);
+Ty * rp_parse_unsafe_binder_ty(Parser *self);
+Ty * rp_parse_ty_tuple_or_parens(Parser *self,Span lo,AllowPlus allow_plus);
+Ty * rp_parse_bare_trait_object(Parser *self,Span lo,AllowPlus allow_plus);
+Ty * rp_maybe_recover_ref_ty_no_leading_ampersand(Parser *self,Lifetime lt,Span lo,PErr err);
+Ty * rp_parse_remaining_bounds_path(Parser *self,GenericParamPtrVec generic_params,Path * path,Span lo,bool parse_plus,bool parens);
+Ty * rp_parse_remaining_bounds(Parser *self,GenericBounds bounds,bool plus);
+Ty * rp_parse_ty_c_style_pointer(Parser *self);
+Ty * rp_parse_ty_ptr(Parser *self);
+Ty * rp_parse_array_or_slice_ty(Parser *self);
+Ty * rp_maybe_recover_array_ty_without_semi(Parser *self,Ty * elt_ty);
+Ty * rp_parse_borrowed_pointee(Parser *self);
+PinnednessMutabilityPair rp_parse_pin_and_mut(Parser *self);
+Ty * rp_parse_typeof_ty(Parser *self,Span lo);
+Ty * rp_parse_builtin_ty(Parser *self);
+Ty * rp_parse_ty_field_of(Parser *self,Span lo);
+Ty * rp_parse_ty_fn_ptr(Parser *self,Span lo,GenericParamPtrVec params,OptSpan param_insertion_point,RecoverReturnSign recover_return_sign);
+void rp_recover_fn_ptr_with_generics(Parser *self,Span lo,GenericParamPtrVec * params,OptSpan param_insertion_point);
+Ty * rp_parse_impl_ty(Parser *self,bool * impl_dyn_multi);
+GenericBound rp_parse_use_bound(Parser *self,Span lo,bool parens);
+bool rp_is_explicit_dyn_type(Parser *self);
+Ty * rp_parse_dyn_ty(Parser *self,bool * impl_dyn_multi);
+Ty * rp_parse_path_start_ty(Parser *self,Span lo,AllowPlus allow_plus,const Generics * ty_generics);
+GenericBounds rp_parse_generic_bounds(Parser *self);
+GenericBounds rp_parse_generic_bounds_common(Parser *self,AllowPlus allow_plus);
+bool rp_can_begin_bound(Parser *self);
+bool rp_can_begin_maybe_const_bound(Parser *self);
+GenericBound rp_parse_generic_bound(Parser *self);
+GenericBound rp_parse_lifetime_bound(Parser *self,Span lo,bool parens);
+void rp_report_parenthesized_bound(Parser *self,Span lo,Span hi,const char * kind);
+void rp_error_lt_bound_with_modifiers(Parser *self,TraitBoundModifiers modifiers,OptSpan binder_span);
+TraitBoundModifiers rp_parse_trait_bound_modifiers(Parser *self);
+void rp_parse_bound_constness(Parser *self,TraitBoundModifiers * m);
+GenericBound rp_parse_trait_bound(Parser *self,Span lo,bool parens,Token leading_token);
+Path * rp_recover_path_from_fn(Parser *self);
+GenericParamPtrVecOptSpanPair rp_parse_higher_ranked_binder(Parser *self);
+void rp_recover_fn_trait_with_lifetime_params(Parser *self,Path * fn_path,GenericParamPtrVec * lifetime_defs);
+bool rp_check_lifetime(Parser *self);
+Lifetime rp_expect_lifetime(Parser *self);
+void rp_maybe_report_ambiguous_plus(Parser *self,bool impl_dyn_multi,const Ty * ty);
+Ty * rp_maybe_recover_from_question_mark(Parser *self,Ty * ty);
+void rp_maybe_recover_from_bad_type_plus(Parser *self,const Ty * ty);
+Ty * rp_maybe_recover_from_bad_qpath_ty(Parser *self,Ty * ty);
+QSelfPtrPathPtrPair rp_maybe_recover_from_bad_qpath_stage_2(Parser *self,Span ty_span,Ty * ty,PathStyle style);
+void rp_maybe_recover_bounds_doubled_colon(Parser *self,const Ty * ty);
+void *rp_sequence(Parser *self,void *data,void (*read)(Parser *,void *,void *),size_t size,ExpTok open,ExpTok close,ExpTokList stops,TokList other,SeqSep sep,Trailing *trailing_out,bool *recovered_out,size_t *length);

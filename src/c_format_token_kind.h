@@ -3,15 +3,9 @@
 
 #include <stdint.h>
 
-#ifdef __cplusplus
-namespace cfmt::detail {
-enum class tok : uint16_t {
-#define CFMT_TOKEN(name) name
-#else
 typedef uint16_t CFmtTokenKind;
 enum {
 #define CFMT_TOKEN(name) CFMT_TOK_##name
-#endif
     CFMT_TOKEN(unknown),
     CFMT_TOKEN(eof),
     CFMT_TOKEN(comment),
@@ -155,17 +149,8 @@ enum {
     CFMT_TOKEN(kw_other),
 };
 #undef CFMT_TOKEN
-#ifdef __cplusplus
-}
-#endif
-#ifdef __cplusplus
-namespace cfmt::detail {
-enum class pp : uint8_t {
-#define CFMT_PP(name) name
-#else
 enum {
 #define CFMT_PP(name) CFMT_PP_##name
-#endif
     CFMT_PP(none),
     CFMT_PP(if_),
     CFMT_PP(ifdef),
@@ -188,17 +173,8 @@ enum {
     CFMT_PP(other),
 };
 #undef CFMT_PP
-#ifdef __cplusplus
-}
-#endif
-#ifdef __cplusplus
-namespace cfmt::detail {
-enum class TT : uint8_t {
-#define CFMT_TT(name) name
-#else
 enum {
 #define CFMT_TT(name) CFMT_TT_##name
-#endif
     CFMT_TT(Unknown),
     CFMT_TT(AfterPPDirective),
     CFMT_TT(ArrayInitializerLSquare),
@@ -280,7 +256,4 @@ enum {
     CFMT_TT(UntouchableMacroFunc),
 };
 #undef CFMT_TT
-#ifdef __cplusplus
-}
-#endif
 #endif

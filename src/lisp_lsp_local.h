@@ -3,10 +3,6 @@
 
 #include "lisp_lsp_scope.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum LispLocalFunctionKind {
     LISP_LOCAL_FLET, LISP_LOCAL_LABELS, LISP_LOCAL_MACROLET,
 } LispLocalFunctionKind;
@@ -50,7 +46,4 @@ void lisp_lsp_bind_lambda_list(const LispLocalWalk *walker, int list, int scope,
                               StrView origin, bool conditional);
 void lisp_lsp_walk_tagbody(const LispLocalWalk *walker, int form, size_t from, int scope);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

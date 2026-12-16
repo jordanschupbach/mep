@@ -4,10 +4,6 @@
 #include "csharp_parser_directives.h"
 #include "csharp_variable_grammar.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     CS_STMT_FIXED, CS_STMT_BREAK, CS_STMT_CONTINUE, CS_STMT_TRY, CS_STMT_CHECKED, CS_STMT_DO,
     CS_STMT_FOR, CS_STMT_FOREACH, CS_STMT_GOTO, CS_STMT_IF, CS_STMT_ELSE, CS_STMT_LOCK,
@@ -345,9 +341,5 @@ CsGreenNode* cs_statement_missing(CsSyntaxArena* arena);
 CsGreenNode* cs_statement_checked(void* parser, const CsUsingParserOps* tokens, CsGreenNode* attributes,
                                    CsGreenNode* (*block)(void*), CsGreenNode* (*expression)(void*, CsGreenNode*));
 CsGreenNode* cs_statement_variable_declaration(CsSyntaxArena* arena, CsGreenNode* type, CsSyntaxBuilder* variables);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

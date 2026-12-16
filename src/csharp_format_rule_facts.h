@@ -4,10 +4,6 @@
 #include "csharp_syntax_kind_facts.h"
 #include "csharp_format_operations.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool cs_format_embedded_statement_owner(CsSyntaxKind kind);
 bool cs_format_embedded_owner_with_close_paren(CsSyntaxKind kind);
 bool cs_format_argument_list(CsSyntaxKind kind);
@@ -47,9 +43,5 @@ typedef struct {
 
 void cs_format_token_based_newlines(CsSyntaxKind pk, CsSyntaxKind ck, CsSyntaxKind ppk, CsSyntaxKind cpk,
                                     CsSyntaxKind pp_parent, CsFormatNewlineHints hints, CsFormatLines* out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -3,10 +3,6 @@
 
 #include "perl_lsp_workspace.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     const PerlLspFile *document;
     const PerlLspAssignments *assignments;
@@ -20,7 +16,4 @@ Str perl_lsp_expression_type(const PerlLspTypeContext *context, StrView text, in
 Str perl_lsp_variable_type(const PerlLspTypeContext *context, StrView variable, int line, int column);
 Str perl_lsp_receiver_type(const PerlLspTypeContext *context, StrView text, size_t arrow, int line, bool *class_name);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -4,10 +4,6 @@
 #include "tcl_lsp_index.h"
 #include "tcl_lsp_walk.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 StrView tcl_lsp_var_base(StrView name);
 bool tcl_lsp_local_name(StrView name);
 size_t tcl_lsp_lint_value_argument(StrView command, StrView label, size_t count);
@@ -55,9 +51,5 @@ void tcl_lsp_lint_command(TclLspLint *lint, const TclLspVarIndex *vars, const Tc
                           int scope, StrView name, const TclLspArgument *args, size_t count);
 void tcl_lsp_lint_finish_variables(TclLspLint *lint, const TclLspVarIndex *vars,
                                    const TclLspScopes *scopes, StrView source);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

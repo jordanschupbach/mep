@@ -1,10 +1,6 @@
 #ifndef MEP_LUA_BIND_FORMAT_H
 #define MEP_LUA_BIND_FORMAT_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 int l_format_python(struct lua_State *lua);
@@ -41,9 +37,5 @@ int l_format_mepml(struct lua_State *lua);
 int l_format_c(struct lua_State *lua);
 int l_format_lisp(struct lua_State *lua);
 int l_format_clojure(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

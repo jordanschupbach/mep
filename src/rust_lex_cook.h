@@ -3,10 +3,6 @@
 
 #include "rust_lex_validate.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     uint32_t lo, hi;
     uint32_t symbol_start, symbol_end;
@@ -38,9 +34,5 @@ typedef struct {
 
 bool rust_lex_cook_next(RustLexCooker* cooker, const RustLexCookSinks* sinks, void* context,
                         RustLexCookedToken* result);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

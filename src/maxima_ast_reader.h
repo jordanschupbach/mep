@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct MxReader MxReader;
 
 typedef enum MxReaderKind {
@@ -66,7 +62,4 @@ size_t mx_reader_error_count(const MxReader *reader);
 MxReaderError mx_reader_error(const MxReader *reader, size_t index);
 size_t mx_reader_user_operator_count(const MxReader *reader);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

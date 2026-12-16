@@ -3,10 +3,6 @@
 
 #include "go_lsp_bind.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoLspAnalysis {
     GoLspSource source;
     GoLspSymArray syms;
@@ -21,7 +17,4 @@ typedef struct GoLspAnalysis {
 void go_lsp_analysis_init(GoLspAnalysis *analysis, const StrView *lines, size_t count, StrView path);
 void go_lsp_analysis_free(GoLspAnalysis *analysis);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

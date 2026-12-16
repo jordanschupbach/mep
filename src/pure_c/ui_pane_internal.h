@@ -52,6 +52,7 @@ void DrawPdfContent(const PaneFrame *pf, float content_y, float content_h);
 void DrawOfficeContent(const PaneFrame *pf, float content_y, float content_h);
 // DrawPane's spreadsheet content (sheet_sess).
 void DrawSheetContent(const PaneFrame *pf, float content_y, float content_h);
+void DrawHtmlPaneContent(const PaneFrame *pf, float content_y, float content_h);
 
 // --- DrawTextPane's shared state (C++ lines 3595-3736) ---------------------
 

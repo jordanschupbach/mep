@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsRenderAliasEntry {
     size_t nonterminal;
     StrView symbol, canonical, alias;
@@ -23,9 +19,5 @@ void ts_render_alias_map(TsRenderAliasEntry *entries, size_t count, Str *out);
 void ts_render_primary_states(const size_t *cores, size_t count, Str *out);
 // Parent symbols are supplied in order. Subtype arrays are sorted and compacted.
 void ts_render_supertypes(TsRenderSupertype *rows, size_t count, Str *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

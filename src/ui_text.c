@@ -158,7 +158,7 @@ GfxColor ui_resolve_hl_group(StrView name) {
 
 // Greek letters (lower+upper) + a curated set of common LaTeX math
 // operators/relations/arrows, *beyond* the ASCII 32..126 range
-// ui_bake_math_font prepends -- see ui_state.h's kMathCodepoints comment.
+// ui_bake_math_font prepends -- see the old C++ ui_state.h's kMathCodepoints comment.
 const int ui_math_codepoints[] = {
     0xab, 0xbb, 0x2013, 0x2014, 0x2018, 0x2019, 0x201c, 0x201d, 0x25a0, 0x25aa, 0x25b6, 0x25b8,
     0x25ba, 0x25c6, 0x25c7, 0x25cb, 0x25cf, 0x25e6, 0x2717, 0x276f,
@@ -191,7 +191,7 @@ const int ui_terminal_extra_codepoints[] = {
 const size_t ui_terminal_extra_codepoints_count =
     sizeof ui_terminal_extra_codepoints / sizeof ui_terminal_extra_codepoints[0];
 
-// The office pane's special-character palette (ui_state.h's
+// The office pane's special-character palette (the old C++ ui_state.h's
 // kOfficeSpecialChars comment).
 const int ui_office_special_chars[] = {
     0x00A9, 0x00AE, 0x2122, 0x20AC, 0x00A3, 0x00A5, 0x00A7, 0x00B6,  // (c)(r)(tm) EUR GBP YEN section pilcrow
@@ -281,7 +281,7 @@ void ui_build_emoji_codepoints(UiCodepointArray *out) {
 // Baking g_icon_font's atlas (~3,500 glyphs) is the largest single chunk
 // of startup: LoadFontData/GenImageFontAtlas are pure CPU work, so it runs
 // on a background thread that overlaps InitWindow; only the GPU upload
-// (LoadTextureFromImage) stays on the main thread. See ui_state.h's
+// (LoadTextureFromImage) stays on the main thread. See the old C++ ui_state.h's
 // FontBakeResult comment for the full story.
 typedef struct UiFontBakeResult {
     GfxGlyphInfo *glyphs;
@@ -301,12 +301,53 @@ static UiFontBakeResult emoji_font_bake_result;
 static AtomicInt font_bake_done;
 static int font_bake_base_size;
 
+typedef struct UiCropRange {
+    GfxGlyphInfo *glyphs;
+    const GfxRectangle *recs;
+    GfxImage atlas;
+    int from, to;
+} UiCropRange;
+
+static void crop_glyph_range(void *ctx) {
+    const UiCropRange *r = (const UiCropRange *)ctx;
+    for (int i = r->from; i < r->to; i++) {
+        gfx_unload_image(r->glyphs[i].image);
+        r->glyphs[i].image = gfx_image_from_image(r->atlas, r->recs[i]);
+    }
+}
+
+// Each glyph's crop is independent: spread them over a few threads.
+enum { kMaxCropWorkers = 4, kMinGlyphsPerCropWorker = 256 };
+static void crop_glyphs_parallel(GfxGlyphInfo *glyphs, const GfxRectangle *recs, GfxImage atlas, int count) {
+    int workers = thread_hardware_concurrency();
+    if (workers > kMaxCropWorkers) workers = kMaxCropWorkers;
+    if (workers > count / kMinGlyphsPerCropWorker) workers = count / kMinGlyphsPerCropWorker;
+    if (workers < 1) workers = 1;
+    UiCropRange ranges[kMaxCropWorkers];
+    Thread threads[kMaxCropWorkers];
+    bool started[kMaxCropWorkers] = {false};
+    for (int w = 0; w < workers; w++)
+        ranges[w] = (UiCropRange){glyphs, recs, atlas, (int)((long long)count * w / workers),
+                                  (int)((long long)count * (w + 1) / workers)};
+    for (int w = 1; w < workers; w++) started[w] = thread_start(&threads[w], crop_glyph_range, &ranges[w]);
+    crop_glyph_range(&ranges[0]);
+    for (int w = 1; w < workers; w++) {
+        if (started[w]) thread_join(&threads[w]);
+        else crop_glyph_range(&ranges[w]);
+    }
+}
+
 static void bake_font(const unsigned char *ttf, int ttf_len, UiCodepointArray *codepoints, int base_size,
                       UiFontBakeResult *out) {
     GfxGlyphInfo *glyphs = gfx_load_font_data(ttf, ttf_len, base_size, codepoints->items, (int)codepoints->len);
     GfxRectangle *recs = NULL;
     const GfxImage atlas = gfx_gen_image_font_atlas(glyphs, &recs, (int)codepoints->len, base_size,
                                                     UI_FONT_TTF_DEFAULT_CHARS_PADDING);
+    // LoadFontFromMemory's own post-atlas step: each glyph image becomes
+    // an alpha crop of the atlas (parity with the synchronous path). Done
+    // here, over threads, rather than at consume time: it is CPU work the
+    // first frame would otherwise wait for.
+    if (glyphs != NULL) crop_glyphs_parallel(glyphs, recs, atlas, (int)codepoints->len);
     out->glyphs = glyphs;
     out->recs = recs;
     out->atlas = atlas;
@@ -314,17 +355,30 @@ static void bake_font(const unsigned char *ttf, int ttf_len, UiCodepointArray *c
     out->base_size = base_size;
 }
 
+static void emoji_bake_main(void *ctx) {
+    UiCodepointArray cps = ARRAY_INIT;
+    ui_build_emoji_codepoints(&cps);
+    bake_font(kEmojiFontBytes.data, (int)kEmojiFontBytes.size, &cps, *(const int *)ctx, &emoji_font_bake_result);
+    array_free(&cps);
+}
+
+// The icon and emoji atlases bake side by side (the first frame waits for
+// both); each spreads its glyphs over threads of its own (gfx_load_font_data).
 static void font_bake_main(void *ctx) {
     (void)ctx;
     const int base_size = font_bake_base_size;
+    Thread emoji;
+    const bool emoji_started = thread_start(&emoji, emoji_bake_main, (void *)&base_size);
     UiCodepointArray cps = ARRAY_INIT;
     ui_build_icon_codepoints(&cps);
     bake_font(kIconFontBytes.data, (int)kIconFontBytes.size, &cps, base_size, &icon_font_bake_result);
-    array_clear(&cps);
-    ui_build_emoji_codepoints(&cps);
-    bake_font(kEmojiFontBytes.data, (int)kEmojiFontBytes.size, &cps, base_size, &emoji_font_bake_result);
     array_free(&cps);
+    if (emoji_started) thread_join(&emoji);
+    else emoji_bake_main((void *)&base_size);
     atomic_int_store(&font_bake_done, 1);
+    // Next, the document faces (once): after these two, which the first
+    // frame waits for, so they do not compete for the cores.
+    ui_start_document_font_bakes_async();
 }
 
 void ui_start_font_bakes_async(int base_size) {
@@ -355,12 +409,6 @@ static bool consume_font_bake(UiFontBakeResult *result, GfxFont *font, int base_
     font->glyphs = result->glyphs;
     font->recs = result->recs;
     font->texture = gfx_load_texture_from_image(result->atlas);
-    // LoadFontFromMemory's own post-atlas step: each glyph image becomes
-    // an alpha crop of the atlas (parity with the synchronous path).
-    for (int i = 0; i < font->glyphCount; i++) {
-        gfx_unload_image(font->glyphs[i].image);
-        font->glyphs[i].image = gfx_image_from_image(result->atlas, font->recs[i]);
-    }
     gfx_unload_image(result->atlas);
     memset(result, 0, sizeof *result);
     return true;
@@ -555,13 +603,11 @@ static int cmp_int(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
-void ui_load_office_fonts(void) {
-    enum { kOfficeFontBasePt = 48 };
-    // ASCII, U+2022 BULLET, the special-character palette, the HTML UI
-    // glyphs, Latin-1, Greek, curly quotes and common maths symbols: what
-    // documents and decks are written in. Sorted and deduplicated.
-    static UiCodepointArray list;
-    array_clear(&list);
+// ASCII, U+2022 BULLET, the special-character palette, the HTML UI
+// glyphs, Latin-1, Greek, curly quotes and common maths symbols: what
+// documents and decks are written in. Sorted and deduplicated.
+static void office_codepoints(UiCodepointArray *out) {
+    UiCodepointArray list = ARRAY_INIT;
     for (int c = 32; c <= 126; c++) array_push(&list, c);
     array_push(&list, 0x2022);
     for (size_t i = 0; i < ui_office_special_chars_count; i++) array_push(&list, ui_office_special_chars[i]);
@@ -580,21 +626,113 @@ void ui_load_office_fonts(void) {
         if (n == 0 || list.items[n - 1] != list.items[i]) list.items[n++] = list.items[i];
     }
     list.len = n;
-    int *cps = list.items;
-    const int count = (int)list.len;
-    const int pt = kOfficeFontBasePt * 2;
-    g_office_font_regular = gfx_load_font_from_memory(".ttf", kLiberationSansRegularBytes.data, (int)kLiberationSansRegularBytes.size, pt, cps, count);
-    g_office_font_bold = gfx_load_font_from_memory(".ttf", kLiberationSansBoldBytes.data, (int)kLiberationSansBoldBytes.size, pt, cps, count);
-    g_office_font_italic = gfx_load_font_from_memory(".ttf", kLiberationSansItalicBytes.data, (int)kLiberationSansItalicBytes.size, pt, cps, count);
-    g_office_font_bolditalic = gfx_load_font_from_memory(".ttf", kLiberationSansBoldItalicBytes.data, (int)kLiberationSansBoldItalicBytes.size, pt, cps, count);
-    g_office_font_serif_regular = gfx_load_font_from_memory(".ttf", kLiberationSerifRegularBytes.data, (int)kLiberationSerifRegularBytes.size, pt, cps, count);
-    g_office_font_serif_bold = gfx_load_font_from_memory(".ttf", kLiberationSerifBoldBytes.data, (int)kLiberationSerifBoldBytes.size, pt, cps, count);
-    g_office_font_serif_italic = gfx_load_font_from_memory(".ttf", kLiberationSerifItalicBytes.data, (int)kLiberationSerifItalicBytes.size, pt, cps, count);
-    g_office_font_serif_bolditalic = gfx_load_font_from_memory(".ttf", kLiberationSerifBoldItalicBytes.data, (int)kLiberationSerifBoldItalicBytes.size, pt, cps, count);
-    g_office_font_mono_regular = gfx_load_font_from_memory(".ttf", kLiberationMonoRegularBytes.data, (int)kLiberationMonoRegularBytes.size, pt, cps, count);
-    g_office_font_mono_bold = gfx_load_font_from_memory(".ttf", kLiberationMonoBoldBytes.data, (int)kLiberationMonoBoldBytes.size, pt, cps, count);
-    g_office_font_mono_italic = gfx_load_font_from_memory(".ttf", kLiberationMonoItalicBytes.data, (int)kLiberationMonoItalicBytes.size, pt, cps, count);
-    g_office_font_mono_bolditalic = gfx_load_font_from_memory(".ttf", kLiberationMonoBoldItalicBytes.data, (int)kLiberationMonoBoldItalicBytes.size, pt, cps, count);
+    *out = list;
+}
+
+// The document faces (office and maths): rasterized on a background thread
+// from startup, so the first frame does not wait for them; the GPU upload
+// stays on the main thread (doc_font below).
+enum { kOfficeFontBasePt = 48, kMathFontBasePt = 64, kDocFaceCount = 15 };
+
+static const EmbeddedFont *doc_face_bytes(int face) {
+    static const EmbeddedFont *const faces[kDocFaceCount] = {
+        &kLiberationSansRegularBytes,  &kLiberationSansBoldBytes,       &kLiberationSansItalicBytes,
+        &kLiberationSansBoldItalicBytes, &kLiberationSerifRegularBytes, &kLiberationSerifBoldBytes,
+        &kLiberationSerifItalicBytes,  &kLiberationSerifBoldItalicBytes, &kLiberationMonoRegularBytes,
+        &kLiberationMonoBoldBytes,     &kLiberationMonoItalicBytes,     &kLiberationMonoBoldItalicBytes,
+        // the maths faces
+        &kLiberationSerifRegularBytes, &kLiberationSerifItalicBytes,    &kLiberationSerifBoldBytes,
+    };
+    return faces[face];
+}
+
+static void math_codepoints(UiCodepointArray *out) {
+    static const int serif_extra[] = {UI_MATH_SERIF_CODEPOINTS};
+    for (int c = 32; c <= 126; c++) array_push(out, c);
+    for (size_t i = 0; i < sizeof serif_extra / sizeof serif_extra[0]; i++) array_push(out, serif_extra[i]);
+}
+
+typedef struct UiDocFontBake {
+    GfxGlyphInfo *glyphs;
+    GfxRectangle *recs;
+    GfxImage atlas;
+} UiDocFontBake;
+
+static UiCodepointArray office_cps, math_cps;
+static UiDocFontBake doc_bakes[kDocFaceCount];
+#if !defined(__EMSCRIPTEN__)
+static Thread doc_bake_thread;
+
+static void doc_bake_main(void *ctx) {
+    (void)ctx;
+    for (int face = 0; face < kDocFaceCount; face++) {
+        const bool math = face >= 12;
+        const UiCodepointArray *cps = math ? &math_cps : &office_cps;
+        const int pt = math ? kMathFontBasePt : kOfficeFontBasePt * 2;
+        const EmbeddedFont *f = doc_face_bytes(face);
+        UiDocFontBake *b = &doc_bakes[face];
+        b->glyphs = gfx_load_font_data(f->data, (int)f->size, pt, cps->items, (int)cps->len);
+        if (b->glyphs != NULL) b->atlas = gfx_gen_image_font_atlas(b->glyphs, &b->recs, (int)cps->len, pt, 2);
+    }
+}
+#endif
+
+void ui_start_document_font_bakes_async(void) {
+    static bool started;  // once per process: the faces never change size
+    if (started) return;
+    started = true;
+    office_codepoints(&office_cps);
+    math_codepoints(&math_cps);
+#if !defined(__EMSCRIPTEN__)
+    thread_start(&doc_bake_thread, doc_bake_main, NULL);
+#endif
+}
+
+// gfx_load_font_from_memory for document face `face`, from its background
+// bake when there is one (the same font that call would build).
+static GfxFont doc_font(int face) {
+    const bool math = face >= 12;
+    const UiCodepointArray *cps = math ? &math_cps : &office_cps;
+    const int pt = math ? kMathFontBasePt : kOfficeFontBasePt * 2;
+    UiDocFontBake *b = &doc_bakes[face];
+    if (b->glyphs == NULL) {
+        const EmbeddedFont *f = doc_face_bytes(face);
+        return gfx_load_font_from_memory(".ttf", f->data, (int)f->size, pt, cps->items, (int)cps->len);
+    }
+    GfxFont font;
+    memset(&font, 0, sizeof font);
+    font.baseSize = pt;
+    font.glyphCount = (int)cps->len;
+    font.glyphPadding = 2;
+    font.texture = gfx_load_texture_from_image(b->atlas);
+    font.recs = b->recs;
+    font.glyphs = b->glyphs;
+    free(b->atlas.data);
+    memset(b, 0, sizeof *b);
+    return font;
+}
+
+static void join_document_font_bakes(void) {
+    ui_start_document_font_bakes_async();  // a no-op unless nothing started it
+#if !defined(__EMSCRIPTEN__)
+    thread_join(&doc_bake_thread);
+#endif
+}
+
+void ui_load_office_fonts(void) {
+    join_document_font_bakes();
+    g_office_font_regular = doc_font(0);
+    g_office_font_bold = doc_font(1);
+    g_office_font_italic = doc_font(2);
+    g_office_font_bolditalic = doc_font(3);
+    g_office_font_serif_regular = doc_font(4);
+    g_office_font_serif_bold = doc_font(5);
+    g_office_font_serif_italic = doc_font(6);
+    g_office_font_serif_bolditalic = doc_font(7);
+    g_office_font_mono_regular = doc_font(8);
+    g_office_font_mono_bold = doc_font(9);
+    g_office_font_mono_italic = doc_font(10);
+    g_office_font_mono_bolditalic = doc_font(11);
     const GfxFont *const all[] = {&g_office_font_regular,       &g_office_font_bold,
                                   &g_office_font_italic,        &g_office_font_bolditalic,
                                   &g_office_font_serif_regular, &g_office_font_serif_bold,
@@ -606,19 +744,10 @@ void ui_load_office_fonts(void) {
 }
 
 void ui_load_math_fonts(void) {
-    enum { kMathFontBasePt = 64 };
-    static const int serif_extra[] = {UI_MATH_SERIF_CODEPOINTS};
-    enum { kSerifExtraCount = sizeof serif_extra / sizeof serif_extra[0], kCodepointCount = 95 + kSerifExtraCount };
-    static int codepoints[kCodepointCount];
-    for (int c = 32; c <= 126; c++) codepoints[c - 32] = c;
-    for (int i = 0; i < kSerifExtraCount; i++) codepoints[95 + i] = serif_extra[i];
-    g_math_serif_font = gfx_load_font_from_memory(".ttf", kLiberationSerifRegularBytes.data, (int)kLiberationSerifRegularBytes.size,
-                                                  kMathFontBasePt, codepoints, kCodepointCount);
-    g_math_serif_italic_font = gfx_load_font_from_memory(".ttf", kLiberationSerifItalicBytes.data,
-                                                         (int)kLiberationSerifItalicBytes.size, kMathFontBasePt, codepoints,
-                                                         kCodepointCount);
-    g_math_serif_bold_font = gfx_load_font_from_memory(".ttf", kLiberationSerifBoldBytes.data, (int)kLiberationSerifBoldBytes.size,
-                                                       kMathFontBasePt, codepoints, kCodepointCount);
+    join_document_font_bakes();
+    g_math_serif_font = doc_font(12);
+    g_math_serif_italic_font = doc_font(13);
+    g_math_serif_bold_font = doc_font(14);
     const GfxFont *const faces[] = {&g_math_serif_font, &g_math_serif_italic_font, &g_math_serif_bold_font};
     for (size_t i = 0; i < 3; i++) gfx_set_texture_filter(faces[i]->texture, GFX_TEXTURE_FILTER_BILINEAR);
 }
@@ -990,7 +1119,7 @@ size_t ui_prose_fence_indent(StrView line) {
     return i;
 }
 
-// IsMarkdownFiletype (editor_mepml.cpp): the filetypes rendered as Markdown.
+// IsMarkdownFiletype (editor_mepml_impl.c): the filetypes rendered as Markdown.
 static bool is_markdown_filetype(StrView ft) {
     return sv_eq_cstr(ft, "md") || sv_eq_cstr(ft, "markdown") || sv_eq_cstr(ft, "Rmd") || sv_eq_cstr(ft, "rmd");
 }

@@ -6,10 +6,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OcamlSyntaxDiagnostic {
     TSPoint start, end;
     Str message;
@@ -29,7 +25,4 @@ typedef struct OcamlSyntaxFold {
 typedef ARRAY(OcamlSyntaxFold) OcamlSyntaxFolds;
 OcamlSyntaxFolds ocaml_lsp_syntax_folds(TSNode root);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

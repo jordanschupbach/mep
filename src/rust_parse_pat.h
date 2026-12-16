@@ -3,10 +3,6 @@
 
 #include <stdbool.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum { RUST_PAT_NO_OR, RUST_PAT_ATE_OR, RUST_PAT_TRAILING_OR } RustParseOrSeparator;
 
 typedef struct {
@@ -19,9 +15,5 @@ typedef struct {
 } RustParseOrOps;
 
 void* rust_parse_or_pattern(const RustParseOrOps* ops, void* context, bool* trailing);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

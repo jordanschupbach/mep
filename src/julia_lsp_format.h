@@ -4,13 +4,6 @@
 #include "julia_lsp_syntax.h"
 #include "julia_lsp_wire.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void julia_lsp_format_edits(const JuliaLspSource *source, JuliaWireResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

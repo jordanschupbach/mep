@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     bool ok;
     Str text;
@@ -16,9 +12,5 @@ typedef struct {
 
 /* The caller owns both result strings and releases them with str_free. */
 CrystalFormatResult crystal_format_source(StrView source, bool verify);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

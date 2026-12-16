@@ -4,10 +4,6 @@
 #include "go_ast_nodes.h"
 #include "go_lines.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoImportSpec {
     size_t index;
     int start;
@@ -33,9 +29,5 @@ size_t go_sort_import_block(GoLineTable *lines, int closing, GoImportSpec *specs
 
 /** @brief Sorts grouped imports, updates comment and AST positions, and merges source lines. */
 void go_sort_imports(GoLineTable *lines, GoAstFile *file);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

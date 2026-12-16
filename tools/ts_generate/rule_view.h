@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TsRuleViewKind {
     TS_VIEW_BLANK,
     TS_VIEW_STRING,
@@ -58,7 +54,4 @@ typedef struct TsMutableRuleView {
 
 typedef TsMutableRuleView (*TsMutableRuleRead)(void *rules, size_t index);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

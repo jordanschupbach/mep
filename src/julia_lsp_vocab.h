@@ -8,10 +8,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JuliaLspApi {
     const char *module;     // "Core", "Base", "LinearAlgebra", ...
     const char *name;       // "sum", "@time", "AbstractArray"
@@ -22,6 +18,3 @@ typedef struct JuliaLspApi {
 
 const JuliaLspApi *JuliaLspApiTable(size_t *count);
 
-#ifdef __cplusplus
-}
-#endif

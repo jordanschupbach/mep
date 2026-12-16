@@ -4,10 +4,6 @@
 #include "python_lexer.h"
 #include "python_nodes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     PyNode *module;
     PythonLexResult lex;
@@ -17,7 +13,4 @@ typedef struct {
 PythonParseResult python_parse(const StrView *lines, size_t count);
 void python_parse_result_free(PythonParseResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

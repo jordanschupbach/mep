@@ -7,10 +7,6 @@
 #include "c_ast_parse_unit.h"
 #include "c_ast_typedefs.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CAstExpressionParser {
     CAstParserCursor *cursor;
     int *depth;
@@ -29,7 +25,4 @@ CNode *c_ast_parse_expression(CAstExpressionParser *parser);
 CNode *c_ast_parse_assignment(CAstExpressionParser *parser);
 CNode *c_ast_parse_conditional(CAstExpressionParser *parser);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

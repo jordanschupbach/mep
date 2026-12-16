@@ -6,10 +6,6 @@
 #include "bash_parse_source.h"
 #include "bash_format.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(size_t) BashFormatLineStarts;
 
 // Splits source without changing CR bytes. One final newline ends a line.
@@ -57,27 +53,6 @@ StrView bash_format_trim_right(StrView text);
 int bash_format_indent_columns(StrView line);
 Str bash_format_collapse(StrView text);
 Str bash_format_arithmetic(StrView text, bool signature);
-typedef struct BashFormatParseInfo {
-    void *document;
-    bool syntax_error;
-    size_t diagnostic_count;
-} BashFormatParseInfo;
-
-typedef struct BashFormatDiagnosticView {
-    StrView code, message;
-    int line;
-    bool warning;
-} BashFormatDiagnosticView;
-
-typedef struct BashFormatAstOps {
-    BashFormatParseInfo (*parse)(StrView input);
-    void (*free_document)(void *document);
-    BashFormatDiagnosticView (*diagnostic)(const void *document, size_t index);
-    Str (*render)(const void *document, const BashFormatOptions *options);
-    bool (*same_script)(const void *before, const void *after, int *bad_line);
-} BashFormatAstOps;
-
-const BashFormatAstOps *bash_format_ast_ops(void);
 
 typedef struct BashFormatSpanOps {
     BashRange (*range)(void *context, size_t index);
@@ -180,9 +155,5 @@ bool bash_format_output_finish_trial(BashFormatOutput *output, BashFormatTrial *
 Str bash_format_output_finish(BashFormatOutput *output);
 
 Str bash_format_unescape_backquote(StrView text);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

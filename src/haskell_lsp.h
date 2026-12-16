@@ -3,7 +3,7 @@
 
 // The analysis half of mep's own Haskell language server (the wire half is
 // haskell_lsp_server.c, the `mep-haskell-lsp` binary; the `haskell_ls`
-// entry in main.cpp's kBuiltinLsp spawns it). Everything here is a function of
+// entry in builtin_lua.c's kBuiltinLsp spawns it). Everything here is a function of
 // the document text plus the workspace index, so the whole server is testable
 // without a client (haskell_lsp_test.c). Positions are 0-based lines and
 // 0-based byte columns (`positionEncoding: "utf-8"`).
@@ -42,10 +42,6 @@
 #include "haskell_lsp_signature.h"
 #include "haskell_lsp_syntax.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct HaskellLspCore HaskellLspCore;
 typedef struct HaskellLspDocument HaskellCoreDocument;
 
@@ -82,9 +78,5 @@ HaskellReferences haskell_core_rename(const HaskellLspCore *core, const HaskellC
 
 Str haskell_core_format_diagnostic(StrView path, int line, int col, int severity, StrView code, StrView message);
 bool haskell_core_diagnostic_fails(int severity);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_HASKELL_LSP_H

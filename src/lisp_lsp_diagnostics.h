@@ -3,10 +3,6 @@
 
 #include "lisp_lsp_call.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LispDocumentDiagnostic {
     LispReaderRange range;
     LispCallSeverity severity;
@@ -22,7 +18,4 @@ Str lisp_lsp_format_diagnostic(StrView path, LispReaderRange range, LispCallSeve
 bool lisp_lsp_diagnostic_fails(LispCallSeverity severity);
 void lisp_lsp_diagnostics_free(LispDocumentDiagnostics *diagnostics);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -4,18 +4,14 @@
 // The editor's per-frame input dispatch (HandleInput), the mouse wheel and
 // its hover retargeting, pane scrolling by visual slots (figures, folds,
 // rendered fragments), the page/zz scroll commands and the media shutdown.
-// Rows are measured as DrawPane draws them (editor_rows.h); the C++
-// editor's side (editor_view.cpp) is the mode handlers still in C++ and
-// the sidebar state.
+// Rows are measured as DrawPane draws them (editor_rows.h); the
+// editor core's side (pure_c/editor_view_impl.c) is the per-mode input
+// handlers and the sidebar state.
 
 #include "editor_org_render.h"
 #include "editor_state.h"
 
 #include <stdbool.h>
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // The wheel's step per notch: text/office column step, and the
 // row-or-paragraph step of text/office/sheet/terminal panes.
@@ -50,7 +46,7 @@ int editor_view_slots_between(const struct EditorState *editor, const Pane *pane
 // The render whose skipped source rows hold `row` (its first row in *start), or NULL.
 const OrgLatexRender *editor_view_render_containing(const struct EditorState *editor, const Pane *pane,
                                                     const BufferCore *buffer, int row, int *start);
-// The per-frame scroll-follow pass for pane `pane_id` (Editor::UpdateScrollForPane).
+// The per-frame scroll-follow pass for pane `pane_id` (ed_update_scroll_for_pane).
 void editor_view_update_scroll(struct EditorState *editor, int pane_id, int visible_lines, int wrap_cols);
 // Places a presented slide's view (`move` slots on).
 void editor_view_present_place_scroll(struct EditorState *editor, Pane *pane, const BufferCore *buffer, int wrap_cols,
@@ -71,7 +67,7 @@ void editor_view_dispatch_wheel(struct EditorState *editor, float dx, float dy);
 // The mode a buffer's pane would be in (the wheel retargets by it).
 EditorMode editor_view_wheel_mode(const struct EditorState *editor, int buffer_id);
 
-// --- Host hooks (editor_view.cpp) ---
+// --- Host hooks (pure_c/editor_view_impl.c) ---
 
 typedef enum EditorViewAction {
     VIEW_A_TICK_COLLABORATION,
@@ -91,11 +87,7 @@ int editor_view_host_action(struct EditorState *editor, EditorViewAction action,
 // A program mep draws itself takes the pointer, and the wheel over it.
 bool editor_view_host_embedded_pointer(struct EditorState *editor, float wheel_x, float wheel_y);
 void editor_view_host_wheel_sidebar(struct EditorState *editor, int sidebar_id, float dy);
-// The mode handlers still in C++ (or on C++ hosts).
+// The per-mode input handlers (the editor core's).
 void editor_view_host_mode_input(struct EditorState *editor, EditorMode mode);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

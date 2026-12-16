@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum LispFormatTokenKind {
     LISP_FMT_OPEN, LISP_FMT_CLOSE, LISP_FMT_ATOM, LISP_FMT_STRING,
     LISP_FMT_PREFIX, LISP_FMT_COMMENT, LISP_FMT_BLOCK,
@@ -35,9 +31,5 @@ void lisp_format_lex_free(LispFormatLexed *lexed);
 Str lisp_format_fix_gaps(StrView source, const LispFormatTokens *tokens);
 bool lisp_format_same_tokens(StrView left, const LispFormatTokens *left_tokens,
                              StrView right, const LispFormatTokens *right_tokens);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

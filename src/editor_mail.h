@@ -3,10 +3,6 @@
 
 #include "mail_net.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct EditorState;
 struct MailSessionCore;
 
@@ -392,7 +388,4 @@ void editor_mail_cache_store(struct EditorState *editor, StrView key, MailMessag
 bool editor_mail_prefetch_pending(const struct EditorState *editor, StrView key);
 void editor_mail_prefetch_set_pending(struct EditorState *editor, StrView key, bool pending);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -3,10 +3,6 @@
 
 #include "zig_ast_layout.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ZigVarRecord {
     ZigTokenIndex token;
     ZigNodeIndex type, align, addrspace, section, init;
@@ -121,7 +117,4 @@ typedef struct ZigDestructureRecord {
 
 ZigDestructureRecord zig_ast_destructure_record(ZigAstView ast, ZigNodeIndex node);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

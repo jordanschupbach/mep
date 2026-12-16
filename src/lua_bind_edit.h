@@ -1,10 +1,6 @@
 #ifndef MEP_LUA_BIND_EDIT_H
 #define MEP_LUA_BIND_EDIT_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 int l_get_line(struct lua_State *lua);
@@ -30,9 +26,5 @@ int l_insert_typed_count(struct lua_State *lua);
 int l_can_insert_text(struct lua_State *lua);
 int l_set_leader(struct lua_State *lua);
 int l_leader_group(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

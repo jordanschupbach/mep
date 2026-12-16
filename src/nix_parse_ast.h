@@ -4,10 +4,6 @@
 #include "base/mem.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct NixAstNode NixAstNode;
 typedef NixAstNode *NixAstNodeRef;
 
@@ -40,25 +36,11 @@ typedef enum NixAstKind {
 
 // Arena-owned mutable arrays. Algorithms may retain node pointers, but
 // should reacquire array entries after appending to their array.
-#ifdef __cplusplus
-#define NIX_AST_LIST_ACCESSORS(type) \
-    size_t size() const { return len; } \
-    bool empty() const { return len == 0; } \
-    type *begin() { return items; } \
-    type *end() { return len ? items + len : items; } \
-    const type *begin() const { return items; } \
-    const type *end() const { return len ? items + len : items; } \
-    type &operator[](size_t i) { return items[i]; } \
-    const type &operator[](size_t i) const { return items[i]; } \
-    const type &back() const { return items[len - 1]; }
-#else
-#define NIX_AST_LIST_ACCESSORS(type)
-#endif
 #define NIX_AST_LIST(name, type) \
     typedef struct name { \
         type *items; \
         size_t len, cap; \
-        NIX_AST_LIST_ACCESSORS(type) \
+         \
     } name
 
 NIX_AST_LIST(NixAstNodes, NixAstNodeRef);
@@ -170,7 +152,6 @@ struct NixAstNode {
 };
 
 #undef NIX_AST_LIST
-#undef NIX_AST_LIST_ACCESSORS
 
 typedef struct NixAst {
     Arena arena;
@@ -184,7 +165,6 @@ NixAstNode *nix_ast_new(NixAst *ast, NixAstKind kind, int start, int end);
 StrView nix_ast_text(NixAst *ast, StrView text);
 void *nix_ast_grow(NixAst *ast, const void *items, size_t used, size_t *capacity, size_t need, size_t size);
 
-#ifndef __cplusplus
 #define NIX_AST_APPEND(ast, list, value)                                                    \
     do {                                                                                  \
         if ((list).len == (list).cap)                                                       \
@@ -192,9 +172,5 @@ void *nix_ast_grow(NixAst *ast, const void *items, size_t used, size_t *capacity
                                        (list).len + 1, sizeof(*(list).items));              \
         (list).items[(list).len++] = (value);                                               \
     } while (0)
-#endif
 
-#ifdef __cplusplus
-}
-#endif
 #endif

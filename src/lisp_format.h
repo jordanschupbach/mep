@@ -59,10 +59,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LispFormatRule {
     StrView name, spec;
 } LispFormatRule;
@@ -81,67 +77,5 @@ void lisp_format_free(LispFormatResult *result);
 Str lisp_format_reindent(StrView text, const LispFormatRule *rules, size_t rule_count);
 /** @brief Returns the column for a zero-based line, or -1 inside a string or block comment. */
 int lisp_format_indent_line(StrView text, int line, const LispFormatRule *rules, size_t rule_count);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim
-#include <map>
-
-#include "base/cxx_shim.h"
-
-namespace lispfmt {
-
-struct Options {
-    // Indentation specs to add or replace, keyed by lower-case operator
-    // name without a package prefix: an integer ("1": that many
-    // distinguished arguments, then a body), a cl-indent list
-    // ("(4 &lambda &body)", "((&whole 4 &rest (&whole 1 1 2)) &body)"),
-    // "defun", one of cl-indent's functions ("lisp-indent-tagbody",
-    // "lisp-indent-do", "lisp-indent-defmethod"), or the name of another
-    // operator to indent like ("let", "case"). An empty string removes an
-    // operator's spec.
-    std::map<std::string, std::string> indent;
-};
-
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
-};
-
-namespace detail {
-inline std::vector<LispFormatRule> rules(const Options &options) {
-    std::vector<LispFormatRule> out;
-    out.reserve(options.indent.size());
-    for (const auto &[name, spec] : options.indent) out.push_back({mepc::sv(name), mepc::sv(spec)});
-    return out;
-}
-}  // namespace detail
-
-inline Result Format(std::string_view src, const Options &options = {}) {
-    const auto rules = detail::rules(options);
-    struct OwnedResult {
-        LispFormatResult value;
-        ~OwnedResult() { lisp_format_free(&value); }
-    } result{lisp_format(mepc::sv(src), rules.data(), rules.size())};
-    return {result.value.ok, mepc::to_std(result.value.text), mepc::to_std(result.value.error), result.value.error_line};
-}
-
-inline std::string Reindent(std::string_view text, const Options &options = {}) {
-    const auto rules = detail::rules(options);
-    mepc::OwnedStr result;
-    *result.get() = lisp_format_reindent(mepc::sv(text), rules.data(), rules.size());
-    return result.str();
-}
-
-inline int IndentLine(std::string_view text, int line, const Options &options = {}) {
-    const auto rules = detail::rules(options);
-    return lisp_format_indent_line(mepc::sv(text), line, rules.data(), rules.size());
-}
-
-}  // namespace lispfmt
-#endif
 
 #endif

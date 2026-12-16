@@ -3,13 +3,7 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-extern "C" {
-#define RF_OUTPUT_STRING mep_cxx::StrField
-#else
 #define RF_OUTPUT_STRING Str
-#endif
 
 typedef struct {
     RF_OUTPUT_STRING out, line;
@@ -24,7 +18,4 @@ void r_format_output_newline(RFOutput *output, int indent);
 Str r_format_output_finish(RFOutput *output);
 void r_format_output_free(RFOutput *output);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

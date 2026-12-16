@@ -3,10 +3,6 @@
 
 #include "c_format_break_text.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CFmtWrapEditKind {
     CFMT_WRAP_LINE_START,
     CFMT_WRAP_COMPRESS,
@@ -41,9 +37,5 @@ typedef struct CFmtWrapResult {
 } CFmtWrapResult;
 
 CFmtWrapResult cfmt_wrap_token(const CFmtTokenWrap *wrap);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

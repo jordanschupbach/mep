@@ -5,10 +5,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 static inline int cs_green_separated_count(int slots, bool separators) {
     return separators ? slots / 2 : slots / 2 + slots % 2;
 }
@@ -36,9 +32,5 @@ uint16_t cs_green_node_flags(uint16_t kind, bool list, uint16_t inherited);
 CsGreenMetadata cs_green_trivia_metadata(uint16_t kind, int text_width);
 CsGreenMetadata cs_green_token_metadata(int text_width, bool missing, bool diagnostics,
                                         CsGreenMetadata leading, CsGreenMetadata trailing);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

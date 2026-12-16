@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check mep-tcl-lsp's parser (src/tcl_parse.cpp, a port of tclParse.c and
+"""Check mep-tcl-lsp's parser (src/tcl_parse_scan.c, a port of tclParse.c and
 tclCompExpr.c) against Tcl's own, span by span.
 
     just tcl-parse-check                         # the whole corpus

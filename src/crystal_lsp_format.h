@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     size_t start_line;
     size_t end_line;
@@ -18,9 +14,5 @@ typedef StrView (*CrLspFormatLine)(const void* context, size_t index);
 /* On success the caller owns edit->replacement. */
 bool crystal_lsp_format(size_t count, CrLspFormatLine line_at, const void* context,
                         CrLspFormatEdit* edit);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

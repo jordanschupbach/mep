@@ -3,10 +3,6 @@
 
 #include "csharp_syntax_kind_facts.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     CS_DOC_STOP, CS_DOC_TEXT, CS_DOC_ELEMENT, CS_DOC_COMMENT, CS_DOC_CDATA, CS_DOC_INSTRUCTION
 } CsDocNodeKind;
@@ -288,9 +284,5 @@ typedef struct {
 void* cs_doc_recover_value(const CsDocValueRecoveryOps* ops, void* context, void* node);
 bool cs_doc_attribute_has_value(bool equals_missing, CsSyntaxKind next);
 
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

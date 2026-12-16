@@ -6,10 +6,6 @@
 #include "tcl_lsp_index.h"
 #include "tcl_lsp_workspace.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void tcl_lsp_help_api(const TclLspApi *api, Str *out);
 void tcl_lsp_help_proc(bool method, StrView name, StrView label, StrView doc, StrView path, int line, Str *out);
 void tcl_lsp_help_class(StrView name, const StrView *supers, size_t count, StrView doc,
@@ -45,9 +41,5 @@ bool tcl_lsp_signature(const TclLspHelpContext *context, int offset, TclLspSigna
 
 bool tcl_lsp_hover(const TclLspHelpContext *context, const TclLspSpan *functions, size_t count,
                    int offset, TclLspSpan *range, Str *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

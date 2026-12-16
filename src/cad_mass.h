@@ -38,10 +38,6 @@
 // trimming loops, the same integrals run over the trimmed region instead
 // and nothing else about this file changes.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // One boundary face. `reversed` flips the surface's own normal, which is
 // what lets a single surface be used as the boundary of the solid on
 // either side of it -- the inside of a cylindrical hole is the same
@@ -112,82 +108,5 @@ bool cad_compute_mass_properties(const CadMassFace *faces, size_t count, CadMass
 // Surface area alone, when the volume is not wanted or the faces do not
 // bound a solid at all (an open shell). Null faces are skipped.
 double cad_compute_area(const CadMassFace *faces, size_t count, const CadMassOptions *options);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstddef>
-#include <vector>
-
-namespace cad {
-
-struct MassFace {
-    const Surface *surface = nullptr;
-    bool reversed = false;
-};
-
-struct MassProperties {
-    double volume = 0.0;
-    double area = 0.0;
-    Vec3d centroid;
-    Mat3d inertia_centroid;
-    Mat3d inertia_origin;
-    double density = 1.0;
-    double mass = 0.0;
-
-    void PrincipalMoments(double *out_sorted_three) const {
-        CadMassProperties c;
-        c.inertia_centroid = ToC(inertia_centroid);
-        cad_mass_principal_moments(&c, out_sorted_three);
-    }
-};
-
-struct MassOptions {
-    double density = 1.0;
-    int quadrature_order = 8;
-    int subdivisions = 8;
-};
-
-namespace mass_detail {
-// C views of the faces' surfaces, valid while this lives.
-struct Faces {
-    std::vector<SurfaceViewScratch> scratch;
-    std::vector<CadSurface> views;
-    std::vector<CadMassFace> faces;
-    explicit Faces(const std::vector<MassFace> &in) : scratch(in.size()), views(in.size()) {
-        for (std::size_t i = 0; i < in.size(); ++i) {
-            if (in[i].surface != nullptr) views[i] = in[i].surface->View(&scratch[i]);
-            faces.push_back(CadMassFace{in[i].surface != nullptr ? &views[i] : nullptr, in[i].reversed});
-        }
-    }
-};
-inline CadMassOptions ToC(const MassOptions &o) { return CadMassOptions{o.density, o.quadrature_order, o.subdivisions}; }
-}  // namespace mass_detail
-
-inline bool ComputeMassProperties(const std::vector<MassFace> &faces, MassProperties *out,
-                                  const MassOptions &options = {}) {
-    const mass_detail::Faces f(faces);
-    const CadMassOptions o = mass_detail::ToC(options);
-    CadMassProperties c;
-    if (!cad_compute_mass_properties(f.faces.data(), f.faces.size(), &c, &o)) return false;
-    out->volume = c.volume;
-    out->area = c.area;
-    out->centroid = FromC(c.centroid);
-    out->inertia_centroid = FromC(c.inertia_centroid);
-    out->inertia_origin = FromC(c.inertia_origin);
-    out->density = c.density;
-    out->mass = c.mass;
-    return true;
-}
-
-inline double ComputeArea(const std::vector<MassFace> &faces, const MassOptions &options = {}) {
-    const mass_detail::Faces f(faces);
-    const CadMassOptions o = mass_detail::ToC(options);
-    return cad_compute_area(f.faces.data(), f.faces.size(), &o);
-}
-
-}  // namespace cad
-#endif
 
 #endif  // MEP_CAD_MASS_H

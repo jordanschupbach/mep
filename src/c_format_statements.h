@@ -4,10 +4,6 @@
 #include "c_format_delimiters.h"
 #include "c_format_unwrapped.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtStatementParser {
     const CFmtDelimiterParser *delimiters;
     CFmtUnwrappedBuilder *builder;
@@ -28,9 +24,5 @@ void cfmt_parse_do_while(const CFmtStatementParser *parser);
 void cfmt_parse_label(const CFmtStatementParser *parser, bool left_align);
 void cfmt_parse_case(const CFmtStatementParser *parser);
 void cfmt_parse_switch(const CFmtStatementParser *parser);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

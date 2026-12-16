@@ -130,10 +130,6 @@
     X(for_input_not_captured) X(zig_style_container) X(previous_field) X(next_field) X(expected_token)          \
     X(invalid_byte) X(nesting_too_deep)
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define ZIG_INDEX_NONE UINT32_MAX
 #define ZIG_MAX_NESTING 1000u
 
@@ -186,7 +182,4 @@ StrView zig_node_tag_name(ZigNodeTag tag);
 ZigAstLocation zig_ast_token_location(StrView source, ZigByteOffset start_offset, ZigByteOffset token_start);
 ZigNodeSlice zig_ast_extra_slice(const uint32_t *extra, ZigExtraIndex start, uint32_t len);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

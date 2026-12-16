@@ -5,10 +5,6 @@
 #include "base/str.h"
 #include "zig_ast_layout.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ZigCheckNote {
     uint32_t byte_offset;
     Str message;
@@ -84,7 +80,4 @@ int zig_check_result_ast_scope(ZigCheckResult *result, ZigAstView tree, StrView 
 
 void zig_check_result_free(ZigCheckResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

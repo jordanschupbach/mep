@@ -4,10 +4,6 @@
 #include "base/mem.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum NixLayoutKind { NIX_LAYOUT_TEXT, NIX_LAYOUT_SPACING, NIX_LAYOUT_GROUP } NixLayoutKind;
 typedef enum NixLayoutSpacing {
     NIX_SOFTBREAK, NIX_BREAK, NIX_HARDSPACE, NIX_SOFTSPACE, NIX_SPACE, NIX_HARDLINE, NIX_EMPTYLINE, NIX_NEWLINES,
@@ -56,7 +52,4 @@ Str nix_layout_dump(NixLayoutDoc doc);
 // belongs to arena and its text views borrow from doc.
 bool nix_layout_compact(Arena *arena, NixLayoutDoc doc, const int *limit, NixLayoutDoc *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

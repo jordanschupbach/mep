@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     StrList names;
     size_t start;
@@ -26,7 +22,4 @@ typedef struct {
 RubyTypeName ruby_parse_type_name(StrView text);
 Str ruby_type_label(RubyTypeName type);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

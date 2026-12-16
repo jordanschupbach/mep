@@ -25,10 +25,6 @@
 #include "base/mem.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum JsfDocKind {
     JSF_DOC_STRING,
     JSF_DOC_ARRAY,
@@ -164,9 +160,5 @@ bool jdoc_print_doc_to_string(JsfDocArena *a, JsfDoc *doc, const JsfPrintOptions
 int jdoc_string_width(StrView s);
 // JavaScript's String.prototype.length over UTF-8 text.
 size_t jdoc_utf16_length(StrView s);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_JS_FORMAT_DOC_H

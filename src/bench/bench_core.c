@@ -12,7 +12,7 @@
 #include <stdio.h>
 
 static Str read_source(void) {
-    Str path = bench_repo_path(SV_LIT("src/clojure_lsp_analysis.cpp"));
+    Str path = bench_repo_path(SV_LIT("src/clojure_lsp_analysis.c"));
     Str text = bench_read_file_or_empty(str_cstr(&path));
     str_free(&path);
     return text;

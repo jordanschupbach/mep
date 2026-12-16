@@ -3,10 +3,6 @@
 
 #include "ocaml_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OcamlFormatLine {
     size_t start, end;  // half-open range of tokens
     int blank_before, original_indent, indent;
@@ -31,7 +27,4 @@ bool ocaml_close_bracket(OcamlTokenKind kind, StrView text);
 // On failure, fills why when supplied. On success, leaves why untouched.
 bool ocaml_same_tokens(StrView a, StrView b, Str *why);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

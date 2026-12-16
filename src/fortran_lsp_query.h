@@ -7,10 +7,6 @@
 #include "fortran_lsp_members.h"
 #include "fortran_lsp_outline.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranNativeHover {
     FortranRefSpan span;
     Str text;
@@ -71,7 +67,4 @@ void fortran_document_outline(const FortranLspDocument *doc,
 void fortran_document_folds(const FortranLspDocument *doc,
                             void (*emit)(void *ctx, int start, int end, bool comment), void *ctx);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

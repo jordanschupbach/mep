@@ -14,19 +14,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define EDITOR_HOVER_FOCUS_VISIBLE_ROWS 30
 
-#ifdef __cplusplus
-enum class Mode : int {
-#define MEP_EDITOR_MODE(cxx, c) cxx,
-#else
 typedef enum EditorMode {
 #define MEP_EDITOR_MODE(cxx, c) EDITOR_MODE_##c,
-#endif
     MEP_EDITOR_MODE(Normal, NORMAL)
     MEP_EDITOR_MODE(Insert, INSERT)
     MEP_EDITOR_MODE(Visual, VISUAL)
@@ -51,7 +42,7 @@ typedef enum EditorMode {
     // normal-mode idiom (h/j/k/l between rows, Enter/i to edit the
     // focused one), and unlike the overlays above it writes straight
     // into the buffer as each edit is committed rather than handing a
-    // result back through a callback. See Editor::BeginOrgBlockSettings.
+    // result back through a callback. See ed_begin_org_block_settings.
     MEP_EDITOR_MODE(OrgBlockSettings, ORG_BLOCK_SETTINGS)
     // A focused Sidebar (Part I Phase 7) takes over input the same way,
     // navigating its flattened section/widget list.
@@ -61,7 +52,7 @@ typedef enum EditorMode {
     // Roam backlink-graph view (Part VIII Phase 37's flagged gap, closed):
     // a full-screen node-link diagram, fuzzy-filterable like Picker but
     // navigating a 2D ring layout instead of a flat list. See
-    // Editor::OpenRoamGraph.
+    // ed_open_roam_graph.
     MEP_EDITOR_MODE(RoamGraph, ROAM_GRAPH)
     // Whichkey (Part II Phase 11): collects keys after the leader, showing
     // what's registered under the accumulated prefix; executes on an exact
@@ -75,42 +66,42 @@ typedef enum EditorMode {
     // Quick jump (TODO.org "quickjump capability"): a flash.nvim/leap-style
     // typed-query jump. Unlike HintChar/HintLabel above, there's no
     // separate label phase -- every keystroke is either a label (jump) or
-    // one more query character (narrow), see Editor::BeginQuickJump.
+    // one more query character (narrow), see ed_begin_quick_jump.
     MEP_EDITOR_MODE(QuickJump, QUICK_JUMP)
     // A focused `:terminal`/`:term` pane (Part VI Phase 27+): keystrokes
     // are encoded and forwarded live to the PTY-backed shell/program
     // instead of editing a buffer, the way Insert mode edits one. See
-    // Editor::HandleTerminalInput.
+    // ed_handle_terminal_input.
     MEP_EDITOR_MODE(Terminal, TERMINAL)
     // A focused image-viewer pane (an ImageSession buffer -- see below):
     // plain h/j/k/l and the arrow keys pan the decoded image instead of
     // moving a text cursor over Buffer::lines (which stays a dummy single
     // empty line for an image buffer, same as a terminal's). Unlike
     // Mode::Terminal, this does NOT capture every keystroke -- ':' and the
-    // leader key are explicitly forwarded (see Editor::HandleImageInput)
+    // leader key are explicitly forwarded (see ed_handle_image_input)
     // so the command line and whichkey/leader mappings (including the
     // buffer picker) keep working while parked on an image; there's simply
     // nothing meaningful for any other key to do.
     MEP_EDITOR_MODE(Image, IMAGE)
     // A focused in-pane image editor (an ImageEditorSession buffer, opened
     // by pressing 'e' on a Mode::Image pane -- see IMAGE_EDITOR.md and
-    // Editor::EnterImageEditor). Unlike Mode::Image this DOES capture the
-    // tool hotkeys/brush-size/[u]ndo keys (see Editor::HandleImageEditor-
-    // Input); mouse painting/dragging on the canvas itself is driven from
-    // main.cpp's DrawPane the same way pane-border/scrollbar dragging is
+    // ed_enter_image_editor). Unlike Mode::Image this DOES capture the
+    // tool hotkeys/brush-size/[u]ndo keys (see ed_handle_image_editor_input);
+    // mouse painting/dragging on the canvas itself is driven from
+    // DrawPane the same way pane-border/scrollbar dragging is
     // (see g_pane_drag's own comment) rather than through this dispatch,
     // since only DrawPane knows the pane's screen-space rect each frame.
     // ':' and the leader key are still forwarded, same as Mode::Image.
     MEP_EDITOR_MODE(ImageEditor, IMAGE_EDITOR)
     // A focused in-pane 3D modeler (a Model3DSession buffer -- see below,
     // opened for .obj/.gltf/.glb/.iqm/.vox/.m3d/.blend -- see MODEL3D.md and
-    // Editor::OpenModel3DInPlace). Unlike Mode::Image/Mode::ImageEditor's
+    // ed_open_model3_d_in_place). Unlike Mode::Image/Mode::ImageEditor's
     // view/edit split, there is no separate passive viewer mode: these
     // formats land directly in the full editor, since MODEL3D.md's whole
     // point is that a Blender file should open ready to edit. Captures tool
-    // hotkeys/undo keys the same way Mode::ImageEditor does (see Editor::
-    // HandleModel3DInput); camera orbit/pan/zoom-drag on the viewport itself
-    // is driven from main.cpp's DrawPane, same reasoning as ImageEditor's
+    // hotkeys/undo keys the same way Mode::ImageEditor does (see
+    // ed_handle_model3_d_input); camera orbit/pan/zoom-drag on the viewport itself
+    // is driven from DrawPane, same reasoning as ImageEditor's
     // own canvas painting (only DrawPane knows the pane's screen-space rect
     // each frame). ':' and the leader key are still forwarded.
     MEP_EDITOR_MODE(Model3D, MODEL3_D)
@@ -120,11 +111,11 @@ typedef enum EditorMode {
     // picking and pressing a key, dimensions typed into Mode::Prompt.
     //
     // It owns no geometry logic of its own. Every key ends in a call to
-    // one of the Editor::CadSketch* methods below, which are the same
+    // one of the ed_cad_sketch_* functions, which are the same
     // ones the Lua and agent-RPC surfaces call -- so anything the mouse
     // can do, a script can do, and the two cannot drift apart because
     // there is only one implementation. Panning and the rubber-band
-    // preview are driven from main.cpp's DrawPane, same reasoning as
+    // preview are driven from DrawPane, same reasoning as
     // Mode::ImageEditor's canvas: only DrawPane knows the pane's
     // screen-space rect each frame. ':' and the leader key are still
     // forwarded.
@@ -132,22 +123,22 @@ typedef enum EditorMode {
     // A CAD part open in a pane (plans/CAD_FEM_PLAN.md Part F.5): the
     // feature tree down the side, the body it rebuilds to in the middle.
     // Same rule as CadSketch above -- every key here goes through one of
-    // the Editor::Cad* methods, so a part built by hand and one built by
+    // the ed_cad_* functions, so a part built by hand and one built by
     // a script take the same path.
     MEP_EDITOR_MODE(Cad, CAD)
     // A focused viewer pane (plans/CAD_FEM_PLAN.md Part L): a scene a
     // script built, a camera to turn it with and a time to scrub. Same
-    // rule again -- every key goes through an Editor::Viewer* method, so
+    // rule again -- every key goes through an ed_viewer_* function, so
     // the slider and `view.time` are the same operation.
     MEP_EDITOR_MODE(Viewer, VIEWER)
     // A focused PDF-viewer pane (a PdfSession buffer -- see below): same
     // shape as Mode::Image (h/j/k/l pan, ':'/leader forwarded, everything
     // else a no-op) plus zathura-style screenful scrolls (Ctrl-f/Ctrl-b/
     // PageDown/PageUp) and gg/G page jumps since PDF content is paginated.
-    // See Editor::HandlePdfInput.
+    // See ed_handle_pdf_input.
     MEP_EDITOR_MODE(Pdf, PDF)
     // Vim-like page-navigation sub-mode over a focused PDF pane, entered
-    // with 'n' from Mode::Pdf (Editor::HandlePdfInput serves both modes):
+    // with 'n' from Mode::Pdf (ed_handle_pdf_input serves both modes):
     // count-prefixed Space/Shift-Space screenful scrolls (zathura's
     // sc_scroll FULL_DOWN/FULL_UP), a 'g' go-to-page prompt
     // (PdfSession::nav_goto_active), d/u half-page scrolls and f/b page
@@ -160,7 +151,7 @@ typedef enum EditorMode {
     // (SyncModeToActivePaneBuffer), never resumes mid-nav.
     MEP_EDITOR_MODE(PdfNav, PDF_NAV)
     // Annotation sub-mode over a focused PDF pane, entered with 'a' from
-    // Mode::Pdf (Editor::HandlePdfInput serves it too, like PdfNav): single
+    // Mode::Pdf (ed_handle_pdf_input serves it too, like PdfNav): single
     // keys create/color highlights and notes over the current text
     // selection or search match -- h highlight, n note (opens a text
     // prompt), 1-5 pick a highlight colour, c cycle colour. Movement
@@ -174,7 +165,7 @@ typedef enum EditorMode {
     // forwarded, everything else a no-op" shape as Mode::Image/Pdf: Space
     // toggles play/pause, Left/Right step one frame (pausing playback if
     // it was running, like scrubbing in any ordinary video player). See
-    // Editor::HandleVideoInput.
+    // ed_handle_video_input.
     MEP_EDITOR_MODE(Video, VIDEO)
     // A focused HTML-preview pane (an HtmlSession buffer -- see below,
     // opened by mep.browse_command's in-pane default via mep.html_open,
@@ -184,7 +175,7 @@ typedef enum EditorMode {
     // .html file still opens it as ordinary editable text (this pane is
     // never reachable from LoadFile's extension dispatch the way Image/
     // Pdf/Office/Sheet are, precisely so :e keeps editing the source).
-    // See Editor::HandleHtmlInput.
+    // See ed_handle_html_input.
     MEP_EDITOR_MODE(Html, HTML)
     // A focused music-player pane (a MusicSession buffer -- see below,
     // opened by the :music command). Drills an artist/album/song folder
@@ -192,14 +183,14 @@ typedef enum EditorMode {
     // (prev/play-pause/next + volume). Same "':'/leader forwarded, own keys
     // otherwise" shape as Mode::Video: j/k move the list cursor, Enter drills
     // or plays, Backspace/h goes up, Space play/pause, n/p next/prev, +/-
-    // volume. See Editor::HandleMusicInput.
+    // volume. See ed_handle_music_input.
     MEP_EDITOR_MODE(Music, MUSIC)
     // A focused :exec pane (an ExecAppSession buffer, opened by :exec):
     // another program's own window fills the pane's text area, the way a
     // mepml exec-gui block's fills its results. Enter or i hands the program
     // the keyboard (Ctrl-\ or a click outside its window takes it back);
     // ':' and the leader stay mep's; r starts it again once it has ended.
-    // See Editor::HandleExecAppInput.
+    // See ed_handle_exec_app_input.
     MEP_EDITOR_MODE(ExecApp, EXEC_APP)
     // A focused YouTube-player pane (a YoutubeSession buffer -- see below,
     // opened by the :youtube command or the tab bar's YouTube button).
@@ -209,7 +200,7 @@ typedef enum EditorMode {
     // no embedded window). Same "':'/leader forwarded, own keys otherwise"
     // shape as Mode::Music: / or s search, o open a URL, j/k pick a
     // result, Enter play, Space pause, h/l seek, n/p next/prev result,
-    // +/- volume, m mute, 0-9 jump, q close. See Editor::HandleYoutubeInput.
+    // +/- volume, m mute, 0-9 jump, q close. See ed_handle_youtube_input.
     MEP_EDITOR_MODE(Youtube, YOUTUBE)
     // A focused pane showing a sidebar's content as an ordinary tabbable
     // buffer (mep.sidebar_open_pane, sidebar_pane_buffers_ below) rather
@@ -218,13 +209,13 @@ typedef enum EditorMode {
     // so they can be split/moved/tab-cycled/merged with mod1's usual pane
     // chords like any other buffer. Same flat-list navigation as
     // Mode::Sidebar (j/k/gg/G move a row cursor, Enter/click activates a
-    // widget's on_click) via Editor::HandleSidebarPaneInput, but with its
+    // widget's on_click) via ed_handle_sidebar_pane_input, but with its
     // own cursor (sidebar_pane_cursor_) and none of Mode::Sidebar's
     // docked-only concepts (popout, q-to-close, overlay_previous_mode_,
     // ':'/leader forwarding -- like Mode::Sidebar, this captures all
     // regular key input; closing this view is an ordinary pane/tab close,
     // mod1+d, not a dedicated key of its own). See DrawPane's sidebar-
-    // pane-buffer branch (main.cpp) for how
+    // pane-buffer branch (pure_c/ui_pane_3.c) for how
     // it's rendered, sharing SidebarLine/FlattenSidebar/ActivateSidebarLine
     // with the docked path rather than duplicating them.
     MEP_EDITOR_MODE(SidebarPane, SIDEBAR_PANE)
@@ -240,9 +231,9 @@ typedef enum EditorMode {
     // the main text buffer itself has no soft-wrap-aware motions either,
     // even though a paragraph is word-wrapped across several *visual*
     // lines for display; cursor hit-testing for the visual caret position
-    // is a main.cpp rendering concern, not a motion-logic one. See
-    // Editor::HandleOfficeNormalInput/HandleOfficeInsertInput/
-    // HandleOfficeVisualInput.
+    // is a rendering concern, not a motion-logic one. See
+    // ed_handle_office_normal_input/ed_handle_office_insert_input/
+    // ed_handle_office_visual_input.
     MEP_EDITOR_MODE(OfficeNormal, OFFICE_NORMAL)
     MEP_EDITOR_MODE(OfficeInsert, OFFICE_INSERT)
     MEP_EDITOR_MODE(OfficeVisual, OFFICE_VISUAL)
@@ -253,8 +244,8 @@ typedef enum EditorMode {
     // rectangular *cell range* rather than a text span, and unlike
     // Office's word-wrap-oblivious-but-still-1D paragraph navigation,
     // grid navigation is genuinely 2D (h/l move columns, j/k move rows).
-    // See Editor::HandleSheetNormalInput/HandleSheetInsertInput/
-    // HandleSheetVisualInput.
+    // See ed_handle_sheet_normal_input/ed_handle_sheet_insert_input/
+    // ed_handle_sheet_visual_input.
     MEP_EDITOR_MODE(SheetNormal, SHEET_NORMAL)
     MEP_EDITOR_MODE(SheetInsert, SHEET_INSERT)
     MEP_EDITOR_MODE(SheetVisual, SHEET_VISUAL)
@@ -262,8 +253,8 @@ typedef enum EditorMode {
     // the WYSIWYG slide editor, see below). PresNormal works on objects:
     // select, move and resize shapes with the mouse or the keys, add and
     // remove slides and shapes. PresInsert types into the selected shape's
-    // text. See Editor::HandlePresNormalInput/HandlePresInsertInput and
-    // main.cpp's DrawPresPane.
+    // text. See ed_handle_pres_normal_input/ed_handle_pres_insert_input
+    // and DrawPresPane.
     MEP_EDITOR_MODE(PresNormal, PRES_NORMAL)
     MEP_EDITOR_MODE(PresInsert, PRES_INSERT)
     // A focused Kanban-board pane (a KanbanSession, see below -- opened via
@@ -275,45 +266,36 @@ typedef enum EditorMode {
     // over it. hjkl move focus across columns/cards; 'i'/Enter enters
     // KanbanInsert to rename the focused card's title; 'n' appends a new
     // card; 'x'/'dd' deletes the focused card's whole subtree. See
-    // Editor::HandleKanbanNormalInput/HandleKanbanInsertInput.
+    // ed_handle_kanban_normal_input/ed_handle_kanban_insert_input.
     MEP_EDITOR_MODE(KanbanNormal, KANBAN_NORMAL)
     MEP_EDITOR_MODE(KanbanInsert, KANBAN_INSERT)
     // A focused Gantt-chart pane (a GanttSession, see below -- opened via
     // ":Gantt"). Same "real org text, disposable outline cache" model as
     // Kanban. Up/down moves the focused row, left/right pans the date
-    // axis, +/- zooms; card/bar dragging (main.cpp's
+    // axis, +/- zooms; card/bar dragging (ui_frame.c's
     // UpdateGanttMouseInteraction) reschedules/resizes/creates a deadline;
     // double-clicking a row's label (or 'i') enters GanttInsert to rename
-    // it. See Editor::HandleGanttNormalInput/HandleGanttInsertInput.
+    // it. See ed_handle_gantt_normal_input/ed_handle_gantt_insert_input.
     MEP_EDITOR_MODE(GanttNormal, GANTT_NORMAL)
     MEP_EDITOR_MODE(GanttInsert, GANTT_INSERT)
     // The hover-doc popup (ShowHover/DrawHoverPopup) with the cursor
     // parked inside its own text as a small read-only pseudo-buffer --
-    // entered via Editor::EnterHoverFocus (Lua: mep.hover_focus_enter,
+    // entered via ed_enter_hover_focus (Lua: mep.hover_focus_enter,
     // wired to pressing 'K' twice more at the same spot once hover is
     // already open -- see kBuiltinLsp's mep.lsp_hover), so the popup's
     // content can be navigated/selected/yanked with ordinary hjkl/v/V/y
     // instead of only being readable. Escape cancels an active selection
     // first, then on a second Escape leaves focus back to Mode::Normal
-    // (Editor::HandleHoverFocusInput) -- the real buffer's cursor is never
+    // (ed_handle_hover_focus_input) -- the real buffer's cursor is never
     // touched while focused, so MaybeDismissHover's usual "cursor moved"
     // dismissal doesn't fire until the *next* Escape closes the popup for
-    // real. See Editor::HandleHoverFocusInput.
+    // real. See ed_handle_hover_focus_input.
     MEP_EDITOR_MODE(HoverFocus, HOVER_FOCUS)
 #undef MEP_EDITOR_MODE
-#ifdef __cplusplus
-};
-using EditorMode = Mode;
-#else
 } EditorMode;
-#endif
 
 // The physical modifier mod1 is (mep.set_mod1; editor_normal.c).
-#ifdef __cplusplus
-enum class EditorModKey : int { Alt, Control, Shift, Super };
-#else
 typedef enum EditorModKey { EDITOR_MOD1_ALT, EDITOR_MOD1_CONTROL, EDITOR_MOD1_SHIFT, EDITOR_MOD1_SUPER } EditorModKey;
-#endif
 
 // One mod1+key binding (RegisterMod1Mapping): `repeat` lets a held key
 // re-fire it, `normal_only` limits it to Normal mode.
@@ -329,8 +311,8 @@ typedef struct EditorMod1Mapping {
 // 7=Right -- the arrows run through the same timer as the letters so
 // one :set caretdelay/caretrate governs both. They differ only in
 // where the *initial* press comes from: a letter arrives as a
-// gfx::GetCharPressed() codepoint, an arrow (which never produces a
-// char event) as gfx::IsKeyPressed.
+// gfx_get_char_pressed() codepoint, an arrow (which never produces a
+// char event) as gfx_is_key_pressed.
 typedef struct EditorMotionRepeat {
     // GetTime() this key was last observed to go down (IsKeyDown
     // false -> true), or -1 while it's up. A *duration* below some
@@ -361,8 +343,8 @@ typedef struct EditorMotionRepeat {
     double last_move_time_;
     // Set when this key has already moved the cursor once since it
     // last went down, by way of its initial press rather than the
-    // timer -- the gfx::GetCharPressed() queue for a letter, or
-    // gfx::IsKeyPressed for an arrow. Cleared when the key goes down
+    // timer -- the gfx_get_char_pressed() queue for a letter, or
+    // gfx_is_key_pressed for an arrow. Cleared when the key goes down
     // fresh and when it comes back up, so it only ever describes the
     // hold in progress.
     //
@@ -400,7 +382,7 @@ typedef struct EditorMotionRepeat {
 // ReplayKey sentinels.
 typedef ARRAY(int) EditorKeyList;
 
-// Scalar editor state shared between the C core and the C++ editor shell.
+// The editor's state (the ed_* functions in pure_c/editor_api.h take it).
 typedef struct EditorState {
     int notebook_figure_pane_id_;   // the split NotebookOpenFigure opened, reused while it lives
     // The renderer's current font metrics (SetRenderCharMetrics), in
@@ -421,7 +403,7 @@ typedef struct EditorState {
     float wheel_accum_sidebar_;
     // Hover targets for this frame's wheel gesture -- see
     // SetWheelHoverTarget's own comment. Not persisted with a session:
-    // main.cpp rewrites both every frame.
+    // the frame loop rewrites both every frame.
     int wheel_hover_pane_id_;
     int wheel_hover_sidebar_id_;
     IntMap terminals_;
@@ -482,18 +464,9 @@ typedef struct EditorState {
     // *next* key turns out to be Ctrl-N. True while that first half is
     // still pending a decision.
     bool terminal_pending_ctrl_bs_;
-#ifdef __cplusplus
-    mep_cxx::ListField<Project> projects_;
-    mep_cxx::OwnedPtr<SplitNode> float_node_;
-#else
     LayoutProjects projects_;
     SplitNode *float_node_;
-#endif
-#ifdef __cplusplus
-    mep_cxx::ListField<Buffer *> buffers_;
-#else
     EditorBufferTable buffers_;
-#endif
     int active_project_;
     int next_workspace_id_;
     int next_project_id_;
@@ -545,7 +518,7 @@ typedef struct EditorState {
     int prompt_callback_ref_;
     // Masked/hidden-echo input (e.g. an API key prompt): the real typed
     // text still lives in prompt_input_ (and is what on_done_ref receives
-    // unchanged) -- only main.cpp's DrawPromptOverlay renders '*' in its
+    // unchanged) -- only DrawPromptOverlay renders '*' in its
     // place when this is set. See mep.ui_input's opts.masked/opts.password.
     bool prompt_masked_;
     bool confirm_default_yes_;
@@ -607,21 +580,12 @@ typedef struct EditorState {
     // committed, so one option changed is one undo entry. The block's whole
     // `:results` value as last read, which the four facet rows share (each
     // owns one word of it: OrgResultsWithFacet, org_doc.h).
-#ifdef __cplusplus
-    EditorSettingRowList org_settings_rows_;  // (C++ reads them converted: Editor::OrgSettingsRows)
-    mep_cxx::StrField org_settings_title_;
-    mep_cxx::StrField org_settings_list_filter_;
-    mep_cxx::StrField org_settings_list_before_;
-    mep_cxx::StrField org_settings_pending_;
-    mep_cxx::StrField org_settings_results_;
-#else
     EditorSettingRowList org_settings_rows_;
     Str org_settings_title_;
     Str org_settings_list_filter_;
     Str org_settings_list_before_;
     Str org_settings_pending_;
     Str org_settings_results_;
-#endif
     EditorSettingsSource settings_source_;
     int next_sidebar_id_;
     int focused_sidebar_id_;  // 0 = none
@@ -678,7 +642,7 @@ typedef struct EditorState {
     // tab bar at the top edge and the menu bar is summoned when wanted.
     // What keeps that from being a hidden feature is the dashboard, which
     // spells the gesture out on the empty-workspace screen every session
-    // starts on (DrawDashboard, main.cpp).
+    // starts on (DrawDashboard, pure_c/ui_layout.c).
     bool menu_bar_visible_;
     bool tab_bar_visible_;
     bool status_bar_visible_;
@@ -766,11 +730,7 @@ typedef struct EditorState {
     struct CollabSess *collaboration_;
     struct EditorLocalParticipants *local_participants_;
     int collaboration_buffer_id_;
-#ifdef __cplusplus
-    mep_cxx::StrField status_message_;
-#else
     Str status_message_;
-#endif
     EditorNotifyList toasts_, notify_history_;
     bool notify_toasts_enabled_;
     EditorNotifyLevel notify_toast_min_level_;
@@ -778,7 +738,7 @@ typedef struct EditorState {
     // Cached from the most recent PruneExpiredToasts(now) call (once per
     // frame, before input handling) so Notify() -- called from all over,
     // including Lua callbacks with no time value of their own -- has a
-    // "now" to stamp entries with without editor.h/.cpp needing to touch
+    // "now" to stamp entries with without the editor core needing to touch
     // raylib's clock directly.
     double last_notify_now_;
     int notify_sidebar_id_;
@@ -808,7 +768,7 @@ typedef struct EditorState {
     // under mep's own timer rather than the OS's auto-repeat.
     //
     // 0 (the default, for both) means "inherit whatever the OS reports"
-    // via gfx::GetKeyRepeatRate, so out of the box the caret matches the
+    // via gfx_get_key_repeat_rate, so out of the box the caret matches the
     // system's own repeat settings. An explicit value overrides that and
     // is deliberately NOT clamped to what the OS would allow for its own
     // repeat: mep runs this timer itself, so a platform that caps its
@@ -863,7 +823,7 @@ typedef struct EditorState {
     // See mepindent::IndentBackspaceWidth / IndentDeleteWidth.
     bool smart_tab_;
     // :set wrap/nowrap -- whether a buffer row wider than the pane soft-
-    // wraps onto extra *visual* rows (main.cpp's DrawPane) instead of
+    // wraps onto extra *visual* rows (DrawPane) instead of
     // running off the right edge. Distinct from text_width_/gq's hard
     // reflow: this never touches buffer content, and the extra visual
     // rows a wrapped row claims are never their own line number (mirrors
@@ -880,7 +840,7 @@ typedef struct EditorState {
     bool show_cursorline_;
     // Org inline-image rendering (<leader>oti / mep.org_images_toggle):
     // global, not per-buffer, matching show_line_numbers_/show_cursorline_
-    // above -- gates whether DrawPane (main.cpp) substitutes a rendered
+    // above -- gates whether DrawPane substitutes a rendered
     // texture for a row registered in Buffer::org_image_rows instead of
     // drawing its ordinary [[file:...]] text. The registry itself
     // (Buffer::org_image_rows) is kept fresh regardless of this flag (see
@@ -891,7 +851,7 @@ typedef struct EditorState {
     // rendering a figure in place is what an org file showing a figure is
     // *for*, and real org-mode's own `org-startup-with-inline-images`
     // being off dates from a terminal Emacs that couldn't draw one at all.
-    // Safe as a default because OrgImageScan (editor.cpp) only registers a
+    // Safe as a default because ed_org_image_scan only registers a
     // link whose target actually exists on disk, so a file referencing a
     // not-yet-generated plot reads as its ordinary [[file:...]] text
     // rather than a figure-tall blank.
@@ -912,7 +872,7 @@ typedef struct EditorState {
     // notification per fragment per keystroke.
     bool org_latex_visible_;
     // Wrapped rendering of over-wide org tables (<leader>otw,
-    // Editor::OrgTableWrapVisible()) -- same shape as the flags around
+    // ed_org_table_wrap_visible()) -- same shape as the flags around
     // it, and like org_latex_visible_ the registry it gates
     // (Buffer::org_table_wrap_rows) is only ever populated while it is
     // on, since those rows are the only thing standing in for the raw
@@ -1029,8 +989,8 @@ typedef struct EditorState {
     bool pending_org_export_;
     // 'z' waiting for a second key (scroll commands: z/t/b).
     bool pending_z_;
-    // When pending_z_ was last set, in gfx::GetTime() seconds: the fold
-    // hint panel (DrawFoldPrefixOverlay, main.cpp) only appears once the
+    // When pending_z_ was last set, in gfx_get_time() seconds: the fold
+    // hint panel (DrawFoldPrefixOverlay, pure_c/ui_layout.c) only appears once the
     // prefix has been held a moment, so typing "zc" at speed never
     // flashes a panel on screen, while pausing on `z` explains itself.
     double pending_z_since_;
@@ -1190,29 +1150,18 @@ typedef struct EditorState {
     // change actually edited the buffer (change_had_edit_).
     // Macros: q{a-z}/q{A-Z} record keystrokes (the same encoding) into
     // macros_[letter - 'a'] -- not Vim's text registers_.
-#ifdef __cplusplus
-    mep_cxx::ListField<int> last_change_keys_;
-    mep_cxx::ListField<int> change_scratch_;
-    mep_cxx::ListField<int> macro_recording_buffer_;
-    mep_cxx::ListField<int> macros_[EDITOR_MACRO_REGISTERS];  // registers a-z
-#else
     EditorKeyList last_change_keys_;
     EditorKeyList change_scratch_;
     EditorKeyList macro_recording_buffer_;
     EditorKeyList macros_[EDITOR_MACRO_REGISTERS];
-#endif
 #include "pure_c/editor_core_fields.h"
-#ifdef __cplusplus
-    // The C editor owns initialization and teardown. C++ tools borrow it.
-    EditorState() = delete;
-#endif
 } EditorState;
 
 void editor_state_init(EditorState *editor);
 
-// The active project's active workspace's active tab (Editor::ActiveTab).
+// The active project's active workspace's active tab (ed_active_tab).
 Tab *editor_active_tab(EditorState *editor);
-// The focused pane (Editor::CurPane): the float pane while one is open,
+// The focused pane (ed_cur_pane): the float pane while one is open,
 // else the active tab's active pane.
 Pane *editor_cur_pane(EditorState *editor);
 const Pane *editor_cur_pane_const(const EditorState *editor);
@@ -1222,15 +1171,8 @@ SplitNode *editor_pane_node(EditorState *editor, int pane_id);
 // Buffer `id`, NULL when out of range (a soft-deleted buffer is still there).
 BufferCore *editor_buffer_at(EditorState *editor, int id);
 const BufferCore *editor_buffer_at_const(const EditorState *editor, int id);
-// The focused pane's buffer (Editor::Buf).
+// The focused pane's buffer (ed_buf).
 BufferCore *editor_cur_buffer(EditorState *editor);
 const BufferCore *editor_cur_buffer_const(const EditorState *editor);
-
-#ifdef __cplusplus
-}
-
-static_assert(sizeof(mep_cxx::ListField<Buffer *>) == sizeof(EditorBufferTable));
-static_assert(sizeof(mep_cxx::ListField<int>) == sizeof(EditorKeyList));
-#endif
 
 #endif

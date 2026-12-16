@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief Candidate directory scans. Results belong to the caller of the callback. */
 typedef StrList (*LispLibCachedWalk)(StrView root, int depth, bool skip_dirs, int ttl_seconds);
 /** @brief Normalizes explicit paths with the caller's path representation. */
@@ -17,7 +13,4 @@ StrList lisp_lib_discover_asds(StrView doc_path, LispLibCachedWalk walk, LispLib
 StrList lisp_lib_discover_registry(const StrView *names, size_t count, LispLibCachedWalk walk);
 StrList lisp_lib_discover_build_asds(StrView doc_path, LispLibCachedWalk walk);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

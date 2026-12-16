@@ -473,7 +473,7 @@ static const OrgLspVocabEntry kProperties[] = {
 };
 
 // The babel languages mep itself can execute -- mep.org_babel_langs'
-// exact key set (kBuiltinOrgBabel, main.cpp), including its aliases. A
+// exact key set (kBuiltinOrgBabel, builtin_lua.c), including its aliases. A
 // `#+begin_src` naming anything else is legal org, so the linter only
 // reports it at Information severity.
 static const OrgLspVocabEntry kBabelLangs[] = {
@@ -2291,7 +2291,7 @@ void org_lsp_diagnostics(const StrView *lines, size_t n, const OrgLspOpts *opts,
 // The cursor's own word, as mep's completion client computes it: the
 // alnum/underscore run ending at the cursor. Every candidate this server
 // returns replaces exactly that run and nothing wider, because
-// Editor::AcceptCompletion ignores `textEdit` and splices over precisely
+// ed_accept_completion ignores `textEdit` and splices over precisely
 // this span (see org_lsp.h's note on insert_text).
 typedef struct CompletionCtx {
     StrView line;

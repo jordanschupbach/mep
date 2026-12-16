@@ -5,10 +5,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LspWorkspaceScanOptions {
     bool (*accept_file)(StrView name);
     const char *const *excluded;
@@ -28,7 +24,4 @@ Str lsp_workspace_normalize_path(StrView path);
 /** Resolve a path for file identity, falling back to the given spelling. */
 Str lsp_workspace_real_path(StrView path);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

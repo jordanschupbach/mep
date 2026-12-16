@@ -12,10 +12,6 @@
 #include "mepml_import_office.h"
 #include "mepml_import_text.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ImFmt {
     bool b, i, u, s, sup, sub, small, big, mono, mark, ins, del;
     Str color, font, size, link;
@@ -121,9 +117,5 @@ void im_row_free(ImRow *r);
 void im_rows_free(ImRows *l);
 void im_table(MepmlImportOutput *out, const ImRows *rows, int header, const MepmlImportAlignment *aligns, size_t align_count,
               MepmlOfficeAssembly *office, StrView description);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -5,10 +5,6 @@
 #include "base/map.h"
 #include "zig_check_result.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum ZigCheckResultLocation { ZIG_RL_NONE, ZIG_RL_REF, ZIG_RL_REF_CONST, ZIG_RL_DISCARD } ZigCheckResultLocation;
 typedef enum ZigCheckContext { ZIG_CTX_NONE, ZIG_CTX_ASSIGNMENT, ZIG_CTX_RETURN, ZIG_CTX_RETURN_ADDROF } ZigCheckContext;
 
@@ -128,7 +124,4 @@ size_t zig_check_names_count(const ZigCheckNames *names);
 const ZigCheckNameTokens *zig_check_names_at(const ZigCheckNames *names, size_t index, StrView *name);
 void zig_check_names_free(ZigCheckNames *names);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

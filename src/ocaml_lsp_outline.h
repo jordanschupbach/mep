@@ -3,10 +3,6 @@
 
 #include "ocaml_lsp_index.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef const void *OcamlOutlineRef;
 
 typedef struct OcamlOutlineItem {
@@ -38,7 +34,4 @@ OcamlOutlineRef ocaml_lsp_implementation_item(const OcamlOutlineModel *model, Oc
 int ocaml_lsp_completion_kind(OcamlOutlineItem item);
 Str ocaml_lsp_completion_detail(OcamlOutlineItem item);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

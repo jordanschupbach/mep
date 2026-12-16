@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LispReaderRange {
     int line, col, end_line, end_col;  // Zero-based lines and byte columns, end-exclusive.
 } LispReaderRange;
@@ -95,7 +91,4 @@ void lisp_reader_tree_add_comment(LispReaderTree *tree, LispReaderRange range, S
 void lisp_reader_tree_add_error(LispReaderTree *tree, LispReaderRange range, StrView code, StrView message);
 void lisp_reader_tree_free(LispReaderTree *tree);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

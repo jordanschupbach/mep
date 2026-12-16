@@ -27,28 +27,15 @@ void cs_lsp_publish_diagnostics(StrView uri, JsonValue diagnostics) {
     rpc_json_notify(SV_LIT("textDocument/publishDiagnostics"), params);
 }
 
-static StrView stored_line(const void* context, size_t index) {
-    const StrList* lines = context;
-    return str_view(&lines->items[index]);
-}
-
-static bool parse_lines(const StrList* lines, CsParsedTree* tree) {
-    Str text = STR_INIT;
-    if (lines) cs_lsp_doc_join_lines(lines, lines->len, stored_line, &text);
-    bool parsed = cs_parse_language_utf8(tree, str_cstr(&text), text.len);
-    str_free(&text);
-    return parsed;
-}
-
 void cs_lsp_index_document(CsLspProject* project, StrView path, const StrList* lines) {
     CsParsedTree tree = {0};
-    if (parse_lines(lines, &tree)) cs_lsp_project_store_update(project, path, &tree);
+    if (cs_parse_lines(lines, &tree)) cs_lsp_project_store_update(project, path, &tree);
     cs_parsed_tree_free(&tree);
 }
 
 static bool collect_diagnostics(const StrList* lines, CsLspDiagnosticRows* rows) {
     CsParsedTree tree = {0};
-    bool parsed = parse_lines(lines, &tree);
+    bool parsed = cs_parse_lines(lines, &tree);
     if (parsed) cs_lsp_run_diagnostics(&tree, rows);
     cs_parsed_tree_free(&tree);
     return parsed;
@@ -130,7 +117,7 @@ static size_t symbol_line_length(const void* context, size_t index) {
 JsonValue cs_lsp_document_symbols(const StrList* lines) {
     CsParsedTree tree = {0};
     CsLspSymbolRows rows = {0};
-    if (parse_lines(lines, &tree)) {
+    if (cs_parse_lines(lines, &tree)) {
         const CsGreenText text = {tree.source.text, tree.source.length};
         cs_lsp_collect_symbols(&cs_lsp_symbol_ops, text, tree.root, &rows);
     }
@@ -145,8 +132,8 @@ JsonValue cs_lsp_document_symbols(const StrList* lines) {
 JsonValue cs_lsp_folding_ranges(const StrList* lines) {
     CsParsedTree tree = {0};
     CsLspFoldRecords rows = {0};
-    if (parse_lines(lines, &tree))
-        cs_lsp_document_folds(&tree, lines, lines ? lines->len : 0, stored_line, &rows);
+    if (cs_parse_lines(lines, &tree))
+        cs_lsp_document_folds(&tree, lines, lines ? lines->len : 0, cs_stored_line, &rows);
     JsonValue result = {0};
     json_set_array(&result);
     for (size_t i = 0; i < rows.len; ++i) {
@@ -165,7 +152,7 @@ JsonValue cs_lsp_formatting(const StrList* lines) {
     CsLspFormatEdit edit;
     JsonValue result = {0};
     json_set_array(&result);
-    if (cs_lsp_format_edit(lines, lines->len, stored_line, &edit)) {
+    if (cs_lsp_format_edit(lines, lines->len, cs_stored_line, &edit)) {
         CsLspDiagnosticRange range = {.start_line = edit.start_line, .end_line = edit.end_line};
         cs_lsp_json_edit(json_array_push(&result), range, str_view(&edit.text));
     }
@@ -188,7 +175,7 @@ void cs_lsp_reply_occurrences(const JsonValue* id, CsLspServerMethod method,
     CsLspOccurrences occurrences = {0};
     const CsPositionedNode* token = NULL;
     bool found = false;
-    if (parse_lines(lines, &tree)) {
+    if (cs_parse_lines(lines, &tree)) {
         int position = cs_source_offset_of(&tree.source.index, params->line, params->column);
         token = cs_lsp_token_at(&cs_tree_token_reader, tree.tokens.data, tree.tokens.count, position);
         found = cs_lsp_occurrences(&tree, token, &occurrences);

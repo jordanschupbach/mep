@@ -107,7 +107,6 @@ static void free_curves(CadCurvePtrs *t) {
 }
 
 void cad_model_free(CadModel *m) {
-    if (m->cxx_cache != NULL && m->cxx_cache_free != NULL) m->cxx_cache_free(m->cxx_cache);
     if (m->loops.cap > 0) {
         for (size_t i = 0; i < m->loops.len; ++i) cad_loop_free(&m->loops.items[i]);
     }

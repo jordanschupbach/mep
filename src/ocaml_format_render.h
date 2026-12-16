@@ -3,10 +3,6 @@
 
 #include "ocaml_format_spacing.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(size_t) OcamlBreaks;
 
 bool ocaml_format_block_open(const OcamlToken *token);
@@ -16,7 +12,4 @@ OcamlBreaks ocaml_format_breaks(const OcamlSpacing *spacing, const OcamlToken *t
                                 const unsigned char *binding_eq, const unsigned char *body_arrow, int width);
 void ocaml_format_breaks_free(OcamlBreaks *breaks);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -5,10 +5,6 @@
 #include "lisp_lsp_lambda.h"
 #include "lisp_lsp_package.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum LispBindingKind {
     LISP_BIND_GLOBAL, LISP_BIND_CONSTANT, LISP_BIND_GLOBAL_SYMBOL_MACRO, LISP_BIND_FUNCTION, LISP_BIND_MACRO,
     LISP_BIND_GENERIC, LISP_BIND_ACCESSOR, LISP_BIND_STRUCT_FN, LISP_BIND_SETF_FN, LISP_BIND_TYPE_NAME,
@@ -46,7 +42,4 @@ LispBindingIndex lisp_lsp_binding_index(const LispReaderTree *tree, const StrVie
 LispBindingName lisp_lsp_binding_name_at(const void *bindings, int id);
 void lisp_lsp_binding_index_free(LispBindingIndex *index);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

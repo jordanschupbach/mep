@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/map.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum LispFormatMethodKind {
     LISP_FMT_METHOD_NIL,
     LISP_FMT_METHOD_INT,
@@ -40,9 +36,5 @@ void lisp_format_methods_set(LispFormatMethods *methods, StrView name, StrView s
 /** @brief Returns the custom or default rule, or NULL if absent. */
 const LispFormatMethod *lisp_format_methods_find(const LispFormatMethods *methods, StrView name);
 const LispFormatMethod *lisp_format_defun_method(void);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

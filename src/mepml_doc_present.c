@@ -554,7 +554,7 @@ static void code_block(PageCtx *c, const MepmlBlock *b, const StrList *ex, const
         if (text.len > 0) {
             if (out->len > 0) strlist_push(out, SV_LIT(""));
             // A program running in a window: the window is
-            // drawn under this fence (Editor::MepmlScan).
+            // drawn under this fence (ed_mepml_scan).
             if (sv_eq(str_view(&b->result_format), SV_LIT("gui"))) info->has_live = true, info->live = out->len;
             if (!info->has_output) info->has_output = true, info->out_second = 0;
             info->out_first = out->len;

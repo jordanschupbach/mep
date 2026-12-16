@@ -12,10 +12,6 @@
 
 #include "apl_lsp_analysis.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct AplWorkspaceIndexC AplWorkspaceIndexC;
 
 /* The parser returns an owned document, or NULL. The index releases non-NULL
@@ -50,10 +46,5 @@ typedef ARRAY(const AplResolveDocument *) AplIndexedViews;
  * The views are valid until the next mutation or visit of the index.
  */
 AplIndexedViews apl_lsp_index_views(AplWorkspaceIndexC *index, StrView exclude_path);
-
-#ifdef __cplusplus
-}
-
-#endif
 
 #endif  // MEP_APL_LSP_INDEX_H

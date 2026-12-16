@@ -28,10 +28,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // One implementation for both key kinds.
 typedef struct HashCore {
     size_t value_size;
@@ -84,9 +80,5 @@ uint64_t intmap_key_at(const IntMap *m, size_t i);
 void *intmap_value_at(const IntMap *m, size_t i);
 /** @brief Entry indices in ascending key order, as unsigned 64-bit numbers (caller frees). */
 size_t *intmap_sorted_order(const IntMap *m);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_BASE_MAP_H

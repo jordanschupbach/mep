@@ -4,10 +4,6 @@
 #include "fortran_parse_assembly.h"
 #include "fortran_stmt_kinds.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum FortranOutlineKind {
     FORTRAN_OUTLINE_MODULE = 2, FORTRAN_OUTLINE_NAMESPACE = 3, FORTRAN_OUTLINE_CLASS = 5,
     FORTRAN_OUTLINE_METHOD = 6, FORTRAN_OUTLINE_FIELD = 8, FORTRAN_OUTLINE_FUNCTION = 12,
@@ -70,7 +66,4 @@ void fortran_lsp_outline(const FortranOutlineSource *source, const FortranOutlin
 void fortran_lsp_folds(const FortranOutlineSource *source,
                        void (*emit)(void *ctx, int start, int end, bool comment), void *ctx);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

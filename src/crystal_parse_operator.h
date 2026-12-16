@@ -3,10 +3,6 @@
 
 #include "crystal_ast_storage.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     CRYSTAL_PREC_OR, CRYSTAL_PREC_AND, CRYSTAL_PREC_ORDER, CRYSTAL_PREC_COMPARE,
     CRYSTAL_PREC_BIT_OR, CRYSTAL_PREC_BIT_AND, CRYSTAL_PREC_SHIFT, CRYSTAL_PREC_ADD,
@@ -607,9 +603,5 @@ typedef enum {
 } CrystalControlValue;
 CrystalControlValue crystal_control_value(size_t count, CrystalNodeKind first);
 int crystal_yield_arity(int previous, bool has_args, size_t count);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

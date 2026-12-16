@@ -3,10 +3,6 @@
 
 #include "maxima_lsp_index.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct MxLspLocation {
     MxLexRange range;
     Str path;
@@ -28,7 +24,4 @@ MxLspLocation mx_lsp_definition(const StrView *lines, size_t count, int line, in
 MxLspReferences mx_lsp_references(const StrView *lines, size_t count, int line, int col);
 void mx_lsp_references_free(MxLspReferences *references);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

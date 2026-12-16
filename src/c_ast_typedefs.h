@@ -3,10 +3,6 @@
 
 #include "base/map.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CAstTypedefs {
     StrMap names;
 } CAstTypedefs;
@@ -18,7 +14,4 @@ bool c_ast_typedefs_has(const CAstTypedefs *table, StrView name);
 size_t c_ast_typedefs_count(const CAstTypedefs *table);
 StrView c_ast_typedefs_name_at(const CAstTypedefs *table, size_t index);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

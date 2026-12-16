@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ZigLspSource ZigLspSource;
 
 ZigLspSource *zig_lsp_source_create(const StrView *lines, size_t count);
@@ -33,7 +29,4 @@ Str zig_lsp_join_lines(const StrView *lines, size_t count);
 Str zig_lsp_format_diagnostic(StrView path, int line, int column, int severity, StrView message, StrView code);
 bool zig_lsp_diagnostic_fails(int severity);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

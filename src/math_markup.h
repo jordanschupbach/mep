@@ -19,10 +19,6 @@
 // parser leaves out (a \sqrt's index, \newcommand) they cannot bring back.
 // Every Str returned is the caller's to str_free.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // A whole MathML document for `latex`: <math> in the MathML namespace, set
 // in display style when `display`, with the TeX kept as an annotation.
 Str tex_to_mathml(StrView latex, bool display);
@@ -81,75 +77,5 @@ Str tex_to_plain_text(StrView latex);
 // `ascent_em`, when not NULL, is how much of the height is above the
 // baseline text on the same line sits on. Any of the outputs may be NULL.
 void tex_math_extent(StrView latex, bool display, double *width_em, double *height_em, double *ascent_em);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-inline std::string TexToMathMl(const std::string &latex, bool display) {
-    Str s = tex_to_mathml(mepc::sv(latex), display);
-    return mepc::take_std(s);
-}
-
-inline std::string TexToOmml(const std::string &latex, const std::string &run_props = std::string()) {
-    Str s = tex_to_omml(mepc::sv(latex), mepc::sv(run_props));
-    return mepc::take_std(s);
-}
-
-inline std::string TexToMathMlBody(const std::string &latex, bool display) {
-    Str s = tex_to_mathml_body(mepc::sv(latex), display);
-    return mepc::take_std(s);
-}
-
-inline std::string TexToStarMath(const std::string &latex, bool display = false) {
-    Str s = tex_to_starmath(mepc::sv(latex), display);
-    return mepc::take_std(s);
-}
-
-inline std::string TexToLibreOfficeMathMl(const std::string &latex, bool display) {
-    Str s = tex_to_libreoffice_mathml(mepc::sv(latex), display);
-    return mepc::take_std(s);
-}
-
-inline bool TexNeedsLayout(const std::string &latex) { return tex_needs_layout(mepc::sv(latex)); }
-
-struct MathTextRun {
-    std::string text;
-    bool italic = false;
-    bool bold = false;
-    int script = 0;  // +1 superscript, -1 subscript, 0 on the baseline
-};
-
-inline std::vector<MathTextRun> TexToTextRuns(const std::string &latex) {
-    TexTextRunList runs = tex_to_text_runs(mepc::sv(latex));
-    std::vector<MathTextRun> out;
-    out.reserve(runs.len);
-    for (size_t k = 0; k < runs.len; k++) {
-        MathTextRun r;
-        r.text = mepc::to_std(runs.items[k].text);
-        r.italic = runs.items[k].italic;
-        r.bold = runs.items[k].bold;
-        r.script = runs.items[k].script;
-        out.push_back(std::move(r));
-    }
-    tex_text_runs_free(&runs);
-    return out;
-}
-
-inline std::string TexToPlainText(const std::string &latex) {
-    Str s = tex_to_plain_text(mepc::sv(latex));
-    return mepc::take_std(s);
-}
-
-inline void TexMathExtent(const std::string &latex, bool display, double *width_em, double *height_em,
-                          double *ascent_em = nullptr) {
-    tex_math_extent(mepc::sv(latex), display, width_em, height_em, ascent_em);
-}
-#endif
 
 #endif

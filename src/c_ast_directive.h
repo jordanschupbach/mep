@@ -3,10 +3,6 @@
 
 #include "c_ast_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CAstDirectiveKind {
     C_AST_PP_NONE, C_AST_PP_INCLUDE, C_AST_PP_DEFINE, C_AST_PP_UNDEF, C_AST_PP_IF, C_AST_PP_IFDEF,
     C_AST_PP_IFNDEF, C_AST_PP_ELIF, C_AST_PP_ELIFDEF, C_AST_PP_ELSE, C_AST_PP_ENDIF, C_AST_PP_LINE,
@@ -27,7 +23,4 @@ typedef struct CAstDirective {
 CAstDirective c_ast_directive_parse(StrView line, int base_col);
 void c_ast_directive_free(CAstDirective *directive);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

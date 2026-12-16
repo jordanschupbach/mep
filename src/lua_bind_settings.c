@@ -101,7 +101,7 @@ int l_run_config_save(lua_State *L) {
 //
 // Everything the Settings panel changes lands here, in one JSON file of
 // {option name: value}, and is re-applied on the next launch *after*
-// init.lua has run (see main.cpp's startup sequence) so a value the user
+// init.lua has run (see main.c's startup sequence) so a value the user
 // just clicked always wins over a stale assignment in their config.
 //
 // The panel deliberately does NOT write init.lua. A mep config is
@@ -171,8 +171,8 @@ int l_settings_path(lua_State *L) {
 // mep.set_option(name) -> string: the CURRENT value of a vim-style `:set`
 // option, as the string the Settings popup shows and sends back.
 //
-// `:set` options are a separate family from mep.opt (they are plain C++
-// fields on Editor, written only by the `:set` ex-command), and until now
+// `:set` options are a separate family from mep.opt (they are plain
+// fields on EditorState, written only by the `:set` ex-command), and until now
 // nothing could read one back from Lua -- so a settings panel could offer
 // them but not show what they were. One lookup covers the family rather
 // than a binding per option; applying a value is still just

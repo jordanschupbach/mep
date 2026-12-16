@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct AplLspFormatEdit {
     bool has_edit;
     int line, col, end_line, end_col;
@@ -20,7 +16,4 @@ typedef struct AplLspFormatEdit {
 AplLspFormatEdit apl_lsp_format_edit(const StrView *lines, size_t count, int width);
 void apl_lsp_format_edit_free(AplLspFormatEdit *edit);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -34,32 +34,18 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "base/defaults.h"
 #include "base/str.h"
 #include "pdf_document.h"
 #include "pdf_xref.h"
 
-#ifdef __cplusplus
-// PdfTextHit is shared with C++ as one struct (C_MIGRATION_PLAN.md,
-// pattern 2): C++ sees its fields as mep_cxx:: field wrappers and the
-// struct as pdftext::PdfTextMatch (and the global PdfTextMatch), with
-// value semantics over pdf_text_hit_init/copy/free.
-#include "base/cxx_fields.h"
-#define MEP_PDF_TEXT_FIELD(cxx, c) cxx
-#else
-#define MEP_PDF_TEXT_FIELD(cxx, c) c
-#endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // One text-search match's highlight rect, in PDF-point space -- see
 // pdf_doc.h's own PdfTextRectPt doc comment for the exact convention
 // (page-native units, scale-/rotation-independent; top/bottom use PDF's
 // own y-up sense, so top >= bottom). (Also pdftext::PdfTextRectPt.)
 typedef struct PdfTextRect {
-    double left MEP_DEFAULT(0), top MEP_DEFAULT(0), right MEP_DEFAULT(0), bottom MEP_DEFAULT(0);
+    double left /* default: 0 */, top /* default: 0 */, right /* default: 0 */, bottom /* default: 0 */;
 } PdfTextRect;
 
 typedef struct PdfTextRectList {
@@ -69,19 +55,11 @@ typedef struct PdfTextRectList {
 
 typedef struct PdfTextHit {
     int page;
-    MEP_PDF_TEXT_FIELD(mep_cxx::ListField<PdfTextRect>, PdfTextRectList) rects_pt;
+    PdfTextRectList rects_pt;
     // A snippet of the page's text around the match, for a result list,
     // and the match's byte range in it ([context_hl_start, context_hl_end)).
-    MEP_PDF_TEXT_FIELD(mep_cxx::StrField, Str) context;
+    Str context;
     int context_hl_start, context_hl_end;
-#ifdef __cplusplus
-    PdfTextHit();
-    PdfTextHit(const PdfTextHit &o);
-    PdfTextHit(PdfTextHit &&o) noexcept;
-    PdfTextHit &operator=(const PdfTextHit &o);
-    PdfTextHit &operator=(PdfTextHit &&o) noexcept;
-    ~PdfTextHit();
-#endif
 } PdfTextHit;
 
 typedef struct PdfTextHitList {
@@ -99,8 +77,8 @@ void pdf_text_hit_list_assign(PdfTextHitList *dst, const PdfTextHitList *src);
 
 // (Also pdftext::PdfHighlightRect.)
 typedef struct PdfTextHighlight {
-    int match_index MEP_DEFAULT(0);
-    float x0 MEP_DEFAULT(0), y0 MEP_DEFAULT(0), x1 MEP_DEFAULT(0), y1 MEP_DEFAULT(0);
+    int match_index /* default: 0 */;
+    float x0 /* default: 0 */, y0 /* default: 0 */, x1 /* default: 0 */, y1 /* default: 0 */;
 } PdfTextHighlight;
 
 typedef struct PdfTextHighlightList {
@@ -337,264 +315,5 @@ void pdf_text_selection_range(const PdfTextBox *glyphs, size_t n, double ax, dou
 // Empty if there are no glyphs. `*out` is replaced.
 void pdf_text_selection_rects(const PdfTextBox *glyphs, size_t n, double ax, double ay, double bx, double by,
                               int rotate, PdfTextRectList *out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstdlib>
-#include <memory>
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace pdftext {
-
-using PdfTextRectPt = PdfTextRect;
-using PdfHighlightRect = PdfTextHighlight;
-
-using PdfTextMatch = PdfTextHit;
-
-struct GlyphBox {
-    double left = 0, top = 0, right = 0, bottom = 0;
-    std::string text;
-    std::string actual_text;
-    bool artifact = false;
-};
-
-struct GlyphRow {
-    std::vector<int> glyphs;
-    double top = 0, bottom = 0;
-    bool display_math = false;
-};
-
-namespace shim_detail {
-
-inline std::vector<PdfTextMatch> TakeHits(PdfTextHitList &l) {
-    std::vector<PdfTextMatch> out;
-    out.reserve(l.len);
-    for (size_t i = 0; i < l.len; ++i) out.push_back(std::move(l.items[i]));
-    pdf_text_hit_list_free(&l);
-    return out;
-}
-
-/** @brief A C copy of a vector of glyph boxes, freed with the holder. */
-class CBoxes {
-public:
-    explicit CBoxes(const std::vector<GlyphBox> &v) {
-        l_.items = static_cast<PdfTextBox *>(std::calloc(v.empty() ? 1 : v.size(), sizeof(PdfTextBox)));
-        if (!l_.items) std::abort();
-        for (const GlyphBox &g : v) {
-            PdfTextBox &b = l_.items[l_.len++];
-            b.left = g.left;
-            b.top = g.top;
-            b.right = g.right;
-            b.bottom = g.bottom;
-            str_set(&b.text, mepc::sv(g.text));
-            str_set(&b.actual_text, mepc::sv(g.actual_text));
-            b.artifact = g.artifact;
-        }
-        l_.cap = l_.len;
-    }
-    ~CBoxes() { pdf_text_box_list_free(&l_); }
-    CBoxes(const CBoxes &) = delete;
-    CBoxes &operator=(const CBoxes &) = delete;
-    const PdfTextBox *data() const { return l_.items; }
-    size_t size() const { return l_.len; }
-
-private:
-    PdfTextBoxList l_ = {nullptr, 0, 0};
-};
-
-}  // namespace shim_detail
-
-inline std::string ExtractPageText(const unsigned char *doc_data, size_t doc_len, const pdfxref::XrefTable &table,
-                                   const pdfdoc::Page &page) {
-    pdfdoc::CPage p(page);
-    Str s = STR_INIT;
-    pdf_text_extract_page_text(doc_data, doc_len, table.c(), p.get(), &s);
-    return mepc::take_std(s);
-}
-
-inline std::vector<PdfTextMatch> Search(const unsigned char *doc_data, size_t doc_len, const pdfdoc::PdfDocument &doc,
-                                        const std::string &query) {
-    PdfTextHitList l = {nullptr, 0, 0};
-    pdf_text_search_doc(doc_data, doc_len, doc.c(), mepc::sv(query), &l);
-    return shim_detail::TakeHits(l);
-}
-
-// Owns a C PdfSearchIndex (on the heap, so moving one keeps `pages` valid).
-class SearchIndex {
-public:
-    SearchIndex() : c_(new PdfSearchIndex()), pages{c_.get()} {}
-    ~SearchIndex() {
-        if (c_) pdf_search_index_free(c_.get());
-    }
-    SearchIndex(SearchIndex &&o) noexcept : c_(std::move(o.c_)), pages{c_.get()} {}
-    SearchIndex &operator=(SearchIndex &&o) noexcept {
-        if (this != &o) {
-            if (c_) pdf_search_index_free(c_.get());
-            c_ = std::move(o.c_);
-            pages.c = c_.get();
-        }
-        return *this;
-    }
-    SearchIndex(const SearchIndex &) = delete;
-    SearchIndex &operator=(const SearchIndex &) = delete;
-    PdfSearchIndex *c() { return c_.get(); }
-    const PdfSearchIndex *c() const { return c_.get(); }
-
-private:
-    std::unique_ptr<PdfSearchIndex> c_;
-
-public:
-    // What callers asked of the old std::vector<SearchPage>.
-    struct Pages {
-        const PdfSearchIndex *c;
-        size_t size() const { return c ? c->pages.len : 0; }
-        bool empty() const { return size() == 0; }
-    } pages;
-};
-
-inline SearchIndex BuildSearchIndex(const unsigned char *doc_data, size_t doc_len, const pdfdoc::PdfDocument &doc) {
-    SearchIndex index;
-    pdf_text_build_search_index(doc_data, doc_len, doc.c(), index.c());
-    return index;
-}
-
-inline std::vector<PdfTextMatch> Search(const SearchIndex &index, const std::string &query, size_t context_limit = 0) {
-    PdfTextHitList l = {nullptr, 0, 0};
-    pdf_text_search(index.c(), mepc::sv(query), context_limit, &l);
-    return shim_detail::TakeHits(l);
-}
-
-inline std::vector<PdfHighlightRect> MatchRectsForPage(const pdfdoc::PdfDocument &doc, int page_index, float px_per_pt,
-                                                       const std::vector<PdfTextMatch> &matches) {
-    PdfTextHighlightList l = {nullptr, 0, 0};
-    pdf_text_match_rects_for_page(doc.c(), page_index, px_per_pt, matches.data(), matches.size(), &l);
-    std::vector<PdfHighlightRect> out(l.items, l.items + l.len);
-    std::free(l.items);
-    return out;
-}
-
-inline std::vector<GlyphBox> PageGlyphBoxes(const unsigned char *doc_data, size_t doc_len,
-                                            const pdfxref::XrefTable &table, const pdfdoc::Page &page) {
-    pdfdoc::CPage p(page);
-    PdfTextBoxList l = {nullptr, 0, 0};
-    pdf_text_page_glyph_boxes(doc_data, doc_len, table.c(), p.get(), &l);
-    std::vector<GlyphBox> out;
-    out.reserve(l.len);
-    for (size_t i = 0; i < l.len; ++i) {
-        const PdfTextBox &b = l.items[i];
-        out.push_back(GlyphBox{b.left, b.top, b.right, b.bottom, mepc::to_std(b.text), mepc::to_std(b.actual_text),
-                               b.artifact});
-    }
-    pdf_text_box_list_free(&l);
-    return out;
-}
-
-inline std::string ExpandLigatures(const std::string &s) {
-    Str out = STR_INIT;
-    pdf_text_expand_ligatures(mepc::sv(s), &out);
-    return mepc::take_std(out);
-}
-
-inline bool EndsWithLetterHyphen(const std::string &s) { return pdf_text_ends_with_letter_hyphen(mepc::sv(s)); }
-
-inline std::string JoinGlyphText(const std::vector<GlyphBox> &glyphs, const std::vector<int> &indices) {
-    shim_detail::CBoxes c(glyphs);
-    Str out = STR_INIT;
-    pdf_text_join_glyphs(c.data(), c.size(), indices.data(), indices.size(), &out);
-    return mepc::take_std(out);
-}
-
-inline std::string JoinGlyphRowText(const std::vector<GlyphBox> &glyphs, const std::vector<int> &indices,
-                                    int rotate = 0) {
-    shim_detail::CBoxes c(glyphs);
-    Str out = STR_INIT;
-    pdf_text_join_row(c.data(), c.size(), indices.data(), indices.size(), rotate, &out);
-    return mepc::take_std(out);
-}
-
-inline std::string JoinGlyphRows(const std::vector<GlyphBox> &glyphs, const std::vector<std::vector<int>> &rows,
-                                 int rotate = 0) {
-    shim_detail::CBoxes c(glyphs);
-    std::vector<PdfTextIndices> views(rows.size());
-    for (size_t i = 0; i < rows.size(); ++i) {
-        views[i].items = const_cast<int *>(rows[i].data());
-        views[i].len = rows[i].size();
-    }
-    Str out = STR_INIT;
-    pdf_text_join_rows(c.data(), c.size(), views.data(), views.size(), rotate, &out);
-    return mepc::take_std(out);
-}
-
-inline std::vector<GlyphRow> PageGlyphRows(const std::vector<GlyphBox> &glyphs, int rotate = 0) {
-    shim_detail::CBoxes c(glyphs);
-    PdfGlyphRowList l = {nullptr, 0, 0};
-    pdf_text_page_rows(c.data(), c.size(), rotate, &l);
-    std::vector<GlyphRow> out;
-    out.reserve(l.len);
-    for (size_t i = 0; i < l.len; ++i) {
-        const PdfGlyphRow &r = l.items[i];
-        GlyphRow row;
-        row.glyphs.assign(r.glyphs.items, r.glyphs.items + r.glyphs.len);
-        row.top = r.top;
-        row.bottom = r.bottom;
-        row.display_math = r.display_math;
-        out.push_back(std::move(row));
-    }
-    pdf_glyph_row_list_free(&l);
-    return out;
-}
-
-inline std::vector<int> SelectionGlyphRange(const std::vector<GlyphBox> &glyphs, double ax, double ay, double bx,
-                                            double by, int rotate = 0) {
-    shim_detail::CBoxes c(glyphs);
-    PdfTextIndices l = {nullptr, 0, 0};
-    pdf_text_selection_range(c.data(), c.size(), ax, ay, bx, by, rotate, &l);
-    std::vector<int> out(l.items, l.items + l.len);
-    std::free(l.items);
-    return out;
-}
-
-inline std::vector<PdfTextRectPt> SelectionRects(const std::vector<GlyphBox> &glyphs, double ax, double ay, double bx,
-                                                 double by, int rotate = 0) {
-    shim_detail::CBoxes c(glyphs);
-    PdfTextRectList l = {nullptr, 0, 0};
-    pdf_text_selection_rects(c.data(), c.size(), ax, ay, bx, by, rotate, &l);
-    std::vector<PdfTextRectPt> out(l.items, l.items + l.len);
-    std::free(l.items);
-    return out;
-}
-
-}  // namespace pdftext
-
-// PdfTextHit's C++ value semantics (pattern 2), over its C init/copy/free.
-inline PdfTextHit::PdfTextHit() { pdf_text_hit_init(this); }
-inline PdfTextHit::PdfTextHit(const PdfTextHit &o) { pdf_text_hit_copy(this, &o); }
-inline PdfTextHit::PdfTextHit(PdfTextHit &&o) noexcept {
-    std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o);
-    pdf_text_hit_init(&o);
-}
-inline PdfTextHit &PdfTextHit::operator=(const PdfTextHit &o) {
-    if (this != &o) {
-        pdf_text_hit_free(this);
-        pdf_text_hit_copy(this, &o);
-    }
-    return *this;
-}
-inline PdfTextHit &PdfTextHit::operator=(PdfTextHit &&o) noexcept {
-    if (this != &o) {
-        pdf_text_hit_free(this);
-        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o);
-        pdf_text_hit_init(&o);
-    }
-    return *this;
-}
-inline PdfTextHit::~PdfTextHit() { pdf_text_hit_free(this); }
-static_assert(sizeof(mep_cxx::ListField<PdfTextRect>) == sizeof(PdfTextRectList), "ListField must match PdfTextRectList");
-#endif
 
 #endif  // MEP_PDF_TEXT_H

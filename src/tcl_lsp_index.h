@@ -3,18 +3,9 @@
 
 #include "tcl_lsp_text.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TclLspVarSite {
-#ifdef __cplusplus
-    int start = 0, end = 0;
-    bool def = false;
-#else
     int start, end;
     bool def;
-#endif
 } TclLspVarSite;
 
 typedef ARRAY(TclLspVarSite) TclLspVarSites;
@@ -139,9 +130,5 @@ bool tcl_lsp_records_rename(const TclLspRecords *records, const TclLspProcIndex 
                             TclLspVarSites *out, bool *sort_sites, Str *error);
 void tcl_lsp_var_sites_deduplicate(TclLspVarSites *sites);
 const TclLspVarSite *tcl_lsp_sites_definition(const TclLspVarSites *sites);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

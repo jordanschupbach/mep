@@ -21,9 +21,9 @@
 #endif
 
 #if defined(__EMSCRIPTEN__)
-// `:terminal`/`:term` under wasm (see TerminalSpawn's wasm branch,
-// Editor::TerminalWrite/TerminalResizeBackend/TerminalKillBackend,
-// Editor::PollTerminals below): the wasm sandbox has no subprocess/PTY
+// `:terminal`/`:term` under wasm (see ed_terminal_spawn's wasm branch,
+// editor_term_write/editor_term_resize_backend and the kill path,
+// ed_poll_terminals below): the wasm sandbox has no subprocess/PTY
 // concept at all, so this tunnels through launcher/serve.ts's `/pty`
 // WebSocket endpoint, which spawns the real process server-side. Unlike
 // this file's other bridge calls (request/response HTTP, now synchronous
@@ -34,7 +34,7 @@
 //   - mep_js_pty_connect_start: opens the connection and sends the spawn
 //     request, but returns the slot id immediately without waiting for
 //     the server's ready/spawn_error response.
-//   - mep_js_pty_connect_status: polled from Editor::PollTerminals (once/
+//   - mep_js_pty_connect_status: polled from ed_poll_terminals (once/
 //     frame, already-existing poll loop -- EditorTerminalSession::connecting)
 //     until it reports ready or failed, mirroring how mep_js_pty_poll
 //     below already drains output without blocking. This used to be one

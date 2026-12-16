@@ -3,10 +3,6 @@
 
 #include "objc_lsp_completion.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ObjcNavRange {
     int line, col, end_line, end_col;
 } ObjcNavRange;
@@ -87,7 +83,4 @@ ObjcNavReferences objc_nav_rename(ObjcExpr expr, ObjcNavLookup lookup, int token
 void objc_nav_locations_free(ObjcNavLocations *locations);
 void objc_nav_references_free(ObjcNavReferences *references);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

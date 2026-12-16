@@ -23,10 +23,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define ARRAY(T)       \
     struct {           \
         T *items;      \
@@ -79,9 +75,5 @@ void *array_grow_(void *items, size_t *cap, size_t need, size_t elem);
 #define array_clear(a) ((a)->len = 0)
 /** @brief Frees the storage (not what elements point to) and leaves the array empty. */
 #define array_free(a) (free((a)->items), (a)->items = NULL, (a)->len = 0, (a)->cap = 0)
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_BASE_ARRAY_H

@@ -6,10 +6,6 @@
 
 #include "base/array.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // A statement range as sqlite3_complete() cuts the script.
 typedef struct SqlChunk {
     int first_tok, end_tok;  // Half-open token range.
@@ -106,93 +102,6 @@ typedef enum SqlAlterKind {
     SQL_ALTER_KIND_OTHER_ALTER,
 } SqlAlterKind;
 
-typedef struct SqlExprFields {
-    SqlExprKind kind;
-    int first, last, op;
-    bool negated, star, distinct, has_operand, has_else;
-} SqlExprFields;
-
-#define SQL_EXPR_FIELDS_INIT {SQL_EXPR_LITERAL, -1, -1, -1, false, false, false, false, false}
-
-typedef struct SqlFromFields {
-    SqlFromKind kind;
-    int first, last;
-    int join_first, join_last;
-    bool comma_join, natural, left_or_right;
-} SqlFromFields;
-
-#define SQL_FROM_FIELDS_INIT {SQL_FROM_KIND_TABLE, -1, -1, -1, -1, false, false, false}
-
-typedef struct SqlStatementFields {
-    SqlStatementKind kind;
-    SqlAlterKind alter;
-    int first, last;  // Inclusive tokens, including a trailing semicolon.
-    int explain;      // 1 for EXPLAIN, 2 for EXPLAIN QUERY PLAN.
-    int insert_or;
-    int trigger_time, trigger_event, begin_tok;
-    int value_first, value_last;
-    bool broken, temp, if_not_exists, if_exists, unique;
-    bool without_rowid, strict, replace, default_values;
-} SqlStatementFields;
-
-#define SQL_STATEMENT_FIELDS_INIT \
-    {SQL_STMT_EMPTY, SQL_ALTER_KIND_ALTER_NONE, -1, -1, 0, -1, -1, -1, -1, -1, -1, \
-     false, false, false, false, false, false, false, false, false}
-
-typedef struct SqlNameFields {
-    int tok;
-} SqlNameFields;
-
-#define SQL_NAME_FIELDS_INIT {-1}
-
-typedef struct SqlAstSpan {
-    int first, last;
-} SqlAstSpan;
-
-#define SQL_AST_SPAN_INIT {-1, -1}
-
-typedef struct SqlWithFields {
-    int first, last;
-    bool recursive;
-} SqlWithFields;
-
-#define SQL_WITH_FIELDS_INIT {-1, -1, false}
-
-typedef struct SqlResultFields {
-    int first, last;
-    bool star;
-} SqlResultFields;
-
-#define SQL_RESULT_FIELDS_INIT {-1, -1, false}
-
-typedef struct SqlCoreFields {
-    int first, last, compound_op;
-    bool is_values, distinct, has_from;
-} SqlCoreFields;
-
-#define SQL_CORE_FIELDS_INIT {-1, -1, -1, false, false, false}
-
-typedef struct SqlColumnFields {
-    int first, last, type_first, type_last;
-    bool primary_key, not_null, unique, autoincrement, generated;
-} SqlColumnFields;
-
-#define SQL_COLUMN_FIELDS_INIT {-1, -1, -1, -1, false, false, false, false, false}
-
-typedef struct SqlConstraintFields {
-    SqlTableConstraintKind kind;
-    int first, last;
-} SqlConstraintFields;
-
-#define SQL_CONSTRAINT_FIELDS_INIT {SQL_TABLE_KIND_CHECK, -1, -1}
-
-typedef struct SqlUpsertFields {
-    int first, last;
-    bool do_update;
-} SqlUpsertFields;
-
-#define SQL_UPSERT_FIELDS_INIT {-1, -1, false}
-
 struct SqlName;
 typedef ARRAY(struct SqlName) SqlNameListStorage;
 
@@ -201,9 +110,5 @@ typedef struct SqlExprListStorage {
     struct SqlExpr **items;
     size_t len, cap;
 } SqlExprListStorage;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

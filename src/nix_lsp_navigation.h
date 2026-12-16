@@ -3,10 +3,6 @@
 
 #include "nix_lsp_resolve.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef bool (*NixNodeVisitor)(NixAstNode *node, void *context);
 
 // The visitor can prune the current node's descendants by returning false.
@@ -39,7 +35,4 @@ NixOccurrences nix_lsp_rename(const NixLspIndex *index, NixAstNode *root, int of
                              const int *line_starts, size_t line_count, Str *error);
 void nix_lsp_occurrences_free(NixOccurrences *occurrences);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

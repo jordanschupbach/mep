@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "julia_lsp_vocab.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JuliaPackage JuliaPackage;
 
 typedef struct JuliaPackageRow {
@@ -39,7 +35,4 @@ typedef JuliaPackage *(*JuliaPackageBuild)(void *context, StrView name, const ch
 const JuliaPackage *julia_package_find(StrView name, StrView from, JuliaPackageBuild build, void *context);
 void julia_package_set_load_path(const StrView *entries, size_t count, bool override_path);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

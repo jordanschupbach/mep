@@ -4,10 +4,6 @@
 #include "nfa.h"
 #include "token_set.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsConflictToken {
     uint32_t start;
     int32_t implicit_precedence;
@@ -43,7 +39,4 @@ bool ts_conflict_prefer_transition(int32_t precedence, bool separator, const uin
 void ts_conflict_build(const TsNfa *nfa, const TsConflictToken *tokens, const TsTokenSet *const *following,
                        size_t count, TsTokenConflictStatus *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

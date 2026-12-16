@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Built-in Lua chunks and the native editor's help text.
 extern const char *kKeybindingsText;
 extern const char *kDefaultMod1Bindings;
@@ -120,9 +116,5 @@ extern const char *kBuiltinHelpKeymap;
 extern const char *kBuiltinPickerSources;
 extern const char *kAboutText;
 extern const char *kBuiltinSettings;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

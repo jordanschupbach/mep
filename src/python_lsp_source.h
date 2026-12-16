@@ -3,10 +3,6 @@
 
 #include "python_nodes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     const StrView *lines;
     size_t count;
@@ -18,7 +14,4 @@ Str python_lsp_decorator_text(PythonLspSource source, const PyNode *node);
 Str python_lsp_parameter_text(PythonLspSource source, const PyNode *param);
 Str python_lsp_function_signature(PythonLspSource source, const PyNode *function);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

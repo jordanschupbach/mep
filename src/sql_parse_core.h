@@ -5,10 +5,6 @@
 #include "sql_ast_types.h"
 #include "sql_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum SqlPrecedence {
     kOr = 1, kAnd, kNot, kEq, kCmp, kEscape, kBit, kAdd, kMul, kConcat, kCollate, kUnary
 };
@@ -300,9 +296,5 @@ typedef enum SqlPrimaryKind {
 SqlPrimaryKind sql_parse_primary(const SqlParseCursor *cursor, int *unary_precedence);
 bool sql_parse_register(StrView text);
 bool sql_parse_register_offset(SqlTokenKind statement_head);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

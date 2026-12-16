@@ -2,13 +2,8 @@
 #define MEP_CPP_LSP_COMPLETION_KIND_H
 
 // LSP CompletionItemKind values used by the C++ language server.
-#ifdef __cplusplus
-enum class CppLspKind : int {
-#define CPP_LSP_KIND(name) name
-#else
 typedef enum CppLspKind {
 #define CPP_LSP_KIND(name) CPP_LSP_KIND_##name
-#endif
     CPP_LSP_KIND(Text) = 1,
     CPP_LSP_KIND(Method) = 2,
     CPP_LSP_KIND(Function) = 3,
@@ -26,11 +21,7 @@ typedef enum CppLspKind {
     CPP_LSP_KIND(Constant) = 21,
     CPP_LSP_KIND(Struct) = 22,
     CPP_LSP_KIND(TypeParameter) = 25,
-#ifdef __cplusplus
-};
-#else
 } CppLspKind;
-#endif
 #undef CPP_LSP_KIND
 
 #endif

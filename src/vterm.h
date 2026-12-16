@@ -5,7 +5,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "base/defaults.h"
 #include "base/str.h"
 
 // A cell's foreground/background color. Deliberately not raylib's Color --
@@ -15,23 +14,14 @@
 // (mep's "Normal"/"NormalBg" highlight groups); Indexed is the classic
 // 0-15 ANSI + 16-255 xterm 256-color palette; Rgb is 24-bit "true color"
 // SGR (38/48;2;r;g;b).
-#ifdef __cplusplus
-enum class VTermColorKind : uint8_t { Default, Indexed, Rgb };
-#define MEP_VTERM_ENUM(cxx) cxx
-#else
-#define MEP_VTERM_ENUM(cxx) uint8_t
-#endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 enum { VTERM_COLOR_DEFAULT = 0, VTERM_COLOR_INDEXED = 1, VTERM_COLOR_RGB = 2 };
 
 typedef struct VTermColor {
-    MEP_VTERM_ENUM(VTermColorKind) kind MEP_DEFAULT(VTermColorKind::Default);  // VTERM_COLOR_*
-    uint8_t index MEP_DEFAULT(0);
-    uint8_t r MEP_DEFAULT(0), g MEP_DEFAULT(0), b MEP_DEFAULT(0);
+    uint8_t kind /* default: VTermColorKind::Default */;  // VTERM_COLOR_*
+    uint8_t index /* default: 0 */;
+    uint8_t r /* default: 0 */, g /* default: 0 */, b /* default: 0 */;
 } VTermColor;
 
 bool vterm_color_eq(VTermColor a, VTermColor b);
@@ -39,21 +29,21 @@ bool vterm_color_eq(VTermColor a, VTermColor b);
 typedef struct VTermCell {
     // UTF-8, NUL-terminated: one character (up to 4 bytes) -- " " for a
     // blank cell, "" for the continuation half of a wide glyph.
-    char ch[5] MEP_DEFAULT(" ");
+    char ch[5] /* default: " " */;
     VTermColor fg;
     VTermColor bg;
-    bool bold MEP_DEFAULT(false);
-    bool faint MEP_DEFAULT(false);
-    bool italic MEP_DEFAULT(false);
-    bool underline MEP_DEFAULT(false);
-    bool reverse MEP_DEFAULT(false);
+    bool bold /* default: false */;
+    bool faint /* default: false */;
+    bool italic /* default: false */;
+    bool underline /* default: false */;
+    bool reverse /* default: false */;
     // Display width of this cell: 1 for a normal cell, 2 for the lead cell
     // of a double-width (CJK/emoji) glyph, 0 for the continuation cell
     // occupying the second column of such a pair (ch is "" there; the lead
     // draws across both columns). Keeping the grid's column arithmetic in
     // step with the wcwidth arithmetic the child process does is what makes
     // prompts/TUIs that emit wide glyphs stay column-aligned.
-    uint8_t width MEP_DEFAULT(1);
+    uint8_t width /* default: 1 */;
 } VTermCell;
 
 // Display width of a codepoint as a terminal grid column count: 0 for
@@ -76,7 +66,7 @@ typedef enum VtMouseTracking { VT_MOUSE_OFF, VT_MOUSE_NORMAL, VT_MOUSE_BUTTON_EV
 
 // A minimal-but-broadly-compatible VT100/ANSI/xterm terminal emulator:
 // parses a raw child-process output byte stream into a cursor-addressable
-// grid of VTermCells, unlike kBuiltinRun's mep_ansi_render (main.cpp) --
+// grid of VTermCells, unlike mep.ansi_render (lua_bind_textutil.c) --
 // which only understands newlines and SGR colors, discarding cursor
 // motion/erase entirely -- so this is what makes a real shell prompt or a
 // full-screen program (vim, htop, less) render correctly instead of as
@@ -145,60 +135,5 @@ const VTermCell *vt_scrollback_at(const Vt *t, int row, int col);
 // The OSC 0/1/2 window title.
 StrView vt_title(const Vt *t);
 
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-
-inline bool operator==(const VTermColor &a, const VTermColor &b) { return vterm_color_eq(a, b); }
-inline bool operator!=(const VTermColor &a, const VTermColor &b) { return !vterm_color_eq(a, b); }
-
-inline int VTermCharWidth(uint32_t cp) { return vterm_char_width(cp); }
-
-enum class VTermMouseTracking : uint8_t { Off, Normal, ButtonEvent, AnyMotion };
-
-class VTerm {
-public:
-    VTerm(int rows, int cols) : t_(vt_new(rows, cols)) {}
-    ~VTerm() { vt_free(t_); }
-    VTerm(const VTerm &) = delete;
-    VTerm &operator=(const VTerm &) = delete;
-
-    std::string Feed(const std::string &data) {
-        Str replies = STR_INIT;
-        vt_feed(t_, data.data(), data.size(), &replies);
-        std::string out(replies.ptr ? replies.ptr : "", replies.len);
-        str_free(&replies);
-        return out;
-    }
-    void SetOscDefaultColors(VTermColor foreground, VTermColor background) { vt_set_osc_default_colors(t_, foreground, background); }
-    bool QueriesOscDefaultColors() const { return vt_queries_osc_default_colors(t_); }
-    void Resize(int rows, int cols) { vt_resize(t_, rows, cols); }
-    int Rows() const { return vt_rows(t_); }
-    int Cols() const { return vt_cols(t_); }
-    const VTermCell &At(int row, int col) const { return *vt_at(t_, row, col); }
-    int CursorRow() const { return vt_cursor_row(t_); }
-    int CursorCol() const { return vt_cursor_col(t_); }
-    bool CursorVisible() const { return vt_cursor_visible(t_); }
-    bool AltScreenActive() const { return vt_alt_screen_active(t_); }
-    bool ApplicationCursorKeys() const { return vt_application_cursor_keys(t_); }
-    VTermMouseTracking MouseTracking() const { return static_cast<VTermMouseTracking>(vt_mouse_tracking(t_)); }
-    bool MouseSgr() const { return vt_mouse_sgr(t_); }
-    bool BracketedPaste() const { return vt_bracketed_paste(t_); }
-    int ScrollbackLines() const { return vt_scrollback_lines(t_); }
-    const VTermCell &ScrollbackAt(int row, int col) const { return *vt_scrollback_at(t_, row, col); }
-    const std::string &Title() const {
-        const StrView v = vt_title(t_);
-        title_.assign(v.ptr ? v.ptr : "", v.len);
-        return title_;
-    }
-
-private:
-    Vt *t_;
-    mutable std::string title_;
-};
-#endif
-#undef MEP_VTERM_ENUM
 
 #endif  // MEP_VTERM_H

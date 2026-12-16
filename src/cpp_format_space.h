@@ -3,10 +3,6 @@
 
 #include "cpp_format_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // What a `(`/`[`/`{` is *for*. Only the distinctions the spacing table and the
 // line splitter actually act on exist here; everything else is Group/Init.
 enum {
@@ -73,7 +69,4 @@ Str cpp_fmt_reindent_comment(StrView text, int indent);
 /** @brief Number of spaces between adjacent tokens on one output line. */
 int cpp_fmt_spacing(CppFmtSpacingToken a, CppFmtSpacingToken b, int trailing_comment_gap);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

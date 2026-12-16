@@ -41,9 +41,6 @@
 // still converges, linearly, which looks like a hard problem rather than
 // a wrong derivative. This is the classic way plasticity is got wrong and
 // the tests measure the difference rather than asserting it.
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // fem_j2_material_init gives HEAD's "steel"; fem_j2_material_free releases
 // the name. Nothing below reads the name.
@@ -90,56 +87,5 @@ void fem_radial_return(const FemJ2Material *material, const double strain[6], Fe
 
 // The equivalent (von Mises) stress of a Voigt tensor.
 double fem_equivalent_stress(const double stress[6]);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-
-namespace fem {
-
-struct J2Material {
-    std::string name = "steel";
-    double youngs_modulus = 210e9;
-    double poissons_ratio = 0.3;
-    double yield_stress = 250e6;
-    double isotropic_modulus = 2e9;
-    double kinematic_modulus = 0.0;
-
-    // A C view without the name, which the C side never reads: the return
-    // map runs at every integration point, and copying a string there for
-    // nothing would be the most expensive thing it did.
-    FemJ2Material View() const {
-        return FemJ2Material{STR_INIT, youngs_modulus, poissons_ratio, yield_stress, isotropic_modulus,
-                             kinematic_modulus};
-    }
-    double ShearModulus() const {
-        const FemJ2Material v = View();
-        return fem_j2_shear_modulus(&v);
-    }
-    double BulkModulus() const {
-        const FemJ2Material v = View();
-        return fem_j2_bulk_modulus(&v);
-    }
-};
-
-struct PlasticState {
-    double plastic_strain[6] = {0, 0, 0, 0, 0, 0};
-    double back_stress[6] = {0, 0, 0, 0, 0, 0};
-    double accumulated = 0.0;
-};
-static_assert(sizeof(PlasticState) == sizeof(FemPlasticState), "fem::PlasticState must match");
-
-inline void RadialReturn(const J2Material &material, const double strain[6], PlasticState *state,
-                         double out_stress[6], double out_tangent[6][6], bool consistent = true) {
-    const FemJ2Material m = material.View();
-    fem_radial_return(&m, strain, reinterpret_cast<FemPlasticState *>(state), out_stress, out_tangent, consistent);
-}
-
-inline double EquivalentStress(const double stress[6]) { return fem_equivalent_stress(stress); }
-
-}  // namespace fem
-#endif
 
 #endif

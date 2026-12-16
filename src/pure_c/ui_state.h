@@ -1,13 +1,11 @@
 #ifndef MEP_PURE_C_UI_STATE_H
 #define MEP_PURE_C_UI_STATE_H
 
-// Pure-C build only (plans/PURE_C_SPRINT_PLAN.md S3, W1b): the C version of
-// src/ui_state.h, the frame loop's shared header. It declares the types,
+// The frame loop's shared header (plans/PURE_C_SPRINT_PLAN.md S3, W1b; the
+// C version of the former C++ src/ui_state.h). It declares the types,
 // constants, globals and functions that src/pure_c/main.c and the
-// src/pure_c/ui_*.c files (the translations of src/main.cpp and
+// src/pure_c/ui_*.c files (translated from the former src/main.cpp and
 // src/ui_*.cpp, which were `namespace mep_ui`) use from one another.
-// Because `#include "ui_state.h"` searches the including file's directory
-// first, a .c file in src/pure_c/ gets this header, never the C++ one.
 //
 // How to read it
 // --------------
@@ -17,10 +15,9 @@
 //   below are the ones that were still C++ in ui_state.h (container- or
 //   struct-typed), plus g_editor. They are DEFINED in main.c, in the order
 //   given here (main.cpp's order). Each one says what it starts as.
-// - Every prototype is tagged `// <file>`: the C++ file that holds the body,
-//   so whoever translates that file into src/pure_c/<file>.c defines it.
-//   `static inline` functions here were C++ inline shims over C code that
-//   already exists (ui_text.c, ui_office.c, ...); they need no translation.
+// - Every prototype is tagged `// <file>`: the src/pure_c/ file that holds
+//   the body. `static inline` functions here are thin wrappers over C code
+//   in other files (ui_text.c, ui_office.c, ...).
 // - Type mapping: std::string param -> StrView; std::string return -> Str
 //   (caller frees); T & -> T *; const T & -> const T *; std::vector<T> ->
 //   an ARRAY typedef (TList); std::function / lambdas -> UiAction (below);
@@ -93,10 +90,6 @@
 // contract's EditorState constructor) and set g_ui_editor = &g_editor
 // (ui_globals.h), as main.cpp's main() did.
 
-#ifdef __cplusplus
-#error "pure_c/ui_state.h is C only; C++ uses src/ui_state.h"
-#endif
-
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -155,7 +148,7 @@
 #include "cad_fem_api.h"
 #include "lua_env.h"
 #include "math_tex.h"
-#include "mepml_doc.h"     // MepmlRenderedLine (mepml_convert.h is C++ only)
+#include "mepml_doc.h"     // MepmlRenderedLine
 #include "mepml_slides.h"  // MepmlMathPicture
 #include "notebook_doc.h"
 #include "org_doc.h"
@@ -217,7 +210,7 @@ enum { kFoldPanelEdgeWidth = UI_FOLD_PANEL_EDGE_WIDTH };
 #define kMenuPaddingX 14
 #define kMenuItemPaddingX 16
 
-// Ceiling on the icon font's *bake* size (see src/ui_state.h for why).
+// Ceiling on the icon font's *bake* size.
 enum { kMaxIconFontBakePx = UI_MAX_ICON_FONT_BAKE_PX };
 #if !defined(__EMSCRIPTEN__)
 enum { kFontTtfDefaultCharsPadding = UI_FONT_TTF_DEFAULT_CHARS_PADDING };
@@ -274,8 +267,7 @@ enum { kModel3DDefaultSupersample = UI_MODEL3D_DEFAULT_SUPERSAMPLE };
 // mepml html results: padding around a `results=html` block's drawn markup.
 #define kMepmlHtmlPad 8.0f
 
-// The languages DrawPane's org insert-block button offers, in menu order
-// (see src/ui_state.h).
+// The languages DrawPane's org insert-block button offers, in menu order.
 typedef struct OrgBlockLanguage {
     const char *label;
     const char *tag;
@@ -297,8 +289,8 @@ static const OrgExportFormat kOrgExportFormats[] = {
     {"Markdown", "markdown"}, {"LaTeX", "latex"}, {"ASCII text", "ascii"},
 };
 
-// Home-row-first hint label pool (see src/ui_state.h for why every label in
-// one collection has the same width).
+// Home-row-first hint label pool (every label in one collection has the
+// same width).
 static const char kUiHintLabelPool[] = "asdfghjklqwertyuiopzxcvbnm";
 enum { kUiHintPoolSize = 26 };
 
@@ -428,8 +420,7 @@ typedef enum PaneDragKind {
     PANE_DRAG_FILE_DROP,
 } PaneDragKind;
 
-// See src/ui_state.h for each field. Defaults are PANE_DRAG_STATE_INIT; the
-// C++ `g_pane_drag = PaneDragState{}` reset is PaneDragStateReset(&g_pane_drag).
+// Defaults are PANE_DRAG_STATE_INIT; reset with PaneDragStateReset(&g_pane_drag).
 typedef struct PaneDragState {
     PaneDragKind kind;
     GfxVector2 start_pos;
@@ -712,7 +703,7 @@ extern IntMap g_embedded_frames;
 
 // main.c: constructs g_editor and sets g_ui_editor = &g_editor. Called first
 // thing in main(), before anything else touches either.
-void ui_state_init_globals(void);  // main.cpp (new)
+void ui_state_init_globals(void);  // main.c (new)
 
 // ===========================================================================
 // Small helpers for the owned structs above (header-only; what the C++
@@ -738,218 +729,218 @@ static inline void PaneDragStateReset(PaneDragState *s) {
 // Functions
 // ===========================================================================
 
-// --- main.cpp ----------------------------------------------------------------
+// --- main.c, ui_frame.c ------------------------------------------------------
 #if !defined(__EMSCRIPTEN__)
-bool SameWindowState(const WindowState *a, const WindowState *b);  // main.cpp
+bool SameWindowState(const WindowState *a, const WindowState *b);  // main.c
 // Tracks the window's size, maximized state and zoom, and writes window.json.
-void TickWindowStatePersistence(void);  // main.cpp
+void TickWindowStatePersistence(void);  // main.c
 #endif
-void UpdateDrawFrame(void);  // main.cpp
+void UpdateDrawFrame(void);  // ui_frame.c
 #if !defined(__EMSCRIPTEN__)
-Str ConfigFilePath(void);  // main.cpp
+Str ConfigFilePath(void);  // main.c
 #endif
 
-// Host hooks: global (non-mep_ui) functions main.cpp defines for the editor
-// core (editor_mepml.cpp, lua_env), which declares them itself. The C editor
-// port must declare them with exactly these C signatures.
-float GetCharWidthPx(void);                                  // main.cpp
-float GetFontSizePx(void);                                   // main.cpp
-bool MathRenderFastPng(StrView body, float px, StrView path);  // main.cpp
-void SetFontSizePx(float px);                                // main.cpp
-void InvalidateOrgInlineImageTexture(StrView path);          // main.cpp
-// main.cpp's other file-scope functions and globals (g_trace_log_file,
+// Host hooks: global functions main.c defines for the editor core (mepml
+// rendering, lua_env), which declares them itself with these same
+// signatures.
+float GetCharWidthPx(void);                                  // main.c
+float GetFontSizePx(void);                                   // main.c
+bool MathRenderFastPng(StrView body, float px, StrView path);  // main.c
+void SetFontSizePx(float px);                                // main.c
+void InvalidateOrgInlineImageTexture(StrView path);          // main.c
+// main.c's other file-scope functions and globals (g_trace_log_file,
 // MepTraceLogCallback, SetUpTraceLogFile, UiScreenshot, UiButtonNumber,
 // RegisterUiAutomationMethods, RegisterModel3DAgentMethods, RunHeadless*,
-// the Headless* helpers) are used only by main.cpp: main.c makes them
-// static and needs no declaration here.
+// the Headless* helpers) are used only by main.c, which keeps them static;
+// they need no declaration here.
 
-// --- ui_text.cpp -------------------------------------------------------------
-bool IsCommandLineMode(EditorMode m);  // ui_text.cpp
-GfxColor ToRaylib(ThemeColor c);       // ui_text.cpp
+// --- ui_text.c ---------------------------------------------------------------
+bool IsCommandLineMode(EditorMode m);  // ui_text.c
+GfxColor ToRaylib(ThemeColor c);       // ui_text.c
 // The lines of `text` split on '\n' (always at least one); caller frees.
-StrList SplitLines(StrView text);  // ui_text.cpp
-Str Basename(StrView path);        // ui_text.cpp
-void DrawRenderedLine(const MepmlRenderedLine *l, float x, float y, float scale);  // ui_text.cpp
-// ui_text.cpp also defines the C-facing `void ui_recompute_menu_label_layout(void)`
+StrList SplitLines(StrView text);  // ui_text.c
+Str Basename(StrView path);        // ui_text.c
+void DrawRenderedLine(const MepmlRenderedLine *l, float x, float y, float scale);  // ui_text.c
+// ui_text.c also defines the C-facing `void ui_recompute_menu_label_layout(void)`
 // (declared in ui_text.h): it calls RecomputeMenuLabelLayout().
 
-// --- ui_click.cpp ------------------------------------------------------------
+// --- ui_click.c --------------------------------------------------------------
 // Takes over the caller's reference to `action` (was std::function<void()>).
-void RegisterClickRegion(GfxRectangle rect, UiAction action);       // ui_click.cpp
-void RegisterClickRegionOnTop(GfxRectangle rect, UiAction action);  // ui_click.cpp
-void DrainUiInputQueueOneStep(void);                                // ui_click.cpp
-bool PointInRect(GfxVector2 p, const GfxRectangle *r);              // ui_click.cpp
+void RegisterClickRegion(GfxRectangle rect, UiAction action);       // ui_click.c
+void RegisterClickRegionOnTop(GfxRectangle rect, UiAction action);  // ui_click.c
+void DrainUiInputQueueOneStep(void);                                // ui_click.c
+bool PointInRect(GfxVector2 p, const GfxRectangle *r);              // ui_click.c
 
-// --- ui_menus.cpp ------------------------------------------------------------
-void BuildMenus(void);                    // ui_menus.cpp
-void RecomputeMenuLabelLayout(void);      // ui_menus.cpp
-float DropdownWidth(const Menu *menu);    // ui_menus.cpp
-bool HandleMenuInput(void);               // ui_menus.cpp
-void DrawMenuBar(void);                   // ui_menus.cpp
-void DrawRunButtonMenu(void);             // ui_menus.cpp
-void DrawNotebookKernelMenu(void);        // ui_menus.cpp
+// --- ui_menus.c --------------------------------------------------------------
+void BuildMenus(void);                    // ui_menus.c
+void RecomputeMenuLabelLayout(void);      // ui_menus.c
+float DropdownWidth(const Menu *menu);    // ui_menus.c
+bool HandleMenuInput(void);               // ui_menus.c
+void DrawMenuBar(void);                   // ui_menus.c
+void DrawRunButtonMenu(void);             // ui_menus.c
+void DrawNotebookKernelMenu(void);        // ui_menus.c
 void DrawPaneHeaderMenu(int *menu_pane, const GfxRectangle *anchor, GfxRectangle *rect, bool *button_drawn,
-                        const PaneHeaderMenuItemList *items);  // ui_menus.cpp
-void DrawOrgInsertBlockMenu(void);        // ui_menus.cpp
-void DrawOrgExportMenu(void);             // ui_menus.cpp
+                        const PaneHeaderMenuItemList *items);  // ui_menus.c
+void DrawOrgInsertBlockMenu(void);        // ui_menus.c
+void DrawOrgExportMenu(void);             // ui_menus.c
 
-// --- ui_popups.cpp -----------------------------------------------------------
-GfxColor NotifyLevelColor(EditorNotifyLevel level);  // ui_popups.cpp
-Str NotifyLevelGlyph(EditorNotifyLevel level);       // ui_popups.cpp
-void DrawToastStack(void);                           // ui_popups.cpp
-const char *CompletionKindBadge(StrView kind);       // ui_popups.cpp
+// --- ui_popups.c -------------------------------------------------------------
+GfxColor NotifyLevelColor(EditorNotifyLevel level);  // ui_popups.c
+Str NotifyLevelGlyph(EditorNotifyLevel level);       // ui_popups.c
+void DrawToastStack(void);                           // ui_popups.c
+const char *CompletionKindBadge(StrView kind);       // ui_popups.c
 void DrawCompletionDetailPanel(int box_x, int box_y, int box_w, int box_h /* unused */,
-                               const CompletionCandidate *item);  // ui_popups.cpp
-void DrawCompletionPopup(float x, float y);                       // ui_popups.cpp
-void DrawHoverLine(StrView text, int row, int byte_offset, float x, float y);  // ui_popups.cpp
+                               const CompletionCandidate *item);  // ui_popups.c
+void DrawCompletionPopup(float x, float y);                       // ui_popups.c
+void DrawHoverLine(StrView text, int row, int byte_offset, float x, float y);  // ui_popups.c
 // defaults: start = 0
-size_t HoverByteAtColumn(StrView line, int column, size_t start);              // ui_popups.cpp
-void DrawHoverPopupFocused(float x, float y, StrView title, StrView text);    // ui_popups.cpp
-void DrawHoverPopup(float x, float y, float row_top, bool prefer_above);      // ui_popups.cpp
-void DrawCmdlineCompletionPopup(float x, float bottom_y);                     // ui_popups.cpp
+size_t HoverByteAtColumn(StrView line, int column, size_t start);              // ui_popups.c
+void DrawHoverPopupFocused(float x, float y, StrView title, StrView text);    // ui_popups.c
+void DrawHoverPopup(float x, float y, float row_top, bool prefer_above);      // ui_popups.c
+void DrawCmdlineCompletionPopup(float x, float bottom_y);                     // ui_popups.c
 
-// --- ui_sidebars.cpp ---------------------------------------------------------
+// --- ui_sidebars.c -----------------------------------------------------------
 void DrawSidebarRow(const SidebarLine *line, GfxVector2 pos, float font_size, GfxColor tint, int line_h,
-                    float avail_w);                                                       // ui_sidebars.cpp
-float DrawSidebarTabStrip(const SidebarInstance *sb, float x, float y, float font_size);  // ui_sidebars.cpp
-Str SidebarFooterHint(const SidebarInstance *sb);                                         // ui_sidebars.cpp
-void DrawSidebarFooter(const SidebarInstance *sb, float x, float w, float bottom, int line_h);  // ui_sidebars.cpp
-void DrawSidebars(void);                                                                  // ui_sidebars.cpp
-void DrawSidebarPopout(void);                                                             // ui_sidebars.cpp
+                    float avail_w);                                                       // ui_sidebars.c
+float DrawSidebarTabStrip(const SidebarInstance *sb, float x, float y, float font_size);  // ui_sidebars.c
+Str SidebarFooterHint(const SidebarInstance *sb);                                         // ui_sidebars.c
+void DrawSidebarFooter(const SidebarInstance *sb, float x, float w, float bottom, int line_h);  // ui_sidebars.c
+void DrawSidebars(void);                                                                  // ui_sidebars.c
+void DrawSidebarPopout(void);                                                             // ui_sidebars.c
 void DrawSidebarPaneContent(const Pane *pane, int sidebar_id, float x, float y, float w, float h,
-                            bool is_active);  // ui_sidebars.cpp
+                            bool is_active);  // ui_sidebars.c
 
-// --- ui_layout.cpp -----------------------------------------------------------
-PaneDropZone ComputePaneDropZone(GfxVector2 mouse, const GfxRectangle *rect);  // ui_layout.cpp
-void ComputePaneScreenRects(SplitNode *node, float x, float y, float w, float h);  // ui_layout.cpp
-void DrawPaneDragOverlay(void);  // ui_layout.cpp
-void DrawFloatPane(void);        // ui_layout.cpp
-const SplitNode *FindLeafNodeById(const SplitNode *node, int pane_id);  // ui_layout.cpp
-void DrawPaneTree(const SplitNode *node, float x, float y, float w, float h, int active_pane_id);  // ui_layout.cpp
-void DrawSimpleTooltip(StrView text, float anchor_x, float below_y, float row_h);  // ui_layout.cpp
-void DrawTabBar(int y);                                                             // ui_layout.cpp
-Str DashboardAssetPath(const char *filename);                                       // ui_layout.cpp
-const GfxTexture2D *DashboardLogoTexture(bool light_theme);                         // ui_layout.cpp
-void DrawDashboard(float x, float y, float w, float h);                             // ui_layout.cpp
+// --- ui_layout.c, ui_tabs.c --------------------------------------------------
+PaneDropZone ComputePaneDropZone(GfxVector2 mouse, const GfxRectangle *rect);  // ui_layout.c
+void ComputePaneScreenRects(SplitNode *node, float x, float y, float w, float h);  // ui_layout.c
+void DrawPaneDragOverlay(void);  // ui_layout.c
+void DrawFloatPane(void);        // ui_layout.c
+const SplitNode *FindLeafNodeById(const SplitNode *node, int pane_id);  // ui_layout.c
+void DrawPaneTree(const SplitNode *node, float x, float y, float w, float h, int active_pane_id);  // ui_layout.c
+void DrawSimpleTooltip(StrView text, float anchor_x, float below_y, float row_h);  // ui_layout.c
+void DrawTabBar(int y);                                                             // ui_tabs.c
+Str DashboardAssetPath(const char *filename);                                       // ui_layout.c
+const GfxTexture2D *DashboardLogoTexture(bool light_theme);                         // ui_layout.c
+void DrawDashboard(float x, float y, float w, float h);                             // ui_layout.c
 // One full editor frame: chrome, the pane tree or dashboard, sidebars and
 // every modal overlay/toast.
-void DrawEditor(void);  // ui_layout.cpp
+void DrawEditor(void);  // ui_layout.c
 
-// --- ui_pane.cpp -------------------------------------------------------------
-void DrawPane(const Pane *pane, float x, float y, float w, float h, bool is_active);  // ui_pane.cpp
-void DrawPaneBorder(float x, float y, float w, float h, bool is_active);             // ui_pane.cpp
-void DrawRobotIcon(GfxVector2 pos, float size, GfxColor color);                      // ui_pane.cpp
-void DrawMicIcon(GfxVector2 pos, float size, GfxColor color);                        // ui_pane.cpp
-void DrawAgentStatusBadge(GfxVector2 center, float radius, StrView status);          // ui_pane.cpp
-bool RunButtonSupportsExtension(StrView ext);                                        // ui_pane.cpp
-void DrawNotebookToolbar(const Pane *pane, float x, float ty, float w, float th);     // ui_pane.cpp
-void DrawMepmlTerminal(int run_id, float x, float y, float h);                       // ui_pane.cpp
-void DrawEmbeddedFrame(GuiEmbedApp *app, const GuiEmbedRect *full, const GfxRectangle *clip);  // ui_pane.cpp
-void DrawMepmlGui(int run_id, float x, float y, float w, float h, const GfxRectangle *clip);   // ui_pane.cpp
-void DrawExecAppPane(const Pane *pane, const ExecAppView *view, float x, float y, float w, float h);  // ui_pane.cpp
+// --- ui_pane_1.c, ui_pane_3.c ------------------------------------------------
+void DrawPane(const Pane *pane, float x, float y, float w, float h, bool is_active);  // ui_pane_3.c
+void DrawPaneBorder(float x, float y, float w, float h, bool is_active);             // ui_pane_1.c
+void DrawRobotIcon(GfxVector2 pos, float size, GfxColor color);                      // ui_pane_1.c
+void DrawMicIcon(GfxVector2 pos, float size, GfxColor color);                        // ui_pane_1.c
+void DrawAgentStatusBadge(GfxVector2 center, float radius, StrView status);          // ui_pane_1.c
+bool RunButtonSupportsExtension(StrView ext);                                        // ui_pane_1.c
+void DrawNotebookToolbar(const Pane *pane, float x, float ty, float w, float th);     // ui_pane_1.c
+void DrawMepmlTerminal(int run_id, float x, float y, float h);                       // ui_pane_1.c
+void DrawEmbeddedFrame(GuiEmbedApp *app, const GuiEmbedRect *full, const GfxRectangle *clip);  // ui_pane_1.c
+void DrawMepmlGui(int run_id, float x, float y, float w, float h, const GfxRectangle *clip);   // ui_pane_1.c
+void DrawExecAppPane(const Pane *pane, const ExecAppView *view, float x, float y, float w, float h);  // ui_pane_1.c
 
-// --- ui_input.cpp ------------------------------------------------------------
-bool IsModalOverlayMode(EditorMode m);      // ui_input.cpp
-bool ModeAllowsHintTrigger(EditorMode m);   // ui_input.cpp
-int UiHintLabelWidthFor(size_t target_count);  // ui_input.cpp
-Str UiHintLabelForIndex(int i, int width);     // ui_input.cpp
-void NavigateHtmlLink(int buffer_id, StrView href);  // ui_input.cpp
-void DispatchHtmlLinkClicks(void);                   // ui_input.cpp
+// --- ui_input.c, ui_mouse.c, ui_html_controls.c ------------------------------
+bool IsModalOverlayMode(EditorMode m);      // ui_input.c
+bool ModeAllowsHintTrigger(EditorMode m);   // ui_input.c
+int UiHintLabelWidthFor(size_t target_count);  // ui_input.c
+Str UiHintLabelForIndex(int i, int width);     // ui_input.c
+void NavigateHtmlLink(int buffer_id, StrView href);  // ui_html_controls.c
+void DispatchHtmlLinkClicks(void);                   // ui_html_controls.c
 // The returned target owns its label and one action reference (HintTargetFree).
-HintTarget HintTargetForLink(const LinkHintRect *link);  // ui_input.cpp
-GfxRectangle HintBadgeRect(const HintTarget *t);         // ui_input.cpp
-void AssignHintLabels(HintTargetList *targets);          // ui_input.cpp
-void CollectHintTargets(void);                           // ui_input.cpp
-void CollectLinkHintTargets(int pane_id);                // ui_input.cpp
-void CancelHintMode(void);                               // ui_input.cpp
-bool HintModeTypeChar(int cp);                           // ui_input.cpp
-bool HandleHintModeInput(void);                          // ui_input.cpp
-void DrawHintOverlay(void);                              // ui_input.cpp
-void CancelPanePick(void);                               // ui_input.cpp
-bool HandlePanePickInput(void);                          // ui_input.cpp
-void DrawPanePickOverlay(void);                          // ui_input.cpp
-void DispatchChromeClicks(void);                         // ui_input.cpp
-void UpdateWheelHoverTarget(void);                       // ui_input.cpp
-void UpdatePaneMouseInteraction(void);                   // ui_input.cpp
+HintTarget HintTargetForLink(const LinkHintRect *link);  // ui_input.c
+GfxRectangle HintBadgeRect(const HintTarget *t);         // ui_input.c
+void AssignHintLabels(HintTargetList *targets);          // ui_input.c
+void CollectHintTargets(void);                           // ui_input.c
+void CollectLinkHintTargets(int pane_id);                // ui_input.c
+void CancelHintMode(void);                               // ui_input.c
+bool HintModeTypeChar(int cp);                           // ui_input.c
+bool HandleHintModeInput(void);                          // ui_input.c
+void DrawHintOverlay(void);                              // ui_input.c
+void CancelPanePick(void);                               // ui_input.c
+bool HandlePanePickInput(void);                          // ui_input.c
+void DrawPanePickOverlay(void);                          // ui_input.c
+void DispatchChromeClicks(void);                         // ui_mouse.c
+void UpdateWheelHoverTarget(void);                       // ui_mouse.c
+void UpdatePaneMouseInteraction(void);                   // ui_mouse.c
 
-// --- ui_html.cpp -------------------------------------------------------------
+// --- ui_html_*.c, ui_mepml_html.c --------------------------------------------
 // (The HTML/web pane is on the sprint's cut list; the mepml `results=html`
-// renderer shares this layout engine. Whoever owns ui_html.c decides which
-// of these become stubs.)
-float HtmlLineHeight(float font_size);  // ui_html.cpp
+// renderer shares this layout engine.)
+float HtmlLineHeight(float font_size);  // ui_mepml_html.c
 // Appends `from` to `to` shifted by (dx, dy). `from` is moved from: left
 // empty (its lists' contents now belong to `to`); the caller still frees it.
-void HtmlAppendShifted(HtmlLayout *to, HtmlLayout *from, float dx, float dy);  // ui_html.cpp
-float ResolveCssLength(const CssLength *length, float font_size, float containing_width, float rem_px);  // ui_html.cpp
-GfxColor HtmlResolveColor(const ComputedStyle *s, const HtmlLayoutCtx *ctx);  // ui_html.cpp
-Str CachedRemoteImagePath(StrView url);                                       // ui_html.cpp
-Str ResolveHtmlImagePath(StrView src, StrView base_dir);                      // ui_html.cpp
+void HtmlAppendShifted(HtmlLayout *to, HtmlLayout *from, float dx, float dy);  // ui_mepml_html.c
+float ResolveCssLength(const CssLength *length, float font_size, float containing_width, float rem_px);  // ui_mepml_html.c
+GfxColor HtmlResolveColor(const ComputedStyle *s, const HtmlLayoutCtx *ctx);  // ui_mepml_html.c
+Str CachedRemoteImagePath(StrView url);                                       // ui_html_inline.c
+Str ResolveHtmlImagePath(StrView src, StrView base_dir);                      // ui_html_inline.c
 // (took its std::string by value)
-Str SubstituteHtmlIconGlyphs(StrView text);  // ui_html.cpp
+Str SubstituteHtmlIconGlyphs(StrView text);  // ui_html_words.c
 // C++ IsEmojiCodepoint(long) (an overload of the inline IsEmojiCodepoint(int)).
-bool HtmlIsEmojiCodepoint(long cp);  // ui_html.cpp
+bool HtmlIsEmojiCodepoint(long cp);  // ui_html_words.c
 void HtmlCollectTextWords(StrView raw_text, const ComputedStyle *style, const HtmlLayoutCtx *ctx,
-                          HtmlPendingWordList *out);  // ui_html.cpp
+                          HtmlPendingWordList *out);  // ui_html_words.c
 void HtmlCollectInlineChild(DomNode *c, const ComputedStyle *parent_style, const HtmlLayoutCtx *ctx,
-                            HtmlPendingWordList *out);  // ui_html.cpp
+                            HtmlPendingWordList *out);  // ui_html_inline.c
 float HtmlFlushWords(HtmlPendingWordList *words, float indent_x, float cursor_y, const HtmlLayoutCtx *ctx,
-                     HtmlLayout *out);  // ui_html.cpp
-void HtmlCollectRawText(DomNode *node, Str *out);  // ui_html.cpp
+                     HtmlLayout *out);  // ui_html_words.c
+void HtmlCollectRawText(DomNode *node, Str *out);  // ui_html_words.c
 void HtmlLayoutPreNode(DomNode *node, const ComputedStyle *style, HtmlPreCursor *cur, const HtmlLayoutCtx *ctx,
-                       HtmlLayout *out);  // ui_html.cpp
+                       HtmlLayout *out);  // ui_html_block.c
 void HtmlLayoutPreformatted(DomNode *node, float indent_x, float *cursor_y, const HtmlLayoutCtx *ctx,
-                            HtmlLayout *out);  // ui_html.cpp
+                            HtmlLayout *out);  // ui_html_block.c
 void HtmlLayoutBlock(DomNode *node, float indent_x, float *cursor_y, const HtmlLayoutCtx *ctx,
-                     HtmlLayout *out);  // ui_html.cpp
+                     HtmlLayout *out);  // ui_html_block.c
 void HtmlLayoutBlockContent(DomNode *node, float indent_x, float *cursor_y, const HtmlLayoutCtx *ctx,
-                            HtmlLayout *out);  // ui_html.cpp
-void LayoutFixedElement(DomNode *node, const HtmlLayoutCtx *ctx, HtmlLayout *root_out);  // ui_html.cpp
+                            HtmlLayout *out);  // ui_html_block.c
+void LayoutFixedElement(DomNode *node, const HtmlLayoutCtx *ctx, HtmlLayout *root_out);  // ui_html_fixed.c
 // Borrowed row pointers; the caller frees the list (array_free).
-DomNodePtrList HtmlTableRows(const DomNode *table);  // ui_html.cpp
-bool HtmlIsCell(const DomNode *n);                   // ui_html.cpp
-const DomNode *HtmlCellTable(const DomNode *cell);   // ui_html.cpp
+DomNodePtrList HtmlTableRows(const DomNode *table);  // ui_html_table.c
+bool HtmlIsCell(const DomNode *n);                   // ui_html_table.c
+const DomNode *HtmlCellTable(const DomNode *cell);   // ui_html_table.c
 void HtmlCellPadding(const DomNode *cell, const HtmlLayoutCtx *ctx, float *l, float *r, float *t,
-                     float *b);  // ui_html.cpp
-float HtmlCellFixedWidth(const DomNode *cell, float table_w, float pad_lr, const HtmlLayoutCtx *ctx);  // ui_html.cpp
-float HtmlMaxContentWidth(const DomNode *node, const HtmlLayoutCtx *ctx);  // ui_html.cpp
+                     float *b);  // ui_html_table.c
+float HtmlCellFixedWidth(const DomNode *cell, float table_w, float pad_lr, const HtmlLayoutCtx *ctx);  // ui_html_table.c
+float HtmlMaxContentWidth(const DomNode *node, const HtmlLayoutCtx *ctx);  // ui_html_table.c
 void HtmlLayoutTable(DomNode *table, float content_x, float *cursor_y, const HtmlLayoutCtx *ctx,
-                     HtmlLayout *out);  // ui_html.cpp
-const GfxFont *HtmlFontFor(const ComputedStyle *style);  // ui_html.cpp
-void HtmlCollectMediaNodes(const DomNode *node, HtmlConstNodeList *out);  // ui_html.cpp
-void SyncHtmlMediaPlayback(void);                                         // ui_html.cpp
+                     HtmlLayout *out);  // ui_html_table.c
+const GfxFont *HtmlFontFor(const ComputedStyle *style);  // ui_mepml_html.c
+void HtmlCollectMediaNodes(const DomNode *node, HtmlConstNodeList *out);  // ui_html_media.c
+void SyncHtmlMediaPlayback(void);                                         // ui_html_media.c
+void ClearHtmlMediaPlayback(void);
 // Returned by value; the caller frees it with HtmlLayoutFree.
-HtmlLayout LayoutHtmlDoc(const HtmlDoc *doc, const HtmlLayoutCtx *ctx);  // ui_html.cpp
+HtmlLayout LayoutHtmlDoc(const HtmlDoc *doc, const HtmlLayoutCtx *ctx);  // ui_mepml_html.c
 // Caller owns the list (and each line's strings, as editor_html.h says).
-HtmlTextLineList HtmlLayoutTextLines(const HtmlLayout *layout);  // ui_html.cpp
+HtmlTextLineList HtmlLayoutTextLines(const HtmlLayout *layout);  // ui_html_search.c
 void DrawHtmlMatches(const HtmlMatchList *matches, int current, float ox, float oy, float clip_top,
-                     float clip_bottom);                       // ui_html.cpp
-void DrawHtmlRun(float x, float y, const HtmlRun *run);       // ui_html.cpp
-float DrawHtmlOmnibar(const Pane *pane, const HtmlSession *sess, float x, float y, float w, bool is_active);  // ui_html.cpp
+                     float clip_bottom);                       // ui_html_search.c
+void DrawHtmlRun(float x, float y, const HtmlRun *run);       // ui_html_paint.c
+float DrawHtmlOmnibar(const Pane *pane, const HtmlSession *sess, float x, float y, float w, bool is_active);  // ui_html_controls.c
 void PaintHtmlLayout(const HtmlLayout *layout, const HtmlLayoutCtx *ctx, float x, float pad, float top,
                      float content_y, float content_h, bool theme, int pane_id, int buffer_id,
-                     bool interactive);  // ui_html.cpp
-float HtmlRoundness(float radius_px, float w, float h);  // ui_html.cpp
-void DrawHtmlShadow(float x, float y, float w, float h, float radius_px, float blur_px, GfxColor color);  // ui_html.cpp
+                     bool interactive);  // ui_html_paint.c
+float HtmlRoundness(float radius_px, float w, float h);  // ui_html_paint.c
+void DrawHtmlShadow(float x, float y, float w, float h, float radius_px, float blur_px, GfxColor color);  // ui_html_paint.c
 // Cached per (base_dir, html); the cache owns the document.
 void ClearHtmlRemoteImages(void);
 void ClearHtmlSvgLabels(void);
 void ClearMepmlHtmlCache(void);
-const HtmlDoc *MepmlHtmlDoc(StrView html, StrView base_dir);  // ui_html.cpp
+const HtmlDoc *MepmlHtmlDoc(StrView html, StrView base_dir);  // ui_mepml_html.c
 // The returned ctx borrows `base_dir` (see HtmlLayoutCtx).
-HtmlLayoutCtx MepmlHtmlCtx(StrView base_dir, int cols);  // ui_html.cpp
-int MeasureMepmlHtml(StrView html, StrView base_dir, int cols);  // ui_html.cpp
-void DrawMepmlHtmlResult(const OrgLatexRender *render, float x, float y, float h);  // ui_html.cpp
-const HtmlSvgTextTexture *HtmlRotatedSvgText(const SvgShape *shape);  // ui_html.cpp
-void DrawHtmlPickerPreview(const PickerDocPreview *dp, float px, float py, float pw, float ph);  // ui_html.cpp
-// ui_html.cpp also defines the C-facing
+HtmlLayoutCtx MepmlHtmlCtx(StrView base_dir, int cols);  // ui_mepml_html.c
+int MeasureMepmlHtml(StrView html, StrView base_dir, int cols);  // ui_mepml_html.c
+void DrawMepmlHtmlResult(const OrgLatexRender *render, float x, float y, float h);  // ui_mepml_html.c
+const HtmlSvgTextTexture *HtmlRotatedSvgText(const SvgShape *shape);  // ui_html_paint.c
+void DrawHtmlPickerPreview(const PickerDocPreview *dp, float px, float py, float pw, float ph);  // ui_html_pane.c
+// ui_html_pane.c also defines the C-facing
 // `void ui_html_draw_picker_preview(float px, float py, float pw, float ph)`
 // (declared in ui_overlays.h).
-// New in C (what the C++ destructors did); ui_html.c defines them.
-void HtmlLayoutFree(HtmlLayout *layout);          // ui_html.cpp (new): frees everything, leaves it empty
-void HtmlPendingWordFree(HtmlPendingWord *word);  // ui_html.cpp (new)
+// New in C (what the C++ destructors did); ui_mepml_html.c defines them.
+void HtmlLayoutFree(HtmlLayout *layout);          // ui_mepml_html.c (new): frees everything, leaves it empty
+void HtmlPendingWordFree(HtmlPendingWord *word);  // ui_mepml_html.c (new)
 
 // ===========================================================================
-// Inline shims over existing C code (no translation needed)
+// Inline wrappers over existing C code
 // ===========================================================================
 
 static inline int IconFontBaseSize(void) { return ui_icon_font_base_size(); }

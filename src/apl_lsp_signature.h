@@ -3,10 +3,6 @@
 
 #include "apl_lsp_docs.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct AplFunctionFields {
     AplDefinitionKind kind;
     StrView name, header, result, left, right, left_operand, right_operand;
@@ -29,7 +25,4 @@ typedef bool (*AplSignatureVisit)(const AplToken *token, bool right_argument, vo
 /** @brief Visits eligible call tokens near the cursor until the visitor returns true. */
 void apl_lsp_visit_signature_names(const AplTokens *line, int col, AplSignatureVisit visit, void *context);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

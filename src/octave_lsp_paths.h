@@ -3,10 +3,6 @@
 
 #include "octave_lexer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum OctaveLspPathKind {
     OCTAVE_PATH_MISSING, OCTAVE_PATH_FILE, OCTAVE_PATH_METHOD
 } OctaveLspPathKind;
@@ -21,7 +17,4 @@ bool octave_lsp_package_directory(StrView name, const StrView *dirs, size_t coun
 OctaveLspPathKind octave_lsp_path_lookup(StrView name, const StrView *dirs, size_t count,
                                         Str *path, StrView *owner, StrView *member);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

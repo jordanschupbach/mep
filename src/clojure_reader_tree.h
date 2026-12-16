@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CljNodeKind {
     CLJ_NODE_ERROR,
     CLJ_NODE_SYMBOL,
@@ -59,7 +55,4 @@ CljNodeIndices clj_effective_kids(const void *ctx, CljGetNode get, int index);
 bool clj_check_feature(const CljEntryHooks *hooks, int parent, int child);
 void clj_check_entries(const CljEntryHooks *hooks, int index);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

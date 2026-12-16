@@ -29,7 +29,7 @@ static void pdf_notify(EditorState *ed, StrView message, EditorNotifyLevel level
 
 // mep.pdf_note_latex_done(key, png): async callback (from kBuiltinPdfAnnot's
 // mep_pdf_note_latex) recording that a PDF sticky-note's LaTeX has finished
-// rendering to `png`; main.cpp's margin-note draw polls Editor::PdfNoteLatexPng.
+// rendering to `png`; the UI's margin-note draw (ui_pane_pdf.c) polls ed_pdf_note_latex_png.
 int l_pdf_note_latex_done(lua_State *L) {
     const char *key = luaL_checkstring(L, 1);
     const char *png = luaL_checkstring(L, 2);
@@ -63,10 +63,10 @@ int l_pdf_rasterize(lua_State *L) {
 }
 
 // mep.pdf_reload(path): re-reads local file `path` and re-decodes it INTO
-// the current pane's existing PdfSession in place (Editor::ReloadPdfBuffer)
+// the current pane's existing PdfSession in place (ed_reload_pdf_buffer)
 // -- same "hard overwrite of whichever <type> pane is currently active,
 // used to refresh an already-recompiled output file" role mep.html_reload
-// plays for HTML (kBuiltinRunButton's org branch, main.cpp, is the
+// plays for HTML (kBuiltinRunButton's org branch, builtin_lua.c, is the
 // intended caller for both). A no-op (with a notification) if the current
 // pane isn't a PDF pane, or if `path` can't be read.
 int l_pdf_reload(lua_State *L) {
@@ -151,7 +151,7 @@ int l_pdf_outline(lua_State *L) {
 // mep.pdf_goto_page(buffer_id, page): jumps buffer_id's own PDF viewer
 // to `page` (1-indexed, clamped to the valid range) -- a no-op if
 // buffer_id isn't a PDF pane. Built for the Structure sidebar's PDF-
-// outline click-to-jump (kBuiltinStructure, main.cpp), which has no
+// outline click-to-jump (kBuiltinStructure, builtin_lua.c), which has no
 // text row/col to hand mep.set_cursor the way every other filetype's
 // structure entries do.
 int l_pdf_goto_page(lua_State *L) {
@@ -227,7 +227,7 @@ int l_pdf_goto_match(lua_State *L) {
 // for a pane not drawn yet, once it knows its size. The Run button uses it
 // to show a freshly built slide deck a whole slide at a time.
 /**
- * @brief Implements mep.pdf_fit_page([buffer_id]): fits the page to its pane(s) (Editor::RequestPdfFitPage).
+ * @brief Implements mep.pdf_fit_page([buffer_id]): fits the page to its pane(s) (ed_request_pdf_fit_page).
  * @param L Lua state; optional arg 1 is the buffer id.
  * @return 0.
  */

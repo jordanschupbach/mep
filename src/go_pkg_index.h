@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "go_lsp_pkgdoc_wire.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoPkgEntry {
     Str kind, name, signature, doc, file;
     int line;
@@ -37,7 +33,4 @@ Str go_pkg_signature_summary(StrView kind, StrView name, StrView signature);
 void go_pkg_export_row(Str *out, StrView kind, StrView name, StrView signature, StrView file, int line);
 void go_pkg_exports_table(const GoPkgIndex *index, Str *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

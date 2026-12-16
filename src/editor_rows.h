@@ -6,9 +6,9 @@
 // inline maths, a mepml table row's pictures, the columns a row sits in,
 // the soft-wrap length a row is measured by, the generated \toc rows and
 // tab strips. Every walker that has to agree with DrawPane's row loop
-// (editor_view.c's scroll walks, ui_pane.cpp's cursor-Y and card maps)
-// asks these (C_MIGRATION_PLAN.md Stage 10, editor_view). The Editor's
-// row-measure methods forward here.
+// (editor_view.c's scroll walks, ui_pane*.c's cursor-Y and card maps)
+// asks these (C_MIGRATION_PLAN.md Stage 10, editor_view). The editor's
+// row-measure functions forward here.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -18,10 +18,6 @@
 #include "editor_buffer_core.h"
 #include "editor_layout_state.h"
 #include "org_doc.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 struct EditorState;
 
@@ -91,9 +87,5 @@ void editor_mepml_tab_pins(const BufferCore *buf, int top_row, EditorRowPairList
 void editor_row_image_layout(const struct EditorState *ed, const OrgImageRender *img, int avail_cols, OrgImageLayout *out);
 // A pane showing its org buffer as plain text (<leader>otr).
 bool editor_pane_org_plain(const struct EditorState *ed, const Pane *pane);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

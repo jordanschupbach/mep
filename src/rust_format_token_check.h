@@ -5,10 +5,6 @@
 #include "rust_lex_keyword.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     RustLexTokenKind kind;
     RustLexKeyword keyword;
@@ -60,9 +56,5 @@ void rust_format_drop_where_comma(RustFormatTokenSpan* tokens, size_t count, uin
 void rust_format_drop_match_pipe(RustFormatTokenSpan* tokens, size_t count, uint32_t pattern_lo);
 void rust_format_drop_visibility_in(RustFormatTokenSpan* tokens, size_t count, uint32_t lo, uint32_t hi,
                                     StrView name);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

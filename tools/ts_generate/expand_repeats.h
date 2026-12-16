@@ -3,10 +3,6 @@
 
 #include "rule_view.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsRepeatVariable {
     void *rule;
     StrView name;
@@ -31,7 +27,4 @@ typedef struct TsRepeatOps {
 // promoted. New auxiliary variables are emitted in symbol order.
 void tsgen_expand_repeats(TsRepeatVariable *variables, size_t count, TsRepeatOps ops, void *context);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

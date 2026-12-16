@@ -5,22 +5,12 @@
 
 // Positions use zero-based physical lines and byte columns.
 typedef struct CppPos {
-#ifdef __cplusplus
-    int line = 0;
-    int col = 0;
-#else
     int line;
     int col;
-#endif
 } CppPos;
 
-#ifdef __cplusplus
-enum class CppNodeKind : int {
-#define CPP_NODE_KIND(name) name
-#else
 typedef enum CppNodeKind {
 #define CPP_NODE_KIND(name) CPP_NODE_##name
-#endif
     CPP_NODE_KIND(TranslationUnit),
     // Declarations
     CPP_NODE_KIND(Namespace),       // name ("" = anonymous), body; str_value = "inline" when inline
@@ -98,11 +88,7 @@ typedef enum CppNodeKind {
     CPP_NODE_KIND(Type),        // see CppNode::type_* below
     CPP_NODE_KIND(Placeholder), // an omitted slot, or an expression that would not parse
 #undef CPP_NODE_KIND
-#ifdef __cplusplus
-};
-#else
 } CppNodeKind;
-#endif
 
 // Source ranges and scalar attributes shared by the C and C++ AST.
 typedef struct CppNodeFields {

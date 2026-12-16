@@ -4,10 +4,6 @@
 #include "fortran_parse_assembly.h"
 #include "fortran_stmt_kinds.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranStructureToken {
     StrView text, lower;
     bool name;
@@ -41,9 +37,5 @@ FortranStmtKind fortran_structure_step(FortranStructure *state, const FortranStr
 void fortran_structure_finish(FortranStructure *state, int count, FortranSourcePos end);
 const FortranConstruct *fortran_structure_constructs(const FortranStructure *state, size_t *count);
 void fortran_structure_destroy(FortranStructure *state);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

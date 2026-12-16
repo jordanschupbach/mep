@@ -4,10 +4,6 @@
 #include "csharp_format_indentation.h"
 #include "csharp_format_runtime.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CsFormatContext CsFormatContext;
 
 CsFormatContext* cs_format_context_create(void);
@@ -37,9 +33,5 @@ typedef struct {
 
 void cs_format_context_apply_anchors(CsFormatContext* state, const CsFormatPairOps* pairs, int count,
                                      void* context, const CsFormatAnchorOps* ops);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

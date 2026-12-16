@@ -753,7 +753,7 @@ int main(void) {
         str_free(&wav_path);
         html_doc_free(&page);
     }
-    // --- SVG display list (svg_doc.cpp) ---
+    // --- SVG display list (svg_doc.c) ---
     {
         SvgSubpathList subpaths = {NULL, 0, 0};
         svg_parse_path_data(SV_LIT("M1 2 L3 4 5 6 Z M7 8"), &subpaths);

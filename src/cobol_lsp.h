@@ -3,7 +3,7 @@
 
 // The analysis half of mep's own COBOL language server (the wire half is
 // cobol_lsp_server.c, the `mep-cobol-lsp` binary; the `cobol_ls` entry
-// in main.cpp's kBuiltinLsp spawns it). Everything here is a function of
+// in builtin_lua.c's kBuiltinLsp spawns it). Everything here is a function of
 // the document text and the copybooks it COPYs, so the whole server is
 // testable without a client (cobol_lsp_test.c). Positions are 0-based
 // lines and 0-based byte columns (`positionEncoding: "utf-8"`).

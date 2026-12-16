@@ -20,10 +20,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct UrlParts {
     Str scheme;    // lowercase, without "://" ("http")
     Str host;      // lowercase ("localhost"); empty for file:
@@ -65,87 +61,5 @@ bool url_same_origin(StrView a, StrView b);
  * `localhost...`, an IPv4 address or a `host:port` gets `http://`; any other dotted host gets `https://`.
  */
 Str url_normalize_omnibar_input(StrView input);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-
-#include "base/cxx_shim.h"
-
-namespace urlutil {
-
-struct ParsedUrl {
-    std::string scheme;
-    std::string host;
-    int port = 0;
-    std::string path;
-    std::string query;
-    std::string fragment;
-    bool valid = false;
-};
-
-namespace shim_detail {
-inline ParsedUrl FromC(UrlParts &u) {
-    ParsedUrl p;
-    p.scheme = mepc::to_std(u.scheme);
-    p.host = mepc::to_std(u.host);
-    p.port = u.port;
-    p.path = mepc::to_std(u.path);
-    p.query = mepc::to_std(u.query);
-    p.fragment = mepc::to_std(u.fragment);
-    p.valid = u.valid;
-    url_parts_free(&u);
-    return p;
-}
-inline Str Copy(const std::string &s) { return str_from(mepc::sv(s)); }
-inline UrlParts ToC(const ParsedUrl &p) {
-    UrlParts u;
-    u.scheme = Copy(p.scheme);
-    u.host = Copy(p.host);
-    u.port = p.port;
-    u.path = Copy(p.path);
-    u.query = Copy(p.query);
-    u.fragment = Copy(p.fragment);
-    u.valid = p.valid;
-    return u;
-}
-template <void (*Fn)(Str *, const UrlParts *)>
-inline std::string Render(const ParsedUrl &p) {
-    UrlParts u = ToC(p);
-    Str out = STR_INIT;
-    Fn(&out, &u);
-    url_parts_free(&u);
-    return mepc::take_std(out);
-}
-}  // namespace shim_detail
-
-inline int DefaultPort(const std::string &scheme) { return url_default_port(mepc::sv(scheme)); }
-inline bool HasScheme(const std::string &s) { return url_has_scheme(mepc::sv(s)); }
-inline bool IsHttpUrl(const std::string &s) { return url_is_http(mepc::sv(s)); }
-inline ParsedUrl ParseUrl(const std::string &url) {
-    UrlParts u = url_parse(mepc::sv(url));
-    return shim_detail::FromC(u);
-}
-inline std::string HostWithPort(const ParsedUrl &u) { return shim_detail::Render<url_host_with_port>(u); }
-inline std::string Origin(const ParsedUrl &u) { return shim_detail::Render<url_origin>(u); }
-inline std::string ToString(const ParsedUrl &u) { return shim_detail::Render<url_to_string>(u); }
-inline std::string RemoveDotSegments(const std::string &path) {
-    Str s = url_remove_dot_segments(mepc::sv(path));
-    return mepc::take_std(s);
-}
-inline std::string ResolveUrl(const std::string &base, const std::string &ref) {
-    Str s = url_resolve(mepc::sv(base), mepc::sv(ref));
-    return mepc::take_std(s);
-}
-inline bool SameOrigin(const std::string &a, const std::string &b) { return url_same_origin(mepc::sv(a), mepc::sv(b)); }
-inline std::string NormalizeOmnibarInput(const std::string &input) {
-    Str s = url_normalize_omnibar_input(mepc::sv(input));
-    return mepc::take_std(s);
-}
-
-}  // namespace urlutil
-#endif
 
 #endif  // MEP_URL_UTIL_H

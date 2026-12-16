@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     R_TOKEN_END,
     R_TOKEN_IDENT,
@@ -71,7 +67,4 @@ RLexResult r_lsp_tokenize(const StrView *lines, size_t count, bool collect_comme
 void r_lsp_lex_free(RLexResult *result);
 bool r_lsp_range_contains(RLexRange range, int line, int col);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

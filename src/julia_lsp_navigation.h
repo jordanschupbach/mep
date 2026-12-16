@@ -6,10 +6,6 @@
 #include "julia_lsp_wire.h"
 #include "julia_package_index.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JuliaLspOccurrence {
     uint32_t b, e;
     int var, scope;
@@ -131,7 +127,4 @@ void julia_lsp_references(const JuliaLspNavigation *nav, int line, int column, J
 void julia_lsp_prepare_rename(const JuliaLspNavigation *nav, int line, int column, JuliaWireResult *result);
 void julia_lsp_rename(const JuliaLspNavigation *nav, int line, int column, StrView name, JuliaWireResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

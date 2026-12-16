@@ -4,10 +4,6 @@
 #include "rule_view.h"
 #include "token_set.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef StrView (*TsRenderSymbolName)(const void *context, TsRuleSymbol symbol);
 
 typedef struct TsRenderReserved {
@@ -37,9 +33,5 @@ typedef struct TsRenderExternal {
 void ts_render_external_scanner(const TsRenderExternal *tokens, size_t token_count,
                                 const TsTokenSet *const *states, size_t state_count,
                                 const void *context, TsRenderSymbolName name, Str *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

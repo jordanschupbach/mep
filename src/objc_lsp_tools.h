@@ -4,10 +4,6 @@
 #include "objc_lsp_workspace.h"
 #include "objc_lsp_clang_diagnostics.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 Str objc_shell_quote(StrView text);
 Str objc_find_tool(const char *override, const char *name);
 Str objc_capture(const char *command, int *status);
@@ -28,7 +24,4 @@ ObjcLintResult objc_lint_lines(const StrList *lines, StrView path);
 void objc_lint_result_free(ObjcLintResult *result);
 Str objc_run_source(StrView path, uint64_t (*cache_key)(StrView source));
 
-#ifdef __cplusplus
-}
-#endif
 #endif

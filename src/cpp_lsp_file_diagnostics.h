@@ -5,10 +5,6 @@
 #include "cpp_ast_text.h"
 #include "cpp_pp_directive.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CppDiagnosticSeverity {
     CPP_DIAG_ERROR = 1, CPP_DIAG_WARNING = 2, CPP_DIAG_HINT = 4,
 } CppDiagnosticSeverity;
@@ -202,13 +198,4 @@ CppDiagnosticRecords cpp_lsp_collect_index_diagnostics(const struct CppIndexData
                                                        size_t count, int max_line_length, bool check_includes,
                                                        bool configured_includes);
 
-#ifdef __cplusplus
-}
-
-#include <string>
-#include <vector>
-
-struct CppLspOptions;
-CppDiagnosticRecords CppLspCollectDiagnostics(const std::vector<std::string> &lines, const CppLspOptions &opts);
-#endif
 #endif

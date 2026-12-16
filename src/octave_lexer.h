@@ -3,24 +3,11 @@
 
 #include "octave_lex_patterns.h"
 
-#ifdef __cplusplus
-#include <string>
-#include <string_view>
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OctaveLexToken {
     OctaveTokenKind kind;
     int begin, end, line, col, after_line, after_col;
     bool space_after, may_be_command, synthetic, command_arg;
     Str text;
-#ifdef __cplusplus
-    std::string_view View() const { return {str_cstr(&text), text.len}; }
-    std::string String() const { return std::string(View()); }
-#endif
 } OctaveLexToken;
 
 typedef ARRAY(OctaveLexToken) OctaveTokenBuffer;
@@ -51,9 +38,5 @@ void octave_lexer_init(OctaveLexer *lexer, StrView source, OctaveCommentSink sin
 void octave_lexer_free(OctaveLexer *lexer);
 /** Returns one owned token. May update the previous token's trailing space or reported column. */
 OctaveLexToken octave_lexer_next(OctaveLexer *lexer, OctaveLexToken *previous);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -3,10 +3,6 @@
 
 #include "lisp_reader_tree.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum LispDocumentSymbolKind {
     LISP_DOCUMENT_NAMESPACE = 3,
     LISP_DOCUMENT_PACKAGE = 4,
@@ -51,7 +47,4 @@ LispDocumentFolds lisp_lsp_document_folds(const StrView *lines, size_t count);
 /** @brief Returns a single whole-line edit with owned replacement text. */
 LispDocumentEdit lisp_lsp_document_format(const StrView *lines, size_t count);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

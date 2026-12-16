@@ -15,17 +15,7 @@ typedef void GoAstNode;
 typedef int GoAstPos;
 typedef struct GoAstHeader { uint8_t kind; } GoAstHeader;
 
-#ifdef __cplusplus
-#include "go_ast_list_cxx.h"
-typedef goast::Tok GoAstToken;
-#define GO_AST_HEADER(name) GoAstHeader header{GO_AST_##name}; static constexpr GoAstNodeKind kKind = GO_AST_##name;
-#define GO_AST_INIT(value) = value
-#else
 typedef GoToken GoAstToken;
-#define GO_AST_HEADER(name) GoAstHeader header;
-#define GO_AST_INIT(value)
-#define GO_AST_LIST_METHODS(Name, T)
-#endif
 
 enum { GO_AST_SEND = 1, GO_AST_RECV = 2 };
 
@@ -85,435 +75,417 @@ typedef struct GoAstGenDecl GoAstGenDecl;
 typedef struct GoAstFuncDecl GoAstFuncDecl;
 typedef struct GoAstFile GoAstFile;
 
-#define GO_AST_LIST_TYPE(Name, T) typedef struct Name { GoAstList list_; GO_AST_LIST_METHODS(Name, T) } Name;
-GO_AST_LIST_TYPE(GoAstNodeArray, GoAstNode)
-GO_AST_LIST_TYPE(GoAstCommentArray, GoAstComment)
-GO_AST_LIST_TYPE(GoAstCommentGroupArray, GoAstCommentGroup)
-GO_AST_LIST_TYPE(GoAstFieldArray, GoAstField)
-GO_AST_LIST_TYPE(GoAstIdentArray, GoAstIdent)
-GO_AST_LIST_TYPE(GoAstImportSpecArray, GoAstImportSpec)
+#define GO_AST_LIST_TYPE(Name) typedef struct Name { GoAstList list_; } Name;
+GO_AST_LIST_TYPE(GoAstNodeArray)
+GO_AST_LIST_TYPE(GoAstCommentArray)
+GO_AST_LIST_TYPE(GoAstCommentGroupArray)
+GO_AST_LIST_TYPE(GoAstFieldArray)
+GO_AST_LIST_TYPE(GoAstIdentArray)
+GO_AST_LIST_TYPE(GoAstImportSpecArray)
 #undef GO_AST_LIST_TYPE
-#undef GO_AST_LIST_METHODS
 
 struct GoAstComment {
-    GO_AST_HEADER(Comment)
-    GoAstPos Slash GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstPos Slash;
     GoAstText Text;  // with the comment markers; CRs removed as go/scanner does
 };
 
 struct GoAstCommentGroup {
-    GO_AST_HEADER(CommentGroup)
+    GoAstHeader header;
     GoAstCommentArray List;
 };
 
 struct GoAstField {
-    GO_AST_HEADER(Field)
-    GoAstCommentGroup *Doc GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstCommentGroup *Doc;
     GoAstIdentArray Names;
-    GoAstNode *Type GO_AST_INIT(nullptr);
-    GoAstBasicLit *Tag GO_AST_INIT(nullptr);
-    GoAstCommentGroup *Comment GO_AST_INIT(nullptr);
+    GoAstNode *Type;
+    GoAstBasicLit *Tag;
+    GoAstCommentGroup *Comment;
 };
 
 struct GoAstFieldList {
-    GO_AST_HEADER(FieldList)
-    GoAstPos Opening GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstPos Opening;
     GoAstFieldArray List;
-    GoAstPos Closing GO_AST_INIT(0);
+    GoAstPos Closing;
 };
 
 struct GoAstBadExpr {
-    GO_AST_HEADER(BadExpr)
-    GoAstPos From GO_AST_INIT(0), To GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstPos From, To;
 };
 
 struct GoAstIdent {
-    GO_AST_HEADER(Ident)
-    GoAstPos NamePos GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstPos NamePos;
     GoAstText Name;
 };
 
 struct GoAstEllipsis {
-    GO_AST_HEADER(Ellipsis)
-    GoAstPos Ellipsis_ GO_AST_INIT(0);
-    GoAstNode *Elt GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos Ellipsis_;
+    GoAstNode *Elt;
 };
 
 struct GoAstBasicLit {
-    GO_AST_HEADER(BasicLit)
-    GoAstPos ValuePos GO_AST_INIT(0);
-    GoAstPos ValueEnd GO_AST_INIT(0);
-    GoAstToken Kind GO_AST_INIT(goast::Tok::INT);
+    GoAstHeader header;
+    GoAstPos ValuePos;
+    GoAstPos ValueEnd;
+    GoAstToken Kind;
     GoAstText Value;
 };
 
 struct GoAstFuncLit {
-    GO_AST_HEADER(FuncLit)
-    GoAstFuncType *Type GO_AST_INIT(nullptr);
-    GoAstBlockStmt *Body GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstFuncType *Type;
+    GoAstBlockStmt *Body;
 };
 
 struct GoAstCompositeLit {
-    GO_AST_HEADER(CompositeLit)
-    GoAstNode *Type GO_AST_INIT(nullptr);
-    GoAstPos Lbrace GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstNode *Type;
+    GoAstPos Lbrace;
     GoAstNodeArray Elts;
-    GoAstPos Rbrace GO_AST_INIT(0);
-    bool Incomplete GO_AST_INIT(false);
+    GoAstPos Rbrace;
+    bool Incomplete;
 };
 
 struct GoAstParenExpr {
-    GO_AST_HEADER(ParenExpr)
-    GoAstPos Lparen GO_AST_INIT(0);
-    GoAstNode *X GO_AST_INIT(nullptr);
-    GoAstPos Rparen GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstPos Lparen;
+    GoAstNode *X;
+    GoAstPos Rparen;
 };
 
 struct GoAstSelectorExpr {
-    GO_AST_HEADER(SelectorExpr)
-    GoAstNode *X GO_AST_INIT(nullptr);
-    GoAstIdent *Sel GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstNode *X;
+    GoAstIdent *Sel;
 };
 
 struct GoAstIndexExpr {
-    GO_AST_HEADER(IndexExpr)
-    GoAstNode *X GO_AST_INIT(nullptr);
-    GoAstPos Lbrack GO_AST_INIT(0);
-    GoAstNode *Index GO_AST_INIT(nullptr);
-    GoAstPos Rbrack GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstNode *X;
+    GoAstPos Lbrack;
+    GoAstNode *Index;
+    GoAstPos Rbrack;
 };
 
 struct GoAstIndexListExpr {
-    GO_AST_HEADER(IndexListExpr)
-    GoAstNode *X GO_AST_INIT(nullptr);
-    GoAstPos Lbrack GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstNode *X;
+    GoAstPos Lbrack;
     GoAstNodeArray Indices;
-    GoAstPos Rbrack GO_AST_INIT(0);
+    GoAstPos Rbrack;
 };
 
 struct GoAstSliceExpr {
-    GO_AST_HEADER(SliceExpr)
-    GoAstNode *X GO_AST_INIT(nullptr);
-    GoAstPos Lbrack GO_AST_INIT(0);
-    GoAstNode *Low GO_AST_INIT(nullptr), *High GO_AST_INIT(nullptr), *Max GO_AST_INIT(nullptr);
-    bool Slice3 GO_AST_INIT(false);
-    GoAstPos Rbrack GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstNode *X;
+    GoAstPos Lbrack;
+    GoAstNode *Low, *High, *Max;
+    bool Slice3;
+    GoAstPos Rbrack;
 };
 
 struct GoAstTypeAssertExpr {
-    GO_AST_HEADER(TypeAssertExpr)
-    GoAstNode *X GO_AST_INIT(nullptr);
-    GoAstPos Lparen GO_AST_INIT(0);
-    GoAstNode *Type GO_AST_INIT(nullptr);  // nullptr: x.(type)
-    GoAstPos Rparen GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstNode *X;
+    GoAstPos Lparen;
+    GoAstNode *Type;  // nullptr: x.(type)
+    GoAstPos Rparen;
 };
 
 struct GoAstCallExpr {
-    GO_AST_HEADER(CallExpr)
-    GoAstNode *Fun GO_AST_INIT(nullptr);
-    GoAstPos Lparen GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstNode *Fun;
+    GoAstPos Lparen;
     GoAstNodeArray Args;
-    GoAstPos Ellipsis GO_AST_INIT(0);
-    GoAstPos Rparen GO_AST_INIT(0);
+    GoAstPos Ellipsis;
+    GoAstPos Rparen;
 };
 
 struct GoAstStarExpr {
-    GO_AST_HEADER(StarExpr)
-    GoAstPos Star GO_AST_INIT(0);
-    GoAstNode *X GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos Star;
+    GoAstNode *X;
 };
 
 struct GoAstUnaryExpr {
-    GO_AST_HEADER(UnaryExpr)
-    GoAstPos OpPos GO_AST_INIT(0);
-    GoAstToken Op GO_AST_INIT(goast::Tok::ILLEGAL);
-    GoAstNode *X GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos OpPos;
+    GoAstToken Op;
+    GoAstNode *X;
 };
 
 struct GoAstBinaryExpr {
-    GO_AST_HEADER(BinaryExpr)
-    GoAstNode *X GO_AST_INIT(nullptr);
-    GoAstPos OpPos GO_AST_INIT(0);
-    GoAstToken Op GO_AST_INIT(goast::Tok::ILLEGAL);
-    GoAstNode *Y GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstNode *X;
+    GoAstPos OpPos;
+    GoAstToken Op;
+    GoAstNode *Y;
 };
 
 struct GoAstKeyValueExpr {
-    GO_AST_HEADER(KeyValueExpr)
-    GoAstNode *Key GO_AST_INIT(nullptr);
-    GoAstPos Colon GO_AST_INIT(0);
-    GoAstNode *Value GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstNode *Key;
+    GoAstPos Colon;
+    GoAstNode *Value;
 };
 
 struct GoAstArrayType {
-    GO_AST_HEADER(ArrayType)
-    GoAstPos Lbrack GO_AST_INIT(0);
-    GoAstNode *Len GO_AST_INIT(nullptr);  // nullptr: slice; Ellipsis: [...]T
-    GoAstNode *Elt GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos Lbrack;
+    GoAstNode *Len;  // nullptr: slice; Ellipsis: [...]T
+    GoAstNode *Elt;
 };
 
 struct GoAstStructType {
-    GO_AST_HEADER(StructType)
-    GoAstPos Struct GO_AST_INIT(0);
-    GoAstFieldList *Fields GO_AST_INIT(nullptr);
-    bool Incomplete GO_AST_INIT(false);
+    GoAstHeader header;
+    GoAstPos Struct;
+    GoAstFieldList *Fields;
+    bool Incomplete;
 };
 
 struct GoAstFuncType {
-    GO_AST_HEADER(FuncType)
-    GoAstPos Func GO_AST_INIT(0);
-    GoAstFieldList *TypeParams GO_AST_INIT(nullptr);
-    GoAstFieldList *Params GO_AST_INIT(nullptr);
-    GoAstFieldList *Results GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos Func;
+    GoAstFieldList *TypeParams;
+    GoAstFieldList *Params;
+    GoAstFieldList *Results;
 };
 
 struct GoAstInterfaceType {
-    GO_AST_HEADER(InterfaceType)
-    GoAstPos Interface GO_AST_INIT(0);
-    GoAstFieldList *Methods GO_AST_INIT(nullptr);
-    bool Incomplete GO_AST_INIT(false);
+    GoAstHeader header;
+    GoAstPos Interface;
+    GoAstFieldList *Methods;
+    bool Incomplete;
 };
 
 struct GoAstMapType {
-    GO_AST_HEADER(MapType)
-    GoAstPos Map GO_AST_INIT(0);
-    GoAstNode *Key GO_AST_INIT(nullptr), *Value GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos Map;
+    GoAstNode *Key, *Value;
 };
 
 struct GoAstChanType {
-    GO_AST_HEADER(ChanType)
-    GoAstPos Begin GO_AST_INIT(0);
-    GoAstPos Arrow GO_AST_INIT(0);
-    int Dir GO_AST_INIT(GO_AST_SEND | GO_AST_RECV);
-    GoAstNode *Value GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos Begin;
+    GoAstPos Arrow;
+    int Dir;
+    GoAstNode *Value;
 };
 
 struct GoAstBadStmt {
-    GO_AST_HEADER(BadStmt)
-    GoAstPos From GO_AST_INIT(0), To GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstPos From, To;
 };
 
 struct GoAstDeclStmt {
-    GO_AST_HEADER(DeclStmt)
-    GoAstNode *Decl GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstNode *Decl;
 };
 
 struct GoAstEmptyStmt {
-    GO_AST_HEADER(EmptyStmt)
-    GoAstPos Semicolon GO_AST_INIT(0);
-    bool Implicit GO_AST_INIT(false);
+    GoAstHeader header;
+    GoAstPos Semicolon;
+    bool Implicit;
 };
 
 struct GoAstLabeledStmt {
-    GO_AST_HEADER(LabeledStmt)
-    GoAstIdent *Label GO_AST_INIT(nullptr);
-    GoAstPos Colon GO_AST_INIT(0);
-    GoAstNode *Stmt GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstIdent *Label;
+    GoAstPos Colon;
+    GoAstNode *Stmt;
 };
 
 struct GoAstExprStmt {
-    GO_AST_HEADER(ExprStmt)
-    GoAstNode *X GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstNode *X;
 };
 
 struct GoAstSendStmt {
-    GO_AST_HEADER(SendStmt)
-    GoAstNode *Chan GO_AST_INIT(nullptr);
-    GoAstPos Arrow GO_AST_INIT(0);
-    GoAstNode *Value GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstNode *Chan;
+    GoAstPos Arrow;
+    GoAstNode *Value;
 };
 
 struct GoAstIncDecStmt {
-    GO_AST_HEADER(IncDecStmt)
-    GoAstNode *X GO_AST_INIT(nullptr);
-    GoAstPos TokPos GO_AST_INIT(0);
-    GoAstToken Tok_ GO_AST_INIT(goast::Tok::INC);
+    GoAstHeader header;
+    GoAstNode *X;
+    GoAstPos TokPos;
+    GoAstToken Tok_;
 };
 
 struct GoAstAssignStmt {
-    GO_AST_HEADER(AssignStmt)
+    GoAstHeader header;
     GoAstNodeArray Lhs;
-    GoAstPos TokPos GO_AST_INIT(0);
-    GoAstToken Tok_ GO_AST_INIT(goast::Tok::ASSIGN);
+    GoAstPos TokPos;
+    GoAstToken Tok_;
     GoAstNodeArray Rhs;
 };
 
 struct GoAstGoStmt {
-    GO_AST_HEADER(GoStmt)
-    GoAstPos Go GO_AST_INIT(0);
-    GoAstCallExpr *Call GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos Go;
+    GoAstCallExpr *Call;
 };
 
 struct GoAstDeferStmt {
-    GO_AST_HEADER(DeferStmt)
-    GoAstPos Defer GO_AST_INIT(0);
-    GoAstCallExpr *Call GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos Defer;
+    GoAstCallExpr *Call;
 };
 
 struct GoAstReturnStmt {
-    GO_AST_HEADER(ReturnStmt)
-    GoAstPos Return GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstPos Return;
     GoAstNodeArray Results;
 };
 
 struct GoAstBranchStmt {
-    GO_AST_HEADER(BranchStmt)
-    GoAstPos TokPos GO_AST_INIT(0);
-    GoAstToken Tok_ GO_AST_INIT(goast::Tok::BREAK);
-    GoAstIdent *Label GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos TokPos;
+    GoAstToken Tok_;
+    GoAstIdent *Label;
 };
 
 struct GoAstBlockStmt {
-    GO_AST_HEADER(BlockStmt)
-    GoAstPos Lbrace GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstPos Lbrace;
     GoAstNodeArray List;
-    GoAstPos Rbrace GO_AST_INIT(0);
+    GoAstPos Rbrace;
 };
 
 struct GoAstIfStmt {
-    GO_AST_HEADER(IfStmt)
-    GoAstPos If GO_AST_INIT(0);
-    GoAstNode *Init GO_AST_INIT(nullptr);
-    GoAstNode *Cond GO_AST_INIT(nullptr);
-    GoAstBlockStmt *Body GO_AST_INIT(nullptr);
-    GoAstNode *Else GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos If;
+    GoAstNode *Init;
+    GoAstNode *Cond;
+    GoAstBlockStmt *Body;
+    GoAstNode *Else;
 };
 
 struct GoAstCaseClause {
-    GO_AST_HEADER(CaseClause)
-    GoAstPos Case GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstPos Case;
     GoAstNodeArray List;  // empty: default
-    GoAstPos Colon GO_AST_INIT(0);
+    GoAstPos Colon;
     GoAstNodeArray Body;
 };
 
 struct GoAstSwitchStmt {
-    GO_AST_HEADER(SwitchStmt)
-    GoAstPos Switch GO_AST_INIT(0);
-    GoAstNode *Init GO_AST_INIT(nullptr);
-    GoAstNode *Tag GO_AST_INIT(nullptr);
-    GoAstBlockStmt *Body GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos Switch;
+    GoAstNode *Init;
+    GoAstNode *Tag;
+    GoAstBlockStmt *Body;
 };
 
 struct GoAstTypeSwitchStmt {
-    GO_AST_HEADER(TypeSwitchStmt)
-    GoAstPos Switch GO_AST_INIT(0);
-    GoAstNode *Init GO_AST_INIT(nullptr);
-    GoAstNode *Assign GO_AST_INIT(nullptr);
-    GoAstBlockStmt *Body GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos Switch;
+    GoAstNode *Init;
+    GoAstNode *Assign;
+    GoAstBlockStmt *Body;
 };
 
 struct GoAstCommClause {
-    GO_AST_HEADER(CommClause)
-    GoAstPos Case GO_AST_INIT(0);
-    GoAstNode *Comm GO_AST_INIT(nullptr);  // nullptr: default
-    GoAstPos Colon GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstPos Case;
+    GoAstNode *Comm;  // nullptr: default
+    GoAstPos Colon;
     GoAstNodeArray Body;
 };
 
 struct GoAstSelectStmt {
-    GO_AST_HEADER(SelectStmt)
-    GoAstPos Select GO_AST_INIT(0);
-    GoAstBlockStmt *Body GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos Select;
+    GoAstBlockStmt *Body;
 };
 
 struct GoAstForStmt {
-    GO_AST_HEADER(ForStmt)
-    GoAstPos For GO_AST_INIT(0);
-    GoAstNode *Init GO_AST_INIT(nullptr), *Cond GO_AST_INIT(nullptr), *Post GO_AST_INIT(nullptr);
-    GoAstBlockStmt *Body GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos For;
+    GoAstNode *Init, *Cond, *Post;
+    GoAstBlockStmt *Body;
 };
 
 struct GoAstRangeStmt {
-    GO_AST_HEADER(RangeStmt)
-    GoAstPos For GO_AST_INIT(0);
-    GoAstNode *Key GO_AST_INIT(nullptr), *Value GO_AST_INIT(nullptr);
-    GoAstPos TokPos GO_AST_INIT(0);
-    GoAstToken Tok_ GO_AST_INIT(goast::Tok::ILLEGAL);  // ILLEGAL when Key =GO_AST_INIT(nullptr)
-    GoAstPos Range GO_AST_INIT(0);
-    GoAstNode *X GO_AST_INIT(nullptr);
-    GoAstBlockStmt *Body GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstPos For;
+    GoAstNode *Key, *Value;
+    GoAstPos TokPos;
+    GoAstToken Tok_;  // ILLEGAL when Key =GO_AST_INIT(nullptr)
+    GoAstPos Range;
+    GoAstNode *X;
+    GoAstBlockStmt *Body;
 };
 
 struct GoAstImportSpec {
-    GO_AST_HEADER(ImportSpec)
-    GoAstCommentGroup *Doc GO_AST_INIT(nullptr);
-    GoAstIdent *Name GO_AST_INIT(nullptr);
-    GoAstBasicLit *Path GO_AST_INIT(nullptr);
-    GoAstCommentGroup *Comment GO_AST_INIT(nullptr);
-    GoAstPos EndPos GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstCommentGroup *Doc;
+    GoAstIdent *Name;
+    GoAstBasicLit *Path;
+    GoAstCommentGroup *Comment;
+    GoAstPos EndPos;
 };
 
 struct GoAstValueSpec {
-    GO_AST_HEADER(ValueSpec)
-    GoAstCommentGroup *Doc GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstCommentGroup *Doc;
     GoAstIdentArray Names;
-    GoAstNode *Type GO_AST_INIT(nullptr);
+    GoAstNode *Type;
     GoAstNodeArray Values;
-    GoAstCommentGroup *Comment GO_AST_INIT(nullptr);
+    GoAstCommentGroup *Comment;
 };
 
 struct GoAstTypeSpec {
-    GO_AST_HEADER(TypeSpec)
-    GoAstCommentGroup *Doc GO_AST_INIT(nullptr);
-    GoAstIdent *Name GO_AST_INIT(nullptr);
-    GoAstFieldList *TypeParams GO_AST_INIT(nullptr);
-    GoAstPos Assign GO_AST_INIT(0);
-    GoAstNode *Type GO_AST_INIT(nullptr);
-    GoAstCommentGroup *Comment GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstCommentGroup *Doc;
+    GoAstIdent *Name;
+    GoAstFieldList *TypeParams;
+    GoAstPos Assign;
+    GoAstNode *Type;
+    GoAstCommentGroup *Comment;
 };
 
 struct GoAstBadDecl {
-    GO_AST_HEADER(BadDecl)
-    GoAstPos From GO_AST_INIT(0), To GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstPos From, To;
 };
 
 struct GoAstGenDecl {
-    GO_AST_HEADER(GenDecl)
-    GoAstCommentGroup *Doc GO_AST_INIT(nullptr);
-    GoAstPos TokPos GO_AST_INIT(0);
-    GoAstToken Tok_ GO_AST_INIT(goast::Tok::IMPORT);
-    GoAstPos Lparen GO_AST_INIT(0);
+    GoAstHeader header;
+    GoAstCommentGroup *Doc;
+    GoAstPos TokPos;
+    GoAstToken Tok_;
+    GoAstPos Lparen;
     GoAstNodeArray Specs;
-    GoAstPos Rparen GO_AST_INIT(0);
+    GoAstPos Rparen;
 };
 
 struct GoAstFuncDecl {
-    GO_AST_HEADER(FuncDecl)
-    GoAstCommentGroup *Doc GO_AST_INIT(nullptr);
-    GoAstFieldList *Recv GO_AST_INIT(nullptr);
-    GoAstIdent *Name GO_AST_INIT(nullptr);
-    GoAstFuncType *Type GO_AST_INIT(nullptr);
-    GoAstBlockStmt *Body GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstCommentGroup *Doc;
+    GoAstFieldList *Recv;
+    GoAstIdent *Name;
+    GoAstFuncType *Type;
+    GoAstBlockStmt *Body;
 };
 
 struct GoAstFile {
-    GO_AST_HEADER(File)
-    GoAstCommentGroup *Doc GO_AST_INIT(nullptr);
-    GoAstPos Package GO_AST_INIT(0);
-    GoAstIdent *Name GO_AST_INIT(nullptr);
+    GoAstHeader header;
+    GoAstCommentGroup *Doc;
+    GoAstPos Package;
+    GoAstIdent *Name;
     GoAstNodeArray Decls;
-    GoAstPos FileStart GO_AST_INIT(0), FileEnd GO_AST_INIT(0);
+    GoAstPos FileStart, FileEnd;
     GoAstImportSpecArray Imports;
     GoAstCommentGroupArray Comments;
 };
-
-#undef GO_AST_HEADER
-#undef GO_AST_INIT
-
-#ifdef __cplusplus
-#define GO_AST_NODE(name) static_assert(offsetof(GoAst##name, header) == 0);
-#define GO_AST_ONE(field)
-#define GO_AST_LIST(field)
-#define GO_AST_END()
-#include "go_ast_children.inc"
-#undef GO_AST_NODE
-#undef GO_AST_ONE
-#undef GO_AST_LIST
-#undef GO_AST_END
-
-extern "C" {
-#endif
 
 /** @brief Constructs a zero-initialized node with the kind-specific defaults. */
 GoAstNode *go_ast_new_node(GoAstStorage *storage, GoAstNodeKind kind);
@@ -529,7 +501,4 @@ const GoAstNode *go_ast_unparen(const GoAstNode *node);
 /** @brief Returns the owned documentation text with markers and directives removed. */
 Str go_ast_comment_group_text(const GoAstCommentGroup *group);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

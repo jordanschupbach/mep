@@ -3,10 +3,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // The interface to src/maxima_lsp_builtin_names.c, which is generated
 // by scripts/gen_maxima_names.py out of a real Maxima installation's own
 // documentation index. See that script's header for why it is generated
@@ -29,9 +25,5 @@ extern const size_t kMaximaBuiltinNameCount;
 // The same names with their kind and argument list, in the same order.
 extern const MaximaBuiltinDecl kMaximaBuiltinDecls[];
 extern const size_t kMaximaBuiltinDeclCount;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_MAXIMA_LSP_BUILTIN_NAMES_H

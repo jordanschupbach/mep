@@ -3,10 +3,6 @@
 
 #include "nix_lsp_signature.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum NixCompletionKind {
     NIX_COMPLETION_FUNCTION = 3,
     NIX_COMPLETION_FIELD = 5,
@@ -38,7 +34,4 @@ void nix_lsp_completions(NixLspText text, const NixParseResult *parse, const Nix
 // Caller owns the returned markdown. The optional builtin identifies external documentation.
 NixHover nix_lsp_hover(NixLspText text, const NixParseResult *parse, const NixLspIndex *index, int offset);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

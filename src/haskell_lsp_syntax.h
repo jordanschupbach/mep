@@ -3,10 +3,6 @@
 
 #include "haskell_lsp_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TSTree TSTree;
 
 typedef struct HaskellSyntax {
@@ -36,9 +32,5 @@ void haskell_syntax_diagnostics_free(HaskellSyntaxDiags *diagnostics);
 HaskellSyntaxFolds haskell_syntax_folds(const HaskellSyntax *syntax, int first_import, int last_import);
 void haskell_syntax_folds_free(HaskellSyntaxFolds *folds);
 int haskell_token_at(const HaskellTokens *tokens, int line, int col);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

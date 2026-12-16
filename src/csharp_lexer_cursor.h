@@ -64,10 +64,6 @@ static inline bool cs_lexer_advance_if_matches(CsLexerCursor* cursor, const char
     return true;
 }
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum { CS_LEXER_CONFLICT_MARKER_WIDTH = 7 };
 
 bool cs_lexer_scan_whitespace(CsLexerCursor* cursor);
@@ -348,9 +344,5 @@ typedef enum {
 CsLexerTokenForm cs_lexer_token_form(CsSyntaxKind kind, bool encoded_text);
 
 void* cs_lexer_lex_token(const CsLexerTokenOps* ops, void* context, bool directive, bool following_token);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

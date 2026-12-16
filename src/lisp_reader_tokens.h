@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool lisp_reader_is_digit(char ch);
 bool lisp_reader_is_whitespace(char ch);
 bool lisp_reader_is_terminating(char ch);
@@ -17,7 +13,4 @@ bool lisp_reader_is_number(StrView token);
 /** @brief Returns a static spelling suggestion, or NULL if there is none. */
 const char *lisp_reader_character_suggestion(StrView name);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

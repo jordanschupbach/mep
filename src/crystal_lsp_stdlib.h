@@ -8,10 +8,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CrystalStdType {
   const char *name;       // full name: "String", "Array(T)", "Hash(K, V)", "IO::Memory"
   const char *kind;       // class struct module enum alias annotation
@@ -48,9 +44,5 @@ const CrystalStdType *CrystalStdTypes(size_t *count);
 const CrystalStdMethod *CrystalStdMethods(size_t *count);
 // Grouped by owner (byte order), declaration order within an owner.
 const CrystalStdConst *CrystalStdConsts(size_t *count);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

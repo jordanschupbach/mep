@@ -5,10 +5,6 @@
 #include "apl_lsp_resolve.h"
 #include "base/array.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct AplAnalysisRange { int line, col, end_line, end_col; } AplAnalysisRange;
 
 typedef struct AplAnalysisDefinition {
@@ -50,7 +46,4 @@ AplAnalysis *apl_lsp_analysis_retain(AplAnalysis *analysis);
 /** @brief Releases an ownership reference, freeing the analysis after the last one. */
 void apl_lsp_analysis_free(AplAnalysis *analysis);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

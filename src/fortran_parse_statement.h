@@ -4,10 +4,6 @@
 #include "fortran_parse_dispatch.h"
 #include "fortran_parse_entities.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum { FORTRAN_STATEMENT_EXPRESSION_LIMIT = 400 };
 
 typedef ARRAY(FortranExprToken) FortranStatementTokens;
@@ -33,7 +29,4 @@ bool fortran_statement_read(FortranExprTokens tokens, size_t first, FortranSourc
                             bool fixed, bool lenient, FortranParsedStatement *result);
 void fortran_statement_free(FortranParsedStatement *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

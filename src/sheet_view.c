@@ -127,7 +127,7 @@ void sheet_value_tally_list_free(SheetValueTallyList *l) {
  * @return The folded copy (the caller frees it).
  *
  * ASCII-only on purpose: this is the same fold :set ignorecase applies to
- * buffer search (Editor::CiFind), so a sheet filter and a buffer search
+ * buffer search (ed_ci_find), so a sheet filter and a buffer search
  * agree about what "case-insensitive" means, and neither pretends to do
  * Unicode case folding it hasn't got the tables for.
  */

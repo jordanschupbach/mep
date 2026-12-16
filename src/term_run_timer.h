@@ -18,10 +18,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum RunTimerState {
     RUN_TIMER_IDLE,     // nothing to show
     RUN_TIMER_WAITING,  // command sent; the shell has not been seen starting it yet
@@ -75,85 +71,5 @@ double run_timer_elapsed(const RunTimer *t, double now);
  * a final total, which gets one more digit below an hour (`3.24s`, `1m 05.3s`).
  */
 void run_timer_format_duration(Str *out, double seconds, bool precise);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The C++ class keeps its public members, which the editor and lua_env
-// read directly; every method runs the C state machine on a copy of them.
-#include <cstdint>
-#include <string>
-#include <utility>
-
-#include "base/cxx_shim.h"
-
-struct TermRunTimer {
-    enum class State : uint8_t { Idle, Waiting, Running, Done };
-    static constexpr double kStartGrace = RUN_TIMER_START_GRACE;
-    static constexpr double kSettle = RUN_TIMER_SETTLE;
-
-    State state = State::Idle;
-    double started = 0;
-    double idle_since = -1;
-    double duration = -1;
-    std::string label;
-
-    void Start(double now, std::string what) {
-        RunTimer c = ToC();
-        run_timer_start(&c, now, mepc::sv(what));
-        FromC(c);
-    }
-    void Clear() {
-        RunTimer c = ToC();
-        run_timer_clear(&c);
-        FromC(c);
-    }
-    bool Active() const {
-        RunTimer c = ToC();
-        const bool active = run_timer_active(&c);
-        run_timer_free(&c);
-        return active;
-    }
-    bool Update(double now, int busy) {
-        RunTimer c = ToC();
-        const bool finished = run_timer_update(&c, now, busy);
-        FromC(c);
-        return finished;
-    }
-    double Elapsed(double now) const {
-        RunTimer c = ToC();
-        const double e = run_timer_elapsed(&c, now);
-        run_timer_free(&c);
-        return e;
-    }
-
-private:
-    RunTimer ToC() const {
-        RunTimer c;
-        run_timer_init(&c);
-        c.state = static_cast<RunTimerState>(state);
-        c.started = started;
-        c.idle_since = idle_since;
-        c.duration = duration;
-        c.label = str_from(mepc::sv(label));
-        return c;
-    }
-    void FromC(RunTimer &c) {
-        state = static_cast<State>(c.state);
-        started = c.started;
-        idle_since = c.idle_since;
-        duration = c.duration;
-        label = mepc::to_std(c.label);
-        run_timer_free(&c);
-    }
-};
-
-inline std::string FormatRunDuration(double seconds, bool precise) {
-    Str s = STR_INIT;
-    run_timer_format_duration(&s, seconds, precise);
-    return mepc::take_std(s);
-}
-#endif
 
 #endif  // MEP_TERM_RUN_TIMER_H

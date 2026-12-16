@@ -3,9 +3,10 @@
 // and through Lua as a script in the editor would.
 //
 // WHAT THIS COVERS THAT mep-cad-fem-api-test CANNOT. That one exercises
-// `cadfem::Session` directly and proves the methods do what they say.
+// the session (cad_fem_session_*) directly and proves the methods do what they say.
 // This one goes through the parts Part K actually added: the prefix
-// routing in agent_rpc.cpp, the generated closures in lua_env.cpp, the
+// routing in agent_rpc_methods.c, the generated closures in
+// lua_bind_lsp_util.c, the
 // JSON-to-Lua conversion in both directions, and the fact that all of it
 // is linked into the editor at all. It is the test that would catch a
 // binding generated under the wrong name, a session that is per-call
@@ -220,7 +221,7 @@ int main(int argc, char **argv) {
 
     // --- EVERY DECLARED METHOD IS ROUTED --------------------------------------
     //
-    // The prefix routing in agent_rpc.cpp means a method reaches the
+    // The table routing in agent_rpc_methods.c means a method reaches the
     // dispatch without being listed there, and this is what proves it:
     // each one is called with no parameters and must come back with a
     // *parameter* complaint, never "unknown method". A method that the

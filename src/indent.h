@@ -10,15 +10,15 @@
 // These are deliberately pure string->string functions with no dependency on
 // the editor, buffer or Lua (nothing but base/str.h), the same "keep dependencies to an absolute
 // minimum" ethos as
-// python_format.h and spell.cpp -- so the whole indent policy is unit-testable
-// in isolation (see indent_test.cpp) and the editor call sites stay a couple of
+// python_format.h and spell.c -- so the whole indent policy is unit-testable
+// in isolation (see indent_test.c) and the editor call sites stay a couple of
 // lines each.
 //
 // mep has no per-filetype indent configuration and no tree-sitter indents.scm:
-// indentation is a fixed 4-space soft tab everywhere (kShift in editor.cpp).
+// indentation is a fixed 4-space soft tab everywhere (kShift in pure_c/editor_impl_5.c).
 // So `filetype` here is only consulted to switch on the one language with
 // offside-rule structure worth reacting to as you type -- Python (extension
-// "py"/"pyi", as returned by LspFiletype). Every other filetype gets the
+// "py"/"pyi", as returned by editor_lsp_filetype). Every other filetype gets the
 // language-agnostic behaviour: a new line simply inherits the current line's
 // leading whitespace.
 
@@ -27,11 +27,7 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-// Columns per indent level. Matches editor.cpp's kShift (the >/< shiftwidth and
+// Columns per indent level. Matches pure_c/editor_impl_5.c's kShift (the >/< shiftwidth and
 // the insert-mode Tab expansion), so auto-indent lines up with everything else.
 #define INDENT_SHIFT "    "
 #define INDENT_SHIFT_WIDTH 4
@@ -162,44 +158,5 @@ int indent_backspace_width(StrView line, int col);
 // next tab stop, when `col` is inside the line's leading whitespace and lands
 // on a space. Same 0 = "delete one character as usual" convention.
 int indent_delete_width(StrView line, int col);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <optional>
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace mepindent {
-inline constexpr const char *kShift = INDENT_SHIFT;
-inline std::string ComputeNewlineIndent(const std::string &line_before_cursor, const std::string &filetype) {
-    Str s = indent_newline(mepc::sv(line_before_cursor), mepc::sv(filetype));
-    return mepc::take_std(s);
-}
-template <class Lines>
-inline std::optional<std::string> ReindentDedentKeyword(const Lines &lines, int row,
-                                                        const std::string &filetype) {
-    const std::vector<StrView> v = mepc::views(lines);
-    Str out = STR_INIT;
-    if (!indent_reindent_dedent_keyword(v.data(), v.size(), row, mepc::sv(filetype), &out)) return std::nullopt;
-    return mepc::take_std(out);
-}
-inline std::string LeadingWhitespace(const std::string &line) {
-    return mepc::to_std(indent_leading_whitespace(mepc::sv(line)));
-}
-inline int IndentWidth(const std::string &whitespace) { return indent_width(mepc::sv(whitespace)); }
-inline std::string ReindentPastedText(const std::string &text, const std::string &target_indent,
-                                      bool indent_first_line) {
-    Str s = indent_reindent_pasted_text(mepc::sv(text), mepc::sv(target_indent), indent_first_line);
-    return mepc::take_std(s);
-}
-inline int PasteSpliceCol(const std::string &line, int col) { return indent_paste_splice_col(mepc::sv(line), col); }
-inline int IndentBackspaceWidth(const std::string &line, int col) { return indent_backspace_width(mepc::sv(line), col); }
-inline int IndentDeleteWidth(const std::string &line, int col) { return indent_delete_width(mepc::sv(line), col); }
-}  // namespace mepindent
-#endif
 
 #endif  // MEP_INDENT_H

@@ -9,10 +9,6 @@
 #include "objc_lsp_stream.h"
 #include "objc_lsp_workspace.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ObjcQuery {
     const ObjcWorkspaceIndex *workspace;
     ObjcWorkspaceDeclView document;
@@ -43,8 +39,4 @@ void objc_query_outline(const ObjcQuery *query, ObjcOutlineEmit emit, void *cont
 ObjcSymbols objc_query_symbols(const ObjcQuery *query);
 ObjcFoldRanges objc_query_folds(const ObjcQuery *query);
 
-#ifdef __cplusplus
-}
-
-#endif
 #endif

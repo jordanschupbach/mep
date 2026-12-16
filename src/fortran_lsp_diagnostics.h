@@ -3,10 +3,6 @@
 
 #include "fortran_lsp_lint.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranDiagnosticRecord {
     FortranLintDiag diag;
     Str code, message;
@@ -22,8 +18,4 @@ Str fortran_diagnostic_format(StrView path, const FortranLintDiag *diag);
 bool fortran_diagnostic_fails(int severity);
 Str fortran_diagnostic_check_source(StrView text, StrView path);
 
-#ifdef __cplusplus
-}
-
-#endif
 #endif

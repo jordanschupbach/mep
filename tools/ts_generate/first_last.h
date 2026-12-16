@@ -4,10 +4,6 @@
 #include "rule_view.h"
 #include "token_set.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsProductionEnds {
     TsRuleSymbol first, last;
     size_t first_reserved;
@@ -27,9 +23,5 @@ typedef struct TsFirstLast {
 void ts_first_last_build(const TsProductionRange *ranges, size_t count, const TsProductionEnds *productions,
                          TsFirstLast *out);
 void ts_first_last_free(TsFirstLast *sets, size_t count);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

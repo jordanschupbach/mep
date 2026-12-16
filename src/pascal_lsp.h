@@ -3,7 +3,7 @@
 
 // The analysis half of mep's own Pascal language server (Free Pascal, Delphi;
 // the wire half is pascal_lsp_server.c, the `mep-pascal-lsp` binary; the
-// `pascal_ls` entry in main.cpp's kBuiltinLsp spawns it). Everything here is a
+// `pascal_ls` entry in builtin_lua.c's kBuiltinLsp spawns it). Everything here is a
 // function of the document text plus the workspace index, so the whole server
 // is testable without a client (pascal_lsp_test.c). Positions are 0-based
 // lines and 0-based byte columns (`positionEncoding: "utf-8"`).

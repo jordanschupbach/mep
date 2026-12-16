@@ -1,21 +1,21 @@
 #ifndef MEP_BASH_LSP_H
 #define MEP_BASH_LSP_H
 
-#include <string>
-#include <vector>
+#include "bash_lsp_index.h"
+#include "bash_lsp_vocab.h"
 
-#include "bash_parse.h"
+// Query results live until bash_index_free.
 
 // The analysis half of mep's own Bash language server (the wire half is
 // bash_lsp_server.c, the `mep-bash-lsp` binary; kBuiltinLsp's `bash_ls`
-// registry entry in main.cpp is what spawns it, and the same binary is a
+// registry entry in main.c is what spawns it, and the same binary is a
 // command-line linter with `--lint`).
 //
 // Entirely in-house: no shell is started and nothing is run. Everything
 // here is a pure function over the document's lines, read by bash_parse.h
 // -- whose syntax errors agree with `bash -n` -- so the whole server is
 // testable without a client and without bash installed
-// (bash_lsp_test.cpp drives all of it directly).
+// (bash_lsp_test.c drives all of it directly).
 //
 // Scope, named rather than silently omitted:
 //   - One file at a time. A script that `source`s another, or is meant to
@@ -36,168 +36,178 @@
 
 // --- Diagnostics --------------------------------------------------------
 
-enum class BashLspSeverity { Error = 1, Warning = 2, Information = 3, Hint = 4 };
+typedef enum { BASH_ERROR = 1, BASH_WARNING = 2, BASH_INFORMATION = 3, BASH_HINT = 4 } BashLspSeverity;
 
-struct BashLspDiagnostic {
+typedef struct {
     BashRange range;
-    BashLspSeverity severity = BashLspSeverity::Error;
+    BashLspSeverity severity;
     // Stable machine-readable id ("syntax-error", "unused-variable", ...),
     // the LSP Diagnostic.code and what `--lint` prints. Tests assert on
     // these, never on the message wording.
-    std::string code;
-    std::string message;
-};
+    StrView code;
+    StrView message;
+} BashLspDiagnostic;
+typedef ARRAY(BashLspDiagnostic) BashDiagnostics;
 
 /**
  * @brief Lints a Bash script: bash's own syntax errors, then the checks listed in help/bash-lsp.org.
- * @param lines the script, one entry per line (no trailing newlines)
+ * @param ix indexed script
  * @return every diagnostic, in source order
  */
-std::vector<BashLspDiagnostic> BashLspDiagnostics(const std::vector<std::string> &lines);
+BashDiagnostics bash_lsp_diagnostics(BashIndex *ix);
 
 /** @brief `path:line:col: severity: message [code]`, 1-based, as `mep-bash-lsp --lint` prints it. */
-std::string BashLspFormatDiagnostic(const std::string &path, const BashLspDiagnostic &d);
+Str bash_lsp_format_diagnostic(StrView path, const BashLspDiagnostic *d);
 
 /** @brief Whether a diagnostic makes `--lint` exit non-zero (an error or a warning). */
-bool BashLspDiagnosticFails(const BashLspDiagnostic &d);
+bool bash_lsp_diagnostic_fails(const BashLspDiagnostic *d);
 
 // --- Completion ---------------------------------------------------------
 
-enum class BashLspKind {
-    Text = 1,
-    Function = 3,
-    Variable = 6,
-    Module = 9,
-    Keyword = 14,
-    File = 17,
-    Constant = 21,
-    Operator = 24,
-};
+typedef struct {
+    StrList dirs, commands;
+    int64_t refreshed;
+} BashPath;
+void bash_path_free(BashPath *path);
 
-struct BashLspCompletionItem {
-    std::string label;
-    std::string insert_text;  // single-line
-    BashLspKind kind = BashLspKind::Text;
-    std::string detail;
-    std::string documentation;
+typedef enum {
+    BASH_KIND_TEXT = 1,
+    BASH_KIND_FUNCTION = 3,
+    BASH_KIND_VARIABLE = 6,
+    BASH_KIND_MODULE = 9,
+    BASH_KIND_KEYWORD = 14,
+    BASH_KIND_FILE = 17,
+    BASH_KIND_CONSTANT = 21,
+    BASH_KIND_OPERATOR = 24,
+} BashLspKind;
+
+typedef struct {
+    StrView label;
+    StrView insert_text; // single-line
+    BashLspKind kind;
+    StrView detail;
+    StrView documentation;
     // Byte columns on the request's line: the word being completed (after
     // a `$` or `${`, the name part only).
-    int replace_start = 0;
-    int replace_end = 0;
-};
+    int replace_start;
+    int replace_end;
+} BashLspCompletionItem;
+typedef ARRAY(BashLspCompletionItem) BashCompletions;
 
 /**
  * @brief Completions for a cursor position: variables after `$`/`${`, commands in command position (keywords,
  *        builtins, the file's functions, executables on PATH), a builtin's options after `-`, test operators in
  *        `[[ ]]`, and option names after `set -o` and `shopt`.
- * @param lines the script
+ * @param ix the script
  * @param line 0-based cursor line
  * @param col 0-based cursor byte column
- * @param path_dirs directories to look for executables in (the server passes $PATH's); empty to skip
+ * @param path_dirs cached executable names from PATH, or NULL to skip
  */
-std::vector<BashLspCompletionItem> BashLspCompletions(const std::vector<std::string> &lines, int line, int col,
-                                                      const std::vector<std::string> &path_dirs = {});
+BashCompletions bash_lsp_completions(BashIndex *ix, int line, int col, BashPath *path_dirs);
 
 // --- Hover --------------------------------------------------------------
 
-struct BashLspHoverInfo {
-    bool found = false;
-    std::string text;
+typedef struct {
+    bool found;
+    StrView text;
     BashRange range;
-};
+} BashLspHoverInfo;
 
 /**
  * @brief Explains what is under the cursor: a builtin or keyword, a test operator, a shell variable, a
  *        parameter-expansion operator, or one of the file's functions and variables.
  */
-BashLspHoverInfo BashLspHover(const std::vector<std::string> &lines, int line, int col);
+BashLspHoverInfo bash_lsp_hover(BashIndex *ix, int line, int col);
 
 // --- Signature help -----------------------------------------------------
 
-struct BashLspSignature {
-    bool found = false;
-    std::string label;  // "read [-ers] [-a array] ... [name ...]", or "greet name [greeting]"
-    std::string documentation;
-    std::vector<std::string> params;  // substrings of `label`
-    int active_param = -1;
-};
+typedef struct {
+    bool found;
+    StrView label; // "read [-ers] [-a array] ... [name ...]", or "greet name [greeting]"
+    StrView documentation;
+    BashStrings params; // substrings of `label`
+    int active_param;
+} BashLspSignature;
 
 /**
  * @brief The synopsis of the command the cursor is in: a builtin's, or a file function's, its positional
  *        parameters named from `local name=$1` and the like; the active one is the argument being typed.
  */
-BashLspSignature BashLspSignatureHelp(const std::vector<std::string> &lines, int line, int col);
+BashLspSignature bash_lsp_signature_help(BashIndex *ix, int line, int col);
 
 // --- Document symbols ---------------------------------------------------
 
-enum class BashLspSymbolKind {
-    Function = 12,
-    Variable = 13,
-    Constant = 14,  // readonly / declare -r
-};
+typedef enum {
+    BASH_SYMBOL_FUNCTION = 12,
+    BASH_SYMBOL_VARIABLE = 13,
+    BASH_SYMBOL_CONSTANT = 14, // readonly / declare -r
+} BashLspSymbolKind;
 
-struct BashLspSymbol {
-    std::string name;
-    std::string detail;
-    BashLspSymbolKind kind = BashLspSymbolKind::Function;
+typedef struct {
+    StrView name;
+    StrView detail;
+    BashLspSymbolKind kind;
     BashRange range;
     BashRange sel_range;
-    int parent = -1;
-};
+    int parent;
+} BashLspSymbol;
+typedef ARRAY(BashLspSymbol) BashSymbols;
 
 /** @brief The outline: functions (nested ones under their parent), and the global variables at top level. */
-std::vector<BashLspSymbol> BashLspSymbols(const std::vector<std::string> &lines);
+BashSymbols bash_lsp_symbols(BashIndex *ix);
 
 // --- Folding ------------------------------------------------------------
 
-struct BashLspFold {
-    int start_line = 0;
-    int end_line = 0;
-    std::string kind;  // "" or "comment"
-};
+typedef struct {
+    int start_line;
+    int end_line;
+    StrView kind; // "" or "comment"
+} BashLspFold;
+typedef ARRAY(BashLspFold) BashFolds;
 
 /** @brief Folds for multi-line compound commands, functions, here-documents, arrays and comment runs. */
-std::vector<BashLspFold> BashLspFolds(const std::vector<std::string> &lines);
+BashFolds bash_lsp_folds(BashIndex *ix);
 
 // --- Definition / references / rename -----------------------------------
 
-struct BashLspLocation {
-    bool found = false;
+typedef struct {
+    bool found;
     BashRange range;
-};
+} BashLspLocation;
 
 /** @brief Where the variable or function under the cursor is defined (its first assignment, in its scope). */
-BashLspLocation BashLspDefinition(const std::vector<std::string> &lines, int line, int col);
+BashLspLocation bash_lsp_definition(BashIndex *ix, int line, int col);
 
-struct BashLspReference {
+typedef struct {
     BashRange range;
-    bool is_write = false;
-    bool is_definition = false;
-};
+    bool is_write;
+    bool is_definition;
+} BashLspReference;
+typedef ARRAY(BashLspReference) BashReferences;
 
 /** @brief Every occurrence of the variable or function under the cursor, in its scope, in source order. */
-std::vector<BashLspReference> BashLspReferences(const std::vector<std::string> &lines, int line, int col);
+BashReferences bash_lsp_references(BashIndex *ix, int line, int col);
 
-struct BashLspRenameTarget {
-    bool found = false;
+typedef struct {
+    bool found;
     BashRange range;
-    std::string placeholder;
-};
+    StrView placeholder;
+} BashLspRenameTarget;
 
 /** @brief textDocument/prepareRename: the file's own variables and functions; not specials, builtins or env. */
-BashLspRenameTarget BashLspPrepareRename(const std::vector<std::string> &lines, int line, int col);
+BashLspRenameTarget bash_lsp_prepare_rename(BashIndex *ix, int line, int col);
 
-struct BashLspTextEdit {
+typedef struct {
     BashRange range;
-    std::string new_text;
-};
+    StrView new_text;
+} BashLspTextEdit;
+typedef ARRAY(BashLspTextEdit) BashEdits;
 
 /**
  * @brief The edits renaming the variable or function under the cursor everywhere in its scope.
  * @param error why nothing can be renamed (an invalid new name, a name that is not the file's own)
  */
-std::vector<BashLspTextEdit> BashLspRename(const std::vector<std::string> &lines, int line, int col,
-                                           const std::string &new_name, std::string *error);
+BashEdits bash_lsp_rename(BashIndex *ix, int line, int col, StrView new_name, Str *error);
 
 // --- Formatting ---------------------------------------------------------
 
@@ -206,65 +216,6 @@ std::vector<BashLspTextEdit> BashLspRename(const std::vector<std::string> &lines
  *        none when it is already formatted or cannot be (a syntax error).
  * @param default_indent the indent unit for a script with no indented code to take one from ("" for tabs)
  */
-std::vector<BashLspTextEdit> BashLspFormat(const std::vector<std::string> &lines, const std::string &default_indent = "");
+BashEdits bash_lsp_format(BashIndex *ix, StrView default_indent);
 
-// --- C++ shim ---------------------------------------------------------
-//
-// The C tables own the text. These adapters retain the vector interface
-// and stable references used by the existing C++ callers.
-#include "bash_lsp_vocab.h"
-
-inline const std::vector<BashLspVocabEntry> &BashLspShoptVocab() {
-    const BashLspVocabulary vocab = bash_lsp_shopt_vocab();
-    static const std::vector<BashLspVocabEntry> entries(vocab.items, vocab.items + vocab.count);
-    return entries;
-}
-
-inline const std::vector<BashLspVocabEntry> &BashLspSetOptionVocab() {
-    const BashLspVocabulary vocab = bash_lsp_set_option_vocab();
-    static const std::vector<BashLspVocabEntry> entries(vocab.items, vocab.items + vocab.count);
-    return entries;
-}
-
-inline const std::vector<BashLspVocabEntry> &BashLspExpansionVocab() {
-    const BashLspVocabulary vocab = bash_lsp_expansion_vocab();
-    static const std::vector<BashLspVocabEntry> entries(vocab.items, vocab.items + vocab.count);
-    return entries;
-}
-
-inline const std::vector<BashLspVocabEntry> &BashLspTestOperatorVocab() {
-    const BashLspVocabulary vocab = bash_lsp_test_operator_vocab();
-    static const std::vector<BashLspVocabEntry> entries(vocab.items, vocab.items + vocab.count);
-    return entries;
-}
-
-inline const std::vector<BashLspVocabEntry> &BashLspVariableVocab() {
-    const BashLspVocabulary vocab = bash_lsp_variable_vocab();
-    static const std::vector<BashLspVocabEntry> entries(vocab.items, vocab.items + vocab.count);
-    return entries;
-}
-
-inline const std::vector<BashLspVocabEntry> &BashLspKeywordVocab() {
-    const BashLspVocabulary vocab = bash_lsp_keyword_vocab();
-    static const std::vector<BashLspVocabEntry> entries(vocab.items, vocab.items + vocab.count);
-    return entries;
-}
-
-inline const std::vector<BashLspVocabEntry> &BashLspBuiltinVocab() {
-    const BashLspVocabulary vocab = bash_lsp_builtin_vocab();
-    static const std::vector<BashLspVocabEntry> entries(vocab.items, vocab.items + vocab.count);
-    return entries;
-}
-
-inline const BashLspVocabEntry *BashLspFind(const std::vector<BashLspVocabEntry> &vocab,
-                                           const std::string &name) {
-    return bash_lsp_vocab_find({vocab.data(), vocab.size()}, sv_make(name.data(), name.size()));
-}
-
-inline const std::vector<BashLspOption> &BashLspBuiltinOptions() {
-    const BashLspOptionsTable table = bash_lsp_builtin_options();
-    static const std::vector<BashLspOption> options(table.items, table.items + table.count);
-    return options;
-}
-
-#endif  // MEP_BASH_LSP_H
+#endif

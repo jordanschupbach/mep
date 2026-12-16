@@ -3,10 +3,6 @@
 
 #include "go_parse.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoParseState {
     GoAstStorage *nodes;
     GoLineOffsets lines;
@@ -34,7 +30,4 @@ bool go_parse_sync(GoParseState *state, int pos, GoToken token, const uint64_t s
 /** @brief Computes a scanner token's exclusive end from its physical source spelling. */
 int go_parse_token_end(StrView source, GoToken token, int pos, int string_end, StrView literal);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

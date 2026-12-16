@@ -3,10 +3,6 @@
 
 #include "ocaml_lsp_declaration.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OcamlLocalBinding {
     TSNode node;
     StrView name;
@@ -47,7 +43,4 @@ OcamlLocalAnalysis ocaml_lsp_local_analysis(TSNode root, StrView source);
 const OcamlLocalBinding *ocaml_lsp_binding_at(const OcamlLocalAnalysis *analysis, StrView name, uint32_t byte);
 void ocaml_lsp_local_analysis_free(OcamlLocalAnalysis *analysis);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

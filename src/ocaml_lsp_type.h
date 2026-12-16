@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OcamlArrowParam {
     Str text;
     StrView label;  // borrows the input type
@@ -23,7 +19,4 @@ typedef struct OcamlArrows {
 OcamlArrows ocaml_split_arrows(StrView type);
 void ocaml_arrows_free(OcamlArrows *arrows);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

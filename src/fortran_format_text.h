@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranFormatInputStatus {
     const char *error;
     int line;
@@ -121,8 +117,5 @@ FortranFormatReader *fortran_format_reader_new(size_t count, bool fypp,
 void fortran_format_reader_free(FortranFormatReader *reader);
 void fortran_format_logical_line_free(FortranFormatLogicalLine *line);
 const char *fortran_format_reader_next(FortranFormatReader *reader, FortranFormatLogicalLine *out, int *line_number);
-#ifdef __cplusplus
-}
-#endif
 
 #endif

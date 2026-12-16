@@ -3,10 +3,6 @@
 
 #include "base/map.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef void *(*HaskellWorkspaceExtract)(StrView path, StrView real, StrView text, size_t *declarations);
 typedef void (*HaskellWorkspaceRelease)(void *file);
 typedef void (*HaskellWorkspaceVisit)(const void *file, void *context);
@@ -27,7 +23,4 @@ void haskell_workspace_reset(HaskellWorkspace *workspace, StrView extra_paths, c
 void haskell_workspace_update(HaskellWorkspace *workspace, StrView path);
 void haskell_workspace_visit(const HaskellWorkspace *workspace, StrView exclude_real, HaskellWorkspaceVisit visit, void *context);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

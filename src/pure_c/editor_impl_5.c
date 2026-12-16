@@ -3,7 +3,7 @@
 // graph view, whichkey, hints, quick jump, completion engine, inline
 // suggestion / ghost text, command-line completion, mode transitions,
 // search, motions, text objects, operators, paste and undo/redo.
-// Translated faithfully from the C++ (the C++ build is the oracle).
+// Translated faithfully from the former C++.
 
 #include "editor.h"
 #include "editor_helpers.h"
@@ -234,7 +234,7 @@ void ed_handle_picker_input(EditorState *e) {
 // the full writeup): a real force-directed/physics graph layout was judged
 // genuinely excessive for this editor, so the layout here is deterministic
 // -- hop distance from the note the view was opened on picks a ring
-// (main.cpp's ComputeRoamGraphPositions), index within that ring picks an
+// (ui_orgview.c's ui_roam_graph_positions), index within that ring picks an
 // angle. No iterative relaxation, no edge-crossing minimization. What *is*
 // real: the node/edge graph itself (parsed straight from every roam note's
 // `[[id:...]]` links by the Lua side, reusing the same file-scanning
@@ -386,7 +386,7 @@ void ed_register_which_key(EditorState *e, StrView sequence, StrView description
 
 void ed_trigger_which_key(EditorState *e) {
     str_clear(&e->whichkey_prefix_);
-    // The key queue outlives the frame (backend_native.cpp's key_queue is
+    // The key queue outlives the frame (backend_native.c's key_queue is
     // only bounded, never cleared), and modes that read keys by state --
     // IsKeyPressed in the media panes -- never drain it. HandleWhichKeyInput
     // drains it first thing, so an Enter or Escape left over from a
@@ -606,7 +606,7 @@ void ed_handle_hint_label_input(EditorState *e) {
 // --- Quick jump (TODO.org "quickjump capability") --------------------------
 //
 // flash.nvim/leap-style typed-query jump, bound to `s` in Normal mode by
-// kBuiltinQuickJump (main.cpp) via mep.quick_jump(). Distinct from the
+// kBuiltinQuickJump (builtin_lua.c) via mep.quick_jump(). Distinct from the
 // HintChar/HintLabel pair above (one fixed target character, then a
 // separate label phase): here the query grows one character per
 // keystroke, and after every keystroke every text pane on screen is
@@ -932,7 +932,7 @@ void ed_accept_completion(EditorState *e) {
     // just inserted (cursor is already at its end) and, if `word` turns out
     // to be a Snippet-format LSP item's raw insertText rather than plain
     // text, replace it with a real tabstop expansion. See
-    // SetCompletionAcceptHookRef's comment (editor.h) for why this passes
+    // SetCompletionAcceptHookRef's comment (old C++ editor.h) for why this passes
     // just the text rather than a richer struct.
     if (e->completion_accept_hook_ref_ != 0 && e->lua_) {
         lua_env_call_ref_with_string(e->lua_, e->completion_accept_hook_ref_, str_view(&word));
@@ -941,7 +941,7 @@ void ed_accept_completion(EditorState *e) {
 }
 
 // --- Inline suggestion / "ghost text" ---------------------------------
-// See SetInlineSuggestion's own comment (editor.h) for the anchoring
+// See SetInlineSuggestion's own comment (old C++ editor.h) for the anchoring
 // rationale; these are deliberately dumb about *where* the text came from
 // (kBuiltinCopilot is the only producer today) so any other async
 // suggestion source can reuse them unchanged.
@@ -1165,10 +1165,10 @@ bool ed_completion_resolve_info(EditorState *e, StrView text, Str *detail, Str *
     return ok;
 }
 
-// Display name for a Mode -- the status line's own label (main.cpp) and,
+// Display name for a Mode -- the status line's own label (the UI) and,
 // since the addition of the agent-control socket, event.modeChanged's
-// "mode" field (agent_rpc.cpp) both want the same string for the same
-// mode, hence living here rather than as a main.cpp-private helper.
+// "mode" field (agent_rpc_events.c) both want the same string for the same
+// mode, hence living here rather than as a UI-private helper.
 const char *ModeName(EditorMode m, bool replace_mode, bool settings_panel) {
     switch (m) {
         case EDITOR_MODE_NORMAL: return "NORMAL";
@@ -1231,7 +1231,7 @@ ThemeColor ParticipantColor(StrView id) {
     // chosen to read reasonably against both a light and a dark theme's
     // background without per-theme tuning (this codebase has no existing
     // "identity color" infrastructure to hook into, see this function's
-    // own declaration comment in editor.h).
+    // own declaration comment in the old C++ editor.h).
     static const ThemeColor kPalette[] = {
         {230, 76, 60, 255},   // red
         {230, 148, 40, 255},  // orange
@@ -1789,7 +1789,7 @@ bool ed_resolve_mark(EditorState *e, char cmd, char mark, CursorPos *target, boo
 // Keeps marks pointing at the same TEXT (not the same row number) across
 // edits that insert/delete whole lines -- called right after the
 // Buf().lines.insert/erase that does the actual shifting, so LineCount()
-// already reflects the new state. See the declaration in editor.h for the
+// already reflects the new state. See the declaration in the old C++ editor.h for the
 // at_row/count sign convention. The rule itself (including what happens
 // to a mark that pointed inside a deleted run: it collapses to the
 // deletion point rather than going stale or vanishing) is
@@ -1822,7 +1822,7 @@ void ed_shift_marks_for_text_swap(EditorState *e, BufferCore *buf, const StrList
 // Shifts the active buffer's decorations to follow the same line insert/delete
 // the marks/folds shifters above track, so highlight (and every other)
 // decoration stays glued to its text between rebuilds. See the declaration in
-// editor.h for the full rationale (the "text reverts to white while deleting
+// the old C++ editor.h for the full rationale (the "text reverts to white while deleting
 // lines" symptom) and the at_row/count sign convention.
 void ed_shift_decorations_for_line_edit(EditorState *e, int at_row, int count) {
     if (count == 0) return;
@@ -2099,7 +2099,7 @@ static Str CommentFiletypeOf(StrView filename, const StrList *lines) {
     return out;
 }
 
-// gc: see the declaration in editor.h for the contract.
+// gc: see the declaration in the old C++ editor.h for the contract.
 void ed_toggle_comment_lines(EditorState *e, int start_row, int end_row) {
     const char *prefix_c = "", *suffix_c = "";
     Str ft = CommentFiletypeOf(str_view(&ed_buf(e)->filename), &ed_buf(e)->lines);
@@ -2623,7 +2623,7 @@ CursorPos ed_insert_charwise_text_at(EditorState *e, CursorPos pos, StrView text
 }
 
 // The indent a paste landing on row `row` belongs at -- see the declaration in
-// editor.h.
+// the old C++ editor.h.
 Str ed_paste_target_indent(EditorState *e, int row) {
     if (row < 0 || row >= buf_line_count(ed_buf(e))) return str_from(SV_LIT(""));
     return str_from(indent_leading_whitespace(cur_line_view(e, row)));

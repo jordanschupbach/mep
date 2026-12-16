@@ -4,10 +4,6 @@
 #include "c_lsp_include.h"
 #include "c_ast_node.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CLspDiagSeverity {
     C_LSP_DIAG_ERROR = 1,
     C_LSP_DIAG_WARNING = 2,
@@ -43,7 +39,4 @@ void c_lsp_check_character_literal(CLspDiags *list, const CNode *expression);
 void c_lsp_analyze_diagnostics(const StrView *lines, size_t count, StrView directory, StrView filename,
                                int max_line_length, CLspDiags *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

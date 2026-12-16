@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct NimLspCompletion {
     StrList labels;
     int replace_start, replace_end;
@@ -25,7 +21,4 @@ typedef struct NimLspFormat {
 // Returns an optional full-document replacement. Release text and error with str_free.
 NimLspFormat nim_lsp_format(const StrList *lines, int width);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -3,10 +3,6 @@
 
 #include "go_lsp_diagnostic.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoLspBranchContext {
     GoAstNodeKind kind;
     const GoAstIdent *label;
@@ -28,9 +24,5 @@ void go_lsp_flow_check_self_assign(GoLspDiagArray *diags, const GoLspSource *sou
 /** @brief Checks placement after the resolver has confirmed any target label exists. */
 void go_lsp_flow_check_branch(GoLspDiagArray *diags, const GoLspSource *source, const GoAstBranchStmt *branch,
                               GoLspFall fall, const GoLspBranchContext *contexts, size_t count);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

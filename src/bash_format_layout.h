@@ -3,10 +3,6 @@
 
 #include "bash_format_text.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum BashFormatLoop {
     BASH_FORMAT_CONDITION_LOOP, BASH_FORMAT_ARITHMETIC_LOOP, BASH_FORMAT_WORD_LOOP,
 } BashFormatLoop;
@@ -132,7 +128,4 @@ Str bash_format_arithmetic_loop_header(const StrView *parts, size_t count);
 bool bash_format_inline_condition(size_t count, BashRange (*range)(const void *context, size_t index),
                                   const void *context, int keyword_end);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

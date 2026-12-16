@@ -4,10 +4,6 @@
 #include "maxima_lex.h"
 #include "maxima_lsp_vocab.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct MxLspWord {
     StrView text;
     int start, end;
@@ -37,7 +33,4 @@ const MxLexToken *mx_lsp_load_argument_at(const MxLexToken *tokens, size_t count
 // Returns an owned path if the file exists. An empty directory disables the lookup.
 Str mx_lsp_existing_load_path(StrView directory, StrView target);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

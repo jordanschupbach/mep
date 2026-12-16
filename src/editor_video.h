@@ -27,10 +27,6 @@ typedef enum VideoInputAction {
 
 struct EditorState;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 VideoSession *editor_video_find(const struct EditorState *editor, int buffer_id);
 void editor_video_store(struct EditorState *editor, int buffer_id, StrView path, MovInfo *mov);
 void editor_video_free_all(struct EditorState *editor);
@@ -41,7 +37,4 @@ void editor_video_toggle(VideoSession *session, double now);
 void editor_video_scrub(VideoSession *session, float fraction);
 VideoInputAction editor_video_input(VideoSession *session, int leader, bool has_bindings);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

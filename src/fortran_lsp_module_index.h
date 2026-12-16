@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranIndex FortranIndex;
 typedef bool (*FortranVisitImport)(void *context, StrView module, const void *document);
 
@@ -32,9 +28,5 @@ StrList fortran_index_names(FortranIndex *index, StrView from_path);
 // Returns a borrowed handle.
 void *fortran_index_find(FortranIndex *index, StrView module, StrView from_path);
 bool fortran_index_stale(FortranIndex *index, const void *document);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

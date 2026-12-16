@@ -4,10 +4,6 @@
 #include "rust_lex_keyword.h"
 #include "rust_lex_token.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool rust_parse_split_token(RustLexTokenKind k, RustLexTokenKind* first, RustLexTokenKind* second);
 bool rust_parse_ident_can_begin_expr(RustLexKeyword keyword, bool raw, RustLexEdition edition);
 bool rust_parse_ident_can_begin_type(RustLexKeyword keyword, bool raw, RustLexEdition edition);
@@ -64,9 +60,5 @@ bool rust_parse_expected_empty(const RustParseExpected* expected);
 /* Supply RUST_EXPECT_Count_ item slots. Results are in grammar order. */
 size_t rust_parse_expected_items(const RustParseExpected* expected, uint8_t* items);
 const char* rust_parse_expected_spelling(uint8_t type);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

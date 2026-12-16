@@ -3,10 +3,6 @@
 
 #include "editor_buffer_core.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct EditorState;
 
 typedef enum VisualAction {
@@ -64,9 +60,5 @@ int editor_visual_block_paste(BufferCore *buffer, CursorPos at, StrView text, bo
 
 void editor_visual_replace(BufferCore *buffer, CursorPos *start, CursorPos *end, bool block, bool linewise,
                            StrView character, void (*checkpoint)(void *), void *context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

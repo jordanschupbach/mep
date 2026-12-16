@@ -8,10 +8,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief Compares two elements: <0, 0 or >0. `ctx` is passed through. */
 typedef int (*SortCmp)(const void *a, const void *b, void *ctx);
 
@@ -43,9 +39,5 @@ void nth_element_like_std(void *base, size_t n, size_t nth, size_t size, SortCmp
 size_t sort_lower_bound(const void *base, size_t n, size_t size, const void *key, SortCmp cmp, void *ctx);
 /** @brief The first index whose element is greater than `key` (n if none); cmp(element, key, ctx). */
 size_t sort_upper_bound(const void *base, size_t n, size_t size, const void *key, SortCmp cmp, void *ctx);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_BASE_SORT_H

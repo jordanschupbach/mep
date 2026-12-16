@@ -12,10 +12,6 @@
 #include "editor_imgedit.h"
 #include "gfx/types.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define UI_IMGEDIT_MENUBAR_H 26.0f
 #define UI_IMGEDIT_TOOLBAR_H 34.0f
 #define UI_IMGEDIT_SIDEBAR_W 190.0f
@@ -30,9 +26,5 @@ const char *ui_imgedit_tool_name(ImageEditorTool tool);
 
 /** @brief Draws the pane and handles its mouse. */
 void ui_imgedit_draw_pane(int pane_id, int buffer_id, ImageEditorSession *sess, float x, float y, float w, float h, bool is_active);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_UI_IMGEDIT_H

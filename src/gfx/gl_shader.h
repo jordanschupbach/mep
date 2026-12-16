@@ -8,10 +8,6 @@
 
 #include "gfx/gl_loader.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Compiles one shader stage. Returns 0 and prints the compile log to
 // stderr on failure.
 GLuint gfxgl_compile_shader_stage(GLenum type, const char *source);
@@ -24,22 +20,5 @@ GLuint gfxgl_link_shader_program(GLuint vertex_shader, GLuint fragment_shader);
 // Convenience: compiles and links a vertex+fragment source pair in one
 // call. Returns 0 on any failure (already logged by the two calls above).
 GLuint gfxgl_build_program(const char *vertex_source, const char *fragment_source);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-namespace gfx {
-namespace gl {
-inline GLuint CompileShaderStage(GLenum type, const char *source) { return gfxgl_compile_shader_stage(type, source); }
-inline GLuint LinkShaderProgram(GLuint vertex_shader, GLuint fragment_shader) {
-    return gfxgl_link_shader_program(vertex_shader, fragment_shader);
-}
-inline GLuint BuildProgram(const char *vertex_source, const char *fragment_source) {
-    return gfxgl_build_program(vertex_source, fragment_source);
-}
-}  // namespace gl
-}  // namespace gfx
-#endif
 
 #endif  // MEP_GFX_GL_SHADER_H

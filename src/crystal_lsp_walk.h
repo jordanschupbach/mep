@@ -5,10 +5,6 @@
 #include "crystal_lsp_positions.h"
 #include "crystal_lsp_references.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     CrystalNodeKind kind;
     StrView name;
@@ -194,9 +190,5 @@ void crystal_lsp_owners_free(CrystalTypeOwners* owners);
 StrView crystal_lsp_owner_name(const CrystalTypeOwners* owners);
 int crystal_lsp_owner_definition(const CrystalTypeOwners* owners);
 void crystal_lsp_qualified_name(Str* output, StrView owner, StrView name, bool global);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

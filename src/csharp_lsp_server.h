@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "json.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 int cs_lsp_run_stdio(void);
 bool cs_lsp_lint_source(const char* path, StrView text, Str* output);
 Str cs_lsp_path_uri(StrView path);
@@ -62,7 +58,4 @@ typedef struct {
 CsLspServerParams cs_lsp_server_params(const JsonValue* params);
 void cs_lsp_reply_passthrough(const JsonValue* id, const JsonValue* params);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

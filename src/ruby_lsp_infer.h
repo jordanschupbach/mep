@@ -7,10 +7,6 @@
 #include "ruby_lsp_yard.h"
 #include "ruby_lsp_locals.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     Str name, element;
     bool meta;
@@ -39,7 +35,4 @@ RubyInferredType ruby_infer_constant_type(const RubyWorld *world, StrView name, 
 RubyWorldMatches ruby_infer_lookup(const RubyWorld *world, RubyTypeName receiver, StrView method);
 void ruby_inferred_type_free(RubyInferredType *type);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

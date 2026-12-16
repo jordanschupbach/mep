@@ -3,10 +3,6 @@
 
 #include "c_format_indent_scope.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtIndentPlacement {
     void *context;
     CFmtIndentDescribe describe;
@@ -53,9 +49,5 @@ typedef struct CFmtAdvanceResult {
 } CFmtAdvanceResult;
 
 CFmtAdvanceResult cfmt_indent_advance(const CFmtIndentAdvance *advance);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

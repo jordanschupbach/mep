@@ -5,10 +5,6 @@
 #include "prolog_lsp_text.h"
 #include "prolog_lsp_tree.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct { int first, last; } PrologClauseSpan;
 typedef struct {
     Str name, qualifier, head;
@@ -47,7 +43,4 @@ void prolog_lsp_extract_declarations(StrView source, const TSTree *tree, PrologD
 void prolog_lsp_declarations_free(PrologDeclarations *file);
 PrologPredicateDoc prolog_lsp_predicate_doc(const PrologDeclarations *file, const PrologPredicate *predicate);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

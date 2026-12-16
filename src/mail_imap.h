@@ -21,10 +21,6 @@
 
 #include "mail_net.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief Whether pooled native connections are compiled in and not switched off (MEP_MAIL_CURL=1). */
 bool mail_native_imap_available(void);
 
@@ -38,37 +34,5 @@ bool mail_run_imap_native(const MailLogin *s, const MailImapStep *steps, size_t 
 
 /** @brief Logs out of and drops every pooled connection (the saved secrets were forgotten). */
 void mail_close_imap_connections(void);
-
-#ifdef __cplusplus
-}
-#endif
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#ifdef __cplusplus
-#include <atomic>
-#include <vector>
-
-namespace mail {
-
-inline bool NativeImapAvailable() { return mail_native_imap_available(); }
-
-inline bool RunImapNative(const Session &s, const std::vector<ImapStep> &steps, bool traced, const std::atomic<bool> *cancel,
-                          int timeout_ms, ImapResult *r) {
-    detail::SessionC sc(s);
-    detail::CancelOf c(cancel);
-    std::vector<MailImapStep> cs;
-    cs.reserve(steps.size());
-    for (const ImapStep &st : steps) cs.push_back({mepc::sv(st.mailbox), mepc::sv(st.request), mepc::sv(st.url_suffix)});
-    MailImapResult cr{};
-    const bool handled = mail_run_imap_native(sc.get(), cs.data(), cs.size(), traced, c.get(), timeout_ms, &cr);
-    if (handled) *r = detail::FromC(cr);
-    mail_imap_result_free(&cr);
-    return handled;
-}
-
-inline void CloseImapConnections() { mail_close_imap_connections(); }
-
-}  // namespace mail
-#endif
 
 #endif  // MEP_MAIL_IMAP_H

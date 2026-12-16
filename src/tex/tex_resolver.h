@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Where the engine finds the files it opens by name: \input files, font
 // metrics, formats. The role kpathsea plays for TeX Live, kept to what the
 // engine needs: a list of directories searched in order (the document's
@@ -48,9 +44,5 @@ void tex_resolver_add_tree(TexResolver *r, StrView root);
  * the way TeX Live's does.
  */
 Str tex_resolver_find(const TexResolver *r, StrView name, int kind);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

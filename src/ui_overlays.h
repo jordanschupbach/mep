@@ -13,10 +13,6 @@
 #include "editor_picker.h"
 #include "gfx/types.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // A float frame's box and where its content starts.
 typedef struct UiFloatFrame {
     int box_x, box_y, box_w, box_h;
@@ -71,12 +67,8 @@ void ui_picker_line_colors(StrView text, const PickerHlSpan *spans, size_t span_
 /** @brief Draws text[start, start + len) at (x, y), one call per run of one colour; the x past it. */
 float ui_picker_draw_colored_run(StrView text, const GfxColor *colors, size_t start, size_t len, float x, float y);
 
-// Defined by the C++ HTML painter (ui_html.cpp): the picker's HTML page
-// preview (Editor::PickerDocPreview, kHtml) in the given column.
+// Defined by the HTML painter (ui_html_pane.c): the picker's HTML page
+// preview (PickerDocPreview, kHtml) in the given column.
 void ui_html_draw_picker_preview(float px, float py, float pw, float ph);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_UI_OVERLAYS_H

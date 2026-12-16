@@ -5,10 +5,6 @@
 #include "nix_parse_tables.h"
 #include "nix_parse_lexer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Returns a shift, reduction, or NIX_PARSE_EXPLICIT_ERROR. The token is
 // ignored in states with only a default action.
 int nix_parse_next_action(int state, int token);
@@ -40,7 +36,4 @@ typedef struct NixParseActions {
 // semantic stack available to the caller for an error-fragment tree.
 bool nix_parse_drive(NixParseLexed lexed, const NixParseActions *actions);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

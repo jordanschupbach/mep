@@ -3,10 +3,6 @@
 
 #include "editor_buffer_core.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef void (*InsertLineShift)(void *context, int row, int delta);
 
 typedef enum InsertReplayKey {
@@ -78,9 +74,5 @@ bool editor_insert_replace_count(BufferCore *buffer, CursorPos *cursor, int code
                                  void (*checkpoint)(void *), void *context);
 void editor_insert_replace_ascii(BufferCore *buffer, CursorPos *cursor, Str *overwritten, int codepoint);
 void editor_insert_replace_backspace(BufferCore *buffer, CursorPos *cursor, Str *overwritten);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

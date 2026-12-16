@@ -3,10 +3,6 @@
 
 #include "cpp_parse_scan.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum { CPP_PARSE_MAX_DEPTH = 150, CPP_PARSE_MAX_ERRORS = 200 };
 
 typedef struct CppParseDiagnostics {
@@ -73,7 +69,4 @@ void cpp_parse_qualified_name(const CppExprParser *parser, CppParsedName *name);
 void cpp_parsed_name_free(CppParsedName *name);
 Str cpp_parse_operator_name(const CppExprParser *parser);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

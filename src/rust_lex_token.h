@@ -5,10 +5,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef uint8_t RustLexTokenKind;
 enum {
     // Expression-operator symbols.
@@ -67,9 +63,5 @@ typedef struct {
 /* Supply count stack slots and count error slots. Messages have static lifetime. */
 size_t rust_lex_check_delimiters(const RustLexDelimiterToken* tokens, size_t count,
                                 size_t* stack, RustLexDelimiterError* errors);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

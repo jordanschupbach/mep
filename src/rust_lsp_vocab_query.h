@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "rust_lsp_vocab_lookup.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct { StrView name; const RustVocabEntry *entry; } RustModuleMember;
 typedef struct { const RustVocabEntry *entry; const RustVocabImpl *via; } RustMemberRef;
 typedef ARRAY(const RustVocabEntry *) RustEntries;
@@ -35,7 +31,4 @@ const RustVocabEntry *rust_vocab_macro(StrView name);
 RustEntries rust_vocab_macros(void);
 const char *rust_vocab_kind_name(RustVocabKind kind);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

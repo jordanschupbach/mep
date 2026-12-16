@@ -16,10 +16,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #if defined(__GNUC__) || defined(__clang__)
 #define MEP_PRINTF(fmt, args) __attribute__((format(printf, fmt, args)))
 #else
@@ -178,9 +174,5 @@ void str_push_codepoint(Str *s, uint32_t cp);
 bool utf8_valid(StrView s);
 /** @brief The number of code points in `s` (malformed bytes count one each). */
 size_t utf8_count(StrView s);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_BASE_STR_H

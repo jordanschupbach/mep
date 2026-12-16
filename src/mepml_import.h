@@ -1,8 +1,8 @@
 #ifndef MEP_MEPML_IMPORT_H
 #define MEP_MEPML_IMPORT_H
 
-// HTML, Markdown, Org, RTF, DOCX, ODT and plain text -> mepml text, in C
-// (mepml_convert.h is their C++ face). Every reader turns its source into
+// HTML, Markdown, Org, RTF, DOCX, ODT and plain text -> mepml text, in C.
+// Every reader turns its source into
 // runs of text with a format and hands them to one writer
 // (mepml_import_text.h), which knows mepml's rules. Each mepml_from_* call
 // appends the document to `out` (initialized by the caller).
@@ -10,10 +10,6 @@
 #include <stdbool.h>
 
 #include "base/str.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 void mepml_from_html(StrView html, Str *out);
 void mepml_from_markdown(StrView md, Str *out);
@@ -29,9 +25,5 @@ bool mepml_from_office(StrView bytes, bool odt, StrView media_dir, StrView media
 // with *error otherwise. (*error may be set by a reader whose fallback
 // then succeeded, as before.)
 bool mepml_import_file(const char *in_path, StrView out_path, Str *mepml, Str *error);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

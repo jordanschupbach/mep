@@ -23,11 +23,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "base/defaults.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // Parsed table locations + font-wide metrics -- built once by InitFont,
 // read by every other call. Holds a non-owning pointer into the
@@ -36,22 +31,22 @@ extern "C" {
 // LoadFontData already satisfies -- the FontInfo never outlives the one
 // function call that owns file_data).
 typedef struct TtFontInfo {
-    const unsigned char *data MEP_DEFAULT(NULL);
-    int data_size MEP_DEFAULT(0);
+    const unsigned char *data /* default: NULL */;
+    int data_size /* default: 0 */;
 
-    uint32_t glyf_off MEP_DEFAULT(0), glyf_len MEP_DEFAULT(0);
-    uint32_t loca_off MEP_DEFAULT(0), loca_len MEP_DEFAULT(0);
-    uint32_t hmtx_off MEP_DEFAULT(0), hmtx_len MEP_DEFAULT(0);
-    uint32_t hhea_off MEP_DEFAULT(0);
-    uint32_t head_off MEP_DEFAULT(0);
-    uint32_t maxp_off MEP_DEFAULT(0);
-    uint32_t cmap_subtable_off MEP_DEFAULT(0);  // offset of the chosen cmap subtable (absolute, from start of `data`)
-    int cmap_format MEP_DEFAULT(0);             // 4 or 12; 0 if no usable subtable was found
+    uint32_t glyf_off /* default: 0 */, glyf_len /* default: 0 */;
+    uint32_t loca_off /* default: 0 */, loca_len /* default: 0 */;
+    uint32_t hmtx_off /* default: 0 */, hmtx_len /* default: 0 */;
+    uint32_t hhea_off /* default: 0 */;
+    uint32_t head_off /* default: 0 */;
+    uint32_t maxp_off /* default: 0 */;
+    uint32_t cmap_subtable_off /* default: 0 */;  // offset of the chosen cmap subtable (absolute, from start of `data`)
+    int cmap_format /* default: 0 */;             // 4 or 12; 0 if no usable subtable was found
 
-    int units_per_em MEP_DEFAULT(1000);
-    int num_glyphs MEP_DEFAULT(0);
-    int num_h_metrics MEP_DEFAULT(0);
-    bool loca_long MEP_DEFAULT(false);  // head table's indexToLocFormat: 0 = 16-bit (halved offsets), 1 = 32-bit
+    int units_per_em /* default: 1000 */;
+    int num_glyphs /* default: 0 */;
+    int num_h_metrics /* default: 0 */;
+    bool loca_long /* default: false */;  // head table's indexToLocFormat: 0 = 16-bit (halved offsets), 1 = 32-bit
 } TtFontInfo;
 
 // Parses the sfnt table directory and the head/hhea/maxp/hmtx/cmap
@@ -110,43 +105,5 @@ void tt_free_bitmap(unsigned char *bitmap);
 // wiring can try the symbolic-font (3,0) convention (code, then
 // 0xF000+code) itself before falling back to code-as-GID.
 int tt_find_glyph_index(const TtFontInfo *info, int codepoint);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-namespace gfx {
-namespace tt {
-using FontInfo = TtFontInfo;
-inline bool InitFont(FontInfo *info, const unsigned char *data, int data_size, int offset = 0) {
-    return tt_init_font(info, data, data_size, offset);
-}
-inline float ScaleForPixelHeight(const FontInfo *info, float pixel_height) { return tt_scale_for_pixel_height(info, pixel_height); }
-inline void GetFontVMetrics(const FontInfo *info, int *ascent, int *descent, int *line_gap) {
-    tt_get_font_v_metrics(info, ascent, descent, line_gap);
-}
-inline void GetCodepointHMetrics(const FontInfo *info, int codepoint, int *advance_width, int *left_side_bearing) {
-    tt_get_codepoint_h_metrics(info, codepoint, advance_width, left_side_bearing);
-}
-inline void GetGlyphHMetrics(const FontInfo *info, int glyph_index, int *advance_width, int *left_side_bearing) {
-    tt_get_glyph_h_metrics(info, glyph_index, advance_width, left_side_bearing);
-}
-inline unsigned char *GetCodepointBitmap(const FontInfo *info, float scale_x, float scale_y, int codepoint, int *width,
-                                         int *height, int *xoff, int *yoff) {
-    return tt_get_codepoint_bitmap(info, scale_x, scale_y, codepoint, width, height, xoff, yoff);
-}
-inline unsigned char *GetGlyphBitmap(const FontInfo *info, float scale_x, float scale_y, int glyph_index, int *width,
-                                     int *height, int *xoff, int *yoff) {
-    return tt_get_glyph_bitmap(info, scale_x, scale_y, glyph_index, width, height, xoff, yoff);
-}
-inline unsigned char *GetGlyphBitmapMatrix(const FontInfo *info, float a, float b, float c, float d, int glyph_index,
-                                           int *width, int *height, int *xoff, int *yoff, float dx = 0.0f, float dy = 0.0f) {
-    return tt_get_glyph_bitmap_matrix(info, a, b, c, d, glyph_index, width, height, xoff, yoff, dx, dy);
-}
-inline void FreeBitmap(unsigned char *bitmap) { tt_free_bitmap(bitmap); }
-inline int FindGlyphIndex(const FontInfo *info, int codepoint) { return tt_find_glyph_index(info, codepoint); }
-}  // namespace tt
-}  // namespace gfx
-#endif
 
 #endif  // MEP_GFX_TRUETYPE_H

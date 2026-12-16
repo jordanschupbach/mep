@@ -3,10 +3,6 @@
 
 #include "cobol_syntax.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CobolLspTokenKind {
     COBOL_LSP_WORD, COBOL_LSP_NUMBER, COBOL_LSP_STRING, COBOL_LSP_PERIOD, COBOL_LSP_OTHER,
 } CobolLspTokenKind;
@@ -24,7 +20,4 @@ bool cobol_lsp_valid_level(StrView digits);
 /** @brief Returns owned text with whitespace outside literals collapsed. */
 Str cobol_lsp_squeeze(StrView source);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

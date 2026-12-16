@@ -3,10 +3,6 @@
 
 #include "ocaml_lsp_target.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OcamlNavigationRange {
     int line, column, end_line, end_column;
 } OcamlNavigationRange;
@@ -28,7 +24,4 @@ OcamlLocation ocaml_lsp_locate(const OcamlTargetModel *model, const OcamlResolve
                                StrView document_path, bool declaration);
 OcamlReferences ocaml_lsp_references(const OcamlTargetModel *model, const OcamlResolvedTarget *target);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

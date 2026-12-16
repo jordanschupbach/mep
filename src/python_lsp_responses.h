@@ -4,10 +4,6 @@
 #include "json.h"
 #include "python_lsp.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 JsonValue python_wire_range(int line, int start, int end);
 JsonValue python_wire_diagnostics(StrView uri, const PythonTreeDiagnostics *diagnostics);
 JsonValue python_wire_completion(int line, const PythonCompletions *items);
@@ -19,7 +15,4 @@ JsonValue python_wire_semantic(const PythonSemanticData *data);
 JsonValue python_wire_references(StrView uri, const PythonReferences *refs, bool include_declaration);
 JsonValue python_wire_highlights(const PythonReferences *refs);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

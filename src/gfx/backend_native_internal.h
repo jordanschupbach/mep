@@ -9,10 +9,6 @@
 
 #include "gfx/backend.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // The window/context the platform layer owns and the renderers draw
 // through (X11: backend_native.c; the browser: backend_native_emscripten.c;
 // Windows: backend_native_win32.c; macOS: backend_native_macos.m). Only
@@ -131,10 +127,8 @@ void gfx_native3d_box_lines(GfxVec3Array *out, GfxBoundingBox box);
 // Per-vertex normals for a mesh that has none (area-weighted, the same
 // fallback UploadMesh computes for the GL path): malloc'd, vertexCount*3.
 float *gfx_native3d_fallback_normals(const GfxMesh *mesh);
-MEP_BEGIN_C_STRUCT_RETURNS
 // The single light a scene with none of its own is lit by.
 GfxSceneLight gfx_native3d_legacy_key_light(void);
-MEP_END_C_STRUCT_RETURNS
 
 #if !defined(__EMSCRIPTEN__) && !defined(_WIN32) && !defined(__APPLE__)
 // -- The CPU renderer's 2D half (backend_software.c) -------------------------
@@ -162,10 +156,6 @@ void gfx_software2d_target_size(GfxNativeRenderer2D *r, int *w, int *h);
 // The CPU renderer's 3D half: Gouraud lighting, no shadow maps; draws
 // through the CPU 2D renderer `r2d`.
 GfxNativeRenderer3D *gfx_software_renderer3d_new(GfxNativeContext *ctx, GfxNativeRenderer2D *r2d);
-#endif
-
-#ifdef __cplusplus
-}
 #endif
 
 #endif  // MEP_GFX_BACKEND_NATIVE_INTERNAL_H

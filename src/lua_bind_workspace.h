@@ -3,10 +3,6 @@
 
 #include <stdbool.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 int l_workspace_list(struct lua_State *lua);
 int l_workspace_current(struct lua_State *lua);
@@ -45,9 +41,5 @@ bool lua_workspace_project_close(struct EditorState *state, int id, bool force);
 bool lua_workspace_persist(struct EditorState *state, int project, bool save);
 void lua_workspace_adopt(struct EditorState *state, const char *path);
 void lua_workspace_prune(struct EditorState *state);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

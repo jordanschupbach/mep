@@ -3,10 +3,6 @@
 
 #include "csharp_parser_directives.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool cs_member_can_start(CsSyntaxKind kind);
 bool cs_member_type_start(void* parser, const CsUsingParserOps* tokens);
 bool cs_member_extension_start(const CsGreenNode* token);
@@ -267,9 +263,5 @@ void cs_member_attach_list_trivia(void* parser, const CsUsingParserOps* tokens, 
                                   CsGreenNode* skipped, CsGreenNode** remainder);
 CsGreenNode* cs_member_checked(void* parser, const CsUsingParserOps* tokens, CsGreenNode** keyword,
                                CsGreenNode* (*report)(void* parser, CsGreenNode* token));
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

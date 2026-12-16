@@ -4,9 +4,10 @@
 // tables laid out on a grid (wrapped when wider than the pane), block
 // cards, fold summaries, conceal runs. Everything the document says is
 // the parser's (mepml_doc.h); how each part looks is the style sheets'
-// (editor_mepml_current_styles). C++ state the scan reads or fills that is
-// not C yet -- the runs, the presentation, the link and wrapped-row
-// registries -- goes through the host calls (editor_mepml.cpp).
+// (editor_mepml_current_styles). Editor state the scan reads or fills
+// outside this file -- the runs, the presentation, the link and
+// wrapped-row registries -- goes through the host calls
+// (pure_c/editor_mepml_impl.c).
 
 #include <math.h>
 #include <stdlib.h>
@@ -478,7 +479,7 @@ static void mscan_shown_free(MscanShown *shown) {
 
 // Where a formula's render sits against the prose's line (pixels from the
 // line's top to the render's), for its baseline to sit on the text's
-// (Editor::InlineMathTopOffset).
+// (ed_inline_math_top_offset).
 static float mscan_inline_math_top(const EditorState *editor, int height, float baseline) {
     const double lh = editor->render_line_height_;
     if (baseline < 0.0f) return (float)((lh - (double)height) / 2.0);
@@ -691,7 +692,7 @@ static void mscan_wrap_row(MscanTable *t, int row, bool concealed) {
     }
     // A formula taller than a line is drawn at its size: the line it is on
     // gets empty lines above and below for it, the room
-    // Editor::InlineMathPadFor makes around an unwrapped row.
+    // ed_inline_math_pad_for makes around an unwrapped row.
     int *pad_top = xcalloc(height, sizeof *pad_top);
     int *pad_bottom = xcalloc(height, sizeof *pad_bottom);
     const double lh = editor->render_line_height_;
@@ -946,7 +947,7 @@ static void mscan_grow_to(MepmlInts *v, size_t n) {
     while (v->len < n) array_push(v, 0);
 }
 
-// Lays out the current buffer's tables (Editor::MepmlTableLayout): each on
+// Lays out the current buffer's tables: each on
 // a grid of its columns' widths (re-budgeted and cell-wrapped when wider
 // than the pane), its pipes drawn as the grid's rules. `rows` the rows
 // laid out (every table row but the cursor's), `edge_markup` concealed
@@ -1215,7 +1216,7 @@ static void mscan_table_layout(EditorState *editor, int buffer_id, const EditorM
             array_push(grids, g);
             const OrgTableGrid *gp = &array_last(grids);
             // Soft-wrap measures the laid-out rows by the grid they draw
-            // across (Editor::WrapLenForRow); the cursor's raw row by its text.
+            // across (ed_wrap_len_for_row); the cursor's raw row by its text.
             for (int row = gp->start_row; row <= gp->end_row; ++row) {
                 if (mscan_set_has(rows, mscan_key(row)) && !mscan_table_wraps(&t, row))
                     ((MepmlRowIntEntry *)editor_org_row_map_put(&buf->mepml_table_row_cols, row, sizeof(MepmlRowIntEntry),

@@ -3,10 +3,6 @@
 
 #include "rule_view.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TsParsePrecKind { TS_PARSE_PREC_NONE, TS_PARSE_PREC_INT, TS_PARSE_PREC_NAME } TsParsePrecKind;
 
 typedef struct TsParsePrecedence {
@@ -48,9 +44,5 @@ typedef struct TsShiftDecision {
 TsShiftDecision ts_shift_conflict_decide(const TsParsePrecedence *shifts, size_t shift_count, TsParsePrecedence reduction,
                                          const TsPrecedenceOrder *orders, size_t order_count, const uint32_t *variables,
                                          size_t variable_count, bool first_is_auxiliary, TsReductionAssociativity assoc);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

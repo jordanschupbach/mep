@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "cpp_ast_fields.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppAstTypeView {
     StrView spelling, base;
     int ptr_depth;
@@ -60,7 +56,4 @@ typedef struct CppAstExprAccess {
 Str cpp_ast_render_expression(const void *node, CppAstExprAccess access);
 bool cpp_ast_has_side_effect(const void *node, CppAstExprAccess access);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -24,10 +24,6 @@
 #include "base/str.h"
 #include "gfx/types.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct UiAction {
     void (*fn)(void *ctx);
     void *ctx;
@@ -88,54 +84,5 @@ void ui_input_queue_char(char ch);
 bool ui_input_queue_empty(void);
 /** @brief Removes the oldest step and applies it (nothing when empty). */
 void ui_input_queue_run_one(void);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <functional>
-#include <utility>
-
-namespace ui_click_shim {
-// A std::function boxed as a reference-counted UiAction context.
-struct Box {
-    int refs;
-    std::function<void()> fn;
-};
-inline void Call(void *ctx) { static_cast<Box *>(ctx)->fn(); }
-inline void Retain(void *ctx) { ++static_cast<Box *>(ctx)->refs; }
-inline void Release(void *ctx) {
-    Box *box = static_cast<Box *>(ctx);
-    if (--box->refs == 0) delete box;
-}
-}  // namespace ui_click_shim
-
-/** @brief Boxes `fn` as a UiAction holding one reference. */
-inline UiAction UiActionFromFunction(std::function<void()> fn) {
-    auto *box = new ui_click_shim::Box{1, std::move(fn)};
-    return UiAction{ui_click_shim::Call, box, ui_click_shim::Retain, ui_click_shim::Release};
-}
-
-// A UiAction reference with C++ value semantics (copies retain), for
-// storing an action inside a C++ closure.
-class UiActionRef {
-public:
-    explicit UiActionRef(UiAction a) : a_(ui_action_copy(a)) {}
-    UiActionRef(const UiActionRef &o) : a_(ui_action_copy(o.a_)) {}
-    UiActionRef &operator=(const UiActionRef &o) {
-        if (this != &o) {
-            UiAction n = ui_action_copy(o.a_);
-            ui_action_release(&a_);
-            a_ = n;
-        }
-        return *this;
-    }
-    ~UiActionRef() { ui_action_release(&a_); }
-    void operator()() const { ui_action_run(a_); }
-
-private:
-    UiAction a_;
-};
-#endif
 
 #endif  // MEP_UI_CLICK_H

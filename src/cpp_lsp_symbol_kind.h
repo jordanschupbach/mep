@@ -1,13 +1,8 @@
 #ifndef MEP_CPP_LSP_SYMBOL_KIND_H
 #define MEP_CPP_LSP_SYMBOL_KIND_H
 
-#ifdef __cplusplus
-enum class CppSymbolKind : int {
-#define CPP_SYMBOL_KIND(name) name
-#else
 typedef enum CppSymbolKind {
 #define CPP_SYMBOL_KIND(name) CPP_SYMBOL_##name
-#endif
     CPP_SYMBOL_KIND(Namespace),
     CPP_SYMBOL_KIND(Class),
     CPP_SYMBOL_KIND(Struct),
@@ -26,11 +21,7 @@ typedef enum CppSymbolKind {
     CPP_SYMBOL_KIND(Concept),
     CPP_SYMBOL_KIND(TemplateParam),
     CPP_SYMBOL_KIND(Label),
-#ifdef __cplusplus
-};
-#else
 } CppSymbolKind;
-#endif
 #undef CPP_SYMBOL_KIND
 
 #endif

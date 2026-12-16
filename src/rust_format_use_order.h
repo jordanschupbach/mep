@@ -5,10 +5,6 @@
 #include "rust_format_shape.h"
 #include "rust_format_list_layout.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum { RUST_USE_IDENT, RUST_USE_SELF, RUST_USE_SUPER, RUST_USE_CRATE, RUST_USE_GLOB, RUST_USE_LIST };
 
 typedef struct {
@@ -80,9 +76,5 @@ typedef struct {
 } RustFormatUseVisitor;
 void rust_format_visit_use(uint32_t lo, uint32_t hi, uint32_t previous, StrView gap, StrView rewritten,
                            const RustFormatUseVisitor* visitor, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

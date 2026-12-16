@@ -4,10 +4,6 @@
 #include "octave_lsp_ranges.h"
 #include "octave_lsp_scope.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OctaveLspOutlineInput {
     const OctaveAst *nodes;
     const OctaveTokenBuffer *tokens;
@@ -39,7 +35,4 @@ void octave_lsp_symbols_free(OctaveLspSymbolList *out);
 void octave_lsp_folds(const OctaveLspOutlineInput *input, const OctaveLexComment *comments,
                       size_t count, OctaveLspFoldList *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

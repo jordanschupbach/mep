@@ -3,10 +3,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum GoAstEndpoint {
     GO_AST_START,
     GO_AST_END,
@@ -36,7 +32,4 @@ typedef GoAstBoundChoices (*GoAstReadBound)(const void *node, GoAstEndpoint endp
 /** @brief Resolves an AST bound in Go's byte-offset-plus-one position convention. */
 int go_ast_bound(const void *node, GoAstEndpoint endpoint, GoAstReadBound read);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -3,10 +3,6 @@
 
 #include "vb_format_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool vb_lsp_token_is_name(const VbLexToken *token);
 bool vb_lsp_token_is_dot(const VbLexToken *token);
 StrView vb_lsp_token_name(const VbLexToken *token);
@@ -37,7 +33,4 @@ typedef ARRAY(VbLocalDecl) VbLocalDecls;
 VbLocalDecls vb_local_declarations(const VbLexToken *tokens, size_t count);
 void vb_local_declarations_free(VbLocalDecls *decls);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

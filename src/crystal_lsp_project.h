@@ -6,10 +6,6 @@
 #include "crystal_ast_storage.h"
 #include "crystal_lsp_diagnostics.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     StrView kind, owner, name, signature, doc, ret, superclass, path;
     bool class_method;
@@ -36,9 +32,5 @@ typedef CrystalProjectDefinition (*CrystalProjectDefinitionRead)(const void* con
 void crystal_lsp_project_index(CrystalProjectDefinitions* definitions, StrView path, const void* root,
                                const CrystalProjectIncludeOps* includes, size_t count,
                                CrystalProjectDefinitionRead read, const void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

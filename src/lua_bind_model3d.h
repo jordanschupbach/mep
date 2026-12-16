@@ -1,10 +1,6 @@
 #ifndef MEP_LUA_BIND_MODEL3D_H
 #define MEP_LUA_BIND_MODEL3D_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 int l_model3d_set_blend_importer(struct lua_State *lua);
@@ -49,9 +45,5 @@ int l_model_add_vertex(struct lua_State *lua);
 int l_model_make_face(struct lua_State *lua);
 int l_model_merge_by_distance(struct lua_State *lua);
 int l_model_flip_normals(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

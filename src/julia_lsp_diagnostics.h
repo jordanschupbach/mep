@@ -5,10 +5,6 @@
 #include "julia_lsp_wire.h"
 #include "julia_parse.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JuliaLspDiagnosticsStore {
     ARRAY(JuliaWireDiagnostic) items;
     Arena strings;
@@ -26,7 +22,4 @@ void julia_lsp_diagnostic_add(JuliaLspDiagnosticsStore *store, const JuliaLspSou
 void julia_lsp_diagnostics_sort(JuliaLspDiagnosticsStore *store);
 void julia_lsp_diagnostics_copy(const JuliaLspDiagnosticsStore *store, JuliaWireResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

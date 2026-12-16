@@ -7,10 +7,6 @@
 #include "crystal_format_text.h"
 #include "crystal_ast_storage.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     int start_line, end_line;
 } CrystalFormatDocRange;
@@ -958,9 +954,5 @@ typedef struct {
     void (*shebang)(void* context);
 } CrystalFinishOps;
 bool crystal_format_finish(const CrystalFormatState* state, const CrystalFinishOps* ops, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

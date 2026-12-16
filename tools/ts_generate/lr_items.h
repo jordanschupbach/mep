@@ -6,10 +6,6 @@
 #include "parse_state_index.h"
 #include "process_inlines.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsLrItem {
     uint32_t variable_index, step_index;
     const TsFlatProduction *production;
@@ -42,9 +38,5 @@ const TsFirstLast *ts_lr_first_last(const TsLrClosure *closure, TsRuleSymbol sym
 const TsTokenSet *ts_lr_reserved(const TsLrClosure *closure, size_t id);
 // Replaces an initialized output, which may be the source set.
 void ts_lr_close(const TsLrClosure *closure, const TsLrItemSet *source, TsLrItemSet *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

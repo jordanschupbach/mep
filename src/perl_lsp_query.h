@@ -4,10 +4,6 @@
 #include "perl_lsp_completion.h"
 #include "perl_lsp_help.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct PerlLspDocument PerlLspDocument;
 
 PerlLspDocument *perl_lsp_analyze(const StrView *lines, size_t count, StrView path);
@@ -57,22 +53,15 @@ PerlSyntaxDiagnostics perl_lsp_diagnostics(const PerlLspDocument *doc);
 PerlSyntaxDiagnostics perl_lsp_perl_check(StrView path, const StrView *lines, size_t count);
 Str perl_lsp_format_diagnostic(StrView path, const PerlSyntaxDiagnostic *diag, const char *severity);
 PerlCompletions perl_lsp_complete_at(const PerlLspDocument *doc, int line, int column);
-MEP_BEGIN_C_STRUCT_RETURNS
 PerlHover perl_lsp_hover(const PerlLspDocument *doc, int line, int column);
-MEP_END_C_STRUCT_RETURNS
 PerlSignatureHelp perl_lsp_signature(const PerlLspDocument *doc, int line, int column);
 PerlLocations perl_lsp_definition(const PerlLspDocument *doc, int line, int column);
 void perl_lsp_locations_free(PerlLocations *locations);
 PerlLspOccurrences perl_lsp_references(const PerlLspDocument *doc, int line, int column);
 void perl_lsp_occurrences_free(PerlLspOccurrences *refs);
-MEP_BEGIN_C_STRUCT_RETURNS
 PerlRenameTarget perl_lsp_prepare_rename(const PerlLspDocument *doc, int line, int column);
-MEP_END_C_STRUCT_RETURNS
 PerlFormatEdits perl_lsp_rename(const PerlLspDocument *doc, int line, int column, StrView name, Str *error);
 PerlSyntaxFolds perl_lsp_folds(const PerlLspDocument *doc);
 void perl_lsp_folds_free(PerlSyntaxFolds *folds);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

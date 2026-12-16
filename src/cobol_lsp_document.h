@@ -3,10 +3,6 @@
 
 #include "cobol_lsp_unit.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CobolLspSourceUnit {
     Str path, parent;
     StrList lines;
@@ -27,7 +23,4 @@ CobolLspSourceDocument *cobol_lsp_document_parse(const StrView *lines, size_t co
                                                 const StrView *includes, size_t include_count);
 void cobol_lsp_document_free(CobolLspSourceDocument *doc);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

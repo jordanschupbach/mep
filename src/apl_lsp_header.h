@@ -4,10 +4,6 @@
 #include "apl_lex.h"
 #include "base/array.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum AplHeaderIssueKind {
     APL_HEADER_MALFORMED,
     APL_HEADER_EXPECTED_LOCAL,
@@ -36,7 +32,4 @@ typedef struct AplTradfnHeader {
 AplTradfnHeader apl_lsp_parse_tradfn_header(const AplToken *tokens, size_t count, size_t from);
 void apl_lsp_tradfn_header_free(AplTradfnHeader *header);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

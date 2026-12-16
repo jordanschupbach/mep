@@ -3,10 +3,6 @@
 
 #include "vb_lsp_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum VbDeclKind {
     VB_DECL_NAMESPACE, VB_DECL_CLASS, VB_DECL_STRUCTURE, VB_DECL_MODULE, VB_DECL_INTERFACE,
     VB_DECL_ENUM, VB_DECL_ENUM_MEMBER, VB_DECL_SUB, VB_DECL_FUNCTION, VB_DECL_CONSTRUCTOR,
@@ -36,9 +32,5 @@ typedef ARRAY(VbDeclaration) VbDeclarations;
 
 VbDeclarations vb_lsp_extract_declarations(const VbLspSource *source);
 void vb_lsp_declarations_free(VbDeclarations *decls);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

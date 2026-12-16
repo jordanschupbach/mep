@@ -3,10 +3,6 @@
 
 #include "c_ast_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CAstTokenKind {
     C_AST_END, C_AST_IDENT, C_AST_KEYWORD, C_AST_NUMBER, C_AST_CHAR, C_AST_STRING, C_AST_PUNCT, C_AST_HASH,
 } CAstTokenKind;
@@ -41,7 +37,4 @@ bool c_ast_ident_start(unsigned char c);
 bool c_ast_ident_char(unsigned char c);
 void c_ast_lex(const CAstSource *source, const CAstLexCallbacks *callbacks);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

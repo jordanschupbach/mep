@@ -1,18 +1,13 @@
 #ifndef MEP_PHP_LSP_SYNTAX_H
 #define MEP_PHP_LSP_SYNTAX_H
 
-#include "base/defaults.h"
 #include "php_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct PhpLspRange {
-    int line MEP_DEFAULT(0);
-    int col MEP_DEFAULT(0);
-    int end_line MEP_DEFAULT(0);
-    int end_col MEP_DEFAULT(0);
+    int line /* default: 0 */;
+    int col /* default: 0 */;
+    int end_line /* default: 0 */;
+    int end_col /* default: 0 */;
 } PhpLspRange;
 
 typedef struct TSTree TSTree;
@@ -47,7 +42,4 @@ void php_lsp_folds_free(PhpSyntaxFolds *folds);
 PhpTextEdits php_lsp_format_edits(const StrView *lines, size_t count, int indent, int first, int last, Str *error);
 void php_lsp_text_edits_free(PhpTextEdits *edits);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

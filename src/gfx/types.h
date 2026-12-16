@@ -14,61 +14,45 @@
 // raylib's.
 //
 // Nothing in this header (or anywhere else in the project, as of Stage
-// B10) includes raylib.h -- gfx/backend_native.cpp and its siblings are
+// B10) includes raylib.h -- gfx/backend_native.c and its siblings are
 // hand-rolled GLFW/OpenGL/ALSA, no raylib or miniaudio left to wrap
 // (see MINIAUDIO_REMOVAL_PLAN.md for the latter).
 //
-// C structs (GfxVector2, GfxColor, ...) shared by both languages; C++
-// sees them as gfx::Vector2 etc. through the shim at the bottom, with
-// its default member initializers kept (base/defaults.h MEP_DEFAULT).
+// Plain C structs (GfxVector2, GfxColor, ...); a `/* default: v */` comment
+// records a field's default value.
 
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "base/defaults.h"
 
-#ifdef __cplusplus
-// The enum-class-typed fields stay gfx:: enum classes for C++ (same int
-// representation and values as the C enums C code sees; checked below).
-namespace gfx {
-enum class CameraProjection : int { Perspective, Orthographic };
-enum class LightType : int { Directional, Point };
-}  // namespace gfx
-#define MEP_ENUM_FIELD(cxx, c) gfx::cxx
-#else
-#define MEP_ENUM_FIELD(cxx, c) c
-#endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef enum GfxTextureFilter { GFX_TEXTURE_FILTER_POINT, GFX_TEXTURE_FILTER_BILINEAR } GfxTextureFilter;
 typedef enum GfxCameraProjection { GFX_CAMERA_PROJECTION_PERSPECTIVE, GFX_CAMERA_PROJECTION_ORTHOGRAPHIC } GfxCameraProjection;
 typedef enum GfxLightType { GFX_LIGHT_TYPE_DIRECTIONAL, GFX_LIGHT_TYPE_POINT } GfxLightType;
 typedef struct GfxVector2 {
-    float x MEP_DEFAULT(0.0f);
-    float y MEP_DEFAULT(0.0f);
+    float x /* default: 0.0f */;
+    float y /* default: 0.0f */;
 } GfxVector2;
 
 typedef struct GfxVector3 {
-    float x MEP_DEFAULT(0.0f);
-    float y MEP_DEFAULT(0.0f);
-    float z MEP_DEFAULT(0.0f);
+    float x /* default: 0.0f */;
+    float y /* default: 0.0f */;
+    float z /* default: 0.0f */;
 } GfxVector3;
 
 typedef struct GfxRectangle {
-    float x MEP_DEFAULT(0.0f);
-    float y MEP_DEFAULT(0.0f);
-    float width MEP_DEFAULT(0.0f);
-    float height MEP_DEFAULT(0.0f);
+    float x /* default: 0.0f */;
+    float y /* default: 0.0f */;
+    float width /* default: 0.0f */;
+    float height /* default: 0.0f */;
 } GfxRectangle;
 
 typedef struct GfxColor {
-    unsigned char r MEP_DEFAULT(0);
-    unsigned char g MEP_DEFAULT(0);
-    unsigned char b MEP_DEFAULT(0);
-    unsigned char a MEP_DEFAULT(255);
+    unsigned char r /* default: 0 */;
+    unsigned char g /* default: 0 */;
+    unsigned char b /* default: 0 */;
+    unsigned char a /* default: 255 */;
 } GfxColor;
 
 // Column-major 4x4, same field layout/naming as raylib's Matrix so the
@@ -83,23 +67,23 @@ typedef struct GfxMatrix {
 // -- Textures / images / render targets -------------------------------
 
 typedef struct GfxTexture2D {
-    unsigned int id MEP_DEFAULT(0);
-    int width MEP_DEFAULT(0);
-    int height MEP_DEFAULT(0);
-    int mipmaps MEP_DEFAULT(1);
-    int format MEP_DEFAULT(0);
+    unsigned int id /* default: 0 */;
+    int width /* default: 0 */;
+    int height /* default: 0 */;
+    int mipmaps /* default: 1 */;
+    int format /* default: 0 */;
 } GfxTexture2D;
 
 typedef struct GfxImage {
-    void *data MEP_DEFAULT(NULL);
-    int width MEP_DEFAULT(0);
-    int height MEP_DEFAULT(0);
-    int mipmaps MEP_DEFAULT(1);
-    int format MEP_DEFAULT(0);
+    void *data /* default: NULL */;
+    int width /* default: 0 */;
+    int height /* default: 0 */;
+    int mipmaps /* default: 1 */;
+    int format /* default: 0 */;
 } GfxImage;
 
 typedef struct GfxRenderTexture2D {
-    unsigned int id MEP_DEFAULT(0);
+    unsigned int id /* default: 0 */;
     GfxTexture2D texture;
     GfxTexture2D depth;
 } GfxRenderTexture2D;
@@ -107,20 +91,20 @@ typedef struct GfxRenderTexture2D {
 // -- Fonts / glyphs -----------------------------------------------------
 
 typedef struct GfxGlyphInfo {
-    int value MEP_DEFAULT(0);
-    int offsetX MEP_DEFAULT(0);
-    int offsetY MEP_DEFAULT(0);
-    int advanceX MEP_DEFAULT(0);
+    int value /* default: 0 */;
+    int offsetX /* default: 0 */;
+    int offsetY /* default: 0 */;
+    int advanceX /* default: 0 */;
     GfxImage image;
 } GfxGlyphInfo;
 
 typedef struct GfxFont {
-    int baseSize MEP_DEFAULT(0);
-    int glyphCount MEP_DEFAULT(0);
-    int glyphPadding MEP_DEFAULT(0);
+    int baseSize /* default: 0 */;
+    int glyphCount /* default: 0 */;
+    int glyphPadding /* default: 0 */;
     GfxTexture2D texture;
-    GfxRectangle *recs MEP_DEFAULT(NULL);
-    GfxGlyphInfo *glyphs MEP_DEFAULT(NULL);
+    GfxRectangle *recs /* default: NULL */;
+    GfxGlyphInfo *glyphs /* default: NULL */;
 } GfxFont;
 
 // -- 3D: mesh / material / model / camera / ray -------------------------
@@ -128,33 +112,33 @@ typedef struct GfxFont {
 // Same field set/order as raylib's Mesh so model3d_doc.cpp's raylib-based
 // import path and main.cpp's GPU mesh cache both port field-for-field.
 typedef struct GfxMesh {
-    int vertexCount MEP_DEFAULT(0);
-    int triangleCount MEP_DEFAULT(0);
-    float *vertices MEP_DEFAULT(NULL);
-    float *texcoords MEP_DEFAULT(NULL);
-    float *texcoords2 MEP_DEFAULT(NULL);
-    float *normals MEP_DEFAULT(NULL);
-    float *tangents MEP_DEFAULT(NULL);
-    unsigned char *colors MEP_DEFAULT(NULL);
+    int vertexCount /* default: 0 */;
+    int triangleCount /* default: 0 */;
+    float *vertices /* default: NULL */;
+    float *texcoords /* default: NULL */;
+    float *texcoords2 /* default: NULL */;
+    float *normals /* default: NULL */;
+    float *tangents /* default: NULL */;
+    unsigned char *colors /* default: NULL */;
     // 32-bit, not 16 (plans/CAD_FEM_PLAN.md Part 0.4). The narrower type
     // capped an indexed mesh at 65,536 vertices, which every consumer in
     // this tree worked around the same way: by giving up on indexing and
     // uploading a flat triangle list instead (see the OBJ and VOX
-    // importers' own notes, and BuildModel3DGpuMesh in main.cpp). That
+    // importers' own notes, and m3d_build_gpu_mesh in ui_model3d.c). That
     // costs three vertices per triangle where one would do, and it
     // discards the vertex *sharing* that a per-vertex field needs to
     // interpolate smoothly across a surface -- which is exactly how a FEM
     // result gets drawn (Part J.2). A finite-element mesh passes 65,536
     // vertices almost immediately, so the cap had to go either way.
-    unsigned int *indices MEP_DEFAULT(NULL);
-    float *animVertices MEP_DEFAULT(NULL);
-    float *animNormals MEP_DEFAULT(NULL);
-    unsigned char *boneIds MEP_DEFAULT(NULL);
-    float *boneWeights MEP_DEFAULT(NULL);
-    GfxMatrix *boneMatrices MEP_DEFAULT(NULL);
-    int boneCount MEP_DEFAULT(0);
-    unsigned int vaoId MEP_DEFAULT(0);
-    unsigned int *vboId MEP_DEFAULT(NULL);
+    unsigned int *indices /* default: NULL */;
+    float *animVertices /* default: NULL */;
+    float *animNormals /* default: NULL */;
+    unsigned char *boneIds /* default: NULL */;
+    float *boneWeights /* default: NULL */;
+    GfxMatrix *boneMatrices /* default: NULL */;
+    int boneCount /* default: 0 */;
+    unsigned int vaoId /* default: 0 */;
+    unsigned int *vboId /* default: NULL */;
 } GfxMesh;
 
 #define GFX_MATERIAL_MAP_ALBEDO 0
@@ -184,34 +168,34 @@ typedef struct GfxMesh {
 typedef struct GfxMaterialMap {
     GfxTexture2D texture;
     GfxColor color;
-    float value MEP_DEFAULT(0.0f);
+    float value /* default: 0.0f */;
 } GfxMaterialMap;
 
-// Deliberately opaque beyond `maps`: main.cpp reads/writes
+// Deliberately opaque beyond `maps`: ui_model3d.c reads/writes
 // material.maps[kMaterialMapAlbedo/Normal/Roughness/Metalness]
 // (CHESS_SET_BENCHMARK_PLAN.md's Phase 1 basic-PBR shading), but never
 // touches `shader`/`params` themselves -- those stay backend-internal.
 typedef struct GfxMaterial {
-    GfxMaterialMap *maps MEP_DEFAULT(NULL);
-    void *backend_shader MEP_DEFAULT(NULL);
-    float params[4] MEP_DEFAULT({0, 0, 0, 0});
+    GfxMaterialMap *maps /* default: NULL */;
+    void *backend_shader /* default: NULL */;
+    float params[4] /* default: {0, 0, 0, 0} */;
 } GfxMaterial;
 
 typedef struct GfxModel {
-    GfxMatrix transform MEP_DEFAULT({});
-    int meshCount MEP_DEFAULT(0);
-    int materialCount MEP_DEFAULT(0);
-    GfxMesh *meshes MEP_DEFAULT(NULL);
-    GfxMaterial *materials MEP_DEFAULT(NULL);
-    int *meshMaterial MEP_DEFAULT(NULL);
+    GfxMatrix transform /* default: {} */;
+    int meshCount /* default: 0 */;
+    int materialCount /* default: 0 */;
+    GfxMesh *meshes /* default: NULL */;
+    GfxMaterial *materials /* default: NULL */;
+    int *meshMaterial /* default: NULL */;
 } GfxModel;
 
 typedef struct GfxCamera3D {
     GfxVector3 position;
     GfxVector3 target;
     GfxVector3 up;
-    float fovy MEP_DEFAULT(45.0f);
-    MEP_ENUM_FIELD(CameraProjection, GfxCameraProjection) projection MEP_DEFAULT(gfx::CameraProjection::Perspective);
+    float fovy /* default: 45.0f */;
+    GfxCameraProjection projection /* default: gfx::CameraProjection::Perspective */;
 } GfxCamera3D;
 
 // One light for the mesh shader's multi-light loop (MULTILIGHT_ANIMATION_
@@ -227,11 +211,11 @@ typedef struct GfxCamera3D {
 // gfx::Color), since intensity multiplies it and can push components
 // above 1.0 for a genuinely bright light.
 typedef struct GfxSceneLight {
-    MEP_ENUM_FIELD(LightType, GfxLightType) type MEP_DEFAULT(gfx::LightType::Directional);
+    GfxLightType type /* default: gfx::LightType::Directional */;
     GfxVector3 direction_or_position;
-    GfxVector3 color MEP_DEFAULT({1.0f, 1.0f, 1.0f});
-    float intensity MEP_DEFAULT(1.0f);
-    float range MEP_DEFAULT(10.0f);  // Point lights only
+    GfxVector3 color /* default: {1.0f, 1.0f, 1.0f} */;
+    float intensity /* default: 1.0f */;
+    float range /* default: 10.0f */;  // Point lights only
 } GfxSceneLight;
 
 typedef struct GfxRay {
@@ -240,8 +224,8 @@ typedef struct GfxRay {
 } GfxRay;
 
 typedef struct GfxRayCollision {
-    bool hit MEP_DEFAULT(false);
-    float distance MEP_DEFAULT(0.0f);
+    bool hit /* default: false */;
+    float distance /* default: 0.0f */;
     GfxVector3 point;
     GfxVector3 normal;
 } GfxRayCollision;
@@ -254,10 +238,10 @@ typedef struct GfxBoundingBox {
 // -- Audio ----------------------------------------------------------------
 
 typedef struct GfxSound {
-    void *backend_handle MEP_DEFAULT(NULL);
+    void *backend_handle /* default: NULL */;
     // Mirrors raylib's Sound::frameCount: 0 after a failed LoadSound, so
     // callers can check load success without a separate IsReady query.
-    unsigned int frameCount MEP_DEFAULT(0);
+    unsigned int frameCount /* default: 0 */;
 } GfxSound;
 
 // A push-fed PCM16 playback stream (the YouTube player's audio track:
@@ -265,7 +249,7 @@ typedef struct GfxSound {
 // over as one finished buffer the way Sound takes them). See
 // IAudioBackend::OpenAudioStream.
 typedef struct GfxAudioStream {
-    void *backend_handle MEP_DEFAULT(NULL);
+    void *backend_handle /* default: NULL */;
 } GfxAudioStream;
 
 // -- Input: keys/buttons/cursor -----------------------------------------
@@ -353,7 +337,7 @@ typedef enum GfxKey {
 typedef enum GfxMouseButton { GFX_MOUSE_BUTTON_LEFT, GFX_MOUSE_BUTTON_RIGHT, GFX_MOUSE_BUTTON_MIDDLE } GfxMouseButton;
 typedef enum GfxMouseCursor { GFX_MOUSE_CURSOR_DEFAULT, GFX_MOUSE_CURSOR_POINTING_HAND, GFX_MOUSE_CURSOR_RESIZE_EW, GFX_MOUSE_CURSOR_RESIZE_NS } GfxMouseCursor;
 
-// Only window-resizable is ever requested (see main.cpp's SetConfigFlags
+// Only window-resizable is ever requested (see main.c's gfx_set_window_resizable
 // call) -- kept as a named bool rather than a raylib-style flags bitmask
 // since nothing else in this app sets a second flag alongside it.
 
@@ -369,7 +353,7 @@ typedef enum GfxMouseCursor { GFX_MOUSE_CURSOR_DEFAULT, GFX_MOUSE_CURSOR_POINTIN
 
 // Backend diagnostic log levels -- passed through to the callback
 // installed via Platform::SetTraceLogCallback (raylib's own TraceLogLevel
-// ordinals in the Stage A backend). Named here so main.cpp's log-file
+// ordinals in the Stage A backend). Named here so main.c's log-file
 // callback doesn't need to know which backend supplied them.
 #define GFX_LOG_TRACE 1
 #define GFX_LOG_DEBUG 2
@@ -386,86 +370,5 @@ GfxMesh *gfx_meshes_new(int count);
 GfxMaterial *gfx_materials_new(int count);
 GfxMaterialMap *gfx_material_maps_new(int count);
 
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-namespace gfx {
-using Vector2 = GfxVector2;
-using Vector3 = GfxVector3;
-using Rectangle = GfxRectangle;
-using Color = GfxColor;
-using Matrix = GfxMatrix;
-using Texture2D = GfxTexture2D;
-using Image = GfxImage;
-using RenderTexture2D = GfxRenderTexture2D;
-using GlyphInfo = GfxGlyphInfo;
-using Font = GfxFont;
-using Mesh = GfxMesh;
-using MaterialMap = GfxMaterialMap;
-using Material = GfxMaterial;
-using Model = GfxModel;
-using Camera3D = GfxCamera3D;
-using SceneLight = GfxSceneLight;
-using Ray = GfxRay;
-using RayCollision = GfxRayCollision;
-using BoundingBox = GfxBoundingBox;
-using Sound = GfxSound;
-using AudioStream = GfxAudioStream;
-
-enum class TextureFilter : int { Point, Bilinear };
-
-constexpr int kMaterialMapAlbedo = 0;
-constexpr int kMaterialMapMetalness = 1;
-constexpr int kMaterialMapNormal = 2;
-constexpr int kMaterialMapRoughness = 3;
-constexpr int kMaxMaterialMaps = 12;
-constexpr int kPixelFormatR8G8B8A8 = 7;
-constexpr int kPixelFormatAlphaWhite = 1001;
-
-enum class Key {
-    None = 0,
-    A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
-    Zero, One, Two, Three, Four, Five, Six, Seven, Eight, Nine,
-    Backslash, Backspace, Delete, Down, End, Enter, Equal, Escape,
-    Home, Insert, KpEnter, Left, LeftAlt, LeftBracket, LeftControl,
-    LeftShift, LeftSuper, Minus, PageDown, PageUp, Right, RightAlt,
-    RightBracket, RightControl, RightShift, RightSuper, Space, Tab, Up,
-};
-inline Key operator++(Key &k, int) {
-    Key old = k;
-    k = static_cast<Key>(static_cast<int>(k) + 1);
-    return old;
-}
-inline bool operator<(Key a, Key b) { return static_cast<int>(a) < static_cast<int>(b); }
-inline bool operator<=(Key a, Key b) { return static_cast<int>(a) <= static_cast<int>(b); }
-inline bool operator>(Key a, Key b) { return static_cast<int>(a) > static_cast<int>(b); }
-inline bool operator>=(Key a, Key b) { return static_cast<int>(a) >= static_cast<int>(b); }
-inline int operator-(Key a, Key b) { return static_cast<int>(a) - static_cast<int>(b); }
-
-enum class MouseButton { Left, Right, Middle };
-enum class MouseCursor { Default, PointingHand, ResizeEw, ResizeNs };
-inline constexpr Color White{255, 255, 255, 255};
-inline constexpr Color Black{0, 0, 0, 255};
-inline constexpr Color Blank{0, 0, 0, 0};
-inline constexpr Color Yellow{253, 249, 0, 255};
-inline constexpr Color Red{230, 41, 55, 255};
-inline constexpr Color Green{0, 228, 48, 255};
-inline constexpr Color Blue{0, 121, 241, 255};
-constexpr int kLogTrace = 1;
-constexpr int kLogDebug = 2;
-constexpr int kLogInfo = 3;
-constexpr int kLogWarning = 4;
-constexpr int kLogError = 5;
-constexpr int kLogFatal = 6;
-
-static_assert(static_cast<int>(Key::RightSuper) == GFX_KEY_RIGHT_SUPER && static_cast<int>(Key::Up) == GFX_KEY_UP);
-static_assert(static_cast<int>(CameraProjection::Orthographic) == GFX_CAMERA_PROJECTION_ORTHOGRAPHIC);
-static_assert(static_cast<int>(LightType::Point) == GFX_LIGHT_TYPE_POINT);
-static_assert(static_cast<int>(MouseCursor::ResizeNs) == GFX_MOUSE_CURSOR_RESIZE_NS);
-static_assert(sizeof(CameraProjection) == sizeof(GfxCameraProjection) && sizeof(LightType) == sizeof(GfxLightType));
-}  // namespace gfx
-#endif
-#undef MEP_ENUM_FIELD
 
 #endif  // MEP_GFX_TYPES_H

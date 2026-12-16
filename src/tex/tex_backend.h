@@ -6,10 +6,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // The TeX switch's command table (plans/TEX_ENGINE_PLAN.md): how each
 // engine a compile can run is spelled, in one place for both callers --
 // the editor (kBuiltinTex's mep.tex_compile, through mep.tex_command) and
@@ -75,64 +71,5 @@ Str tex_error_line(const StrView *lines, size_t n);
  */
 bool tex_compile_with(StrView engine, StrView system_command, StrView builtin_tool, StrView tex, StrView outdir,
                       StrView cwd, Str *err);
-
-#ifdef __cplusplus
-}
-#endif
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#ifdef __cplusplus
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-struct TexCommand {
-    std::vector<std::string> argv;  // what to run (argv[0] the executable)
-    std::string exe;                // what has to be on PATH for it to run
-    bool reruns = false;            // reruns itself for cross-references
-    bool leaves_files = false;      // writes .log/.aux beside the PDF unasked
-};
-
-inline TexCommand TexCompileCommand(const std::string &engine, const std::string &system_command,
-                                    const std::string &builtin_tool, const std::string &tex,
-                                    const std::string &outdir, bool keep_logs) {
-    TexEngineCommand c = tex_compile_command(mepc::sv(engine), mepc::sv(system_command), mepc::sv(builtin_tool),
-                                             mepc::sv(tex), mepc::sv(outdir), keep_logs);
-    TexCommand out;
-    out.argv = mepc::to_std(c.argv);
-    out.exe = mepc::to_std(c.exe);
-    out.reruns = c.reruns;
-    out.leaves_files = c.leaves_files;
-    tex_engine_command_free(&c);
-    return out;
-}
-
-inline const std::vector<std::string> &TexSystemCommandNames() {
-    static const std::vector<std::string> kNames = [] {
-        std::vector<std::string> v;
-        for (size_t i = 0; i < tex_system_command_count(); i++) v.emplace_back(tex_system_command_name(i));
-        return v;
-    }();
-    return kNames;
-}
-
-inline bool TexLogWantsRerun(const std::string &log_text) { return tex_log_wants_rerun(mepc::sv(log_text)); }
-
-inline std::string TexErrorLine(const std::vector<std::string> &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    Str s = tex_error_line(v.data(), v.size());
-    return mepc::take_std(s);
-}
-
-inline bool TexCompile(const std::string &engine, const std::string &system_command, const std::string &builtin_tool,
-                       const std::string &tex, const std::string &outdir, const std::string &cwd, std::string *err) {
-    mepc::OwnedStr e;
-    const bool ok = tex_compile_with(mepc::sv(engine), mepc::sv(system_command), mepc::sv(builtin_tool),
-                                     mepc::sv(tex), mepc::sv(outdir), mepc::sv(cwd), e.get());
-    if (err && !ok) *err = e.str();
-    return ok;
-}
-#endif
 
 #endif

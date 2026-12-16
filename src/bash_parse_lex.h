@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool bash_lex_is_blank(char c);
 bool bash_lex_is_digit(char c);
 bool bash_lex_is_meta(char c);
@@ -87,7 +83,4 @@ BashParameterName bash_lex_parameter_name(StrView text, size_t start, bool brace
 /** @brief Returns the longest parameter operator or an empty string. */
 const char *bash_lex_parameter_operator(StrView text, size_t start);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

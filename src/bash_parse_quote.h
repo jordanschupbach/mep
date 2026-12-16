@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct BashHeredocExtent {
     size_t body_end;
     size_t after;
@@ -22,7 +18,4 @@ bool bash_heredoc_delimiter(StrView raw, Str *out);
 /** @brief Appends a literal word segment with the applicable backslash escapes removed. */
 void bash_word_append_literal(StrView raw, bool quoted, Str *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

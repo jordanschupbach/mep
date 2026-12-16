@@ -17,16 +17,15 @@
 # --- libraries ---------------------------------------------------------------
 lib  /System/Library/Frameworks/*                 os         macOS frameworks
 lib  /usr/lib/libSystem.*                         os         macOS libc
-lib  /usr/lib/libc++.*                            os         macOS C++ runtime
 lib  /usr/lib/libobjc.*                           os         macOS Objective-C runtime
 lib  linux-vdso.so.*                              os         Linux kernel
 lib  /*/ld-linux*                                 os         Linux loader
 lib  libc.so.*                                    os         libc
+lib  libmvec.so.*                                 os         glibc vector math
 lib  libm.so.*                                    os         libm
 lib  libdl.so.*                                   os         libdl
 lib  libpthread.so.*                              os         pthreads
 lib  librt.so.*                                   os         librt
-lib  libstdc++.so.*                               os         C++ runtime
 lib  libgcc_s.so.*                                os         compiler runtime
 lib  libutil.so.*                                 os         openpty
 lib  *libssl*                                     temporary  OpenSSL -- Phase 2 (in-house TLS)

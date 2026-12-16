@@ -3,10 +3,6 @@
 
 #include "rust_format_text.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool rust_format_string_next_cluster(StrView* remaining, StrView* cluster);
 bool rust_format_string_cluster_space(StrView cluster);
 bool rust_format_string_cluster_punctuation(StrView cluster);
@@ -19,9 +15,5 @@ typedef struct {
     bool trim_end;
 } RustFormatStringLayout;
 bool rust_format_wrap_string(Str* out, StrView original, RustFormatStringLayout layout);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

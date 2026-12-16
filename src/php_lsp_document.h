@@ -3,10 +3,6 @@
 
 #include "php_lsp_navigation.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct PhpLspDocument {
     Str text;
     StrView *lines;
@@ -35,7 +31,4 @@ PhpReferences php_lsp_document_references(const PhpLspDocument *doc, int line, i
 StrView php_lsp_document_prepare_rename(const PhpLspDocument *doc, int line, int column, PhpLspRange *range);
 PhpTextEdits php_lsp_document_rename(const PhpLspDocument *doc, int line, int column, StrView name, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

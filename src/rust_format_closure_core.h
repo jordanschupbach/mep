@@ -4,10 +4,6 @@
 #include "rust_format_text.h"
 #include "rust_format_shape.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef bool (*RustFormatClosureComment)(const void* context, const void* block);
 bool rust_format_closure_needs_block(size_t statements, bool unsafe_block, bool has_attrs, bool labeled,
                                       StrView prefix, RustFormatClosureComment comment,
@@ -33,9 +29,5 @@ void rust_format_closure_prefix(Str* out, bool binder, StrView lifetimes, bool c
 bool rust_format_closure_param_shapes(RustFormatShape shape, size_t prefix_width, RustFormatShape* nested,
                                       RustFormatShape* param, size_t* failure_width);
 size_t rust_format_closure_decl(Str* out, StrView prefix, StrView params, StrView return_type, StrView indent);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

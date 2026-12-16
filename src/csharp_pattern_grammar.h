@@ -3,10 +3,6 @@
 
 #include "csharp_expression_grammar.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     CsGreenNode* (*primary)(void* parser, CsExpressionPrecedence precedence, bool after_is, bool switch_arm);
     CsGreenNode* (*invalid_operator)(void* parser, CsGreenNode* token, bool inequality);
@@ -98,9 +94,5 @@ bool cs_pattern_valid_designation(void* parser, const CsUsingParserOps* tokens, 
                                    bool (*expression_after)(void*));
 bool cs_pattern_type_start(void* parser, const CsUsingParserOps* tokens, bool (*tuple)(void*),
                             bool (*pointer)(void*));
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

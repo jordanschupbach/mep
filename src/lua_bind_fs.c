@@ -75,12 +75,12 @@ static int list_dir_cmp(const void *a, const void *b, void *ctx) {
 }
 
 // mep.list_dir(path) -> array of {name=, is_dir=, mtime=}, directories first
-// then files, both alphabetical (Phase 15 file tree). Editor::ListDirectory
+// then files, both alphabetical (Phase 15 file tree). ed_list_directory
 // handles native vs. wasm (routed through the `just run-wasm` loopback bridge,
 // same as :e/:w/:source -- empty when there's no bridge, e.g. a bare
 // browser tab) so this is just the Lua table conversion. `mtime` (native
 // builds only, always 0 under wasm) is an opaque comparable number, not a
-// real timestamp -- see DirEntry::mtime's own comment (editor.h).
+// real timestamp.
 /**
  * @brief Implements mep.list_dir(path): lists a directory's entries, directories first then alphabetically.
  * @param L Lua state; arg 1 is the directory path.
@@ -107,8 +107,8 @@ int l_list_dir(lua_State *L) {
     return 1;
 }
 
-// mep.is_image_path(path): thin wrapper around the native IsImagePath
-// (image_doc.h/cpp, the extension check Editor::LoadFile's own IsImagePath
+// mep.is_image_path(path): thin wrapper around the native image_is_path
+// (image_doc.h/.c, the extension check ed_load_file's own image
 // branch uses) so Lua callers can filter a mep.list_dir listing down to
 // images without re-duplicating the extension list -- kBuiltinFileTree's
 // image-viewer toggle is the first caller.

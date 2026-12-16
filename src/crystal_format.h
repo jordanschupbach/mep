@@ -33,23 +33,4 @@
 // Crystal is Apache-2.0 licensed (Copyright 2012-2026 Manas Technology
 // Solutions); this is a derived work.
 
-#include <string>
-#include <string_view>
-
-namespace crfmt {
-
-struct Options {
-    bool verify = true;  // proof-read the result (leave on)
-};
-
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
-};
-
-/** @brief Formats Crystal source; on failure `ok` is false and `text` is the input unchanged. */
-Result Format(std::string_view src, const Options &opts = Options());
-
-}  // namespace crfmt
+#include "crystal_format_api.h"

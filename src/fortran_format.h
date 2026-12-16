@@ -19,10 +19,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranFormatOptions {
     int width, indent;
     bool fixed_form;
@@ -37,6 +33,3 @@ typedef struct FortranFormatResult {
 FortranFormatResult fortran_format(StrView input, const FortranFormatOptions *options);
 void fortran_format_result_free(FortranFormatResult *result);
 
-#ifdef __cplusplus
-}
-#endif

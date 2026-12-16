@@ -5,10 +5,6 @@
 #include "base/mem.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum MxLexKind {
     MX_LEX_END,
     MX_LEX_IDENT,
@@ -94,7 +90,4 @@ void mx_lex(const StrView *lines, size_t line_count, const StrView *operators, s
             bool collect_comments, bool collect_errors, MxLexResult *out);
 void mx_lex_free(MxLexResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

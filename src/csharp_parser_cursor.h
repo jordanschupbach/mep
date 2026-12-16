@@ -3,10 +3,6 @@
 
 #include "csharp_syntax_kind_facts.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     int first;
     int offset;
@@ -115,8 +111,5 @@ typedef struct {
 } CsParserEatOps;
 void* cs_parser_eat(const CsParserEatOps* ops, void* context, CsSyntaxKind expected,
                     CsParserEatPolicy policy, bool contextual);
-#ifdef __cplusplus
-}
-#endif
 
 #endif

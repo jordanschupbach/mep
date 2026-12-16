@@ -66,10 +66,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct MxFormatOptions {
     int width, indent;
 } MxFormatOptions;
@@ -84,7 +80,4 @@ typedef struct MxFormatResult {
 void mx_format(StrView source, const MxFormatOptions *options, MxFormatResult *out);
 void mx_format_result_free(MxFormatResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

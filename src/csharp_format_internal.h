@@ -9,20 +9,20 @@
 //
 // Roslyn is MIT-licensed: Copyright (c) .NET Foundation and Contributors
 // (https://github.com/dotnet/roslyn/blob/main/License.txt). This header and
-// csharp_format*.cpp are a derived work.
+// csharp_format*.c are a derived work.
 //
 // How it is laid out (Roslyn's names, so the original reads alongside):
-//   csharp_format_engine.cpp  AbstractFormatEngine and its OperationApplier,
+//   csharp_format_engine.c  AbstractFormatEngine and its OperationApplier,
 //                             TokenStream, FormattingContext with its interval
 //                             trees (ContextMutableIntervalTree over Roslyn's
 //                             AVL MutableIntervalTree), FormattingResult;
-//   csharp_format_trivia.cpp  TriviaDataFactory (whitespace, complex trivia,
+//   csharp_format_trivia.c  TriviaDataFactory (whitespace, complex trivia,
 //                             the analyzers), AbstractTriviaFormatter and
 //                             CSharpTriviaFormatter (comments, doc comments,
 //                             directives through CSharpStructuredTriviaFormatEngine);
-//   csharp_format_rules.cpp   the C# formatting rules, FormattingHelpers and the
+//   csharp_format_rules.c   the C# formatting rules, FormattingHelpers and the
 //                             syntax extension methods they call;
-//   csharp_format.cpp         Format(): parse, run the engine, proof-read.
+//   csharp_format.c         Format(): parse, run the engine, proof-read.
 //
 // What is left out, because it cannot happen when formatting parsed text with
 // the default options (what `dotnet format whitespace` does without an
@@ -32,384 +32,107 @@
 // and options other than the defaults beyond the line options (tabs, sizes,
 // new line).
 
-#include <cstdint>
-#include <memory>
-#include <string>
-#include <string_view>
-#include <unordered_map>
-#include <utility>
-#include <vector>
-
 #include "csharp_parser.h"
-#include "csharp_format_text.h"
-#include "csharp_format_operations.h"
-#include "csharp_format_runtime.h"
-#include "csharp_format_context.h"
+#include "csharp_parser_internal.h"
+#include "csharp_format_driver.h"
 #include "csharp_format_index.h"
+#include "csharp_format_context.h"
+#include "csharp_format_rule_facts.h"
 
-namespace csfmt {
+typedef struct {
+    const CsParsedTree *syntax;
+    CsPositionedChildren tokens;
+    CsFormatIndex *index;
+} CsFormatTree;
+typedef struct {
+    bool use_tabs;
+    int tab_size, indentation_size;
+    CsGreenText new_line;
+} CsLineOptions;
+typedef ARRAY(CsFormatAnchor) CsAnchors;
+typedef ARRAY(CsFormatIndent) CsIndents;
+typedef ARRAY(CsFormatSuppress) CsSuppressions;
 
-using csharp::SyntaxKind;
-using csharp::TextSpan;
-using Node = csharp::SyntaxNode;
-using Token = const csharp::SyntaxNode *;  // nullptr is Roslyn's default(SyntaxToken) (kind None)
-using Trivia = const csharp::SyntaxTrivia *;
-using U16 = std::u16string;
-using U16View = std::u16string_view;
-
-struct LineOptions {
-    bool use_tabs = false;
-    int tab_size = 4;
-    int indentation_size = 4;
-    U16 new_line = u"\n";
-};
-
-inline TextSpan FromBounds(int s, int e) { return TextSpan{s, e}; }
-inline bool SpanEq(TextSpan a, TextSpan b) { return a.start == b.start && a.end == b.end; }
-inline bool SpanIsEmpty(TextSpan a) { return a.end == a.start; }
-
-// --- The tree ----------------------------------------------------------------------------------
-
-/** @brief The parsed file plus the navigation Roslyn's SyntaxToken/SyntaxNode API gives the formatter. */
-class Tree {
-public:
-    explicit Tree(const csharp::SyntaxTree *tree);
-    ~Tree();
-    Tree(const Tree&) = delete;
-    Tree& operator=(const Tree&) = delete;
-
-    const csharp::SyntaxTree *syntax() const { return tree_; }
-    const Node *Root() const { return tree_->Root(); }
-    U16View Text() const { return tree_->Text16(); }
-    U16View TextOf(TextSpan s) const {
-        return U16View(tree_->Text16()).substr(static_cast<size_t>(s.start), static_cast<size_t>(s.end - s.start));
-    }
-
-    /** @brief Every token of the main tree, zero-width ones included, in order. */
-    const std::vector<Token> &Tokens() const { return tokens_; }
-    /** @brief Index of a main-tree token in Tokens(); -1 for tokens inside structured trivia. */
-    int IndexOf(Token t) const;
-
-    Token NextToken(Token t, bool include_zero_width = false) const;
-    Token PreviousToken(Token t, bool include_zero_width = false) const;
-
-    // Region / endregion pairs (DirectiveSyntaxExtensions.GetMatchingDirective for regions).
-    const Node *MatchingRegion(const Node *endregion) const;
-
-    // FindTrivia(pos) on the main tree (not inside structured trivia): the trivia whose full span holds pos.
-    Trivia FindTrivia(int pos) const;
-
-private:
-    const csharp::SyntaxTree *tree_;
-    std::vector<Token> tokens_;
-    CsFormatIndex* index_ = nullptr;
-};
-
-// Token / node helpers (Roslyn's SyntaxToken / SyntaxNode members).
-inline SyntaxKind Kind(Token t) { return t ? t->Kind() : SyntaxKind::None; }
-inline SyntaxKind KindOf(const Node *n) { return n ? n->Kind() : SyntaxKind::None; }
-inline const Node *Parent(const Node *n) { return n ? n->parent : nullptr; }
-inline bool IsKind(const Node *n, SyntaxKind k) { return n && n->Kind() == k; }
-inline bool IsParentKind(const Node *n, SyntaxKind k) { return n && IsKind(n->parent, k); }
-inline int SpanStart(Token t) { return t ? t->Span().start : 0; }
-inline TextSpan SpanOf(Token t) { return t ? t->Span() : TextSpan{0, 0}; }
-inline TextSpan FullSpanOf(const Node *t) { return t ? t->FullSpan() : TextSpan{0, 0}; }
-inline int Width(Token t) { return t ? static_cast<int>(t->green->Text_().size()) : 0; }
-inline int FullWidth(const Node *t) { return t ? t->green->full_width : 0; }
-inline bool IsMissing(Token t) { return t && t->IsMissing(); }
-inline U16View TokenText(Token t) { return t ? U16View(t->green->Text_()) : U16View(); }
-inline bool HasLeadingTrivia(Token t) { return t && !t->leading.empty(); }
-inline bool HasTrailingTrivia(Token t) { return t && !t->trailing.empty(); }
-
-/** @brief First / last token of a node; Roslyn's GetFirstToken(includeZeroWidth) (false skips zero-width tokens). */
-Token FirstToken(const Node *n, bool include_zero_width = false);
-Token LastToken(const Node *n, bool include_zero_width = false);
-/** @brief The field child of a node (a token or a node), nullptr when absent. */
-const Node *F(const Node *n, csharp::Field f);
-/** @brief The items of a list field (separators excluded when `skip_separators`). */
-std::vector<const Node *> Items(const Node *n, csharp::Field f, bool skip_separators = true);
-
-// Syntax.xml class tests (by kind).
-inline bool Is(const Node *n, ClassBit b) {
-    return n && (cs_format_class_bits(static_cast<CsSyntaxKind>(n->Kind())) & b) != 0;
+static inline CsFormatToken fmt_parent(CsFormatToken n) {
+    return n ? n->parent : NULL;
 }
+static inline bool fmt_is_kind(CsFormatToken n, CsSyntaxKind k) {
+    return n && cs_kind(n) == k;
+}
+static inline bool fmt_is_parent_kind(CsFormatToken n, CsSyntaxKind k) {
+    return n && fmt_is_kind(n->parent, k);
+}
+static inline bool fmt_is(CsFormatToken n, ClassBit bit) {
+    return n && (cs_format_class_bits(cs_kind(n)) & bit) != 0;
+}
+static inline int fmt_span_start(CsFormatToken n) {
+    return cs_span(n).start;
+}
+static inline int fmt_width(CsFormatToken n) {
+    return n ? (int)n->green->text.size : 0;
+}
+static inline int fmt_full_width(CsFormatToken n) {
+    return n ? n->green->full_width : 0;
+}
+static inline CsGreenText fmt_token_text(CsFormatToken n) {
+    return n ? n->green->text : (CsGreenText){0};
+}
+static inline CsFormatToken fmt_first_token(CsFormatToken n, bool empty) {
+    return n ? cs_tree_edge_token_with_width(&cs_tree_node_reader, n, false, empty) : NULL;
+}
+static inline CsFormatToken fmt_last_token(CsFormatToken n, bool empty) {
+    return n ? cs_tree_edge_token_with_width(&cs_tree_node_reader, n, true, empty) : NULL;
+}
+static inline CsTextSpan fmt_from_bounds(int start, int end) {
+    return (CsTextSpan){start, end};
+}
+static inline CsFormatLines fmt_lines(int line, int option) {
+    return (CsFormatLines){true, line, option};
+}
+static inline CsFormatSpaces fmt_spaces(int space, int option) {
+    return (CsFormatSpaces){true, space, option};
+}
+static inline CsGreenText fmt_trivia_text(const CsFormatTree *t, const CsPositionedTrivia *v) {
+    return cs_text_slice(cs_source_text(t->syntax), (size_t)v->position, (size_t)v->green->full_width);
+}
+CsPositionedChildren fmt_items(CsFormatToken node, CsSyntaxField field);
+CsFormatToken fmt_step(const CsFormatTree *t, CsFormatToken token, int direction, bool empty);
+const CsPositionedTrivia *fmt_find_trivia(const CsFormatTree *t, int pos);
+void fmt_add_suppress_operations(const CsFormatTree *t, CsSuppressions *list, CsFormatToken node);
+void fmt_add_anchor_indentation_operations(CsAnchors *list, CsFormatToken node);
+void fmt_add_indent_block_operations(const CsFormatTree *t, CsIndents *list, CsFormatToken node);
+CsFormatLines fmt_get_adjust_new_lines_operation(const CsFormatTree *t, CsFormatToken prev, CsFormatToken cur);
+CsFormatSpaces fmt_get_adjust_spaces_operation(CsFormatToken prev, CsFormatToken cur);
+CsFormatToken fmt_condition_statement_for_header(const CsFormatTree *t, int position);
+CsGreenText fmt_format_tree(const CsFormatTree *t, const CsLineOptions *options);
 
-// --- Trivia text helpers -------------------------------------------------------------------------
-
-U16View TriviaText(const Tree &tree, Trivia t);  // ToFullString()
-bool IsRegularOrDocComment(SyntaxKind k);
-bool IsDocComment(SyntaxKind k);
-
-// String extensions (StringExtensions / FormattingExtensions).
-int ConvertTabToSpace(U16View text, int tab_size, int initial_column, int end_position);
-int GetColumnFromLineOffset(U16View line, int end_position, int tab_size);
-U16View GetLastLineText(U16View text);
-bool ContainsLineBreak(U16View text);
-int GetNumberOfLineBreaks(U16View text);
-int GetTextColumn(U16View text, int tab_size, int initial_column);
-int GetFirstNonWhitespaceIndexInString(U16View text);
-U16 CreateIndentationString(int desired, bool use_tab, int tab_size);
-bool IsCSharpWhitespace(char16_t c);  // SyntaxFacts.IsWhitespace
-bool IsCSharpNewLine(char16_t c);     // SyntaxFacts.IsNewLine
-bool IsDotNetWhiteSpace(char16_t c);  // char.IsWhiteSpace
-
-// --- Operations ----------------------------------------------------------------------------------
-
-using NewLinesOp = CsFormatLines;
-using SpacesOp = CsFormatSpaces;
-using IndentBlockOperation = CsFormatIndent;
-using SuppressOperation = CsFormatSuppress;
-using AnchorIndentationOperation = CsFormatAnchor;
-inline NewLinesOp Lines(int line, NewLinesOption o) { return {true, line, o}; }
-inline SpacesOp Spaces(int space, SpacesOption o) { return {true, space, o}; }
-
-enum IndentBlockOption : int {
-    kRelativeToFirstTokenOnBaseTokenLine = CS_FORMAT_INDENT_FIRST_ON_LINE,
-    kRelativePosition = 0x4,
-    kAbsolutePosition = CS_FORMAT_INDENT_ABSOLUTE,
-    kRelativePositionMask = kRelativeToFirstTokenOnBaseTokenLine | kRelativePosition,
-    kIndentIfConditionOfAnchorToken = CS_FORMAT_INDENT_CONDITION,
-};
-
-enum SuppressOption : int {
-    kSuppressNone = 0,
-    kNoWrappingIfOnSingleLine = CS_FORMAT_NO_WRAP_SINGLE,
-    kNoWrappingIfOnMultipleLine = CS_FORMAT_NO_WRAP_MULTIPLE,
-    kNoWrapping = CS_FORMAT_NO_WRAP,
-    kNoSpacingIfOnSingleLine = CS_FORMAT_NO_SPACE_SINGLE,
-    kNoSpacingIfOnMultipleLine = CS_FORMAT_NO_SPACE_MULTIPLE,
-    kNoSpacing = CS_FORMAT_NO_SPACE,
-    kIgnoreElasticWrapping = CS_FORMAT_IGNORE_ELASTIC_WRAP,
-    kDisableFormatting = CS_FORMAT_DISABLE,
-};
-
-// --- Rules ---------------------------------------------------------------------------------------
-
-/** @brief All the C# rules in Roslyn's chain order (CSharpSyntaxFormatting._rules), as one object. */
-class Rules {
-public:
-    explicit Rules(const Tree &tree) : tree_(tree) {}
-    void AddSuppressOperations(std::vector<SuppressOperation> &list, const Node *node) const;
-    void AddAnchorIndentationOperations(std::vector<AnchorIndentationOperation> &list, const Node *node) const;
-    void AddIndentBlockOperations(std::vector<IndentBlockOperation> &list, const Node *node) const;
-    NewLinesOp GetAdjustNewLinesOperation(Token previous, Token current) const;
-    SpacesOp GetAdjustSpacesOperation(Token previous, Token current) const;
-
-    const Tree &tree() const { return tree_; }
-
-private:
-    const Tree &tree_;
-};
-
-/** @brief CSharpHeaderFacts.IsOnIfStatementHeader / IsOnWhileStatementHeader, for GetAdjustedIndentationDelta. */
-const Node *ConditionStatementForHeader(const Tree &tree, int position);
-
-// --- Engine --------------------------------------------------------------------------------------
-
-class FormattingContext;
-class TokenStream;
-class Engine;
-class TriviaFactory;
-
-constexpr int kApplyBeginningOfTree = CS_FORMAT_BEGINNING;
-constexpr int kApplyEndOfTree = CS_FORMAT_END;
-
-/** @brief One trivia of the list the trivia formatter builds (FormatToSyntaxTrivia's SyntaxTrivia). */
-struct OutTrivia {
-    SyntaxKind kind = SyntaxKind::None;
-    U16 text;
-};
-
-/** @brief The base of every TriviaData (Roslyn's TriviaData and AbstractTriviaDataFactory's classes). */
-struct TriviaData : CsFormatTriviaState {
-    enum class Type {
-        Whitespace = CS_FORMAT_WHITESPACE,
-        ModifiedWhitespace = CS_FORMAT_MODIFIED_WHITESPACE,
-        FormattedWhitespace = CS_FORMAT_FORMATTED_WHITESPACE,
-        Complex = CS_FORMAT_COMPLEX,
-        ModifiedComplex = CS_FORMAT_MODIFIED_COMPLEX,
-        FormattedComplex = CS_FORMAT_FORMATTED_COMPLEX,
-    };
-    explicit TriviaData(Type t) : CsFormatTriviaState{static_cast<CsFormatTriviaKind>(t), 0, 0} {}
-    virtual ~TriviaData() = default;
-
-    bool SecondTokenIsFirstTokenOnLine() const { return line_breaks > 0; }
-    virtual bool ContainsChanges() const { return false; }
-    virtual TriviaData *WithSpace(int space, FormattingContext &context) = 0;
-    virtual TriviaData *WithLine(int line, int indentation, FormattingContext &context) = 0;
-    virtual TriviaData *WithIndentation(int indentation, FormattingContext &context) = 0;
-    /** @brief Formats, handing the result to the engine for `pair_index` (or kApplyBeginning/EndOfTree). */
-    virtual void Format(FormattingContext &context, int pair_index) = 0;
-    /** @brief The new text between the two tokens (data with ContainsChanges() only). */
-    virtual U16 NewText() const { return U16(); }
-};
-
-/** @brief TokenData: a token and its index in the stream (-1 outside it). */
-using TokenData = CsFormatTokenData;
-
-/** @brief TreeData + TokenStream: the tokens being formatted and the trivia between them (original or changed). */
-class TokenStream {
-public:
-    TokenStream(Engine &engine, std::vector<Token> tokens);
-    ~TokenStream();
-    TokenStream(const TokenStream&) = delete;
-    TokenStream& operator=(const TokenStream&) = delete;
-
-    int TokenCount() const { return static_cast<int>(tokens_.size()); }
-    Token GetToken(int i) const { return tokens_[static_cast<size_t>(i)]; }
-    TokenData GetTokenData(Token token) const;
-    TokenData GetPreviousTokenData(TokenData t) const;
-    TokenData GetNextTokenData(TokenData t) const;
-    TokenData FirstTokenInStream() const { return {0, tokens_.front()}; }
-    TokenData LastTokenInStream() const { return {TokenCount() - 1, tokens_.back()}; }
-    bool FormatBeginningOfTree() const;
-    bool FormatEndOfTree() const;
-    bool IsFormattingWholeDocument() const { return FormatBeginningOfTree() && FormatEndOfTree(); }
-
-    Token FirstTokenOfBaseTokenLine(Token token) const;
-    bool TwoTokensOriginallyOnSameLine(Token t1, Token t2) const { return TwoTokensOnSameLineWorker(t1, t2, true); }
-    bool TwoTokensOnSameLine(Token t1, Token t2) const { return TwoTokensOnSameLineWorker(t1, t2, false); }
-
-    void ApplyBeginningOfTreeChange(TriviaData *data) { cs_format_pair_set_change(&cache_, CS_FORMAT_BEGINNING, data); }
-    void ApplyEndOfTreeChange(TriviaData *data) { cs_format_pair_set_change(&cache_, CS_FORMAT_END, data); }
-    void ApplyChange(int pair_index, TriviaData *data);
-
-    int GetCurrentColumn(Token token) const { return GetColumn(GetTokenData(token), false); }
-    int GetCurrentColumn(TokenData t) const { return GetColumn(t, false); }
-    int GetOriginalColumn(Token token) const { return GetColumn(GetTokenData(token), true); }
-    void GetTokenLength(Token token, int *length, bool *on_multiple_lines) const;
-
-    TriviaData *GetTriviaData(TokenData t1, TokenData t2) const;
-    TriviaData *GetOriginalTriviaData(TokenData t1, TokenData t2) const;
-    TriviaData *GetTriviaDataAtBeginningOfTree() const;
-    TriviaData *GetTriviaDataAtEndOfTree() const;
-    TriviaData *GetTriviaData(int pair_index) const;
-    TriviaData *GetOriginalTriviaData(int pair_index) const;
-    bool IsFirstTokenOnLine(Token token) const;
-
-private:
-    int GetColumn(TokenData t, bool original) const;
-    bool TwoTokensOnSameLineWorker(Token t1, Token t2, bool original) const;
-    bool IsFirstTokenOnLine(TokenData t1, TokenData t2) const;
-    TriviaData *Getter(TokenData t1, TokenData t2, bool original) const {
-        return original ? GetOriginalTriviaData(t1, t2) : GetTriviaData(t1, t2);
-    }
-
-    Engine &engine_;
-    std::vector<Token> tokens_;
-    CsFormatIndex* index_ = nullptr;
-    mutable CsFormatPairCache cache_{};
-};
-
-/** @brief AbstractFormatEngine (+ TreeData): one run over the main tree or over one structured trivia. */
-class Engine {
-public:
-    Engine(const Tree &tree, const Rules &rules, const LineOptions &options, const Node *root, bool structured,
-           int initial_column);
-    ~Engine();
-
-    /** @brief Runs every phase; afterwards Result() is the formatted text of the root (its full span). */
-    void Format();
-    U16 Result() const;
-    bool HasChanges() const;
-
-    const Tree &tree;
-    const Rules &rules;
-    const LineOptions &options;
-    const Node *root;
+// One engine per document or structured trivia. All layout objects use
+// the document's arena, including objects produced by nested engines.
+typedef struct CsTriviaData {
+    CsFormatTriviaState state;
+    struct CsTriviaData *original;
+    CsFormatToken left, right;
+    CsGreenText text;
+    bool changed;
+} CsTriviaData;
+typedef struct {
+    const CsFormatTree *tree;
+    const CsLineOptions *options;
+    CsFormatToken root, first, last;
     bool structured;
-    int initial_column;  // TreeData.StructuredTrivia's initial column
-    Token first_token = nullptr;  // TreeData._firstToken / _lastToken
-    Token last_token = nullptr;
-    int start_position = 0;  // Root.FullSpan
-    int end_position = 0;
-
-    bool IsFirstToken(Token t) const { return t == first_token; }
-    bool IsLastToken(Token t) const { return t == last_token; }
-    /** @brief TreeData.GetTextBetween (token1 or token2 may be nullptr for the edges). */
-    U16View GetTextBetween(Token t1, Token t2) const;
-    int GetOriginalColumn(Token t) const;  // TreeData.GetOriginalColumn
-
-    template <class T, class... Args>
-    T *New(Args &&...args) {
-        auto p = std::make_unique<T>(std::forward<Args>(args)...);
-        T *raw = p.get();
-        pool_.push_back(std::move(p));
-        return raw;
-    }
-
-    TriviaFactory *factory = nullptr;
-    TokenStream *stream = nullptr;
-    FormattingContext *context = nullptr;
-
-private:
-    std::vector<std::unique_ptr<TriviaData>> pool_;
-    std::unique_ptr<TriviaFactory> factory_owner_;
-    std::unique_ptr<TokenStream> stream_owner_;
-    std::unique_ptr<FormattingContext> context_owner_;
-};
-
-/** @brief FormattingContext's interface used by trivia data and the trivia formatter. */
-class FormattingContext {
-public:
-    explicit FormattingContext(Engine &engine);
-    ~FormattingContext();
-    FormattingContext(const FormattingContext&) = delete;
-    FormattingContext& operator=(const FormattingContext&) = delete;
-
-    Engine &engine;
-    TokenStream &Stream() const { return *engine.stream; }
-    const LineOptions &Options() const { return engine.options; }
-
-    void InitializeWholeDocument();
-    void AddIndentBlockOperations(std::vector<IndentBlockOperation> &ops);
-    void AddIndentBlockOperation(const IndentBlockOperation &op);
-    void AddSuppressOperations(const std::vector<SuppressOperation> &ops);
-    void AddAnchorIndentationOperation(const AnchorIndentationOperation &op);
-
-    int GetBaseIndentation(Token token) const { return GetBaseIndentation(SpanStart(token)); }
-    int GetBaseIndentation(int position) const;
-    void ApplyAnchors(const CsFormatPairOps* pairs);
-    int GetAnchorDeltaFromOriginalColumn(Token token) const;
-
-    bool IsWrappingSuppressed(TextSpan span) const;
-    bool IsSpacingSuppressed(TextSpan span) const;
-    bool IsSpacingSuppressed(int pair_index) const;
-    bool IsFormattingDisabled(TextSpan span) const;
-    bool IsFormattingDisabled(int pair_index) const;
-
-    /** @brief The applier of TriviaData.Format: the regular one, or the beginning / end of tree ones. */
-    void Apply(int pair_index, TriviaData *data);
-
-private:
-    CsFormatContext* state_;
-};
-
-/** @brief AbstractTriviaDataFactory + C# TriviaDataFactory. */
-class TriviaFactory {
-public:
-    explicit TriviaFactory(Engine &engine);
-    TriviaData *CreateLeadingTrivia(Token token);
-    TriviaData *CreateTrailingTrivia(Token token);
-    TriviaData *Create(Token token1, Token token2);
-
-    Engine &engine;
-
-    TriviaData *GetSpaceTriviaData(int space);
-    TriviaData *GetWhitespaceTriviaData(int line_breaks, int indentation, bool use_trivia_as_is);
-
-private:
-    std::vector<TriviaData *> spaces_;
-    std::vector<TriviaData *> whitespaces_;  // [lineIndex * 20 + level]
-};
-
-/** @brief The trivia of two tokens in order: token1's trailing then token2's leading (TriviaList). */
-std::vector<Trivia> TriviaListBetween(Token token1, Token token2);
-
-/** @brief Runs the engine over the main tree; returns the formatted text. */
-U16 FormatTree(const Tree &tree, const Rules &rules, const LineOptions &options);
-/** @brief CSharpStructuredTriviaFormatEngine.Format(...).GetFormattedRoot() as text. */
-U16 FormatStructuredTrivia(const Tree &tree, const Rules &rules, const LineOptions &options, Trivia trivia,
-                           int initial_column, bool *changed);
-
-}  // namespace csfmt
+    int initial_column, count;
+    CsFormatToken *tokens;
+    CsFormatIndex *index;
+    CsFormatPairCache cache;
+    CsFormatContext *context;
+    CsTriviaData *spaces[10], *indents[5][20];
+} CsLayout;
+CsGreenText fmt_structured(CsLayout *parent, const CsPositionedTrivia *trivia, int initial, bool *changed);
+CsGreenText fmt_between(const CsLayout *e, CsFormatToken a, CsFormatToken b);
+int fmt_original_column(const void *data, CsFormatToken token);
+int fmt_current_column(const void *data, CsFormatToken token);
+int fmt_base_indent(const CsLayout *e, int position);
+bool fmt_same_line(const CsLayout *e, CsFormatToken left, CsFormatToken right, bool original);
+CsTriviaData *fmt_create_trivia(CsLayout *e, CsFormatToken a, CsFormatToken b);
+CsTriviaData *fmt_adjust(CsLayout *e, CsTriviaData *data, CsFormatTriviaAction action, int lines, int spaces);
+void fmt_finish_trivia(CsLayout *e, CsTriviaData *data, int pair);

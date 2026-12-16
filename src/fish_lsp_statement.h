@@ -3,10 +3,6 @@
 
 #include "fish_lsp_declaration.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FishLspStatement {
     Str command;
     FishCheckRange command_range;
@@ -32,7 +28,4 @@ FishLspStatement fish_lsp_statement(const FishParseTree *tree, FishCheckText sou
 void fish_lsp_statement_bindings(const FishLspStatement *statement, FishLspEmitStatementBinding emit, void *ctx);
 void fish_lsp_statement_free(FishLspStatement *statement);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

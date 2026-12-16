@@ -9,17 +9,9 @@
 
 #include <time.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void tex_utc_time(time_t t, struct tm *out);
 void tex_local_time(time_t t, struct tm *out);
 /** @brief Seconds east of UTC for @p local, a tex_local_time() result. */
 long tex_utc_offset(const struct tm *local);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

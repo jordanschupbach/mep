@@ -5,10 +5,6 @@
 #include "lisp_lsp_library_discover.h"
 #include "lisp_lsp_library_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LispLibFileStamp {
     int64_t mtime_ns;
     uint64_t bytes;
@@ -58,7 +54,4 @@ LispLibCachedIndex *lisp_lib_view_cache_get(StrView directory, const void *const
 LispLibCachedIndex *lisp_lib_view_cache_put(StrView directory, const void *const *files, size_t count,
                                            void *value, LispLibIndexFree free_value);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

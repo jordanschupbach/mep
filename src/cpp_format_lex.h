@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CppFmtTokenKind {
     CPP_FMT_IDENT, CPP_FMT_KEYWORD, CPP_FMT_NUMBER, CPP_FMT_STRING, CPP_FMT_CHAR,
     CPP_FMT_HEADER_NAME, CPP_FMT_PUNCT, CPP_FMT_LINE_COMMENT, CPP_FMT_BLOCK_COMMENT,
@@ -43,7 +39,4 @@ bool cpp_fmt_type_keyword(StrView text);
 bool cpp_fmt_function_like_keyword(StrView text);
 bool cpp_fmt_control_keyword(StrView text);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

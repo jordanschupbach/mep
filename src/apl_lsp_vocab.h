@@ -9,10 +9,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief A primitive glyph: function, operator or syntax. */
 typedef struct AplGlyph {
     const char *glyph;      // UTF-8, one code point
@@ -68,10 +64,5 @@ Str apl_system_name_markdown(const AplSystemName *name);
 
 /** @brief Returns the static glyph for a backtick key, or the empty string. */
 const char *apl_glyph_for_key(char key);
-
-#ifdef __cplusplus
-}
-
-#endif
 
 #endif  // MEP_APL_LSP_VOCAB_H

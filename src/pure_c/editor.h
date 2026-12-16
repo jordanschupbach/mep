@@ -1,7 +1,7 @@
 #ifndef MEP_PURE_C_EDITOR_H
 #define MEP_PURE_C_EDITOR_H
 
-// Pure-C replacement of src/editor.h for the .c files in src/pure_c/
+// Pure-C replacement of the former C++ src/editor.h
 // (plans/PURE_C_SPRINT_PLAN.md S3). There is no `Editor` type: the C++
 // class's data members are fields of EditorState (editor_core_fields.h,
 // included inside the struct), their types are in
@@ -12,10 +12,6 @@
 // Lifetime: ed_init = editor_state_init(e); ed_core_fields_init(e); then
 // Editor::Editor's body. ed_free = ~Editor's body; ed_core_fields_free(e);
 // then ~EditorState's body (see editor_core_types.c).
-
-#ifdef __cplusplus
-#error "pure_c/editor.h is C only"
-#endif
 
 #include "editor_callbacks.h"
 #include "editor_insert.h"

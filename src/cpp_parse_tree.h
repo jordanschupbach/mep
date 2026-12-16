@@ -4,10 +4,6 @@
 #include "cpp_parse_decl.h"
 #include "cpp_pp_expand.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppAstTreeNode {
     CppNodeFields fields;
     Str name, value, qualified, type_text, type_base, return_suffix, trailing_qualifiers;
@@ -27,7 +23,4 @@ void cpp_parse_tree_preprocessed(CppParsedTree *out, const CppPpExpandToken *tok
                                  size_t line_count);
 void cpp_parse_tree_free(CppParsedTree *tree);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

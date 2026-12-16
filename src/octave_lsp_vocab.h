@@ -11,10 +11,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OctaveVocabEntry {
     const char *name;
     const char *usage;  // one usage line per '\n' ("" when the help has none)
@@ -23,9 +19,5 @@ typedef struct OctaveVocabEntry {
 
 const OctaveVocabEntry *OctaveVocab(size_t *count);
 const OctaveVocabEntry *OctaveVocabFind(const char *name, size_t len);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_OCTAVE_LSP_VOCAB_H

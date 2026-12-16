@@ -3,10 +3,6 @@
 
 #include "ruby_lsp_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct { int line, col, end_line, end_col; } RubySourceRange;
 typedef struct { StrView name; RubySourceRange range; bool relative, conditional; } RubyRequireView;
 typedef struct {
@@ -22,7 +18,4 @@ RubySourceDiagnostics ruby_lsp_diagnose(TSNode root, StrView source, const StrVi
 void ruby_lsp_diagnostics_free(RubySourceDiagnostics *diagnostics);
 Str ruby_lsp_diagnostic_label(StrView path, RubySourceRange range, int severity, StrView message, StrView code);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

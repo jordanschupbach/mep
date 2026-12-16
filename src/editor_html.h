@@ -6,7 +6,7 @@
 // office sessions are -- an html buffer's own lines stay a dummy and the
 // page lives here as an HtmlDoc. Unlike PdfSession's paginated
 // continuous-scroll, layout is one continuous flow computed by the UI
-// (ui_html.cpp) every frame -- see html_doc.h's own header on why layout
+// (pure_c/ui_html_pane.c) every frame -- see html_doc.h's own header on why layout
 // stays out of the doc model; `scroll_y` is a plain pixel offset into that
 // flow, clamped by the draw against that frame's total height.
 //
@@ -14,14 +14,8 @@
 // so pointers to them -- and the page's live script runtime's pointers into
 // `doc` -- stay valid across inserts. editor_html.c holds the session store,
 // parsing and script start-up, history, the `/` find in page, form fields,
-// the omnibar and the Html-mode keys; the parts of the editor still in C++
-// (buffers, panes, Lua commands, the mail pane) are the editor_html_host_*
-// hooks, defined in editor_html.cpp.
-//
-// Shared with C++ as one struct (C_MIGRATION_PLAN.md, pattern 2): C++ sees
-// the strings as std::string-shaped fields and the lists as std::vector-
-// shaped ones (base/cxx_fields.h), and HtmlTextLine/HtmlMatch get C++
-// special members so the UI can still keep them in std::vectors.
+// the omnibar and the Html-mode keys. The editor_html_host_* hooks in
+// pure_c/editor_html_impl.c connect these to the editor and Lua commands.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -30,16 +24,7 @@
 #include "base/str.h"
 #include "html_doc.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#define MEP_EDITOR_HTML_FIELD(cxx, c) cxx
-#else
-#define MEP_EDITOR_HTML_FIELD(cxx, c) c
-#endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 struct EditorState;
 struct JsRuntime;
@@ -49,17 +34,11 @@ struct JsRuntime;
 
 // One page of an html pane's browser history.
 typedef struct HtmlHistoryEntry {
-#ifdef __cplusplus
-    HtmlHistoryEntry();
-    HtmlHistoryEntry(const HtmlHistoryEntry &o);
-    HtmlHistoryEntry &operator=(const HtmlHistoryEntry &o);
-    ~HtmlHistoryEntry();
-#endif
-    MEP_EDITOR_HTML_FIELD(mep_cxx::StrField, Str) origin;
-    MEP_EDITOR_HTML_FIELD(mep_cxx::StrField, Str) source;
+    Str origin;
+    Str source;
     // Keep the bytes rather than re-reading `source`: remote pages use
     // throwaway fetch files, and browser history should be a snapshot.
-    MEP_EDITOR_HTML_FIELD(mep_cxx::StrField, Str) bytes;
+    Str bytes;
 } HtmlHistoryEntry;
 
 typedef struct HtmlHistoryList {
@@ -73,17 +52,9 @@ typedef struct HtmlHistoryList {
 // xs[i] is where byte i of `text` starts, and xs[text.size()] where the
 // line ends, so a match inside it can be boxed.
 typedef struct HtmlTextLine {
-#ifdef __cplusplus
-    HtmlTextLine();
-    HtmlTextLine(const HtmlTextLine &o);
-    HtmlTextLine(HtmlTextLine &&o) noexcept;
-    HtmlTextLine &operator=(const HtmlTextLine &o);
-    HtmlTextLine &operator=(HtmlTextLine &&o) noexcept;
-    ~HtmlTextLine();
-#endif
-    MEP_EDITOR_HTML_FIELD(mep_cxx::StrField, Str) text;
+    Str text;
     float x, y, w, h;
-    MEP_EDITOR_HTML_FIELD(mep_cxx::ListField<float>, HtmlFloatList) xs;
+    HtmlFloatList xs;
 } HtmlTextLine;
 
 typedef struct HtmlTextLineList {
@@ -104,17 +75,8 @@ typedef struct HtmlMatchRectList {
 // (page px, same space as HtmlTextLine), plus the text around it for the
 // picker and the match's byte range in that text.
 typedef struct HtmlMatch {
-#ifdef __cplusplus
-    using Rect = HtmlMatchRect;
-    HtmlMatch();
-    HtmlMatch(const HtmlMatch &o);
-    HtmlMatch(HtmlMatch &&o) noexcept;
-    HtmlMatch &operator=(const HtmlMatch &o);
-    HtmlMatch &operator=(HtmlMatch &&o) noexcept;
-    ~HtmlMatch();
-#endif
-    MEP_EDITOR_HTML_FIELD(mep_cxx::ListField<HtmlMatchRect>, HtmlMatchRectList) rects;
-    MEP_EDITOR_HTML_FIELD(mep_cxx::StrField, Str) context;
+    HtmlMatchRectList rects;
+    Str context;
     int hl_start, hl_end;
 } HtmlMatch;
 
@@ -151,14 +113,14 @@ typedef struct HtmlSession {
     // own directory (the draw's html branch) -- not necessarily the same
     // as Buffer::filename, which mep.browse_command may point at a throw-
     // away curl-fetched temp file for a remote URL (kBuiltinTextTools).
-    MEP_EDITOR_HTML_FIELD(mep_cxx::StrField, Str) source;
+    Str source;
     // The user-facing URL/path this page was actually opened *from* --
     // for a remote page `source` is a throwaway curl-fetched temp file
     // (a fresh one per fetch, see editor_html_open_in_place), so reload
     // (mep.browse_reload) and the address bar's own prefill
     // (mep.browse_open_bar) both read this instead. Equal to `source` for a
     // plain local-file open, where there's no such indirection.
-    MEP_EDITOR_HTML_FIELD(mep_cxx::StrField, Str) origin;
+    Str origin;
     float scroll_y;
     int viewport_w, viewport_h;
     // The (viewport width, dark) the CSS was last cascaded for, so the draw
@@ -172,7 +134,7 @@ typedef struct HtmlSession {
     float scroll_anim_target;
     bool styled_media_dark;
     // Rebuilt every frame by the draw (see EditorHtmlFixedPanel).
-    MEP_EDITOR_HTML_FIELD(mep_cxx::ListField<EditorHtmlFixedPanel>, EditorHtmlFixedPanelList) fixed_panels;
+    EditorHtmlFixedPanelList fixed_panels;
     // Multiplies the pane's base font size -- same +/-/= convention as
     // ImageSession::zoom/PdfSession::zoom.
     float zoom;
@@ -192,10 +154,10 @@ typedef struct HtmlSession {
     // False for a page that is not a browser (a mail message rendered
     // in the mail pane): no omnibar is drawn, the page takes the pane.
     bool chrome;
-    MEP_EDITOR_HTML_FIELD(mep_cxx::StrField, Str) omnibar_text;
+    Str omnibar_text;
     size_t omnibar_cursor;     // byte offset into omnibar_text
     bool omnibar_select_all;   // a fresh edit starts with the URL selected: typing replaces it
-    MEP_EDITOR_HTML_FIELD(mep_cxx::ListField<HtmlHistoryEntry>, HtmlHistoryList) history;
+    HtmlHistoryList history;
     size_t history_index;
     // The page's scripts, still running: pumped once a frame so timers,
     // animation frames, promises and async functions make progress, and
@@ -217,11 +179,11 @@ typedef struct HtmlSession {
     // makes them search_matches, highlighted, with search_current the one
     // n/p is on. All of it is cleared when the page changes.
     bool lines_request;
-    MEP_EDITOR_HTML_FIELD(mep_cxx::ListField<HtmlTextLine>, HtmlTextLineList) lines;
-    MEP_EDITOR_HTML_FIELD(mep_cxx::StrField, Str) find_query;
-    MEP_EDITOR_HTML_FIELD(mep_cxx::ListField<HtmlMatch>, HtmlMatchList) find_matches;
-    MEP_EDITOR_HTML_FIELD(mep_cxx::StrField, Str) search_query;
-    MEP_EDITOR_HTML_FIELD(mep_cxx::ListField<HtmlMatch>, HtmlMatchList) search_matches;
+    HtmlTextLineList lines;
+    Str find_query;
+    HtmlMatchList find_matches;
+    Str search_query;
+    HtmlMatchList search_matches;
     int search_current;
     // What `lines` were laid out at. While a search is up, a draw that
     // finds any of these changed rebuilds them so the highlights follow
@@ -333,7 +295,8 @@ void editor_html_clear_search(struct EditorState *editor, HtmlSession *sess);
 void editor_html_handle_input(struct EditorState *editor);
 void editor_html_wheel_scroll(struct EditorState *editor, float dx, float dy);
 
-// --- Host: the parts of the editor still in C++ (editor_html.cpp) ---
+// --- Host: the editor core's side (pure_c/editor_html_impl.c) ---
+bool editor_html_host_modified(const struct EditorState *editor, int buffer_id);
 int editor_html_host_current_buffer(const struct EditorState *editor);
 /** @brief Shows `buffer_id` in the current pane (when >= 0) and puts its cursor and scroll at the top. */
 void editor_html_host_show_buffer(struct EditorState *editor, int buffer_id);
@@ -360,89 +323,5 @@ void editor_html_host_enter_command(struct EditorState *editor);
 bool editor_html_host_which_key(struct EditorState *editor);
 /** @brief Previews `/` result `index` (-1: none) of `buffer_id`'s last find in the picker. */
 void editor_html_host_preview_match(struct EditorState *editor, int buffer_id, int index);
-
-#ifdef __cplusplus
-}  // extern "C"
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-#include <utility>
-#include <vector>
-
-static_assert(sizeof(mep_cxx::ListField<HtmlMatchRect>) == sizeof(HtmlMatchRectList), "ListField must match HtmlMatchRectList");
-static_assert(sizeof(mep_cxx::ListField<HtmlMatch>) == sizeof(HtmlMatchList), "ListField must match HtmlMatchList");
-static_assert(sizeof(mep_cxx::ListField<HtmlTextLine>) == sizeof(HtmlTextLineList), "ListField must match HtmlTextLineList");
-static_assert(sizeof(mep_cxx::ListField<HtmlHistoryEntry>) == sizeof(HtmlHistoryList), "ListField must match HtmlHistoryList");
-
-inline HtmlHistoryEntry::HtmlHistoryEntry() { html_history_entry_init(this); }
-inline HtmlHistoryEntry::HtmlHistoryEntry(const HtmlHistoryEntry &o) {
-    html_history_entry_init(this);
-    html_history_entry_copy(this, &o);
-}
-inline HtmlHistoryEntry &HtmlHistoryEntry::operator=(const HtmlHistoryEntry &o) {
-    if (this != &o) html_history_entry_copy(this, &o);
-    return *this;
-}
-inline HtmlHistoryEntry::~HtmlHistoryEntry() { html_history_entry_free(this); }
-
-inline HtmlTextLine::HtmlTextLine() { html_text_line_init(this); }
-inline HtmlTextLine::HtmlTextLine(const HtmlTextLine &o) {
-    html_text_line_init(this);
-    html_text_line_copy(this, &o);
-}
-inline HtmlTextLine::HtmlTextLine(HtmlTextLine &&o) noexcept {
-    std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(HtmlTextLine));
-    html_text_line_init(&o);
-}
-inline HtmlTextLine &HtmlTextLine::operator=(const HtmlTextLine &o) {
-    if (this != &o) html_text_line_copy(this, &o);
-    return *this;
-}
-inline HtmlTextLine &HtmlTextLine::operator=(HtmlTextLine &&o) noexcept {
-    if (this != &o) {
-        html_text_line_free(this);
-        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(HtmlTextLine));
-        html_text_line_init(&o);
-    }
-    return *this;
-}
-inline HtmlTextLine::~HtmlTextLine() { html_text_line_free(this); }
-
-inline HtmlMatch::HtmlMatch() { html_match_init(this); }
-inline HtmlMatch::HtmlMatch(const HtmlMatch &o) {
-    html_match_init(this);
-    html_match_copy(this, &o);
-}
-inline HtmlMatch::HtmlMatch(HtmlMatch &&o) noexcept {
-    std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(HtmlMatch));
-    html_match_init(&o);
-}
-inline HtmlMatch &HtmlMatch::operator=(const HtmlMatch &o) {
-    if (this != &o) html_match_copy(this, &o);
-    return *this;
-}
-inline HtmlMatch &HtmlMatch::operator=(HtmlMatch &&o) noexcept {
-    if (this != &o) {
-        html_match_free(this);
-        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(HtmlMatch));
-        html_match_init(&o);
-    }
-    return *this;
-}
-inline HtmlMatch::~HtmlMatch() { html_match_free(this); }
-
-constexpr size_t kFindResultLimit = EDITOR_HTML_FIND_RESULT_LIMIT;
-
-inline std::vector<HtmlMatch> FindHtmlMatches(const std::vector<HtmlTextLine> &lines, const std::string &query,
-                                              size_t context_limit = 0) {
-    HtmlMatchList found = {nullptr, 0, 0};
-    editor_html_find_matches(lines.data(), lines.size(), sv_make(query.data(), query.size()), context_limit, &found);
-    std::vector<HtmlMatch> out;
-    out.reserve(found.len);
-    for (size_t i = 0; i < found.len; i++) out.push_back(std::move(found.items[i]));
-    html_match_list_free(&found);
-    return out;
-}
-#endif
 
 #endif  // MEP_EDITOR_HTML_H

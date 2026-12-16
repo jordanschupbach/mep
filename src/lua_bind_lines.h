@@ -1,10 +1,6 @@
 #ifndef MEP_LUA_BIND_LINES_H
 #define MEP_LUA_BIND_LINES_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 int l_replace_lines(struct lua_State *lua);
@@ -25,9 +21,5 @@ int l_pane_buffers(struct lua_State *lua);
 int l_buffer_set_on_key(struct lua_State *lua);
 int l_diff_lines(struct lua_State *lua);
 int l_file_preview_kind(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

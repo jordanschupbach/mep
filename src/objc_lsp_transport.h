@@ -3,10 +3,6 @@
 
 #include "json.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum ObjcCliMode {
     OBJC_CLI_LINT, OBJC_CLI_DOC, OBJC_CLI_OUTLINE, OBJC_CLI_FORMAT, OBJC_CLI_RUN, OBJC_CLI_RUN_COMMAND,
 } ObjcCliMode;
@@ -38,7 +34,4 @@ void objc_server_reply(JsonValue *id, JsonValue *result);
 void objc_server_reply_error(JsonValue *id, int code, StrView message);
 void objc_server_notify(StrView method, JsonValue *params);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

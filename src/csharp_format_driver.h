@@ -5,10 +5,6 @@
 #include "csharp_syntax_kind_facts.h"
 #include <uchar.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     StrView body;
     StrView new_line;
@@ -74,9 +70,5 @@ typedef struct {
 
 bool cs_format_verify(const CsFormatProofOps* ops, const void* original, const void* original_root,
                       const void* formatted, const void* formatted_root, int* position);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

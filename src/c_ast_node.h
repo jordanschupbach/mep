@@ -32,10 +32,6 @@ struct CNode {
 };
 
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Nodes and their children use xmalloc/free-compatible storage.
 void c_ast_node_list_free(CAstNodeList *list);
 void c_ast_node_list_move(CAstNodeList *destination, CAstNodeList *source);
@@ -43,7 +39,4 @@ void c_ast_type_clear(CType *type);
 void c_ast_node_clear(CNode *node);
 void c_ast_node_free(CNode *node);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

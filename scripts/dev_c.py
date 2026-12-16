@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def configure(directory, tcc):
     subprocess.run(["cmake", "--fresh", "-S", ROOT, "-B", directory, "-G", "Ninja",
-                    "-DCMAKE_BUILD_TYPE=Dev", "-DMEP_CXX=OFF", "-DCMAKE_C_COMPILER=" + tcc],
+                    "-DCMAKE_BUILD_TYPE=Dev", "-DCMAKE_C_COMPILER=" + tcc],
                    check=True)
 
 
@@ -91,9 +91,6 @@ def main():
     if args.clean_first:
         subprocess.run([*ninja, "-t", "clean", *targets], check=True)
     subprocess.run([*ninja, "-j", str(jobs), *targets], check=True)
-    if targets == ["mep"]:
-        remaining = (directory / "cxx_remaining.txt").read_text().splitlines()
-        print(f"{len(remaining)} C++ sources remaining in the editor")
     if args.test:
         cmd = ["ctest", "--test-dir", directory, "--output-on-failure", "--no-tests=error",
                "-j", str(args.jobs or min(cpus, 8))]

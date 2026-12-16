@@ -8,10 +8,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LuaLspApi {
     const char *source;     // "std", "old" (another Lua version), "mep"
     const char *name;       // "print", "string.format", "file:read", "mep.get_line"
@@ -21,9 +17,5 @@ typedef struct LuaLspApi {
 } LuaLspApi;
 
 const LuaLspApi *LuaLspApiTable(size_t *count);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_LUA_LSP_VOCAB_H

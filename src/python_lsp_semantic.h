@@ -3,10 +3,6 @@
 
 #include "python_lsp_bindings.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     PY_SEM_NAMESPACE, PY_SEM_TYPE, PY_SEM_CLASS, PY_SEM_PARAMETER,
     PY_SEM_VARIABLE, PY_SEM_FUNCTION, PY_SEM_METHOD,
@@ -28,7 +24,4 @@ void python_semantic_tokens_free(PythonSemanticTokens *tokens);
 PythonSemanticData python_semantic_encode(const PythonSemanticTokens *tokens);
 void python_semantic_data_free(PythonSemanticData *data);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct MxLspSignature {
     Str label, documentation;
     ARRAY(StrView) params, alternatives;
@@ -19,7 +15,4 @@ typedef struct MxLspSignature {
 MxLspSignature mx_lsp_signature_help(const StrView *lines, size_t count, int line, int col);
 void mx_lsp_signature_free(MxLspSignature *signature);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

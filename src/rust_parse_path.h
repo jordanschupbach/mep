@@ -4,10 +4,6 @@
 #include "rust_lex_keyword.h"
 #include "rust_lex_token.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef uint8_t RustParsePathStyle;
 enum { RUST_PATH_Expr, RUST_PATH_Pat, RUST_PATH_Type, RUST_PATH_Mod };
 
@@ -25,9 +21,5 @@ typedef struct {
 } RustParsePathOps;
 
 void rust_parse_path_segments(const RustParsePathOps* ops, void* context, RustParsePathStyle style);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

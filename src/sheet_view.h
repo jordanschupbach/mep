@@ -1,19 +1,18 @@
 #ifndef MEP_SHEET_VIEW_H
 #define MEP_SHEET_VIEW_H
 
-#include "base/defaults.h"
 #include "sheet_doc.h"
 
 // Deliberately raylib-free, for the same reason sheet_doc.h is: this is
 // how a sheet is *shown* -- sizes, zoom, which rows are visible and in
 // what order -- as pure data plus integer arithmetic, with no GL context
-// and no font metrics anywhere in it. main.cpp's grid renderer and
-// Editor::ResizeSheetViewport both compute their geometry by calling the
+// and no font metrics anywhere in it. The UI's grid renderer and
+// ed_resize_sheet_viewport both compute their geometry by calling the
 // functions below and nothing else, which is the whole point of the
 // module: those two *must* agree exactly (the same requirement
-// kPdfPageGapPx's comment in editor.h describes), and the only way to
+// EDITOR_PDF_PAGE_GAP_PX's comment in editor_pdf.h describes), and the only way to
 // guarantee that is to give them one shared implementation that a unit
-// test can pin down (sheet_view_test.cpp).
+// test can pin down (sheet_view_test.c).
 //
 // The division of labour against sheet_doc.h is strict: nothing here
 // ever changes a Cell, with the single exception of
@@ -24,19 +23,10 @@
 //
 // The one thing this module cannot do is measure text: autofit needs
 // MeasureTextEx, which only exists on the renderer side. So autofit is
-// split -- main.cpp measures, sheet_set_col_width stores.
+// split -- the UI measures, sheet_set_col_width stores.
 //
-// SheetView, SheetFilter and the small result structs are shared by C and
-// C++ the way sheet_doc.h's Workbook is (see its top comment).
-
-#ifdef __cplusplus
-enum class SheetSortKind : int { None, Auto, Text, Number };
-enum class SheetFilterOp : int { Equals, NotEquals, Contains, NotContains, Greater, Less, Empty, NonEmpty, Regex, OneOf };
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
+// SheetView, SheetFilter and the small result structs declare their fields
+// the way sheet_doc.h's Workbook does (see its top comment).
 
 // ============================================================================
 // Grid geometry defaults (screen pixels at zoom 1.0)
@@ -96,9 +86,9 @@ extern "C" {
 typedef enum SheetSortMode { SHEET_SORT_NONE, SHEET_SORT_AUTO, SHEET_SORT_TEXT, SHEET_SORT_NUMBER } SheetSortMode;
 
 typedef struct SheetSort {
-    int col MEP_DEFAULT(-1);  // -1 == no sort; display order is the sheet's own row order
-    MEP_SHEET_FIELD(SheetSortKind, SheetSortMode) kind MEP_DEFAULT(SheetSortKind::Auto);
-    bool descending MEP_DEFAULT(false);
+    int col /* default: -1 */;  // -1 == no sort; display order is the sheet's own row order
+    SheetSortMode kind /* default: SheetSortKind::Auto */;
+    bool descending /* default: false */;
 } SheetSort;
 
 /** @brief No sort (col -1, Auto, ascending). */
@@ -127,17 +117,9 @@ typedef enum SheetFilterKind {
 
 typedef struct SheetFilter {
     int col;
-    MEP_SHEET_FIELD(SheetFilterOp, SheetFilterKind) op;
-    MEP_SHEET_FIELD(sheet_cxx::StrField, Str) value;           // every op except OneOf
-    MEP_SHEET_FIELD(sheet_cxx::StrListField, StrList) values;  // OneOf -- the header menu's value checklist
-#ifdef __cplusplus
-    // C++ makes these on its own (a command's or the header menu's new
-    // filter): sheet_filter_init/copy/free underneath.
-    SheetFilter();
-    SheetFilter(const SheetFilter &o);
-    SheetFilter &operator=(const SheetFilter &o);
-    ~SheetFilter();
-#endif
+    SheetFilterKind op;
+    Str value;           // every op except OneOf
+    StrList values;  // OneOf -- the header menu's value checklist
 } SheetFilter;
 
 /** @brief Column 0, Contains, no value. */
@@ -173,8 +155,8 @@ typedef struct SheetView {
     // resizes a handful of columns out of however many the file has, and
     // row heights on a 100k-row CSV would otherwise be a 400KB vector
     // holding one interesting value. (IntMaps of int.)
-    MEP_SHEET_FIELD(sheet_cxx::IntIntMapField, IntMap) col_w;
-    MEP_SHEET_FIELD(sheet_cxx::IntIntMapField, IntMap) row_h;
+    IntMap col_w;
+    IntMap row_h;
 
     // Rows/columns pinned against the top/left edge while the rest
     // scrolls. Frozen rows are also exempt from sorting and filtering --
@@ -183,10 +165,10 @@ typedef struct SheetView {
     int freeze_rows, freeze_cols;
 
     SheetSort sort;
-    MEP_SHEET_FIELD(sheet_cxx::ListField<SheetFilter>, SheetFilterList) filters;
+    SheetFilterList filters;
 
     // Set once the renderer has sized this sheet's columns to their
-    // contents on first sight (main.cpp's DrawPane). A fixed default width
+    // contents on first sight (DrawPane). A fixed default width
     // clipped nearly every real column, so opening fits them -- once, so a
     // width the user then sets is never taken back.
     bool fitted;
@@ -195,7 +177,7 @@ typedef struct SheetView {
     bool wrapped;
 
     // The rendered font's line height in pixels, pushed in once per frame
-    // by main.cpp (Editor::SetSheetFontMetrics). The model cannot measure
+    // by the UI (ed_set_sheet_font_metrics). The model cannot measure
     // a font -- that needs MeasureTextEx and a GL context -- but it does
     // need the number, because a row shorter than its own text clips it:
     // the editor's global font size (Ctrl+Shift+=) can outgrow the
@@ -218,8 +200,8 @@ typedef struct SheetView {
     // treat a display index as a single uniform coordinate instead of
     // special-casing the frozen band. `display_of` is the exact inverse,
     // sized max_row+1, with -1 for a row the filter hid.
-    MEP_SHEET_FIELD(sheet_cxx::ListField<int>, SheetIntList) order;
-    MEP_SHEET_FIELD(sheet_cxx::ListField<int>, SheetIntList) display_of;
+    SheetIntList order;
+    SheetIntList display_of;
     // Set by MarkSheetOrderDirty on anything that could change the order
     // (an edit, a filter, a sort, a freeze change) and cleared by
     // RebuildSheetOrder. Starts true so a never-built view is never read
@@ -230,16 +212,6 @@ typedef struct SheetView {
     // included (they are always visible).
     int total_rows, visible_rows;
 
-#ifdef __cplusplus
-    // Held by value in SheetSession::views (a std::vector): sheet_view_init/
-    // copy/free underneath.
-    SheetView();
-    SheetView(const SheetView &o);
-    SheetView(SheetView &&o) noexcept;
-    SheetView &operator=(const SheetView &o);
-    SheetView &operator=(SheetView &&o) noexcept;
-    ~SheetView();
-#endif
 } SheetView;
 
 /** @brief A fresh view: no overrides, no sort or filters, order_dirty set, row_label_digits 1. */
@@ -252,11 +224,10 @@ void sheet_view_assign(SheetView *dst, const SheetView *src);
 // rather than stored, so a zoom change can never leave a stale copy
 // behind; it is two words, so passing it by value costs nothing.
 typedef struct SheetGeom {
-    const SheetView *view MEP_DEFAULT(nullptr);
-    float zoom MEP_DEFAULT(1.0f);
+    const SheetView *view /* default: nullptr */;
+    float zoom /* default: 1.0f */;
 } SheetGeom;
 
-MEP_BEGIN_C_STRUCT_RETURNS
 
 /**
  * @brief Pairs a view with a zoom factor for the geometry functions below.
@@ -265,7 +236,6 @@ MEP_BEGIN_C_STRUCT_RETURNS
  * @return A SheetGeom referring to `view` (which must outlive it).
  */
 SheetGeom sheet_make_geom(const SheetView *view, float zoom);
-MEP_END_C_STRUCT_RETURNS
 
 /**
  * @brief Clamps a zoom factor into the supported range.
@@ -276,7 +246,7 @@ float sheet_clamp_zoom(float zoom);
 
 /**
  * @brief The row-number gutter's width: wide enough for every digit of the largest row number shown.
- * @param g The view and zoom; uses the view's font_char_w and row_label_digits once main.cpp has measured them.
+ * @param g The view and zoom; uses the view's font_char_w and row_label_digits once the UI has measured them.
  * @return The width in rendered pixels, never below the default kSheetRowHeaderW (scaled).
  */
 int sheet_row_header_width(const SheetGeom *g);
@@ -399,12 +369,12 @@ int sheet_stored_row_height(const SheetView *view, int row);
 // scrollable area starts or how big it is. `grid_h` is the pane height
 // already minus the formula bar.
 typedef struct SheetPaneMetrics {
-    int header_w MEP_DEFAULT(0);      // row-number gutter on the left
-    int col_header_h MEP_DEFAULT(0);  // column-letter strip across the top
-    int frozen_w MEP_DEFAULT(0);      // pinned columns, just right of the gutter
-    int frozen_h MEP_DEFAULT(0);      // pinned rows, just below the column letters
-    int avail_w MEP_DEFAULT(0);       // width left for scrolling columns
-    int avail_h MEP_DEFAULT(0);       // height left for scrolling rows
+    int header_w /* default: 0 */;      // row-number gutter on the left
+    int col_header_h /* default: 0 */;  // column-letter strip across the top
+    int frozen_w /* default: 0 */;      // pinned columns, just right of the gutter
+    int frozen_h /* default: 0 */;      // pinned rows, just below the column letters
+    int avail_w /* default: 0 */;       // width left for scrolling columns
+    int avail_h /* default: 0 */;       // height left for scrolling rows
 } SheetPaneMetrics;
 
 /**
@@ -414,9 +384,7 @@ typedef struct SheetPaneMetrics {
  * @param grid_h Pane height below the formula bar, in pixels.
  * @return The metrics every other geometry call takes its avail_w/avail_h from.
  */
-MEP_BEGIN_C_STRUCT_RETURNS
 SheetPaneMetrics sheet_measure_pane(const SheetGeom *g, int pane_w, int grid_h);
-MEP_END_C_STRUCT_RETURNS
 
 /**
  * @brief Returns the x offset of a column relative to the start of the scrollable column area.
@@ -618,14 +586,14 @@ bool sheet_row_passes(Workbook *wb, int sheet, int row, const SheetFilter *filte
 // them); a column of names reports count/non-empty/distinct and leaves
 // the arithmetic at zero rather than inventing a number for it.
 typedef struct SheetColumnStats {
-    int count MEP_DEFAULT(0);     // cells examined
-    int nonempty MEP_DEFAULT(0);  // cells with any content
-    int numeric MEP_DEFAULT(0);   // cells whose value is a number
-    int distinct MEP_DEFAULT(0);  // distinct non-empty displayed values
-    double sum MEP_DEFAULT(0);
-    double mean MEP_DEFAULT(0);
-    double min MEP_DEFAULT(0);
-    double max MEP_DEFAULT(0);
+    int count /* default: 0 */;     // cells examined
+    int nonempty /* default: 0 */;  // cells with any content
+    int numeric /* default: 0 */;   // cells whose value is a number
+    int distinct /* default: 0 */;  // distinct non-empty displayed values
+    double sum /* default: 0 */;
+    double mean /* default: 0 */;
+    double min /* default: 0 */;
+    double max /* default: 0 */;
 } SheetColumnStats;
 
 /**
@@ -638,9 +606,7 @@ typedef struct SheetColumnStats {
  * @param disp1 Last display index in the range, inclusive; clamped to the display count.
  * @return The statistics for that range.
  */
-MEP_BEGIN_C_STRUCT_RETURNS
 SheetColumnStats sheet_compute_stats(Workbook *wb, int sheet, const SheetView *view, int col, int disp0, int disp1);
-MEP_END_C_STRUCT_RETURNS
 
 // One distinct value in a column, with how many visible rows hold it.
 typedef struct SheetValueTally {
@@ -690,10 +656,10 @@ bool sheet_find_next(Workbook *wb, int sheet, const SheetView *view, StrView que
 // "applied" on its own would leave a user with a filter active guessing
 // what happened to the rows they could not see.
 typedef struct SheetApplyResult {
-    bool changed MEP_DEFAULT(false);
-    int moved_rows MEP_DEFAULT(0);   // rows that ended up somewhere new
-    int hidden_rows MEP_DEFAULT(0);  // filtered-out rows appended after the visible ones
-    bool moved_formula MEP_DEFAULT(false);
+    bool changed /* default: false */;
+    int moved_rows /* default: 0 */;   // rows that ended up somewhere new
+    int hidden_rows /* default: 0 */;  // filtered-out rows appended after the visible ones
+    bool moved_formula /* default: false */;
 } SheetApplyResult;
 
 /**
@@ -723,9 +689,7 @@ bool sheet_apply_would_move_formula(const Workbook *wb, int sheet, const SheetVi
  * loses data even with a filter active. Frozen rows stay at the top.
  * Row-height overrides travel with the rows they were set on.
  */
-MEP_BEGIN_C_STRUCT_RETURNS
 SheetApplyResult sheet_apply_order_to_data(Workbook *wb, int sheet, SheetView *view);
-MEP_END_C_STRUCT_RETURNS
 
 /**
  * @brief Parses a column argument written as letters ("A", "ab") or a 1-based number ("3").
@@ -749,165 +713,5 @@ bool sheet_parse_filter_op(StrView text, SheetFilterKind *out);
  * @return A string like "sort B desc, 2 filters", or an empty string when neither is set (the caller frees it).
  */
 Str sheet_view_summary(const SheetView *view);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// SheetView/SheetFilter/SheetSort/SheetGeom and the result structs are the
-// C structs above (their C++ special members defined here); the free
-// functions keep their old names and reference-taking signatures.
-#include <string>
-#include <utility>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-static_assert(sizeof(SheetSortKind) == sizeof(SheetSortMode), "SheetSortKind must match SheetSortMode");
-static_assert(static_cast<int>(SheetSortKind::Number) == SHEET_SORT_NUMBER, "SheetSortKind must match SheetSortMode");
-static_assert(sizeof(SheetFilterOp) == sizeof(SheetFilterKind), "SheetFilterOp must match SheetFilterKind");
-static_assert(static_cast<int>(SheetFilterOp::OneOf) == SHEET_FILTER_ONE_OF, "SheetFilterOp must match SheetFilterKind");
-static_assert(sizeof(sheet_cxx::ListField<int>) == sizeof(SheetIntList), "ListField must match SheetIntList");
-static_assert(sizeof(sheet_cxx::ListField<SheetFilter>) == sizeof(SheetFilterList), "ListField must match SheetFilterList");
-
-inline SheetFilter::SheetFilter() { sheet_filter_init(this); }
-inline SheetFilter::SheetFilter(const SheetFilter &o) {
-    sheet_filter_init(this);
-    sheet_filter_assign(this, &o);
-}
-inline SheetFilter &SheetFilter::operator=(const SheetFilter &o) {
-    if (this != &o) sheet_filter_assign(this, &o);
-    return *this;
-}
-inline SheetFilter::~SheetFilter() { sheet_filter_free(this); }
-
-inline SheetView::SheetView() { sheet_view_init(this); }
-inline SheetView::SheetView(const SheetView &o) {
-    sheet_view_init(this);
-    sheet_view_assign(this, &o);
-}
-inline SheetView::SheetView(SheetView &&o) noexcept {
-    std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(SheetView));
-    sheet_view_init(&o);
-}
-inline SheetView &SheetView::operator=(const SheetView &o) {
-    if (this != &o) sheet_view_assign(this, &o);
-    return *this;
-}
-inline SheetView &SheetView::operator=(SheetView &&o) noexcept {
-    if (this != &o) {
-        sheet_view_free(this);
-        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(SheetView));
-        sheet_view_init(&o);
-    }
-    return *this;
-}
-inline SheetView::~SheetView() { sheet_view_free(this); }
-
-struct SheetValueCount {
-    std::string value;
-    int count = 0;
-};
-
-inline SheetGeom MakeSheetGeom(const SheetView &view, float zoom) { return sheet_make_geom(&view, zoom); }
-inline float ClampSheetZoom(float zoom) { return sheet_clamp_zoom(zoom); }
-inline int SheetRowHeaderWidth(const SheetGeom &g) { return sheet_row_header_width(&g); }
-inline int SheetDigitCount(int n) { return sheet_digit_count(n); }
-inline bool SheetLooksLikeHeader(const Sheet &sh) { return sheet_looks_like_header(&sh); }
-inline std::vector<std::string> SheetLayoutCellText(const std::string &text, int max_cols, int max_lines) {
-    StrList l = STRLIST_INIT;
-    sheet_layout_cell_text(mepc::sv(text), max_cols, max_lines, &l);
-    std::vector<std::string> out = mepc::to_std(l);
-    strlist_free(&l);
-    return out;
-}
-inline int SheetWrappedLineCount(const std::string &text, int max_cols) { return sheet_wrapped_line_count(mepc::sv(text), max_cols); }
-inline int SheetTextColumns(const std::string &text) { return sheet_text_columns(mepc::sv(text)); }
-inline int SheetColWidth(const SheetGeom &g, int col) { return sheet_col_width(&g, col); }
-inline int SheetRowHeight(const SheetGeom &g, int row) { return sheet_row_height(&g, row); }
-inline int SheetDisplayRowHeight(const SheetGeom &g, int disp) { return sheet_display_row_height(&g, disp); }
-inline void SheetSetColWidth(SheetView &view, int col, int px) { sheet_set_col_width(&view, col, px); }
-inline void SheetSetRowHeight(SheetView &view, int row, int px) { sheet_set_row_height(&view, row, px); }
-inline int SheetStoredColWidth(const SheetView &view, int col) { return sheet_stored_col_width(&view, col); }
-inline int SheetStoredRowHeight(const SheetView &view, int row) { return sheet_stored_row_height(&view, row); }
-inline SheetPaneMetrics SheetMeasurePane(const SheetGeom &g, int pane_w, int grid_h) { return sheet_measure_pane(&g, pane_w, grid_h); }
-inline int SheetColOffsetX(const SheetGeom &g, int scroll_col, int col) { return sheet_col_offset_x(&g, scroll_col, col); }
-inline int SheetRowOffsetY(const SheetGeom &g, int scroll_disp, int disp) { return sheet_row_offset_y(&g, scroll_disp, disp); }
-inline int SheetVisibleCols(const SheetGeom &g, int avail_w, int scroll_col) { return sheet_visible_cols(&g, avail_w, scroll_col); }
-inline int SheetVisibleRows(const SheetGeom &g, int avail_h, int scroll_disp) { return sheet_visible_rows(&g, avail_h, scroll_disp); }
-inline int SheetColAtX(const SheetGeom &g, int scroll_col, int x_rel) { return sheet_col_at_x(&g, scroll_col, x_rel); }
-inline int SheetDisplayAtY(const SheetGeom &g, int scroll_disp, int y_rel) { return sheet_display_at_y(&g, scroll_disp, y_rel); }
-inline int SheetColEdgeAtX(const SheetGeom &g, int scroll_col, int x_rel, int tol, int avail_w) {
-    return sheet_col_edge_at_x(&g, scroll_col, x_rel, tol, avail_w);
-}
-inline int SheetDisplayEdgeAtY(const SheetGeom &g, int scroll_disp, int y_rel, int tol, int avail_h) {
-    return sheet_display_edge_at_y(&g, scroll_disp, y_rel, tol, avail_h);
-}
-inline void SheetFollowCursor(const SheetGeom &g, int *scroll_disp, int *scroll_col, int cursor_disp, int cursor_col,
-                              int avail_w, int avail_h) {
-    sheet_follow_cursor(&g, scroll_disp, scroll_col, cursor_disp, cursor_col, avail_w, avail_h);
-}
-inline void MarkSheetOrderDirty(SheetView &view) { sheet_mark_order_dirty(&view); }
-inline void RebuildSheetOrder(SheetView &view, Workbook &wb, int sheet) { sheet_rebuild_order(&view, &wb, sheet); }
-inline void EnsureSheetOrder(SheetView &view, Workbook &wb, int sheet) { sheet_ensure_order(&view, &wb, sheet); }
-inline int SheetDisplayCount(const SheetView &view) { return sheet_display_count(&view); }
-inline int SheetRowAtDisplay(const SheetView &view, int disp) { return sheet_row_at_display(&view, disp); }
-inline int SheetDisplayOfRow(const SheetView &view, int row) { return sheet_display_of_row(&view, row); }
-inline int SheetNearestVisibleDisplay(const SheetView &view, int row) { return sheet_nearest_visible_display(&view, row); }
-inline bool SheetDisplayRangeContains(const SheetView &view, int anchor_row, int cursor_row, int row) {
-    return sheet_display_range_contains(&view, anchor_row, cursor_row, row);
-}
-inline std::vector<int> SheetDisplayRangeRows(const SheetView &view, int anchor_row, int cursor_row) {
-    SheetIntList l = {nullptr, 0, 0};
-    sheet_display_range_rows(&view, anchor_row, cursor_row, &l);
-    std::vector<int> out(l.items, l.items + l.len);
-    free(l.items);
-    return out;
-}
-inline std::string SheetBlockToCsv(Workbook &wb, int sheet, const std::vector<int> &rows, int c0, int c1) {
-    Str s = sheet_block_to_csv(&wb, sheet, rows.data(), rows.size(), c0, c1);
-    return mepc::take_std(s);
-}
-inline bool SheetRowPasses(Workbook &wb, int sheet, int row, const sheet_cxx::ListField<SheetFilter> &filters) {
-    return sheet_row_passes(&wb, sheet, row, filters.data(), filters.size());
-}
-inline bool SheetRowPasses(Workbook &wb, int sheet, int row, const std::vector<SheetFilter> &filters) {
-    return sheet_row_passes(&wb, sheet, row, filters.data(), filters.size());
-}
-inline SheetColumnStats SheetComputeStats(Workbook &wb, int sheet, const SheetView &view, int col, int disp0, int disp1) {
-    return sheet_compute_stats(&wb, sheet, &view, col, disp0, disp1);
-}
-inline std::vector<SheetValueCount> SheetDistinctValues(Workbook &wb, int sheet, const SheetView &view, int col, int value_cap,
-                                                        int row_cap, bool *truncated) {
-    SheetValueTallyList l = {nullptr, 0, 0};
-    sheet_distinct_values(&wb, sheet, &view, col, value_cap, row_cap, truncated, &l);
-    std::vector<SheetValueCount> out;
-    out.reserve(l.len);
-    for (size_t i = 0; i < l.len; i++) out.push_back(SheetValueCount{mepc::to_std(l.items[i].value), l.items[i].count});
-    sheet_value_tally_list_free(&l);
-    return out;
-}
-inline bool SheetFindNext(Workbook &wb, int sheet, const SheetView &view, const std::string &query, bool ignore_case,
-                          int from_disp, int from_col, bool forward, int *out_disp, int *out_col) {
-    return sheet_find_next(&wb, sheet, &view, mepc::sv(query), ignore_case, from_disp, from_col, forward, out_disp, out_col);
-}
-inline bool SheetApplyWouldMoveFormula(const Workbook &wb, int sheet, const SheetView &view) {
-    return sheet_apply_would_move_formula(&wb, sheet, &view);
-}
-inline SheetApplyResult SheetApplyOrderToData(Workbook &wb, int sheet, SheetView &view) {
-    return sheet_apply_order_to_data(&wb, sheet, &view);
-}
-inline bool ParseSheetColumnArg(const std::string &text, int *out) { return sheet_parse_column_arg(mepc::sv(text), out); }
-inline bool ParseSheetFilterOp(const std::string &text, SheetFilterOp *out) {
-    SheetFilterKind k = SHEET_FILTER_CONTAINS;
-    const bool ok = sheet_parse_filter_op(mepc::sv(text), &k);
-    if (ok && out) *out = static_cast<SheetFilterOp>(k);
-    return ok;
-}
-inline std::string SheetViewSummary(const SheetView &view) {
-    Str s = sheet_view_summary(&view);
-    return mepc::take_std(s);
-}
-#endif
 
 #endif  // MEP_SHEET_VIEW_H

@@ -362,6 +362,7 @@ int main(int argc, char **argv) {
     ClearMepmlHtmlCache();
     ClearHtmlSvgLabels();
     ClearHtmlRemoteImages();
+    ClearHtmlMediaPlayback();
     intmap_free(&g_html_max_content);
     ed_shutdown_media(&g_editor);
     job_manager_shutdown_all(500);

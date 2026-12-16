@@ -3,10 +3,6 @@
 
 #include "json.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CppLspMethod {
     CPP_LSP_INITIALIZE, CPP_LSP_CONFIGURE, CPP_LSP_OPEN, CPP_LSP_CHANGE, CPP_LSP_CLOSE,
     CPP_LSP_COMPLETION, CPP_LSP_HOVER, CPP_LSP_SYMBOLS, CPP_LSP_FOLDS, CPP_LSP_DEFINITION,
@@ -34,7 +30,4 @@ JsonValue cpp_lsp_capabilities(void);
 
 int cpp_lsp_serve(void *context, CppLspHandleMethod handle);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

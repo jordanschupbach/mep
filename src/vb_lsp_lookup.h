@@ -4,10 +4,6 @@
 #include "vb_lsp_decls.h"
 #include "vb_lsp_index.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct VbLookupFile {
     VbDeclarations declarations;
     VbDeclIndex index;
@@ -27,7 +23,4 @@ VbLookupRef vb_lookup_type(const VbLookupFile *const *files, size_t count, StrVi
 VbLookupRefs vb_lookup_members(const VbLookupFile *const *files, size_t count, VbLookupRef type);
 bool vb_lookup_qualified_suffix(StrView qualified, StrView name);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

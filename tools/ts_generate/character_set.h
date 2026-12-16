@@ -6,10 +6,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsCharRange {
     uint32_t start, end;
 } TsCharRange;
@@ -34,7 +30,4 @@ bool ts_chars_equal(const TsCharSet *left, const TsCharSet *right);
 int ts_chars_compare(const TsCharSet *left, const TsCharSet *right);
 size_t ts_chars_hash(const TsCharSet *set);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

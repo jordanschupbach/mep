@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     size_t first;
     size_t end;
@@ -22,9 +18,5 @@ size_t cs_bcl_extension_at(size_t position);
 size_t cs_bcl_namespace_count(void);
 StrView cs_bcl_namespace_at(size_t position);
 bool cs_bcl_namespace_exists(StrView name);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

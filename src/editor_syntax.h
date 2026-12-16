@@ -3,10 +3,6 @@
 
 #include "editor_buffer_core.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void editor_syntax_highlight_csv(BufferCore *buffer, int ns);
 void editor_syntax_highlight_fallback(BufferCore *buffer, int ns, const StrMap *keywords, StrView comment_prefix);
 
@@ -40,9 +36,5 @@ void editor_syntax_highlight_mepml(struct EditorState *editor, BufferCore *buffe
                                    const StrMap *document_groups, const StrMap *code_groups,
                                    EditorSyntaxResolveLanguage *resolve_language, void *context);
 void editor_syntax_cache_free(struct EditorState *editor);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

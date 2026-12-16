@@ -3,10 +3,6 @@
 
 #include "apl_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct AplNameSpan {
     StrView text;
     int col, end;
@@ -27,7 +23,4 @@ typedef void (*AplReferenceVisit)(size_t line, int col, int end, bool qualified,
 void apl_lsp_visit_references(const AplTokens *lines, size_t count, StrView name,
                               AplReferenceVisit visit, void *context);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

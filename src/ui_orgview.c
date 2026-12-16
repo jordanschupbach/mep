@@ -36,7 +36,7 @@ static int orgview_maxi(int a, int b) { return (a < b) ? b : a; }
 static int orgview_mini(int a, int b) { return (b < a) ? b : a; }
 static int orgview_clampi(int v, int lo, int hi) { return orgview_mini(orgview_maxi(v, lo), hi); }
 
-// PointInRect (ui_click.cpp): half-open on the right/bottom edges.
+// PointInRect (ui_click.c): half-open on the right/bottom edges.
 static bool orgview_point_in_rect(GfxVector2 p, GfxRectangle r) {
     return p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height;
 }
@@ -422,7 +422,7 @@ void ui_gantt_export_raster(int buffer_id, const char *extension) {
 // fuzzy backlink-graph visualization" gap, closed). A real 2D node-link
 // diagram, but a deliberately scoped-down one: a deterministic ring
 // layout, not a force-directed physics simulation -- see the writeup above
-// Editor::OpenRoamGraph in editor.cpp and NVIM_PARITY_PLAN.md's Phase 37
+// ed_open_roam_graph and NVIM_PARITY_PLAN.md's Phase 37
 // section for why. Hop 0 (the note the view opened on) sits dead center;
 // hop-1 nodes (its direct links + direct backlinks) ring it at radius r1;
 // hop-2 nodes (links/backlinks of those) ring it at radius r2. Recomputed

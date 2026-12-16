@@ -4,10 +4,6 @@
 #include "c_format_style.h"
 #include "c_format_token_fields.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtWhitespaceRuntime {
     StrView source;
     CFmtWhitespaceStyle style;
@@ -23,9 +19,5 @@ void cfmt_whitespace_replace_inside(CFmtWhitespaceRuntime *runtime, const CFmtTo
                                     bool directive, unsigned newlines, int spaces);
 CFmtReplacements cfmt_whitespace_finish(CFmtWhitespaceRuntime *runtime);
 void cfmt_whitespace_runtime_free(CFmtWhitespaceRuntime *runtime);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

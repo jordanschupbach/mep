@@ -9,10 +9,6 @@
 #include "base/str.h"
 #include "crystal_token.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 size_t crystal_utf8_encode(uint32_t codepoint, char out[4]);
 size_t crystal_utf8_length(const char* text, size_t length);
 /* Invalid sequences consume one byte and return that byte as the codepoint. */
@@ -140,28 +136,16 @@ typedef struct {
     uint32_t nest, end;
     int open_count, heredoc_indent;
     bool allow_escapes;
-    Str heredoc;
+    StrView heredoc;
 } CrystalDelimiterState;
 void crystal_delimiter_init(CrystalDelimiterState* state, CrystalDelimiterKind kind,
                            uint32_t nest, uint32_t end, bool allow_escapes);
-void crystal_delimiter_copy(CrystalDelimiterState* target, const CrystalDelimiterState* source);
-void crystal_delimiter_move(CrystalDelimiterState* target, CrystalDelimiterState* source);
-void crystal_delimiter_free(CrystalDelimiterState* state);
 typedef ARRAY(CrystalDelimiterState) CrystalDelimiterArray;
-void crystal_delimiter_array_free(CrystalDelimiterArray* array);
-void crystal_delimiter_array_copy(CrystalDelimiterArray* target, const CrystalDelimiterArray* source);
-void crystal_delimiter_array_push(CrystalDelimiterArray* array, const CrystalDelimiterState* delimiter);
-bool crystal_delimiter_array_take(CrystalDelimiterArray* array, bool front, CrystalDelimiterState* delimiter);
 typedef struct {
     CrystalDelimiterState delimiter;
     void* item;
 } CrystalQueuedHeredoc;
 typedef ARRAY(CrystalQueuedHeredoc) CrystalHeredocQueue;
-void crystal_heredoc_queue_free(CrystalHeredocQueue* queue);
-void crystal_heredoc_queue_copy(CrystalHeredocQueue* target, const CrystalHeredocQueue* source);
-void crystal_heredoc_queue_push(CrystalHeredocQueue* queue, const CrystalDelimiterState* delimiter, void* item);
-void crystal_heredoc_queue_reverse(CrystalHeredocQueue* queue);
-bool crystal_heredoc_queue_take(CrystalHeredocQueue* queue, CrystalDelimiterState* delimiter, void** item);
 bool crystal_delimiter_matches(const CrystalDelimiterState* state, uint32_t character, bool opening);
 
 typedef struct {
@@ -323,23 +307,6 @@ void crystal_lex_column(CrystalLexCursor* cursor, int delta);
 void crystal_lex_line(CrystalLexCursor* cursor, int column);
 bool crystal_lex_apply_location(CrystalLexCursor* cursor, CrystalLocPragma pragma);
 
-typedef struct {
-    Str str, doc, raw;
-} CrystalTokenText;
-void crystal_token_text_copy(CrystalTokenText* target, const CrystalTokenText* source);
-void crystal_token_text_free(CrystalTokenText* text);
-
-typedef struct {
-    uint32_t ch;
-    int line_number, column_number, start;
-    bool passed_backslash_newline, has_doc, invalid_escape, has_location;
-    int override_line, override_column;
-} CrystalTokenMetadata;
-void crystal_token_reset(CrystalTokenMetadata* token, CrystalTokenText* text, CrystalTokenKind previous,
-                         int line, int column);
-void crystal_token_copy_value(CrystalTokenMetadata* target, CrystalTokenText* target_text,
-                              const CrystalTokenMetadata* source, const CrystalTokenText* source_text);
-
 void crystal_lex_delimited_space(CrystalLexCursor* cursor, bool macro, CrystalEscapeNext next, void* context);
 typedef enum {
     CRYSTAL_LEX_SKIP_SPACE, CRYSTAL_LEX_SKIP_LINES, CRYSTAL_LEX_SKIP_STATEMENT
@@ -414,9 +381,5 @@ bool crystal_assemble_heredoc(size_t count, size_t indent, CrystalHeredocRead re
 void crystal_free_heredoc_pieces(CrystalHeredocPieces* pieces);
 void crystal_collect_literal_text(Str* out, size_t count, CrystalHeredocRead read, void* context);
 void crystal_collect_heredoc_text(Str* out, const CrystalHeredocPieces* pieces);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

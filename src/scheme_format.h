@@ -1,4 +1,5 @@
-#pragma once
+#ifndef MEP_SCHEME_FORMAT_H
+#define MEP_SCHEME_FORMAT_H
 
 // mep's own Scheme formatter: the builtin behind `gf` in a Scheme buffer
 // (mep.format_scheme) and behind mep-scheme-lsp's textDocument/formatting.
@@ -50,45 +51,26 @@
 // unclosed paren or string), or a result that differs anywhere but in
 // whitespace, is left alone.
 
-#include <map>
-#include <string>
-#include <string_view>
+#include "base/str.h"
 
-namespace schemefmt {
-
-struct Options {
-    // `scheme-indent-function' properties to add or replace, keyed by the
-    // operator's exact name: an integer ("1": that many distinguished
-    // arguments, then a body), "defun", "let" (scheme-let-indent: one
-    // more when a name follows), or the name of another operator to indent
-    // like ("lambda", "do"). An empty string removes an operator's spec.
-    std::map<std::string, std::string> indent;
-};
-
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
-};
-
-/** @brief Formats Scheme source; on failure `ok` is false and `text` is the input unchanged. */
-Result Format(std::string_view src, const Options &options = {});
-
-/**
- * @brief Re-indentation only: Emacs's indent-region with the line rules above, no whitespace rules and no check.
- * @param text any text, balanced or not
- * @return the text with only its lines' leading blanks changed (whitespace-only lines emptied)
- */
-std::string Reindent(std::string_view text, const Options &options = {});
-
-/**
- * @brief The column Emacs's TAB (`lisp-indent-line') gives one line, with the text as it stands.
- * @param text the whole buffer, lines separated by '\n'
- * @param line 0-based line to indent
- * @param options extra indentation specs
- * @return the column, or -1 when the line starts inside a string or a comment (no change)
- */
-int IndentLine(std::string_view text, int line, const Options &options = {});
-
-}  // namespace schemefmt
+// An empty spec removes an operator's indent rule. Otherwise use a count
+// of distinguished arguments, "defun", "let", or a base operator name.
+typedef struct {
+    StrView name, spec;
+} SchemeIndentRule;
+typedef struct {
+    const SchemeIndentRule *rules;
+    size_t count;
+} SchemeFormatOptions;
+typedef struct {
+    bool ok;
+    Str text; // Owned, unchanged on failure.
+    const char *error;
+    int error_line; // 1-based, zero for errors not tied to a line.
+} SchemeFormatResult;
+SchemeFormatResult scheme_format(StrView src, SchemeFormatOptions options);
+// Change only the leading blanks, even in unbalanced code.
+Str scheme_reindent(StrView src, SchemeFormatOptions options);
+// Return the column for a zero-based line, or -1 inside a string or comment.
+int scheme_indent_line(StrView src, int line, SchemeFormatOptions options);
+#endif

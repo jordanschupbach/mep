@@ -5,11 +5,13 @@
 #include "rpc_json.h"
 #include "rpc_stdio.h"
 
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
 typedef struct BashServer {
     LspDocuments documents;
+    BashPath path;
     bool running, shutting_down;
     int exit_code;
 } BashServer;
@@ -41,29 +43,37 @@ static void publish(const BashServer *server, StrView uri, bool closed) {
     JsonValue note = {0};
     json_set_string(json_object_set(&note, SV_LIT("uri")), uri);
     JsonValue *diagnostics = json_object_set(&note, SV_LIT("diagnostics"));
-    if (closed) json_set_array(diagnostics);
-    else bash_server_diagnostics(lsp_documents_get(&server->documents, uri), diagnostics);
+    if (closed)
+        json_set_array(diagnostics);
+    else
+        bash_server_diagnostics(lsp_documents_get(&server->documents, uri), diagnostics);
     rpc_json_notify(SV_LIT("textDocument/publishDiagnostics"), note);
 }
 
-static void dispatch_request(const BashServer *server, StrView method, StrView uri,
-                             const JsonValue *id, const JsonValue *params) {
+static void dispatch_request(BashServer *server, StrView method, StrView uri, const JsonValue *id,
+                             const JsonValue *params) {
     static const struct {
         const char *method;
         BashServerRequest request;
     } requests[] = {
-        {"textDocument/completion", BASH_SERVER_COMPLETION}, {"textDocument/hover", BASH_SERVER_HOVER},
-        {"textDocument/documentSymbol", BASH_SERVER_SYMBOLS}, {"textDocument/foldingRange", BASH_SERVER_FOLDS},
-        {"textDocument/definition", BASH_SERVER_DEFINITION}, {"textDocument/references", BASH_SERVER_REFERENCES},
-        {"textDocument/documentHighlight", BASH_SERVER_HIGHLIGHTS}, {"textDocument/signatureHelp", BASH_SERVER_SIGNATURE},
-        {"textDocument/prepareRename", BASH_SERVER_PREPARE_RENAME}, {"textDocument/rename", BASH_SERVER_RENAME},
+        {"textDocument/completion", BASH_SERVER_COMPLETION},
+        {"textDocument/hover", BASH_SERVER_HOVER},
+        {"textDocument/documentSymbol", BASH_SERVER_SYMBOLS},
+        {"textDocument/foldingRange", BASH_SERVER_FOLDS},
+        {"textDocument/definition", BASH_SERVER_DEFINITION},
+        {"textDocument/references", BASH_SERVER_REFERENCES},
+        {"textDocument/documentHighlight", BASH_SERVER_HIGHLIGHTS},
+        {"textDocument/signatureHelp", BASH_SERVER_SIGNATURE},
+        {"textDocument/prepareRename", BASH_SERVER_PREPARE_RENAME},
+        {"textDocument/rename", BASH_SERVER_RENAME},
         {"textDocument/formatting", BASH_SERVER_FORMATTING},
     };
     for (size_t i = 0; i < sizeof(requests) / sizeof(requests[0]); ++i) {
         if (!sv_eq_cstr(method, requests[i].method)) continue;
         JsonValue result = {0};
         Str error = STR_INIT;
-        bash_server_analyze(requests[i].request, lsp_documents_get(&server->documents, uri), params, &result, &error);
+        bash_server_analyze(&server->path, requests[i].request, lsp_documents_get(&server->documents, uri), params,
+                            &result, &error);
         if (error.len) {
             rpc_json_reply_error(id, -32803, str_view(&error));
             json_free(&result);
@@ -100,7 +110,8 @@ static void handle(void *context, StrView method, const JsonValue *id, const Jso
     } else if (sv_eq_cstr(method, "textDocument/didChange")) {
         const JsonValue *changes = get(params, SV_LIT("contentChanges"));
         if (changes && changes->type == JSON_ARRAY && changes->len) {
-            lsp_documents_set(&server->documents, uri, as_string(get(&changes->items[changes->len - 1], SV_LIT("text"))));
+            lsp_documents_set(&server->documents, uri,
+                              as_string(get(&changes->items[changes->len - 1], SV_LIT("text"))));
         }
         publish(server, uri, false);
     } else if (sv_eq_cstr(method, "textDocument/didClose")) {
@@ -115,13 +126,18 @@ static void handle(void *context, StrView method, const JsonValue *id, const Jso
     }
 }
 
-static void receive(void *context, StrView body) { rpc_json_receive(body, context, handle); }
-static bool running(void *context) { return ((const BashServer *)context)->running; }
+static void receive(void *context, StrView body) {
+    rpc_json_receive(body, context, handle);
+}
+static bool running(void *context) {
+    return ((const BashServer *)context)->running;
+}
 
 static void read_text(FILE *stream, Str *text) {
     char chunk[4096];
     size_t count;
-    while ((count = fread(chunk, 1, sizeof(chunk), stream)) != 0) str_append_n(text, chunk, count);
+    while ((count = fread(chunk, 1, sizeof(chunk), stream)) != 0)
+        str_append_n(text, chunk, count);
 }
 
 static int lint(int count, char **paths) {
@@ -153,7 +169,8 @@ int main(int argc, char **argv) {
         if (strcmp(arg, "--lint") == 0) return lint(argc - 2, argv + 2);
         if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0) {
             fputs("usage: mep-bash-lsp                 run the language server on stdio\n"
-                  "       mep-bash-lsp --lint FILE...  print diagnostics (FILE '-' reads stdin)\n", stdout);
+                  "       mep-bash-lsp --lint FILE...  print diagnostics (FILE '-' reads stdin)\n",
+                  stdout);
             return 0;
         }
         if (strcmp(arg, "--stdio") != 0) {
@@ -163,7 +180,10 @@ int main(int argc, char **argv) {
     }
     BashServer server = {.running = true, .exit_code = 1};
     lsp_documents_init(&server.documents);
+    const char *path = getenv("PATH");
+    if (path) strlist_split(&server.path.dirs, sv_from_cstr(path), ':');
     rpc_stdio_run(&server, running, receive);
+    bash_path_free(&server.path);
     lsp_documents_free(&server.documents);
     return server.exit_code;
 }

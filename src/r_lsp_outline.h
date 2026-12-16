@@ -3,10 +3,6 @@
 
 #include "r_lsp_parse_native.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     Str name, detail;
     RLexRange range, selection;
@@ -27,7 +23,4 @@ void r_lsp_symbols_free(ROutlineSymbols *symbols);
 ROutlineFolds r_lsp_folds(const RAst *ast, const StrView *lines, size_t count);
 void r_lsp_folds_free(ROutlineFolds *folds);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

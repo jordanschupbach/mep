@@ -4,7 +4,7 @@
 on stdin) prints the syntax tree and the diagnostics Roslyn -- the copy of
 `Microsoft.CodeAnalysis.CSharp.dll` the .NET SDK ships -- produces for each
 file. `mep-csharp-lsp-test --parse FILE...` prints the same text from mep's
-C++ port (src/csharp_parser.cpp, `SyntaxTree::Dump`), so the two can be
+C port (src/csharp_parse_driver.c, `cs_tree_dump`), so the two can be
 diffed byte for byte. Build the oracle with `just csharp-oracle`.
 
 The parse is `CSharpSyntaxTree.ParseText(File.ReadAllText(path), new

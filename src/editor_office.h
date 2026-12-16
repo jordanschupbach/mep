@@ -9,9 +9,6 @@
 // cursor motion, undo, formatting and the OfficeNormal/Insert/Visual keys;
 // drawing (and word-wrap, which needs font metrics) is the UI's, which
 // feeds its results back through the setters below.
-//
-// Shared with C++ as one struct (C_MIGRATION_PLAN.md, pattern 2); the
-// history and wrap-line arrays carry C++ size()/[] members for readers.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -22,10 +19,6 @@
 typedef struct EditorOfficeHistory {
     OfficeParaList *items;  // full paragraph-list snapshots
     size_t len, cap;
-#ifdef __cplusplus
-    size_t size() const { return len; }
-    bool empty() const { return len == 0; }
-#endif
 } EditorOfficeHistory;
 
 typedef struct EditorOfficeWrapLine {
@@ -35,11 +28,6 @@ typedef struct EditorOfficeWrapLine {
 typedef struct EditorOfficeWrapLines {
     EditorOfficeWrapLine *items;
     size_t len, cap;
-#ifdef __cplusplus
-    size_t size() const { return len; }
-    bool empty() const { return len == 0; }
-    const EditorOfficeWrapLine &operator[](size_t i) const { return items[i]; }
-#endif
 } EditorOfficeWrapLines;
 
 typedef struct OfficeSession {
@@ -115,20 +103,9 @@ typedef struct OfficeSession {
     // cursor_wrap_lines.
     int cursor_wrap_lines_para;
     EditorOfficeWrapLines cursor_wrap_lines;
-#ifdef __cplusplus
-    // Created and freed by editor_office_* only (boxed in EditorState).
-    OfficeSession() = delete;
-    OfficeSession(const OfficeSession &) = delete;
-    OfficeSession &operator=(const OfficeSession &) = delete;
-    ~OfficeSession() = delete;
-#endif
 } OfficeSession;
 
 struct EditorState;
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // -- Sessions --
 OfficeSession *editor_office_find(const struct EditorState *editor, int buffer_id);
@@ -188,14 +165,10 @@ void editor_office_handle_normal_input(struct EditorState *editor);
 void editor_office_handle_insert_input(struct EditorState *editor);
 void editor_office_handle_visual_input(struct EditorState *editor);
 
-// -- Host (the C++ editor, defined in editor_office.cpp until it is C) --
+// -- Host (the editor core, defined in pure_c/editor_office_impl.c) --
 int editor_office_host_current_buffer(const struct EditorState *editor);
 void editor_office_host_enter_command(struct EditorState *editor);
 /** @brief Opens the leader (which-key) menu if any bindings exist; false when there are none. */
 bool editor_office_host_leader(struct EditorState *editor);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_EDITOR_OFFICE_H

@@ -1,5 +1,6 @@
 // mep.completion_* and mep.snippet_* -- the completion popup and snippet
-// sessions (editor_complete.c; the C++ parts through editor_bridge.h).
+// sessions (editor_complete.c; the rest of the editor through
+// editor_bridge.h).
 
 #include "lua_bind_complete.h"
 
@@ -14,8 +15,8 @@
 #include <string.h>
 
 // mep.completion_scan_buffer_words(prefix) -> array of plain word
-// strings: see Editor::CompletionScanBufferWords. The caller
-// (kBuiltinCompletion's mep.completion_buffer_words, main.cpp) wraps each
+// strings: see ed_completion_scan_buffer_words. The caller
+// (kBuiltinCompletion's mep.completion_buffer_words, builtin_lua.c) wraps each
 // into {text=w, kind='buffer'} itself, after filtering against whatever
 // it's already claimed via snippet trigger names.
 /**
@@ -37,7 +38,7 @@ int l_completion_scan_buffer_words(lua_State *L) {
 }
 
 // mep.completion_path_prefix(prefix, col, line) -> dir, base or nil: see
-// Editor::CompletionPathPrefixFor. `col` is mep.cursor()'s own 1-indexed
+// ed_completion_path_prefix_for. `col` is mep.cursor()'s own 1-indexed
 // convention.
 /**
  * @brief Implements mep.completion_path_prefix(prefix, col, line): detects a path fragment ending at the cursor for path completion.
@@ -125,7 +126,7 @@ int l_completion_rank(lua_State *L) {
     return 1;
 }
 
-// mep.completion_invalidate(): see Editor::InvalidateCompletionQuery --
+// mep.completion_invalidate(): see ed_invalidate_completion_query --
 // what an async completion source calls once a response has landed, so
 // the popup asks again at an unchanged cursor instead of waiting for the
 // next keystroke.
@@ -163,7 +164,7 @@ int l_completion_state(lua_State *L) {
     return 1;
 }
 
-// mep.snippet_splice(row, before, after, body): see Editor::SnippetSplice.
+// mep.snippet_splice(row, before, after, body): see ed_snippet_splice.
 // `row` is mep.cursor()'s own 1-indexed convention (converted here);
 // `body` is a plain array of template-line strings.
 /**
@@ -195,7 +196,7 @@ int l_snippet_splice(lua_State *L) {
     return 0;
 }
 
-// mep.snippet_jump(delta): see Editor::SnippetJump. Bound directly under
+// mep.snippet_jump(delta): see ed_snippet_jump. Bound directly under
 // its original name -- MepSnippetNext/MepSnippetPrev call it unchanged.
 /**
  * @brief Implements mep.snippet_jump(delta): moves to the next/previous snippet tab-stop.
@@ -208,7 +209,7 @@ int l_snippet_jump(lua_State *L) {
     return 0;
 }
 
-// mep.snippet_active() -> bool. See Editor::SnippetActive: true while a
+// mep.snippet_active() -> bool. See ed_snippet_active: true while a
 // spliced snippet's tabstop state is live, i.e. a snippet_jump would
 // actually move. The insert-Tab hook uses this to route Tab between
 // tabstop jumping and trigger expansion.
@@ -222,7 +223,7 @@ int l_snippet_active(lua_State *L) {
     return 1;
 }
 
-// mep.snippet_choice_cycle(dir) -> bool: see Editor::SnippetChoiceCycle.
+// mep.snippet_choice_cycle(dir) -> bool: see ed_snippet_choice_cycle.
 /**
  * @brief Implements mep.snippet_choice_cycle(dir): cycles the active choice stop.
  * @param L Lua state; arg 1 is the direction (1 or -1, default 1).

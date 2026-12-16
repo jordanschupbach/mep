@@ -3,10 +3,6 @@
 
 #include "c_format_annotation_pass.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtAnnotationToken {
     void *previous, *next;
     StrView text;
@@ -33,9 +29,5 @@ typedef struct CFmtTokenAnnotationParser {
 CFmtLineType cfmt_annotating_parse_line(const CFmtTokenAnnotationParser *parser);
 void cfmt_annotating_has_include(const CFmtTokenAnnotationParser *parser);
 bool cfmt_annotating_has_include_name(StrView text);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

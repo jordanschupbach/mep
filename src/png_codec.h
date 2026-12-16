@@ -25,10 +25,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Decodes a PNG file's bytes into freshly-malloc'd RGBA8 pixels
 // (row-major, no row padding -- width*4 bytes per row). Returns NULL
 // on failure with `*out_error` set (when given); caller frees a non-null result with
@@ -41,30 +37,5 @@ unsigned char *png_decode(const unsigned char *data, size_t len, int *width, int
 // on failure
 // (width/height <= 0).
 void png_encode(int width, int height, int comp, const unsigned char *pixels, int stride_bytes, Str *out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstddef>
-#include <string>
-
-#include "base/cxx_shim.h"
-
-namespace png {
-inline unsigned char *Decode(const unsigned char *data, size_t len, int *width, int *height, std::string *out_error) {
-    Str e = STR_INIT;
-    unsigned char *px = png_decode(data, len, width, height, &e);
-    if (!px && out_error) *out_error = mepc::to_std(e);
-    str_free(&e);
-    return px;
-}
-inline std::string Encode(int width, int height, int comp, const unsigned char *pixels, int stride_bytes) {
-    Str s = STR_INIT;
-    png_encode(width, height, comp, pixels, stride_bytes, &s);
-    return mepc::take_std(s);
-}
-}  // namespace png
-#endif
 
 #endif  // MEP_PNG_CODEC_H

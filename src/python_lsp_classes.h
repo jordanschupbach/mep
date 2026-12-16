@@ -4,12 +4,7 @@
 #include "python_lsp_bindings.h"
 #include "python_lsp_source.h"
 
-#ifdef __cplusplus
-#define PY_CLASS_TEXT mep_cxx::StrField
-extern "C" {
-#else
 #define PY_CLASS_TEXT Str
-#endif
 
 typedef struct {
     PY_CLASS_TEXT name, detail, doc;
@@ -37,8 +32,5 @@ const PythonClass *python_class_enclosing(const PythonClasses *classes, const Py
 PythonInheritedMembers python_class_members(const PythonClasses *classes, const PythonClass *info);
 void python_inherited_members_free(PythonInheritedMembers *members);
 
-#ifdef __cplusplus
-}
-#endif
 #undef PY_CLASS_TEXT
 #endif

@@ -734,7 +734,7 @@ int l_format_js(lua_State *L) {
 
 // mep.format_zig(text[, width[, spec]]) -> the text formatted as Zig, or nil plus an error message
 //
-// mep's own Zig formatter (zig_format.h), the builtin behind `gf` in a Zig
+// mep's own Zig formatter (zig_format_driver.h), the builtin behind `gf` in a Zig
 // buffer. zig fmt has no options: `width` and `spec.indent` are accepted
 // and ignored. On failure it returns nil, the reason and the 1-based line.
 int l_format_zig(lua_State *L) {

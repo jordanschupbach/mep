@@ -41,64 +41,7 @@
 // rank deficiency in the Jacobian. What tells them apart is whether the
 // dependency is also present in the residual -- see CadSketchStatus below.
 
-#ifdef __cplusplus
-namespace cad {
-enum class SketchStatus {
-    Solved,
-    UnderConstrained,
-    Redundant,
-    Conflicting,
-    NotConverged,
-};
-}  // namespace cad
 
-namespace cad_cxx {
-// A C CadMatN of row vectors, read like HEAD's
-// std::vector<std::vector<double>> (size/empty/[r][c], rows iterate as
-// double spans). Read-only for C++: the solver fills it.
-struct MatRowsField {
-    size_t rows, cols;
-    double *a;
-
-    struct Row {
-        const double *p;
-        size_t n;
-        size_t size() const { return n; }
-        bool empty() const { return n == 0; }
-        const double &operator[](size_t i) const { return p[i]; }
-        const double *begin() const { return p; }
-        const double *end() const { return p + n; }
-        operator std::vector<double>() const { return std::vector<double>(p, p + n); }
-    };
-    struct iterator {
-        const MatRowsField *m;
-        size_t r;
-        Row operator*() const { return (*m)[r]; }
-        iterator &operator++() {
-            ++r;
-            return *this;
-        }
-        bool operator==(const iterator &o) const { return r == o.r; }
-        bool operator!=(const iterator &o) const { return r != o.r; }
-    };
-    MatRowsField() = default;
-    MatRowsField(const MatRowsField &) = delete;
-    MatRowsField &operator=(const MatRowsField &) = delete;
-    size_t size() const { return rows; }
-    bool empty() const { return rows == 0; }
-    Row operator[](size_t r) const { return Row{a + r * cols, cols}; }
-    iterator begin() const { return iterator{this, 0}; }
-    iterator end() const { return iterator{this, rows}; }
-};
-}  // namespace cad_cxx
-#define CAD_CONSTRAINT_FIELD(cxx, c) cxx
-#else
-#define CAD_CONSTRAINT_FIELD(cxx, c) c
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // Which point and coordinate a parameter belongs to, for turning a free
 // direction back into motion a user can see.
@@ -182,11 +125,9 @@ typedef struct CadConstraintSolveOptions {
 
 #define CAD_CONSTRAINT_SOLVE_OPTIONS_INIT {200, 1e-9, true, 1e-9}
 
-// C++ (cad::SketchDiagnosis) sees the same struct: HEAD's SketchStatus,
-// free_directions read as rows, ListField id lists and a StrField message,
-// with value semantics through cad_sketch_diagnosis_init/_copy/_free.
+// Value semantics through cad_sketch_diagnosis_init/_copy/_free.
 typedef struct CadSketchDiagnosis {
-    CAD_CONSTRAINT_FIELD(cad::SketchStatus, CadSketchStatus) status;
+    CadSketchStatus status;
     int parameters;
     int residuals;
     int rank;
@@ -199,15 +140,12 @@ typedef struct CadSketchDiagnosis {
     // An orthonormal basis for those ways, one per row, each `parameters`
     // long. These are the drag handles: moving along one changes nothing
     // that any constraint can see.
-    CAD_CONSTRAINT_FIELD(cad_cxx::MatRowsField, CadMatN) free_directions;
+    CadMatN free_directions;
     // Constraints implicated in a dependency that agrees, and in one that
     // does not. Never both non-empty for the same dependency.
-    CAD_CONSTRAINT_FIELD(mep_cxx::ListField<int>, CadInts) redundant;
-    CAD_CONSTRAINT_FIELD(mep_cxx::ListField<int>, CadInts) conflicting;
-    CAD_CONSTRAINT_FIELD(mep_cxx::StrField, Str) message;
-#ifdef __cplusplus
-    CAD_VALUE_MEMBERS(CadSketchDiagnosis)
-#endif
+    CadInts redundant;
+    CadInts conflicting;
+    Str message;
 } CadSketchDiagnosis;
 
 /** @brief NotConverged, everything zero or empty. */
@@ -252,126 +190,5 @@ bool cad_drag_point(CadSketch *sketch, CadSketchId point, CadVec2 target, CadSke
 // that it measures what the sketch actually is. Called at the end of a
 // solve; exposed for a caller that changed geometry another way.
 void cad_update_reference_dimensions(CadSketch *sketch);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The solver works on the C sketch every Sketch holds (Sketch::c()).
-// SketchParameters wraps the C layout; SketchDiagnosis is the C struct.
-#include <string>
-#include <utility>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-CAD_VALUE_DEFS(CadSketchDiagnosis, cad_sketch_diagnosis)
-static_assert(sizeof(cad::SketchStatus) == sizeof(CadSketchStatus), "SketchStatus must match");
-static_assert(sizeof(cad_cxx::MatRowsField) == sizeof(CadMatN), "MatRowsField must match CadMatN");
-
-namespace cad {
-
-class SketchParameters {
-public:
-    explicit SketchParameters(const Sketch &sketch) { cad_sketch_parameters_build(&c_, sketch.c()); }
-    SketchParameters(const SketchParameters &o) { cad_sketch_parameters_copy(&c_, &o.c_); }
-    SketchParameters &operator=(const SketchParameters &o) {
-        if (this != &o) {
-            CadSketchParameters copy;
-            cad_sketch_parameters_copy(&copy, &o.c_);
-            cad_sketch_parameters_free(&c_);
-            c_ = copy;
-        }
-        return *this;
-    }
-    ~SketchParameters() { cad_sketch_parameters_free(&c_); }
-
-    int Count() const { return c_.count; }
-    int PointX(SketchId point) const { return cad_sketch_parameters_point_x(&c_, point); }
-    int PointY(SketchId point) const { return cad_sketch_parameters_point_y(&c_, point); }
-    int Scalar(SketchId entity, int index) const { return cad_sketch_parameters_scalar(&c_, entity, index); }
-
-    void Gather(const Sketch &sketch, std::vector<double> *out) const {
-        CadDoubles d = CAD_DOUBLES_INIT;
-        cad_sketch_parameters_gather(&c_, sketch.c(), &d);
-        out->assign(d.items, d.items + d.len);
-        std::free(d.items);
-    }
-    void Scatter(const std::vector<double> &values, Sketch *sketch) const {
-        cad_sketch_parameters_scatter(&c_, values.data(), values.size(), sketch->c());
-    }
-
-    using Owner = ::CadSketchParamOwner;
-    const Owner &OwnerOf(int parameter) const { return c_.owners.items[static_cast<std::size_t>(parameter)]; }
-
-    const CadSketchParameters *c() const { return &c_; }
-
-private:
-    CadSketchParameters c_;
-};
-
-struct ConstraintSolveOptions {
-    int max_iterations = 200;
-    double tolerance = 1e-9;
-    bool decompose = true;
-    double rank_tolerance = 1e-9;
-};
-
-using SketchDiagnosis = ::CadSketchDiagnosis;
-
-namespace constraint_detail {
-inline CadConstraintSolveOptions ToC(const ConstraintSolveOptions &o) {
-    return CadConstraintSolveOptions{o.max_iterations, o.tolerance, o.decompose, o.rank_tolerance};
-}
-}  // namespace constraint_detail
-
-inline bool EvaluateConstraints(const Sketch &sketch, const SketchParameters &parameters,
-                                std::vector<double> *residuals, MatrixNd *jacobian,
-                                std::vector<SketchId> *residual_owner, std::string *error) {
-    CadDoubles r = CAD_DOUBLES_INIT;
-    CadMatN j = CAD_MATN_INIT;
-    CadInts owners = {nullptr, 0, 0};
-    Str e = STR_INIT;
-    const bool ok = cad_evaluate_constraints(sketch.c(), parameters.c(), residuals != nullptr ? &r : nullptr,
-                                             jacobian != nullptr ? &j : nullptr,
-                                             residual_owner != nullptr ? &owners : nullptr, &e);
-    if (error != nullptr) *error = mepc::to_std(e);
-    if (ok) {
-        if (residuals != nullptr) residuals->assign(r.items, r.items + r.len);
-        if (jacobian != nullptr) *jacobian = MatrixNd::Adopt(j);
-        if (residual_owner != nullptr) residual_owner->assign(owners.items, owners.items + owners.len);
-    }
-    std::free(r.items);
-    cad_matn_free(&j);
-    std::free(owners.items);
-    str_free(&e);
-    return ok;
-}
-
-inline int ResidualCount(const Sketch &sketch, const SketchConstraint &constraint) {
-    return cad_constraint_residual_count(sketch.c(), &constraint);
-}
-
-inline bool SolveSketch(Sketch *sketch, SketchDiagnosis *diagnosis, const ConstraintSolveOptions &options = {}) {
-    const CadConstraintSolveOptions o = constraint_detail::ToC(options);
-    return cad_solve_sketch(sketch->c(), diagnosis, &o);
-}
-
-inline bool DiagnoseSketch(const Sketch &sketch, SketchDiagnosis *diagnosis,
-                           const ConstraintSolveOptions &options = {}) {
-    const CadConstraintSolveOptions o = constraint_detail::ToC(options);
-    return cad_diagnose_sketch(sketch.c(), diagnosis, &o);
-}
-
-inline bool DragPoint(Sketch *sketch, SketchId point, const Vec2d &target, SketchDiagnosis *diagnosis,
-                      const ConstraintSolveOptions &options = {}) {
-    const CadConstraintSolveOptions o = constraint_detail::ToC(options);
-    return cad_drag_point(sketch->c(), point, ToC(target), diagnosis, &o);
-}
-
-inline void UpdateReferenceDimensions(Sketch *sketch) { cad_update_reference_dimensions(sketch->c()); }
-
-}  // namespace cad
-#endif
 
 #endif

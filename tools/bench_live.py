@@ -57,8 +57,8 @@ def gen_fixtures(work):
         return path
 
     return {
-        "cpp_2k": lambda: grow("src/clojure_lsp_analysis.cpp", 2000, "cpp_2k.cpp"),
-        "cpp_60k": lambda: grow("src/clojure_lsp_analysis.cpp", 60000, "cpp_60k.cpp"),
+        "cpp_2k": lambda: grow("examples/language/cpp_example.cpp", 2000, "cpp_2k.cpp"),
+        "cpp_60k": lambda: grow("examples/language/cpp_example.cpp", 60000, "cpp_60k.cpp"),
         "py_20k": lambda: grow("tools/mepml_editor_bench.py", 20000, "py_20k.py"),
         "md_20k": lambda: grow("plans/CAD_FEM_PLAN.md", 20000, "md_20k.md"),
         "org_20k": lambda: grow("README.org", 20000, "org_20k.org"),

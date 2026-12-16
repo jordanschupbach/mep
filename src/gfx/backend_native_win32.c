@@ -838,7 +838,7 @@ static bool np_events_this_frame(GfxPlatformBackend *self) { return platform_of(
 // Sleeps until a message arrives or the timeout expires.
 //
 // `extra_fd` is ignored: it is a POSIX file descriptor, and the one
-// caller that passes a real one (the agent RPC socket in main.cpp) is
+// caller that passes a real one (the agent RPC socket in main.c) is
 // compiled out on Windows along with the rest of the socket layer. The
 // timeout still bounds the wait, so a future Windows RPC path would
 // see at most one timeout's worth of latency rather than a hang -- but

@@ -3,10 +3,6 @@
 
 #include "cpp_lsp_lookup.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppIndexHover {
     bool found;
     Str text;
@@ -19,9 +15,5 @@ CppIndexHover cpp_index_hover_at(const CppIndexData *index, const StrView *lines
 bool cpp_index_callable(CppSymbolKind kind);
 CppLspArity cpp_index_read_symbol_arity(const void *context, int id);
 void cpp_index_collect_overloads(const CppIndexData *index, int id, CppLspOverloadIds *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

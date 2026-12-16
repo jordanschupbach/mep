@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "zig_ast_layout.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ZigRenderedError {
     size_t byte_offset, line, column;
     Str message;
@@ -25,7 +21,4 @@ Str zig_ast_render_error(StrView source, ZigAstView ast, const ZigAstError *erro
 ZigRenderedErrors zig_ast_render_errors(StrView source, ZigAstView ast, const ZigAstError *errors, size_t count);
 void zig_ast_rendered_errors_free(ZigRenderedErrors *errors);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

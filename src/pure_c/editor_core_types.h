@@ -30,7 +30,7 @@
 //     on the next put; each field's comment names its value type.
 //
 // C++ name -> C name for types the API and the fields use that are not
-// defined here (from the C shims in the headers named):
+// defined here (from the C types in the headers named):
 //   LuaEnv -> LuaEnvState (lua_env.h),
 //   Buffer -> BufferCore (Buffer is also a C typedef of it), Mode ->
 //   EditorMode, NotifyLevel -> EditorNotifyLevel, NotifyEntry ->
@@ -418,7 +418,7 @@ typedef struct MepmlNodeStyles {
 // point into *c (valid while c's generation is `generation` /
 // `spans_generation`). `part_styles` maps (uintptr_t)const MepmlComputed *
 // -> const MepmlComputed * (a borrowed pointer, as the C style is already
-// the answer). The translator of editor_mepml.cpp may simplify further.
+// the answer).
 typedef struct MepmlParseCache {
     const EditorMepmlParse *c;
     unsigned long generation;

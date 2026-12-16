@@ -3,10 +3,6 @@
 
 #include "c_format_indent_scope.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(CFmtIndentFrame) CFmtIndentStack;
 
 typedef struct CFmtIndentState {
@@ -25,9 +21,5 @@ bool cfmt_indent_state_less(const CFmtIndentState *left, const CFmtIndentState *
                             const CFmtIndentStack *left_stack, const CFmtIndentStack *right_stack);
 unsigned cfmt_indent_implicit_column(StrView source, unsigned column, size_t start, size_t end, bool multiline);
 unsigned cfmt_indent_directive_limit(unsigned limit, bool directive);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

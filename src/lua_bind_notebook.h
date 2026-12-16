@@ -1,10 +1,6 @@
 #ifndef MEP_LUA_BIND_NOTEBOOK_H
 #define MEP_LUA_BIND_NOTEBOOK_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 int l_notebook_is_buffer(struct lua_State *lua);
@@ -37,9 +33,5 @@ int l_notebook_cell_language(struct lua_State *lua);
 int l_notebook_lsp_context(struct lua_State *lua);
 int l_notebook_status(struct lua_State *lua);
 int l_notebook_cell_outputs(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

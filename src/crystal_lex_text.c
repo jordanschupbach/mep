@@ -910,89 +910,7 @@ void crystal_macro_lex_state_init(CrystalMacroLexState* state) {
 
 void crystal_delimiter_init(CrystalDelimiterState* state, CrystalDelimiterKind kind,
                            uint32_t nest, uint32_t end, bool allow_escapes) {
-    str_clear(&state->heredoc);
-    *state = (CrystalDelimiterState){kind, nest, end, 0, 0, allow_escapes, state->heredoc};
-}
-
-void crystal_delimiter_copy(CrystalDelimiterState* target, const CrystalDelimiterState* source) {
-    if (target == source) return;
-    Str heredoc = target->heredoc;
-    str_set(&heredoc, str_view(&source->heredoc));
-    *target = *source;
-    target->heredoc = heredoc;
-}
-
-void crystal_delimiter_move(CrystalDelimiterState* target, CrystalDelimiterState* source) {
-    if (target == source) return;
-    str_free(&target->heredoc);
-    *target = *source;
-    source->heredoc = (Str){0};
-}
-
-void crystal_delimiter_free(CrystalDelimiterState* state) {
-    str_free(&state->heredoc);
-}
-
-void crystal_delimiter_array_free(CrystalDelimiterArray* array) {
-    for (size_t i = 0; i < array->len; ++i) crystal_delimiter_free(&array->items[i]);
-    array_free(array);
-}
-
-void crystal_delimiter_array_copy(CrystalDelimiterArray* target, const CrystalDelimiterArray* source) {
-    if (target == source) return;
-    for (size_t i = 0; i < target->len; ++i) crystal_delimiter_free(&target->items[i]);
-    target->len = 0;
-    for (size_t i = 0; i < source->len; ++i) crystal_delimiter_array_push(target, &source->items[i]);
-}
-
-void crystal_delimiter_array_push(CrystalDelimiterArray* array, const CrystalDelimiterState* delimiter) {
-    CrystalDelimiterState copy = {0};
-    crystal_delimiter_copy(&copy, delimiter);
-    array_push(array, copy);
-}
-
-bool crystal_delimiter_array_take(CrystalDelimiterArray* array, bool front, CrystalDelimiterState* delimiter) {
-    if (!array->len) return false;
-    const size_t index = front ? 0 : array->len - 1;
-    crystal_delimiter_move(delimiter, &array->items[index]);
-    array_remove(array, index);
-    return true;
-}
-
-void crystal_heredoc_queue_free(CrystalHeredocQueue* queue) {
-    for (size_t i = 0; i < queue->len; ++i) crystal_delimiter_free(&queue->items[i].delimiter);
-    array_free(queue);
-}
-
-void crystal_heredoc_queue_copy(CrystalHeredocQueue* target, const CrystalHeredocQueue* source) {
-    if (target == source) return;
-    crystal_heredoc_queue_free(target);
-    for (size_t i = 0; i < source->len; ++i)
-        crystal_heredoc_queue_push(target, &source->items[i].delimiter, source->items[i].item);
-}
-
-void crystal_heredoc_queue_push(CrystalHeredocQueue* queue, const CrystalDelimiterState* delimiter, void* item) {
-    CrystalQueuedHeredoc entry = {.item = item};
-    crystal_delimiter_copy(&entry.delimiter, delimiter);
-    array_push(queue, entry);
-}
-
-void crystal_heredoc_queue_reverse(CrystalHeredocQueue* queue) {
-    for (size_t i = 0; i < queue->len / 2; ++i) {
-        const size_t j = queue->len - i - 1;
-        const CrystalQueuedHeredoc entry = queue->items[i];
-        queue->items[i] = queue->items[j];
-        queue->items[j] = entry;
-    }
-}
-
-bool crystal_heredoc_queue_take(CrystalHeredocQueue* queue, CrystalDelimiterState* delimiter, void** item) {
-    if (!queue->len) return false;
-    CrystalQueuedHeredoc* entry = &array_last(queue);
-    crystal_delimiter_move(delimiter, &entry->delimiter);
-    *item = entry->item;
-    --queue->len;
-    return true;
+    *state = (CrystalDelimiterState){kind, nest, end, 0, 0, allow_escapes, {0}};
 }
 
 bool crystal_delimiter_matches(const CrystalDelimiterState* state, uint32_t character, bool opening) {
@@ -1781,44 +1699,6 @@ bool crystal_lex_apply_location(CrystalLexCursor* cursor, CrystalLocPragma pragm
             return true;
     }
     return false;
-}
-
-void crystal_token_text_copy(CrystalTokenText* target, const CrystalTokenText* source) {
-    if (target == source) return;
-    str_set(&target->str, str_view(&source->str));
-    str_set(&target->doc, str_view(&source->doc));
-    str_set(&target->raw, str_view(&source->raw));
-}
-
-void crystal_token_text_free(CrystalTokenText* text) {
-    str_free(&text->str);
-    str_free(&text->doc);
-    str_free(&text->raw);
-}
-
-void crystal_token_reset(CrystalTokenMetadata* token, CrystalTokenText* text, CrystalTokenKind previous,
-                         int line, int column) {
-    str_clear(&text->str);
-    token->line_number = line;
-    token->column_number = column;
-    token->has_location = false;
-    token->passed_backslash_newline = false;
-    if (previous != CRYSTAL_TOK_SPACE && previous != CRYSTAL_TOK_NEWLINE) {
-        token->has_doc = false;
-        str_clear(&text->doc);
-    }
-    token->invalid_escape = false;
-}
-
-void crystal_token_copy_value(CrystalTokenMetadata* target, CrystalTokenText* target_text,
-                              const CrystalTokenMetadata* source, const CrystalTokenText* source_text) {
-    if (target == source) return;
-    str_set(&target_text->str, str_view(&source_text->str));
-    str_set(&target_text->doc, str_view(&source_text->doc));
-    target->ch = source->ch;
-    target->line_number = source->line_number;
-    target->column_number = source->column_number;
-    target->has_doc = source->has_doc;
 }
 
 void crystal_lex_delimited_space(CrystalLexCursor* cursor, bool macro, CrystalEscapeNext next, void* context) {

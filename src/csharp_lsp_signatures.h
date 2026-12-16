@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "csharp_lsp_document.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     CS_LSP_CALL_NONE,
     CS_LSP_CALL_MEMBER,
@@ -58,7 +54,4 @@ void cs_lsp_signatures_at(const CsParsedTree* tree, int line, int column, const 
                          const CsLspSignatureQueryOps* ops, void* context, CsLspSignatureRows* result);
 void cs_lsp_free_signatures(CsLspSignatureRows* result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

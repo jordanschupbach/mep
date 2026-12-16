@@ -36,7 +36,7 @@ int l_model3d_set_blend_importer(lua_State *L) {
 // gets a real Lua API so a scene can be built/queried/saved without any
 // mouse/keyboard automation -- see MEP_AGENT_API.md's "in-pane 3D modeler"
 // section. Every l_model_* function below is a thin wrapper around one
-// editor_model3d_* function; each has a matching agent_rpc.cpp `model.*`
+// editor_model3d_* function; each has a matching agent_rpc_model.c `model.*`
 // method (thin RPC wrapper around the same function) and mcp_bridge.c
 // `mep_model_*` tool.
 
@@ -301,7 +301,7 @@ int l_model_duplicate_object(lua_State *L) {
 
 // mep.model_set_transform(buffer_id, object_id, {position=, rotation=, scale=}) -> bool.
 // Each of position/rotation/scale is optional -- only the ones given are
-// applied (see Editor::Model3DSetTransform's own has_* flags).
+// applied (see ed_model3_d_set_transform's own has_* flags).
 int l_model_set_transform(lua_State *L) {
     int buffer_id = m3d_int_arg(L, 1);
     int object_id = m3d_int_arg(L, 2);
@@ -550,7 +550,7 @@ int l_model_delete_objects(lua_State *L) {
 
 // mep.model_duplicate_mirrored(buffer_id, object_id, axis) -> new_object_id (-1 on failure). axis is
 // "x"/"y"/"z" -- mirrors position across that axis through the origin, and reflects the copy's own
-// rotation to match (exact for a simple single-axis rotation, see the .cpp for the general caveat).
+// rotation to match (exact for a simple single-axis rotation, see editor_model3d.c for the general caveat).
 int l_model_duplicate_mirrored(lua_State *L) {
     int buffer_id = m3d_int_arg(L, 1);
     int object_id = m3d_int_arg(L, 2);
@@ -764,7 +764,7 @@ int l_model_extrude_faces(lua_State *L) {
 
 // mep.model_dissolve_vertex(buffer_id, object_id, vertex_index) -> bool. Removes one vertex and patches
 // the surrounding faces back together where possible (falls back to a plain hole-leaving removal
-// otherwise -- see Editor::Model3DDissolveVertex).
+// otherwise -- see ed_model3_d_dissolve_vertex).
 int l_model_dissolve_vertex(lua_State *L) {
     int buffer_id = m3d_int_arg(L, 1);
     int object_id = m3d_int_arg(L, 2);

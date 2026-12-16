@@ -38,7 +38,7 @@ static const MepmlDocument *mepml_export_current(EditorState *ed, bool with_impo
                 ->doc;
 }
 
-// The current buffer's file as an absolute path (Editor::MepmlCurrentFile).
+// The current buffer's file as an absolute path (ed_mepml_current_file).
 static void mepml_export_current_file(EditorState *ed, Str *out) {
     editor_mepml_absolute_file(str_view(&editor_mepml_host_current_core(ed)->filename), out);
 }
@@ -62,7 +62,7 @@ static void mepml_export_tags(EditorState *ed, MepmlConvertFormat format, bool b
     for (size_t i = 0; i < tags.count; i++) strlist_push(out, sv_from_cstr(tags.items[i]));
 }
 
-// The current buffer parsed for an export to `format` (Editor::MepmlParseForExport).
+// The current buffer parsed for an export to `format` (editor_mepml_parse_for_export).
 static void mepml_export_parse(EditorState *ed, MepmlConvertFormat format, bool beamer, MepmlDocument *out) {
     StrList tags = STRLIST_INIT;
     mepml_export_tags(ed, format, beamer, &tags);

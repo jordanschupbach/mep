@@ -256,6 +256,16 @@ void ed_pdf_caret_move(EditorState *e, PdfSession *sess, int cp) {
 void ed_pdf_caret_place_at_device(EditorState *e, int pane_id, int page, double dx, double dy) {
     editor_pdf_caret_place_at_device(e, pane_id, page, dx, dy);
 }
+bool ed_pdf_caret_state(EditorState *e, PdfCaretReport *out) { return editor_pdf_caret_state(e, out); }
+bool ed_pdf_caret_key(EditorState *e, int cp) { return editor_pdf_caret_key(e, cp); }
+bool ed_pdf_caret_place_in_view(EditorState *e, PdfSession *sess) {
+    (void)e;
+    return editor_pdf_caret_place_in_view(sess);
+}
+bool ed_pdf_caret_on_screen(EditorState *e, PdfSession *sess) {
+    (void)e;
+    return editor_pdf_caret_on_screen(sess);
+}
 void ed_pdf_caret_toggle_visual(EditorState *e, PdfSession *sess) {
     (void)e;
     editor_pdf_caret_toggle_visual(sess);

@@ -4968,6 +4968,11 @@ if(NOT EMSCRIPTEN)
     mep_editor_test(mep-editor-mail-test src/editor_mail_test.c src/pure_c/tests/fixture.c)
     mep_editor_test(mep-editor-fold-test src/editor_fold_test.c src/pure_c/tests/fixture.c)
     mep_editor_test(mep-editor-reload-test src/editor_reload_test.c src/pure_c/tests/fixture.c)
+    # Annotate mode's keyboard caret on real PDFs: in view on entry, on
+    # screen after every key, every row visited in reading order, plus a
+    # printed smoothness report. Takes PDF paths; defaults to the local
+    # twocolumn_header.pdf fixture (`just pdf-fixtures`), skipped if absent.
+    mep_editor_test(mep-pdf-caret-test src/pdf_caret_test.c src/pure_c/tests/fixture.c)
     mep_editor_test(mep-editor-text-object-test src/editor_text_object_test.c src/pure_c/tests/fixture.c)
     mep_editor_test(mep-editor-block-settings-test src/editor_block_settings_test.c src/pure_c/tests/fixture.c)
 endif()
@@ -5325,7 +5330,7 @@ if(NOT EMSCRIPTEN)
         mep-crystal-lsp-test
         mep-crystal-format-test
         mep-crystal-parse-test
-        mep-editor-mail-test mep-editor-fold-test mep-editor-reload-test mep-editor-text-object-test mep-editor-block-settings-test
+        mep-editor-mail-test mep-editor-fold-test mep-editor-reload-test mep-pdf-caret-test mep-editor-text-object-test mep-editor-block-settings-test
         mep-cad-fem-api-test mep-fem-elem-test mep-fem-study-test mep-fem-assemble-test mep-fem-static-test
         mep-fem-result-test mep-fem-render-test mep-view-scene-test mep-gui-embed-test mep-tex-backend-test
         mep-image-codec-test mep-pres-test mep-theme-recolor-test mep-text-quality-test mep-c-format-test

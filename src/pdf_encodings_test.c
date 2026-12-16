@@ -429,8 +429,13 @@ static void TestSingleCharacterGlyphNames(void) {
     CHECK(pdfenc_glyph_name_to_unicode(sv_make("\x7f", 1)) == -1);
 }
 
+// TeX's \vec accent, CMMI's `vector` glyph: the combining right arrow
+// above, so it follows its base letter. It used to resolve to nothing
+// and the arrow was dropped from the text.
+static void TestTexVectorAccentName(void) { CHECK(glyph_to_unicode("vector") == 0x20D7); }
 
 int main(void) {
+    TestTexVectorAccentName();
     TestWinAnsiAgainstCp1252Oracle();
     TestMacRomanAgainstOracle();
     TestStandardEncodingSpotChecks();

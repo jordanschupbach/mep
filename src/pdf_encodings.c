@@ -253,6 +253,14 @@ static const GlyphListEntry kGlyphList[] = {
         {"coproduct", 0x2210}, {"contintegral", 0x222E},
         {"infinity", 0x221E}, {"prime", 0x2032}, {"primedbl", 0x2033},
         {"ellipsis", 0x2026}, {"periodcentered", 0x00B7},
+
+        // --- TeX's math accents --------------------------------------
+        // CMMI's \vec arrow, drawn over the letter it modifies. Not in
+        // the Adobe list, so it resolved to nothing and was dropped: the
+        // NixOS paper's attribute-set vectors read as plain "b" for
+        // "b-vector" all through its semantics. The combining form, so
+        // that it follows its base letter as a b with an arrow on it.
+        {"vector", 0x20D7},
 };
 
 #define GLYPH_LIST_COUNT (sizeof(kGlyphList) / sizeof(kGlyphList[0]))

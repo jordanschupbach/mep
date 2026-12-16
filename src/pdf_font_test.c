@@ -541,6 +541,43 @@ static void TestEmbeddedType1FontFileUsesBuiltinEncoding(void) {
     str_free(&program);
 }
 
+// /Widths with indirect-reference elements, not only an indirect array.
+// pdfeTeX writes repeated widths that way: the NixOS paper (SIGPLAN
+// 2008) has `[... 722 217 0 R 217 0 R ...]`. Read raw, a Reference
+// element is 0, so every glyph after an "R" was set one R too far left.
+static void TestSimpleFontWidthsIndirectElements(void) {
+    const DocObj objs[] = {
+        OBJ(1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        OBJ(2, "<< /Type /Pages /Kids [] >>"),
+        OBJ(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 65 /LastChar 67 /Widths 4 0 R >>"),
+        OBJ(4, "[700 5 0 R 5 0 R]"),
+        OBJ(5, "667"),
+    };
+    FontFixture f;
+    font_fixture_load(&f, BUILD_DOC(objs, 1), 3);
+    CHECK(pdf_font_width(f.font, 'A') == 700);
+    CHECK(pdf_font_width(f.font, 'B') == 667);
+    CHECK(pdf_font_width(f.font, 'C') == 667);
+    font_fixture_free(&f);
+}
+
+// /FirstChar itself an indirect object (pdfeTeX does this; the NixOS
+// paper's CMSS9 has `/FirstChar 140 0 R`). Read raw it was 0, shifting
+// the whole /Widths table: every glyph got another code's width.
+static void TestSimpleFontFirstCharIndirect(void) {
+    const DocObj objs[] = {
+        OBJ(1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        OBJ(2, "<< /Type /Pages /Kids [] >>"),
+        OBJ(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 4 0 R /LastChar 66 /Widths [700 650] >>"),
+        OBJ(4, "65"),
+    };
+    FontFixture f;
+    font_fixture_load(&f, BUILD_DOC(objs, 1), 3);
+    CHECK(pdf_font_width(f.font, 'A') == 700);
+    CHECK(pdf_font_width(f.font, 'B') == 650);
+    font_fixture_free(&f);
+}
+
 int main(void) {
     TestType3FontLoadsCharProcsAndScalesWidths();
     TestStandardEncodingTablesAgree();
@@ -555,6 +592,8 @@ int main(void) {
     TestCompositeFontWArrayIndirectParts();
     TestCompositeFontWArrayRejectsAbsurdRange();
     TestCompositeFontDefaultWidthWithNoW();
+    TestSimpleFontWidthsIndirectElements();
+    TestSimpleFontFirstCharIndirect();
     printf("pdf_font_test: all checks passed\n");
     return 0;
 }

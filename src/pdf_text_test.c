@@ -1078,6 +1078,258 @@ static void TestGlyphRowsHandleRotatedPage(void) {
     pdf_text_box_list_free(&g);
 }
 
+// --- pdf_text_page_rows on a two-column page ---
+//
+// 10pt text. Left column x 70..290, right column x 310..530 (a 20pt
+// gutter); each column line is 11 glyphs 20pt apart. Lines 13pt apart.
+
+// One column line: 11 glyphs from x0, baseline `base`.
+static void AddColumnLine(PdfTextBoxList *g, double x0, double base) {
+    for (int i = 0; i < 11; ++i) BOX4(g, x0 + i * 20, base + 10, x0 + i * 20 + 18, base);
+}
+
+static bool RowWithin(const PdfTextBoxList *g, const PdfGlyphRow *r, double lo, double hi) {
+    for (size_t k = 0; k < r->glyphs.len; k++) {
+        const PdfTextBox *b = &g->items[r->glyphs.items[k]];
+        if (b->left < lo || b->right > hi) return false;
+    }
+    return true;
+}
+
+// The two columns share baselines, emitted line by line across the page
+// (left line, then the right line beside it) -- the content-stream order
+// that welded them into one row each. Rows must come back as the whole
+// left column, top to bottom, then the whole right column.
+static void TestGlyphRowsReadTwoColumnsInOrder(void) {
+    PdfTextBoxList g = {NULL, 0, 0};
+    for (int l = 0; l < 10; ++l) {
+        AddColumnLine(&g, 70, 700 - l * 13);
+        AddColumnLine(&g, 310, 700 - l * 13);
+    }
+    PdfGlyphRowList rows = rows_of(&g, 0);
+    CHECK(rows.len == 20);
+    for (size_t i = 0; i < rows.len; ++i) {
+        CHECK(rows.items[i].glyphs.len == 11);
+        if (i < 10) CHECK(RowWithin(&g, &rows.items[i], 70, 290));
+        else CHECK(RowWithin(&g, &rows.items[i], 310, 530));
+    }
+    CHECK(rows.items[0].top == 710 && rows.items[9].top == 710 - 9 * 13);    // left column, top to bottom
+    CHECK(rows.items[10].top == 710 && rows.items[19].top == 710 - 9 * 13);  // then the right one
+    pdf_glyph_row_list_free(&rows);
+    pdf_text_box_list_free(&g);
+}
+
+// The right column's baselines sit 4pt off the left's (a heading at the
+// top of one column does that). Close enough that grouping by baseline
+// would fold one into the other; they still must not mix.
+static void TestGlyphRowsTwoColumnsWithOffsetBaselines(void) {
+    PdfTextBoxList g = {NULL, 0, 0};
+    for (int l = 0; l < 10; ++l) AddColumnLine(&g, 70, 700 - l * 13);
+    for (int l = 0; l < 10; ++l) AddColumnLine(&g, 310, 696 - l * 13);
+    PdfGlyphRowList rows = rows_of(&g, 0);
+    CHECK(rows.len == 20);
+    for (size_t i = 0; i < rows.len; ++i) {
+        CHECK(rows.items[i].glyphs.len == 11);
+        CHECK(RowWithin(&g, &rows.items[i], i < 10 ? 70 : 310, i < 10 ? 290 : 530));
+    }
+    pdf_glyph_row_list_free(&rows);
+    pdf_text_box_list_free(&g);
+}
+
+// A running header across both columns comes first, the centred page
+// number last -- not spliced into either column.
+static void TestGlyphRowsTwoColumnsWithHeaderAndFooter(void) {
+    PdfTextBoxList g = {NULL, 0, 0};
+    for (int l = 0; l < 10; ++l) {
+        AddColumnLine(&g, 70, 700 - l * 13);
+        AddColumnLine(&g, 310, 700 - l * 13);
+    }
+    const size_t header = g.len;
+    for (int i = 0; i < 23; ++i) BOX4(&g, 70.0 + i * 20, 750, 88.0 + i * 20, 740);  // 70..528
+    const size_t footer = g.len;
+    BOX4(&g, 294, 560, 300, 550);  // "1" of a page number centred on the gutter
+    BOX4(&g, 300, 560, 306, 550);  // "2"
+    PdfGlyphRowList rows = rows_of(&g, 0);
+    CHECK(rows.len == 22);
+    CHECK(rows.items[0].glyphs.len == 23);
+    CHECK(rows.items[0].glyphs.items[0] == (int)header);
+    CHECK(array_last(&rows).glyphs.len == 2);
+    CHECK(array_last(&rows).glyphs.items[0] == (int)footer);
+    for (size_t i = 1; i + 1 < rows.len; ++i) CHECK(rows.items[i].glyphs.len == 11);
+    CHECK(RowWithin(&g, &rows.items[1], 70, 290) && RowWithin(&g, &rows.items[11], 310, 530));
+    pdf_glyph_row_list_free(&rows);
+    pdf_text_box_list_free(&g);
+}
+
+// LaTeX's default gutter is 10pt -- one text height, not much wider
+// than a loose word space. Still two columns.
+static void TestGlyphRowsNarrowGutter(void) {
+    PdfTextBoxList g = {NULL, 0, 0};
+    for (int l = 0; l < 10; ++l) {
+        AddColumnLine(&g, 70, 700 - l * 13);   // ends at 288
+        AddColumnLine(&g, 296, 700 - l * 13);  // starts 8pt later
+    }
+    PdfGlyphRowList rows = rows_of(&g, 0);
+    CHECK(rows.len == 20);
+    CHECK(RowWithin(&g, &rows.items[0], 70, 290) && RowWithin(&g, &rows.items[10], 296, 520));
+    pdf_glyph_row_list_free(&rows);
+    pdf_text_box_list_free(&g);
+}
+
+// A single-column page is left alone: full-measure prose interleaved
+// with short centred equations whose numbers sit at the right margin --
+// lines stopping short of the middle, but nothing starting after it.
+static void TestGlyphRowsSingleColumnNotSplit(void) {
+    PdfTextBoxList g = {NULL, 0, 0};
+    double base = 700;
+    for (int k = 0; k < 6; ++k) {
+        for (int i = 0; i < 20; ++i) BOX4(&g, 70.0 + i * 16, base + 10, 84.0 + i * 16, base);  // prose to 388
+        base -= 20;
+        for (int i = 0; i < 5; ++i) BOX4(&g, 250.0 + i * 12, base + 10, 260.0 + i * 12, base);  // equation
+        BOX4(&g, 520, base + 10, 530, base);  // its number
+        base -= 20;
+    }
+    PdfGlyphRowList rows = rows_of(&g, 0);
+    CHECK(rows.len == 12);
+    for (size_t i = 0; i < rows.len; ++i) CHECK(rows.items[i].glyphs.len == (i % 2 == 0 ? 20u : 6u));
+    for (size_t i = 1; i < rows.len; ++i) CHECK(rows.items[i].top < rows.items[i - 1].top);
+    pdf_glyph_row_list_free(&rows);
+    pdf_text_box_list_free(&g);
+}
+
+// A glyph the font gives no advance starts exactly where the next one
+// does; ties on x keep content-stream order ("RPM", not "PRM").
+static void TestGlyphRowsZeroWidthGlyphKeepsStreamOrder(void) {
+    PdfTextBoxList g = {NULL, 0, 0};
+    for (int i = 0; i < 6; ++i) BOX4(&g, 70.0 + i * 10, 710, 78.0 + i * 10, 700);
+    Box(&g, 130, 710, 130, 700, "R", NULL);  // zero width
+    Box(&g, 130, 710, 136, 700, "P", NULL);
+    Box(&g, 136, 710, 144, 700, "M", NULL);
+    for (int rep = 0; rep < 20; ++rep) {
+        PdfGlyphRowList rows = rows_of(&g, 0);
+        CHECK(rows.len == 1);
+        CHECK(rows.items[0].glyphs.items[6] == 6 && rows.items[0].glyphs.items[7] == 7);
+        pdf_glyph_row_list_free(&rows);
+    }
+    pdf_text_box_list_free(&g);
+}
+
+// --- character-level fixes from the NixOS paper ---
+
+// One word of single-character glyphs from `*x`, 6pt each, then a 3pt
+// word space.
+static void AddWord(PdfTextBoxList *g, double *x, const char *w, double base) {
+    for (const char *c = w; *c; ++c) {
+        const char s[2] = {*c, '\0'};
+        Box(g, *x, base + 10, *x + 6, base, s, NULL);
+        *x += 6;
+    }
+    *x += 3;  // a word space
+}
+
+// "deriva-" / "tions. A derivation ..." is one word: the second row is
+// not a list item ("tions." is not a marker), so it is neither indented
+// nor kept apart from the hyphenated word it completes.
+static void TestJoinGlyphRowsHyphenatedWordEndingSentence(void) {
+    PdfTextBoxList g = {NULL, 0, 0};
+    double x = 70;
+    AddWord(&g, &x, "called", 700);
+    AddWord(&g, &x, "deriva-", 700);
+    x = 100;  // the next row starts further right than the first
+    AddWord(&g, &x, "tions.", 687);
+    AddWord(&g, &x, "A", 687);
+    int row0[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, row1[] = {13, 14, 15, 16, 17, 18, 19};
+    const PdfTextIndices rows[] = {{row0, COUNT(row0), COUNT(row0)}, {row1, COUNT(row1), COUNT(row1)}};
+    Str out = STR_INIT;
+    pdf_text_join_rows(g.items, g.len, rows, 2, 0, &out);
+    CHECK(sv_eq_cstr(str_view(&out), "called derivations. A"));
+    str_free(&out);
+    pdf_text_box_list_free(&g);
+}
+
+// A tightly justified space -- 0.17 of the glyph box -- is still a space.
+static void TestJoinGlyphRowTextTightSpace(void) {
+    PdfTextBoxList g = {NULL, 0, 0};
+    Box(&g, 70, 710, 75, 700, "i", NULL), Box(&g, 75, 710, 80, 700, "s", NULL);
+    Box(&g, 81.7, 710, 86.7, 700, "d", NULL), Box(&g, 86.7, 710, 91.7, 700, "o", NULL);
+    const int idx[] = {0, 1, 2, 3};
+    CHECK(join_row_is(&g, idx, 4, 0, "is do"));
+    pdf_text_box_list_free(&g);
+}
+
+// A footnote's superscript number leads its footnote: "1 Revision",
+// not "R 1 evision".
+static void TestGlyphRowsFootnoteMarkLeads(void) {
+    PdfTextBoxList g = {NULL, 0, 0};
+    Box(&g, 70, 714, 73, 707, "1", NULL);  // superscript, script size
+    const char *word = "Revision";
+    for (int i = 0; word[i]; ++i) {
+        const char s[2] = {word[i], '\0'};
+        Box(&g, 74.0 + i * 6, 710, 80.0 + i * 6, 700, s, NULL);
+    }
+    PdfGlyphRowList rows = rows_of(&g, 0);
+    CHECK(rows.len == 1);
+    CHECK(join_row_is(&g, rows.items[0].glyphs.items, rows.items[0].glyphs.len, 0, "1Revision"));
+    pdf_glyph_row_list_free(&rows);
+    pdf_text_box_list_free(&g);
+}
+
+// A combining mark (\vec's arrow, U+20D7) drawn over the letter after it
+// in x follows that letter: "{x⃗}", not "{⃗x}".
+static void TestGlyphRowsCombiningMarkFollowsBase(void) {
+    PdfTextBoxList g = {NULL, 0, 0};
+    Box(&g, 100, 710, 105, 700, "{", NULL), Box(&g, 104.2, 710, 108.8, 700, "⃗", NULL);
+    Box(&g, 105, 710, 109.3, 700, "x", NULL), Box(&g, 109.3, 710, 114, 700, "}", NULL);
+    PdfGlyphRowList rows = rows_of(&g, 0);
+    CHECK(rows.len == 1);
+    CHECK(join_row_is(&g, rows.items[0].glyphs.items, rows.items[0].glyphs.len, 0, "{x⃗}"));
+    pdf_glyph_row_list_free(&rows);
+    pdf_text_box_list_free(&g);
+}
+
+// One run of single-character glyphs `w` from x0, each `adv` wide and
+// `h` tall, on baseline `base`.
+static void AddRun(PdfTextBoxList *g, const char *w, double x0, double base, double adv, double h) {
+    for (size_t i = 0; w[i]; ++i) {
+        const char s[2] = {w[i], '\0'};
+        Box(g, x0 + (double)i * adv, base + h, x0 + (double)i * adv + adv, base, s, NULL);
+    }
+}
+
+// An inference rule: premise, its label centred between the lines far to
+// the right, conclusion. Three rows -- the label must not bridge premise
+// and conclusion into one row, nor swallow the premise when it has more
+// glyphs than it.
+static void TestGlyphRowsInferenceRuleStaysApart(void) {
+    PdfTextBoxList g = {NULL, 0, 0};
+    AddRun(&g, "x=e:bb~x>b", 94, 501.4, 5, 8.5);        // premise, 10 glyphs
+    AddRun(&g, "(matchnonempty)", 189, 495.6, 5, 8.5);  // label, 15 glyphs, 5.8pt below
+    AddRun(&g, "b~x,x>x=e;b", 98, 487.7, 5, 8.5);       // conclusion, 7.9pt below the label
+    // Plenty of ordinary text elsewhere, so the page's text height is 8.5.
+    for (int l = 0; l < 6; ++l) AddRun(&g, "ordinary text line here", 70, 400 - l * 12, 5, 8.5);
+    PdfGlyphRowList rows = rows_of(&g, 0);
+    CHECK(rows.len == 9);
+    CHECK(join_row_is(&g, rows.items[0].glyphs.items, rows.items[0].glyphs.len, 0, "x=e:bb~x>b"));
+    CHECK(join_row_is(&g, rows.items[1].glyphs.items, rows.items[1].glyphs.len, 0, "(matchnonempty)"));
+    CHECK(join_row_is(&g, rows.items[2].glyphs.items, rows.items[2].glyphs.len, 0, "b~x,x>x=e;b"));
+    pdf_glyph_row_list_free(&rows);
+    pdf_text_box_list_free(&g);
+}
+
+// A short full-size line in a code listing ("};") is a line, not an
+// index to fold into the line above.
+static void TestGlyphRowsShortCodeLineStaysALine(void) {
+    PdfTextBoxList g = {NULL, 0, 0};
+    for (int l = 0; l < 6; ++l) AddRun(&g, "ordinary listing line", 70, 700 - l * 9, 4.7, 7.6);
+    AddRun(&g, "sha256=\"cfcc\";", 80, 646, 4.7, 7.6);
+    AddRun(&g, "};", 75, 637, 4.7, 7.6);
+    PdfGlyphRowList rows = rows_of(&g, 0);
+    CHECK(rows.len == 8);
+    CHECK(join_row_is(&g, array_last(&rows).glyphs.items, array_last(&rows).glyphs.len, 0, "};"));
+    pdf_glyph_row_list_free(&rows);
+    pdf_text_box_list_free(&g);
+}
+
 int main(int argc, char **argv) {
     TestSearchFindsWordCaseInsensitively();
     TestSearchMultiWordQuerySpansWordGap();
@@ -1107,6 +1359,18 @@ int main(int argc, char **argv) {
     TestJoinGlyphRowTextNeverBreaksALine();
     TestJoinGlyphRowsSeparatesRowsAndRejoinsHyphen();
     TestGlyphRowsHandleRotatedPage();
+    TestGlyphRowsReadTwoColumnsInOrder();
+    TestGlyphRowsTwoColumnsWithOffsetBaselines();
+    TestGlyphRowsTwoColumnsWithHeaderAndFooter();
+    TestGlyphRowsNarrowGutter();
+    TestGlyphRowsSingleColumnNotSplit();
+    TestGlyphRowsZeroWidthGlyphKeepsStreamOrder();
+    TestJoinGlyphRowsHyphenatedWordEndingSentence();
+    TestJoinGlyphRowTextTightSpace();
+    TestGlyphRowsFootnoteMarkLeads();
+    TestGlyphRowsCombiningMarkFollowsBase();
+    TestGlyphRowsInferenceRuleStaysApart();
+    TestGlyphRowsShortCodeLineStaysALine();
     TestJoinGlyphRowTextComposesAccents();
     TestJoinGlyphRowsKeepsListIndentation();
     TestJoinGlyphRowTextSurvivesDegenerateHeights();

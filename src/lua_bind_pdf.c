@@ -298,6 +298,61 @@ int l_pdf_selection(lua_State *L) {
     return 1;
 }
 
+// mep.pdf_caret() -> {page=, row=, col=, rows=, left=, top=, right=,
+// bottom=, screen_top=, screen_bottom=, viewport_h=, text=} for the
+// focused PDF pane's annotate-mode caret, or nil when there is none.
+// `page`, `row` and `col` are 1-based; left..bottom are the glyph's box
+// in PDF points (y up); screen_top/screen_bottom are pixels below the
+// viewport's top edge, so the caret is in view when both lie within
+// [0, viewport_h].
+int l_pdf_caret(lua_State *L) {
+    PdfCaretReport r = PDF_CARET_REPORT_INIT;
+    if (!editor_pdf_caret_state(lua_env_editor(L), &r)) {
+        str_free(&r.text);
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_newtable(L);
+    const struct {
+        const char *k;
+        int v;
+    } ints[] = {{"page", r.page + 1}, {"row", r.row + 1}, {"col", r.col + 1}, {"rows", r.rows}};
+    for (size_t i = 0; i < sizeof ints / sizeof ints[0]; ++i) {
+        lua_pushinteger(L, ints[i].v);
+        lua_setfield(L, -2, ints[i].k);
+    }
+    const struct {
+        const char *k;
+        double v;
+    } nums[] = {{"left", r.left},           {"top", r.top},
+                {"right", r.right},         {"bottom", r.bottom},
+                {"screen_top", r.screen_top}, {"screen_bottom", r.screen_bottom}};
+    for (size_t i = 0; i < sizeof nums / sizeof nums[0]; ++i) {
+        lua_pushnumber(L, nums[i].v);
+        lua_setfield(L, -2, nums[i].k);
+    }
+    lua_pushinteger(L, r.viewport_h);
+    lua_setfield(L, -2, "viewport_h");
+    lua_pushlstring(L, r.text.ptr ? r.text.ptr : "", r.text.len);
+    lua_setfield(L, -2, "text");
+    str_free(&r.text);
+    return 1;
+}
+
+// mep.pdf_caret_keys(keys) -> n: types each character of `keys` as an
+// annotate-mode caret key (h/l/j/k/w/b/e/0/$, g for gg, G, v) on the
+// focused PDF pane, as the keyboard would; returns how many applied.
+int l_pdf_caret_keys(lua_State *L) {
+    size_t len = 0;
+    const char *keys = luaL_checklstring(L, 1, &len);
+    EditorState *ed = lua_env_editor(L);
+    int applied = 0;
+    for (size_t i = 0; i < len; ++i)
+        if (editor_pdf_caret_key(ed, (unsigned char)keys[i])) ++applied;
+    lua_pushinteger(L, applied);
+    return 1;
+}
+
 // mep.pdf_yank(): copies the focused PDF pane's selection to the unnamed
 // register and the system clipboard -- what `y` does in annotate mode.
 int l_pdf_yank(lua_State *L) {

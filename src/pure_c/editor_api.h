@@ -758,6 +758,11 @@ const PdfBufferState *ed_pdf_buffer_for_2(EditorState *e, int buffer_id);
 PdfSession *ed_any_pdf_session_for_buffer(EditorState *e, int buffer_id);
 // void PdfCaretPlaceAtDevice(int pane_id, int page, double dx, double dy)  [src/editor_pdf.cpp:176]
 void ed_pdf_caret_place_at_device(EditorState *e, int pane_id, int page, double dx, double dy);
+// bool PdfCaretState(PdfCaretReport *out)  [src/editor.cpp, f23fed5]
+//   `*out` initialised with PDF_CARET_REPORT_INIT; the caller frees out->text
+bool ed_pdf_caret_state(EditorState *e, PdfCaretReport *out);
+// bool PdfCaretKey(int cp)  [src/editor.cpp, f23fed5]
+bool ed_pdf_caret_key(EditorState *e, int cp);
 // int PdfHighlightColorCount() const  [src/editor_pdf.cpp:99]
 int ed_pdf_highlight_color_count(EditorState *e);
 // const char * PdfHighlightColorName(int index) const  [src/editor_pdf.cpp:100]
@@ -3004,6 +3009,10 @@ void ed_pdf_annot_leader_action(EditorState *e, PdfSession *sess, int cp);
 void ed_pdf_caret_update_visual(EditorState *e, PdfSession *sess);
 // void PdfCaretEnsureVisible(PdfSession &sess)  [src/editor_pdf.cpp:174]
 void ed_pdf_caret_ensure_visible(EditorState *e, PdfSession *sess);
+// bool PdfCaretPlaceInView(PdfSession &sess)  [src/editor.cpp, f23fed5]
+bool ed_pdf_caret_place_in_view(EditorState *e, PdfSession *sess);
+// bool PdfCaretOnScreen(PdfSession &sess)  [src/editor.cpp, f23fed5]
+bool ed_pdf_caret_on_screen(EditorState *e, PdfSession *sess);
 // void PdfYankSelection(PdfSession &sess)  [src/editor_pdf.cpp:151]
 void ed_pdf_yank_selection(EditorState *e, PdfSession *sess);
 // std::string PdfTextUnderAnnot(PdfSession &sess, const PdfSession::AnnotTarget &t)  [src/editor_pdf.cpp:153]

@@ -1345,6 +1345,7 @@ void ed_free(EditorState *e) {
     editor_sheet_free_all(e);
     editor_pres_free_all(e);
     editor_office_free_all(e);
+    editor_pdf_free_all(e);
     editor_model3d_free_all(e);
     editor_cad_free_all(e);
     editor_html_free_all(e);

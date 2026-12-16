@@ -1080,7 +1080,11 @@ void editor_pdf_enter_annotate_mode(EditorState *editor) {
     editor->mode_ = EDITOR_MODE_PDF_ANNOTATE;
     PdfSession *s = editor_pdf_find(editor, editor_pdf_host_current_pane(editor));
     if (s) {
-        editor_pdf_load_caret_glyphs(s, s->page);
+        // On the first line the reader can actually see, not the top of
+        // the anchor page: the view is usually scrolled partway down a
+        // page, and a caret starting off-screen either sat invisible or,
+        // on the first keystroke, yanked the view back up to it.
+        editor_pdf_caret_place_in_view(s);
         // The caret starts fresh, but a selection the mouse already made
         // does NOT: dragging over a passage and then pressing `a` to do
         // something with it is the obvious way round.
@@ -1886,6 +1890,106 @@ void editor_pdf_caret_ensure_visible(PdfSession *sess) {
     editor_pdf_rebase_scroll(sess);
 }
 
+bool editor_pdf_caret_on_screen(PdfSession *sess) {
+    if (!sess->doc || sess->caret_page != sess->page || sess->caret_glyph < 0 ||
+        sess->caret_glyph >= (int)sess->caret_glyphs.len || sess->viewport_h <= 0)
+        return false;
+    const PdfGlyphBox *g = &sess->caret_glyphs.items[sess->caret_glyph];
+    const PdfQuad q = quad_of_box(g->left, g->top, g->right, g->bottom);
+    PdfAnnotRectList dr = {NULL, 0, 0};
+    pdf_file_quads_to_device_rects(sess->doc->file, sess->caret_page, sess->rendered_scale, &q, 1, &dr);
+    if (dr.len == 0) {
+        array_free(&dr);
+        return false;
+    }
+    const double sy = (double)sess->scroll_y, zoom = (double)sess->zoom;
+    const double top = (double)dr.items[0].y0 * zoom - sy, bot = (double)dr.items[0].y1 * zoom - sy;
+    array_free(&dr);
+    return bot > 0 && top < (double)sess->viewport_h;
+}
+
+bool editor_pdf_caret_place_in_view(PdfSession *sess) {
+    if (!sess->doc) return false;
+    // The view's top can sit in the gap below the anchor page, or in its
+    // bottom margin below the last line; the reader is then looking at
+    // the top of the next page, and that is where the caret belongs.
+    // Re-anchoring there is the same move editor_pdf_rebase_scroll makes,
+    // done a little early, so the view itself does not shift.
+    const int page_count = pdf_file_page_count(sess->doc->file);
+    PdfQuadList quads = {NULL, 0, 0};
+    PdfAnnotRectList dr = {NULL, 0, 0};
+    for (int guard = 0; guard < 2; ++guard) {
+        if (sess->caret_page != sess->page) editor_pdf_load_caret_glyphs(sess, sess->page);
+        if (sess->caret_rows.len == 0) {
+            array_free(&quads);
+            array_free(&dr);
+            return false;
+        }
+        if (sess->viewport_h <= 0) {  // nothing on screen to measure against; row 0 it is
+            array_free(&quads);
+            array_free(&dr);
+            return true;
+        }
+        const double sy = (double)sess->scroll_y, zoom = (double)sess->zoom;
+        const double vh = (double)sess->viewport_h;
+        // Each row's on-screen extent, px below the viewport's top edge.
+        quads.len = 0;
+        for (size_t ri = 0; ri < sess->caret_rows.len; ++ri) {
+            const PdfIntList *row = &sess->caret_rows.items[ri];
+            double l = 1e30, r = -1e30, t = -1e30, b = 1e30;
+            for (size_t k = 0; k < row->len; ++k) {
+                const PdfGlyphBox *g = &sess->caret_glyphs.items[row->items[k]];
+                l = dmin(l, g->left);
+                r = dmax(r, g->right);
+                t = dmax(t, g->top);
+                b = dmin(b, g->bottom);
+            }
+            array_push(&quads, quad_of_box(l, t, r, b));
+        }
+        dr.len = 0;
+        pdf_file_quads_to_device_rects(sess->doc->file, sess->caret_page, sess->rendered_scale, quads.items, quads.len,
+                                       &dr);
+        int whole = -1, part = -1;
+        for (size_t i = 0; i < dr.len && i < sess->caret_rows.len; ++i) {
+            const double top = (double)dr.items[i].y0 * zoom - sy;
+            const double bot = (double)dr.items[i].y1 * zoom - sy;
+            if (whole < 0 && top >= 0 && bot <= vh) whole = (int)i;
+            if (part < 0 && bot > 0 && top < vh) part = (int)i;
+        }
+        // The first row in reading order that is wholly on screen -- on a
+        // two-column page that is the top visible line of the left column
+        // -- else one that is at least partly on screen.
+        const int pick = whole >= 0 ? whole : part;
+        if (pick >= 0) {
+            sess->caret_row = pick;
+            sess->caret_col = 0;
+            editor_pdf_sync_caret_glyph(sess);
+            array_free(&quads);
+            array_free(&dr);
+            return true;
+        }
+        // Nothing of this page on screen. If the view's top is below the
+        // page's last line, the next page is what is showing.
+        bool below_all = dr.len != 0;
+        for (size_t i = 0; i < dr.len; ++i)
+            if ((double)dr.items[i].y1 * zoom - sy > 0) below_all = false;
+        if (!below_all || sess->page + 1 >= page_count) break;
+        // The caret can only stand on the anchor page, so anchor on the
+        // next one. Its top is at most this page's bottom margin plus the
+        // page gap below the viewport's top, so the view nudges down by
+        // that much at most -- a blank strip, not text the reader loses.
+        const float h = editor_pdf_page_screen_height(sess, sess->page) + EDITOR_PDF_PAGE_GAP_PX;
+        sess->scroll_y = fmaxf(0.0f, sess->scroll_y - h);
+        sess->page += 1;
+    }
+    array_free(&quads);
+    array_free(&dr);
+    // Fall back to the anchor page's first row; the caller's motion (or
+    // the next one) scrolls it into view.
+    if (sess->caret_page != sess->page) editor_pdf_load_caret_glyphs(sess, sess->page);
+    return sess->caret_rows.len != 0;
+}
+
 static const PdfGlyphBox *caret_box(const PdfSession *sess, int row, int col) {
     return &sess->caret_glyphs.items[sess->caret_rows.items[row].items[col]];
 }
@@ -1925,7 +2029,14 @@ static bool word_start(const PdfSession *sess, int row, int col) {
 }
 
 void editor_pdf_caret_move(PdfSession *sess, int cp) {
-    if (sess->caret_page != sess->page) editor_pdf_load_caret_glyphs(sess, sess->page);  // page changed under us
+    // The view was scrolled away from the caret (mouse wheel, PageDown,
+    // a page jump): carry on from what is on screen, as vim keeps its
+    // cursor inside the window, instead of dragging the view back to
+    // wherever the caret was left. A live visual selection is the
+    // exception -- its anchor and caret are the selection, and moving
+    // one because the view moved would change what is selected.
+    if (sess->caret_page != sess->page || (!sess->visual_active && !editor_pdf_caret_on_screen(sess)))
+        editor_pdf_caret_place_in_view(sess);
     if (sess->caret_rows.len == 0) return;
     const int rows = (int)sess->caret_rows.len;
     int r = iclamp(sess->caret_row, 0, rows - 1);
@@ -2046,8 +2157,13 @@ void editor_pdf_caret_move(PdfSession *sess, int cp) {
                     sess->caret_col = (int)array_last(&sess->caret_rows).len - 1;
                     editor_pdf_sync_caret_glyph(sess);
                 }
-                sess->scroll_y = editor_pdf_page_screen_height(sess, sess->page);  // bottom of the page
-                editor_pdf_rebase_scroll(sess);
+                // Scroll so the caret -- now on that page's last row --
+                // is in view at the bottom of the screen. This used to set
+                // scroll_y to the page's full height, which puts the page's
+                // bottom edge at the TOP of the viewport: the page, caret
+                // and all, sat just above the screen.
+                sess->scroll_y = editor_pdf_page_screen_height(sess, sess->page);
+                editor_pdf_caret_ensure_visible(sess);
                 if (sess->visual_active) editor_pdf_caret_update_visual(sess);
                 return;
             }
@@ -2092,6 +2208,63 @@ void editor_pdf_caret_place_at_device(EditorState *editor, int pane_id, int page
         s->caret_col = best_col;
         editor_pdf_sync_caret_glyph(s);
         if (s->visual_active) editor_pdf_caret_update_visual(s);
+    }
+}
+
+bool editor_pdf_caret_state(EditorState *editor, PdfCaretReport *out) {
+    if (editor->mode_ != EDITOR_MODE_PDF_ANNOTATE) return false;
+    PdfSession *s = editor_pdf_find(editor, editor_pdf_host_current_pane(editor));
+    if (!s || !s->doc || s->caret_page != s->page || s->caret_glyph < 0 || s->caret_glyph >= (int)s->caret_glyphs.len)
+        return false;
+    const PdfGlyphBox *g = &s->caret_glyphs.items[s->caret_glyph];
+    out->page = s->caret_page;
+    out->row = s->caret_row;
+    out->col = s->caret_col;
+    out->rows = (int)s->caret_rows.len;
+    out->left = g->left;
+    out->top = g->top;
+    out->right = g->right;
+    out->bottom = g->bottom;
+    const int gi = s->caret_glyph;
+    pdf_file_text_for_glyphs(s->doc->file, s->caret_page, &gi, 1, &out->text);
+    out->scroll_y = (double)s->scroll_y;
+    out->viewport_h = s->viewport_h;
+    out->screen_top = 0;
+    out->screen_bottom = 0;
+    const PdfQuad q = quad_of_box(g->left, g->top, g->right, g->bottom);
+    PdfAnnotRectList dr = {NULL, 0, 0};
+    pdf_file_quads_to_device_rects(s->doc->file, s->caret_page, s->rendered_scale, &q, 1, &dr);
+    if (dr.len) {
+        out->screen_top = (double)dr.items[0].y0 * (double)s->zoom - out->scroll_y;
+        out->screen_bottom = (double)dr.items[0].y1 * (double)s->zoom - out->scroll_y;
+    }
+    array_free(&dr);
+    return true;
+}
+
+bool editor_pdf_caret_key(EditorState *editor, int cp) {
+    if (editor->mode_ != EDITOR_MODE_PDF_ANNOTATE) return false;
+    PdfSession *s = editor_pdf_find(editor, editor_pdf_host_current_pane(editor));
+    if (!s || !s->doc) return false;
+    switch (cp) {
+        case 'h':
+        case 'l':
+        case 'j':
+        case 'k':
+        case 'w':
+        case 'b':
+        case 'e':
+        case '0':
+        case '$':
+        case 'g':
+        case 'G':
+            editor_pdf_caret_move(s, cp);
+            return true;
+        case 'v':
+            editor_pdf_caret_toggle_visual(s);
+            return true;
+        default:
+            return false;
     }
 }
 

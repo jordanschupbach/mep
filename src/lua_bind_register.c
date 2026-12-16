@@ -729,6 +729,8 @@ static const luaL_Reg kMepFuncs[] = {
     {"pdf_fit_page", l_pdf_fit_page},
     {"pdf_current_page", l_pdf_current_page},
     {"pdf_selection", l_pdf_selection},
+    {"pdf_caret", l_pdf_caret},
+    {"pdf_caret_keys", l_pdf_caret_keys},
     {"pdf_page_text", l_pdf_page_text},
     {"pdf_page_png", l_pdf_page_png},
     {"pdf_page_text_quality", l_pdf_page_text_quality},

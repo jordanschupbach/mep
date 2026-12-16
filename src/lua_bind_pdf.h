@@ -15,6 +15,8 @@ int l_pdf_goto_match(struct lua_State *lua);
 int l_pdf_fit_page(struct lua_State *lua);
 int l_pdf_current_page(struct lua_State *lua);
 int l_pdf_selection(struct lua_State *lua);
+int l_pdf_caret(struct lua_State *lua);
+int l_pdf_caret_keys(struct lua_State *lua);
 int l_pdf_yank(struct lua_State *lua);
 int l_pdf_page_text(struct lua_State *lua);
 int l_pdf_page_text_quality(struct lua_State *lua);

@@ -313,8 +313,10 @@ typedef struct PdfSession {
 
     // --- vim caret (annotate mode) ---
     // A keyboard text caret over the page's text, moving over `caret_rows`
-    // -- the page's glyphs grouped into VISUAL lines, top to bottom -- not
-    // over the raw reading order in caret_glyphs. caret_row/caret_col is
+    // -- the page's glyphs grouped into VISUAL lines in reading order (top
+    // to bottom, and on a two-column page down the left column, then down
+    // the right; see pdf_text's GlyphRow) -- not over the raw reading
+    // order in caret_glyphs. caret_row/caret_col is
     // the real position; caret_glyph is derived from it (the index into
     // caret_glyphs that pair names). Every non-empty visual row is
     // navigable, displayed equations included. -1 = no caret.
@@ -437,6 +439,34 @@ void editor_pdf_caret_ensure_visible(PdfSession *sess);
 void editor_pdf_caret_move(PdfSession *sess, int cp);
 void editor_pdf_caret_place_at_device(struct EditorState *editor, int pane_id, int page, double dx, double dy);
 void editor_pdf_caret_toggle_visual(PdfSession *sess);
+// Puts the caret on the first row, in reading order, that is on screen
+// (loading the anchor page's rows if needed) without moving the view.
+// Returns false when the anchor page has no text to stand on.
+bool editor_pdf_caret_place_in_view(PdfSession *sess);
+// Whether any of the caret's glyph is inside the viewport.
+bool editor_pdf_caret_on_screen(PdfSession *sess);
+// Where the annotate-mode caret is, for scripts and tests: the page,
+// its row and column in reading order, the glyph's point-space box,
+// and where that box sits on screen relative to the viewport's top
+// (so 0 <= screen_top and screen_bottom <= viewport_h means in view).
+typedef struct PdfCaretReport {
+    int page, row, col, rows;
+    double left, top, right, bottom;  // point space, y up
+    double screen_top, screen_bottom;  // px below the viewport's top edge
+    double scroll_y;                   // the anchor page's own scroll offset, px
+    int viewport_h;
+    Str text;  // the glyph under the caret
+} PdfCaretReport;
+#define PDF_CARET_REPORT_INIT {-1, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, STR_INIT}
+// The focused PDF pane's caret, or false when it has none (not a PDF
+// pane, not in annotate mode, or a page with no text). `*out` must be
+// initialised (PDF_CARET_REPORT_INIT); on true it is overwritten, its
+// `text` replaced (the caller frees it), on false it is left alone.
+bool editor_pdf_caret_state(struct EditorState *editor, PdfCaretReport *out);
+// Applies one annotate-mode caret key to the focused PDF pane exactly
+// as typing it would: h/l/j/k/w/b/e/0/$ motions, g (gg) and G, and v.
+// False (and nothing done) outside annotate mode or for any other key.
+bool editor_pdf_caret_key(struct EditorState *editor, int cp);
 /** @brief The selected text (`*out` replaced; empty when nothing is selected). */
 void editor_pdf_selection_text(const PdfSession *sess, Str *out);
 int editor_pdf_selection_page(const PdfSession *sess);

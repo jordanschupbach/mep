@@ -23,6 +23,25 @@ static void deref(const unsigned char *data, size_t len, const PdfXref *table, c
     pdf_xref_resolve_object(data, len, table, obj->ref_val.num, obj->ref_val.gen, out);
 }
 
+// `obj` dereferenced, read as a number (`fallback` if it is not one).
+static long long deref_int(const unsigned char *data, size_t len, const PdfXref *table, const PdfObj *obj,
+                           long long fallback) {
+    PdfObj v = PDF_OBJ_INIT;
+    deref(data, len, table, obj, &v);
+    const long long r = pdf_obj_as_int(&v, fallback);
+    pdf_obj_free(&v);
+    return r;
+}
+
+static double deref_double(const unsigned char *data, size_t len, const PdfXref *table, const PdfObj *obj,
+                           double fallback) {
+    PdfObj v = PDF_OBJ_INIT;
+    deref(data, len, table, obj, &v);
+    const double r = pdf_obj_as_double(&v, fallback);
+    pdf_obj_free(&v);
+    return r;
+}
+
 typedef enum Engine { ENGINE_NONE, ENGINE_TRUETYPE, ENGINE_CFF, ENGINE_TYPE1 } Engine;
 
 // -- Standard-14 substitution -----------------------------------------
@@ -453,7 +472,13 @@ static void load_simple_font_widths(PdfFont *f, const unsigned char *doc_data, s
                                     const PdfObj *font_dict) {
     int first_char = 0;
     const PdfObj *fc = pdf_obj_find(font_dict, "FirstChar");
-    if (fc) first_char = (int)pdf_obj_as_int(fc, 0);
+    // Dereferenced like every other entry here: pdfeTeX writes even
+    // /FirstChar as an indirect object for some fonts (the NixOS paper's
+    // CMSS9/CMSS8/CMSSI9 have `/FirstChar 140 0 R`). Read raw it was 0,
+    // which shifted the whole /Widths table by dozens of codes -- every
+    // glyph in those fonts got a neighbour's width, and words set in them
+    // came out scrambled ("PATH" as "AP TH", "config" as "congfix").
+    if (fc) first_char = (int)deref_int(doc_data, doc_len, table, fc, 0);
     // **Real bug found and fixed here**: /Widths is virtually always an
     // indirect reference in real-world PDFs (confirmed via
     // test/pdf_fixtures/tectonic_test.pdf's own font objects) -- the
@@ -475,7 +500,14 @@ static void load_simple_font_widths(PdfFont *f, const unsigned char *doc_data, s
             // first_char + i as the int add wraps, without the overflow.
             int code = (int)((unsigned)first_char + (unsigned)i);
             if (code < 0 || code > 255) continue;
-            f->code_width[code] = pdf_obj_as_double(&widths.array_val.items[i], 0.0);
+            // Each element is dereferenced too, not just the array: the
+            // spec allows any of them to be an indirect reference, and
+            // pdfeTeX writes repeated widths that way -- the NixOS paper
+            // (SIGPLAN 2008) has `/Widths [... 722 217 0 R 217 0 R ...]`
+            // for B, C and R. A raw Reference reads as 0, so every
+            // glyph after an "R" on a line was placed one R too far left,
+            // overlapping it -- "RPM" sorted into visual order as "PR M".
+            f->code_width[code] = deref_double(doc_data, doc_len, table, &widths.array_val.items[i], 0.0);
         }
     }
     pdf_obj_free(&widths);
@@ -533,10 +565,10 @@ static void load_simple_font_engine(PdfFont *f, const unsigned char *doc_data, s
     // /Encoding entry and the embedded font actually contain.
     bool symbolic = false;
     const PdfObj *flags = pdf_obj_find(&descriptor, "Flags");
-    if (flags) symbolic = (pdf_obj_as_int(flags, 0) & 0x4) != 0;
+    if (flags) symbolic = (deref_int(doc_data, doc_len, table, flags, 0) & 0x4) != 0;
     const PdfObj *mw = pdf_obj_find(&descriptor, "MissingWidth");
     if (mw) {
-        f->missing_width = pdf_obj_as_double(mw, 0.0);
+        f->missing_width = deref_double(doc_data, doc_len, table, mw, 0.0);
         f->has_missing_width = true;
     }
 
@@ -725,7 +757,7 @@ static void load_type3_font(PdfFont *f, const unsigned char *doc_data, size_t do
     if (descriptor_ref) deref(doc_data, doc_len, table, descriptor_ref, &descriptor);
     const PdfObj *mw = pdf_obj_find(&descriptor, "MissingWidth");
     if (mw) {
-        f->missing_width = pdf_obj_as_double(mw, 0.0);
+        f->missing_width = deref_double(doc_data, doc_len, table, mw, 0.0);
         f->has_missing_width = true;
     }
     pdf_obj_free(&descriptor);
@@ -879,7 +911,7 @@ static void load_composite_font(PdfFont *f, const unsigned char *doc_data, size_
     if (!pdf_obj_is_dict(&cid_font)) goto done;
 
     const PdfObj *dw = pdf_obj_find(&cid_font, "DW");
-    if (dw) f->default_width = pdf_obj_as_double(dw, 1000);
+    if (dw) f->default_width = deref_double(doc_data, doc_len, table, dw, 1000);
     // Same indirect-reference-not-dereferenced bug class as /Widths
     // above and /Resources back in Phase 8 -- confirmed for real via
     // test/pdf_fixtures/jpeg_test.pdf, whose CIDFontType0 dict has

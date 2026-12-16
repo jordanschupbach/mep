@@ -3,10 +3,6 @@
 
 #include "prolog_lsp_resolve.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef StrView (*PrologLibraryRoot)(void);
 
 typedef struct { Str path; PrologRange range; } PrologLocation;
@@ -25,7 +21,4 @@ void prolog_lsp_prepare_rename(const PrologLspDocument *doc, int line, int col, 
 PrologTextEdits prolog_lsp_rename(const PrologLspDocument *doc, int line, int col, StrView name, Str *error);
 void prolog_lsp_text_edits_free(PrologTextEdits *edits);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

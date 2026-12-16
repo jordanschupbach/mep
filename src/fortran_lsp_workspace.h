@@ -4,10 +4,6 @@
 #include "fortran_lsp_document.h"
 #include "fortran_lsp_module_index.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranWorkspaceDocument FortranWorkspaceDocument;
 
 FortranIndex *fortran_workspace_new(void);
@@ -18,7 +14,4 @@ void fortran_workspace_open(FortranIndex *index, StrView path, FortranWorkspaceD
 const FortranLspDocument *fortran_workspace_document(const FortranWorkspaceDocument *handle);
 void fortran_workspace_release(FortranWorkspaceDocument *handle);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

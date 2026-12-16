@@ -14,10 +14,6 @@
 #include "pdf_object.h"
 #include "pdf_xref.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // One flattened page, with every inheritable attribute already resolved
 // down from its ancestor /Pages nodes -- callers never need to walk back
 // up the tree.
@@ -92,115 +88,5 @@ double pdf_document_page_height_pt(const PdfDocument *doc, int index);
 // to a page index. A plain linear scan: page counts are small and
 // this only runs a handful of times per document open, not per frame.
 int pdf_document_page_index_for_object_num(const PdfDocument *doc, int object_num);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// PdfDocument owns a C PdfDocument and keeps a C++ copy of each page,
-// made at load; ToC turns a Page back into the C form for the C APIs.
-#include <cstddef>
-#include <memory>
-#include <vector>
-
-namespace pdfdoc {
-
-struct Page {
-    int object_num = 0;
-    pdfobj::Object dict;
-    pdfobj::Object resources;
-    double media_box[4] = {0, 0, 612, 792};
-    double effective_box[4] = {0, 0, 612, 792};
-    int rotate = 0;
-};
-
-inline Page FromC(const PdfPage &p) {
-    Page out;
-    out.object_num = p.object_num;
-    out.dict = pdfobj::FromC(p.dict);
-    out.resources = pdfobj::FromC(p.resources);
-    for (int i = 0; i < 4; ++i) {
-        out.media_box[i] = p.media_box[i];
-        out.effective_box[i] = p.effective_box[i];
-    }
-    out.rotate = p.rotate;
-    return out;
-}
-
-/** @brief A PdfPage copy of a Page, freed with the holder. */
-class CPage {
-public:
-    explicit CPage(const Page &p) {
-        c_.object_num = p.object_num;
-        pdfobj::ToC(p.dict, &c_.dict);
-        pdfobj::ToC(p.resources, &c_.resources);
-        for (int i = 0; i < 4; ++i) {
-            c_.media_box[i] = p.media_box[i];
-            c_.effective_box[i] = p.effective_box[i];
-        }
-        c_.rotate = p.rotate;
-    }
-    ~CPage() { pdf_page_free(&c_); }
-    CPage(const CPage &) = delete;
-    CPage &operator=(const CPage &) = delete;
-    const PdfPage *get() const { return &c_; }
-
-private:
-    PdfPage c_ = PDF_PAGE_INIT;
-};
-
-class PdfDocument {
-public:
-    PdfDocument() : c_(new ::PdfDocument) {
-        pdf_document_init(c_.get());
-        table_ = pdfxref::XrefTable(&c_->xref);
-    }
-    ~PdfDocument() {
-        table_ = pdfxref::XrefTable(static_cast<PdfXref *>(nullptr));
-        if (c_) pdf_document_free(c_.get());
-    }
-    PdfDocument(const PdfDocument &) = delete;
-    PdfDocument &operator=(const PdfDocument &) = delete;
-    PdfDocument(PdfDocument &&) noexcept = default;
-    PdfDocument &operator=(PdfDocument &&o) noexcept {
-        if (this != &o) {
-            table_ = pdfxref::XrefTable(static_cast<PdfXref *>(nullptr));
-            if (c_) pdf_document_free(c_.get());
-            c_ = std::move(o.c_);
-            table_ = std::move(o.table_);
-            pages_ = std::move(o.pages_);
-        }
-        return *this;
-    }
-
-    void Load(const unsigned char *data, size_t len) {
-        pdf_document_load(c_.get(), data, len);
-        table_.Sync();
-        pages_.clear();
-        for (size_t i = 0; i < c_->pages.len; ++i) pages_.push_back(FromC(c_->pages.items[i]));
-    }
-
-    int PageCount() const { return static_cast<int>(pages_.size()); }
-    const Page *GetPage(int index) const {
-        if (index < 0 || index >= static_cast<int>(pages_.size())) return nullptr;
-        return &pages_[static_cast<size_t>(index)];
-    }
-    double PageWidthPt(int index) const { return pdf_document_page_width_pt(c_.get(), index); }
-    double PageHeightPt(int index) const { return pdf_document_page_height_pt(c_.get(), index); }
-    const pdfxref::XrefTable &Xref() const { return table_; }
-    int PageIndexForObjectNum(int object_num) const {
-        return pdf_document_page_index_for_object_num(c_.get(), object_num);
-    }
-
-    const ::PdfDocument *c() const { return c_.get(); }
-
-private:
-    std::unique_ptr<::PdfDocument> c_;
-    pdfxref::XrefTable table_{static_cast<PdfXref *>(nullptr)};
-    std::vector<Page> pages_;
-};
-
-}  // namespace pdfdoc
-#endif
 
 #endif  // MEP_PDF_DOCUMENT_H

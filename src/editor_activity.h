@@ -3,10 +3,6 @@
 
 #include "org_doc.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool editor_activity_org_path(StrView path);
 void editor_activity_load_plain(const char *path, OrgDocTodoItemArray *items);
 void editor_activity_save_plain(const char *path, const OrgDocTodoItem *items, size_t count);
@@ -39,9 +35,5 @@ void editor_activity_todo_save(struct EditorState *editor, const char *path, con
 void editor_activity_clock_read(const struct EditorState *editor, const char *path, EditorActivityClock *clock);
 int editor_activity_edit_path(struct EditorState *editor, const char *path, EditorActivityEdit edit,
                               int row, int delta, StrView text);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

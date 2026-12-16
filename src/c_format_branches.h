@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include <stdbool.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtBranchLevel {
     int selected, count;
 } CFmtBranchLevel;
@@ -28,9 +24,5 @@ bool cfmt_branches_unreachable(const CFmtBranches *branches);
 size_t cfmt_branches_estimate(const CFmtBranches *branches);
 bool cfmt_branches_next_run(CFmtBranches *branches);
 void cfmt_branches_free(CFmtBranches *branches);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

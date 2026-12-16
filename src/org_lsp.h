@@ -9,12 +9,12 @@
 
 // The analysis half of mep's own org-mode language server (the wire half
 // is org_lsp_server.c, the `mep-org-lsp` binary; kBuiltinLsp's
-// `org_ls` registry entry in main.cpp is what spawns it).
+// `org_ls` registry entry in builtin_lua.c is what spawns it).
 //
 // Deliberately raylib-free and I/O-light, for the same reason org_doc.h
 // is: everything here is a pure function over plain lines (StrView arrays), so
 // it is testable without a GL context, without a language-server client,
-// and without a process (org_lsp_test.cpp drives all of it directly). The
+// and without a process (org_lsp_test.c drives all of it directly). The
 // one exception is the on-disk existence check behind
 // OrgLspOpts::check_files, which is why that is a flag rather than
 // unconditional -- the test suite runs with it off.
@@ -47,10 +47,6 @@
 // mep.lsp_render_diagnostics), and org_lsp_server.c declares
 // `positionEncoding: "utf-8"` in its ServerCapabilities so a 3.17 client
 // agrees rather than silently mis-scaling a line with non-ASCII in it.
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // --- Options ----------------------------------------------------------
 
@@ -129,7 +125,7 @@ typedef struct OrgLspItem {
     // What the list shows.
     Str label;
     // What replacing [replace_start, replace_end) with this produces.
-    // Always single-line: mep's Editor::AcceptCompletion splices the text
+    // Always single-line: mep's ed_accept_completion splices the text
     // into one Buffer line with a plain string insert, so an embedded
     // '\n' would corrupt the line model rather than open a new line. That
     // rules out multi-line "structure template" items (`<s TAB`'s full
@@ -142,7 +138,7 @@ typedef struct OrgLspItem {
     // Byte columns on the request's own line. Always aligned to the
     // alnum/underscore word immediately before the cursor, never wider:
     // mep's client ignores textEdit and replaces exactly that word (see
-    // Editor::UpdateCompletionPopup), so an item whose range reached back
+    // ed_update_completion_popup), so an item whose range reached back
     // over the `#+` would duplicate it.
     int replace_start;
     int replace_end;
@@ -282,266 +278,5 @@ const OrgLspVocabEntry *org_lsp_property_vocab(size_t *n);
 const OrgLspVocabEntry *org_lsp_babel_lang_vocab(size_t *n);
 /** @brief The `\name` entity vocabulary (names carry no leading backslash). */
 const OrgLspVocabEntry *org_lsp_entity_vocab(size_t *n);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The old names and std:: signatures for org_lsp_test.cpp and
-// mepml_lsp.cpp; see the C declarations above for what each does.
-
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-struct OrgLspOptions {
-    std::string doc_dir;      // see OrgLspOpts
-    bool check_files = true;
-};
-
-enum class OrgLspSeverity {
-    Error = ORG_LSP_SEV_ERROR,
-    Warning = ORG_LSP_SEV_WARNING,
-    Information = ORG_LSP_SEV_INFORMATION,
-    Hint = ORG_LSP_SEV_HINT
-};
-
-struct OrgLspDiagnostic {
-    int line = 0;       // 0-based
-    int col_start = 0;  // 0-based byte column, half-open [col_start, col_end)
-    int col_end = 0;
-    OrgLspSeverity severity = OrgLspSeverity::Error;
-    std::string code;
-    std::string message;
-};
-
-enum class OrgLspKind {
-    Text = ORG_LSP_KIND_TEXT,
-    Method = ORG_LSP_KIND_METHOD,
-    Function = ORG_LSP_KIND_FUNCTION,
-    Field = ORG_LSP_KIND_FIELD,
-    Variable = ORG_LSP_KIND_VARIABLE,
-    Class = ORG_LSP_KIND_CLASS,
-    Module = ORG_LSP_KIND_MODULE,
-    Property = ORG_LSP_KIND_PROPERTY,
-    Value = ORG_LSP_KIND_VALUE,
-    Enum = ORG_LSP_KIND_ENUM,
-    Keyword = ORG_LSP_KIND_KEYWORD,
-    Snippet = ORG_LSP_KIND_SNIPPET,
-    Color = ORG_LSP_KIND_COLOR,
-    File = ORG_LSP_KIND_FILE,
-    Reference = ORG_LSP_KIND_REFERENCE,
-    Folder = ORG_LSP_KIND_FOLDER,
-    EnumMember = ORG_LSP_KIND_ENUM_MEMBER,
-    Constant = ORG_LSP_KIND_CONSTANT,
-    Struct = ORG_LSP_KIND_STRUCT,
-    Event = ORG_LSP_KIND_EVENT,
-    Operator = ORG_LSP_KIND_OPERATOR,
-};
-
-struct OrgLspCompletionItem {
-    std::string label;        // see OrgLspItem
-    std::string insert_text;
-    OrgLspKind kind = OrgLspKind::Keyword;
-    std::string detail;
-    std::string documentation;
-    int replace_start = 0;
-    int replace_end = 0;
-};
-
-struct OrgLspHoverInfo {
-    bool found = false;
-    std::string text;  // plain text, possibly multi-line
-    int line = 0;      // range the hover applies to
-    int col_start = 0;
-    int col_end = 0;
-};
-
-struct OrgLspSymbol {
-    std::string name;
-    std::string detail;     // TODO keyword / priority / tags, when present
-    int line_start = 0;     // whole subtree, for the symbol's `range`
-    int line_end = 0;
-    int sel_col_start = 0;  // the title text itself, for `selectionRange`
-    int sel_col_end = 0;
-    int parent = -1;        // index into the returned vector, -1 for top level
-};
-
-struct OrgLspFold {
-    int start_line = 0;
-    int end_line = 0;
-    std::string kind;  // "" (a plain region) or "comment"
-};
-
-struct OrgLspLocation {
-    bool found = false;
-    std::string path;  // absolute path of the target file, or "" meaning "this document"
-    int line = 0;
-    int col = 0;
-};
-
-namespace orglspshim {
-
-inline OrgLspOpts ToC(const OrgLspOptions &o) {
-    OrgLspOpts c;
-    c.doc_dir = mepc::sv(o.doc_dir);
-    c.check_files = o.check_files;
-    return c;
-}
-
-inline std::vector<OrgLspVocabEntry> Copy(const OrgLspVocabEntry *(*get)(size_t *)) {
-    size_t n = 0;
-    const OrgLspVocabEntry *v = get(&n);
-    return std::vector<OrgLspVocabEntry>(v, v + n);
-}
-
-}  // namespace orglspshim
-
-inline std::vector<OrgLspDiagnostic> OrgLspDiagnostics(const std::vector<std::string> &lines, const OrgLspOptions &opts) {
-    const std::vector<StrView> v = mepc::views(lines);
-    const OrgLspOpts o = orglspshim::ToC(opts);
-    OrgLspDiagArray diags = ARRAY_INIT;
-    org_lsp_diagnostics(v.data(), v.size(), &o, &diags);
-    std::vector<OrgLspDiagnostic> out;
-    out.reserve(diags.len);
-    for (size_t i = 0; i < diags.len; i++) {
-        OrgLspDiagnostic d;
-        d.line = diags.items[i].line;
-        d.col_start = diags.items[i].col_start;
-        d.col_end = diags.items[i].col_end;
-        d.severity = static_cast<OrgLspSeverity>(diags.items[i].severity);
-        d.code = diags.items[i].code;
-        d.message = mepc::to_std(diags.items[i].message);
-        out.push_back(std::move(d));
-    }
-    org_lsp_diags_free(&diags);
-    return out;
-}
-
-inline std::vector<OrgLspCompletionItem> OrgLspCompletions(const std::vector<std::string> &lines, int line, int col,
-                                                           const OrgLspOptions &opts) {
-    const std::vector<StrView> v = mepc::views(lines);
-    const OrgLspOpts o = orglspshim::ToC(opts);
-    OrgLspItemArray items = ARRAY_INIT;
-    org_lsp_completions(v.data(), v.size(), line, col, &o, &items);
-    std::vector<OrgLspCompletionItem> out;
-    out.reserve(items.len);
-    for (size_t i = 0; i < items.len; i++) {
-        const OrgLspItem &c = items.items[i];
-        OrgLspCompletionItem it;
-        it.label = mepc::to_std(c.label);
-        it.insert_text = mepc::to_std(c.insert_text);
-        it.kind = static_cast<OrgLspKind>(c.kind);
-        it.detail = mepc::to_std(c.detail);
-        it.documentation = mepc::to_std(c.documentation);
-        it.replace_start = c.replace_start;
-        it.replace_end = c.replace_end;
-        out.push_back(std::move(it));
-    }
-    org_lsp_items_free(&items);
-    return out;
-}
-
-inline OrgLspHoverInfo OrgLspHover(const std::vector<std::string> &lines, int line, int col) {
-    const std::vector<StrView> v = mepc::views(lines);
-    OrgLspHoverResult h;
-    org_lsp_hover_init(&h);
-    org_lsp_hover(v.data(), v.size(), line, col, &h);
-    OrgLspHoverInfo out;
-    out.found = h.found;
-    out.text = mepc::to_std(h.text);
-    out.line = h.line;
-    out.col_start = h.col_start;
-    out.col_end = h.col_end;
-    org_lsp_hover_free(&h);
-    return out;
-}
-
-inline std::vector<OrgLspSymbol> OrgLspSymbols(const std::vector<std::string> &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    OrgLspSymArray syms = ARRAY_INIT;
-    org_lsp_symbols(v.data(), v.size(), &syms);
-    std::vector<OrgLspSymbol> out;
-    out.reserve(syms.len);
-    for (size_t i = 0; i < syms.len; i++) {
-        const OrgLspSym &c = syms.items[i];
-        OrgLspSymbol s;
-        s.name = mepc::to_std(c.name);
-        s.detail = mepc::to_std(c.detail);
-        s.line_start = c.line_start;
-        s.line_end = c.line_end;
-        s.sel_col_start = c.sel_col_start;
-        s.sel_col_end = c.sel_col_end;
-        s.parent = c.parent;
-        out.push_back(std::move(s));
-    }
-    org_lsp_symbols_free(&syms);
-    return out;
-}
-
-inline std::vector<OrgLspFold> OrgLspFolds(const std::vector<std::string> &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    OrgLspFoldRangeArray folds = ARRAY_INIT;
-    org_lsp_folds(v.data(), v.size(), &folds);
-    std::vector<OrgLspFold> out;
-    out.reserve(folds.len);
-    for (size_t i = 0; i < folds.len; i++) {
-        out.push_back({folds.items[i].start_line, folds.items[i].end_line, folds.items[i].kind});
-    }
-    array_free(&folds);
-    return out;
-}
-
-inline OrgLspLocation OrgLspDefinition(const std::vector<std::string> &lines, int line, int col,
-                                       const OrgLspOptions &opts) {
-    const std::vector<StrView> v = mepc::views(lines);
-    const OrgLspOpts o = orglspshim::ToC(opts);
-    OrgLspLoc loc;
-    org_lsp_location_init(&loc);
-    org_lsp_definition(v.data(), v.size(), line, col, &o, &loc);
-    OrgLspLocation out;
-    out.found = loc.found;
-    out.path = mepc::to_std(loc.path);
-    out.line = loc.line;
-    out.col = loc.col;
-    org_lsp_location_free(&loc);
-    return out;
-}
-
-inline const std::vector<OrgLspVocabEntry> &OrgLspKeywordVocab() {
-    static const std::vector<OrgLspVocabEntry> v = orglspshim::Copy(org_lsp_keyword_vocab);
-    return v;
-}
-inline const std::vector<OrgLspVocabEntry> &OrgLspBlockVocab() {
-    static const std::vector<OrgLspVocabEntry> v = orglspshim::Copy(org_lsp_block_vocab);
-    return v;
-}
-inline const std::vector<OrgLspVocabEntry> &OrgLspHeaderArgVocab() {
-    static const std::vector<OrgLspVocabEntry> v = orglspshim::Copy(org_lsp_header_arg_vocab);
-    return v;
-}
-inline const std::vector<OrgLspVocabEntry> &OrgLspOptionVocab() {
-    static const std::vector<OrgLspVocabEntry> v = orglspshim::Copy(org_lsp_option_vocab);
-    return v;
-}
-inline const std::vector<OrgLspVocabEntry> &OrgLspStartupVocab() {
-    static const std::vector<OrgLspVocabEntry> v = orglspshim::Copy(org_lsp_startup_vocab);
-    return v;
-}
-inline const std::vector<OrgLspVocabEntry> &OrgLspPropertyVocab() {
-    static const std::vector<OrgLspVocabEntry> v = orglspshim::Copy(org_lsp_property_vocab);
-    return v;
-}
-inline const std::vector<OrgLspVocabEntry> &OrgLspBabelLangVocab() {
-    static const std::vector<OrgLspVocabEntry> v = orglspshim::Copy(org_lsp_babel_lang_vocab);
-    return v;
-}
-inline const std::vector<OrgLspVocabEntry> &OrgLspEntityVocab() {
-    static const std::vector<OrgLspVocabEntry> v = orglspshim::Copy(org_lsp_entity_vocab);
-    return v;
-}
-
-#endif  // __cplusplus
 
 #endif  // MEP_ORG_LSP_H

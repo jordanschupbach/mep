@@ -3,10 +3,6 @@
 
 #include "fortran_parse_decl.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranFlowSink {
     FortranDeclSink stmt;
     void (*label)(void *context, size_t index);
@@ -24,7 +20,4 @@ bool fortran_parse_io(FortranExprTokens tokens, size_t start, StrView keyword, c
 bool fortran_parse_simple_block(FortranExprTokens tokens, size_t start, FortranStmtKind kind,
                                 bool need_parens, const FortranDeclSink *sink);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -3,10 +3,6 @@
 
 #include "csharp_syntax_kind_facts.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CsDirectiveCell CsDirectiveCell;
 typedef struct {
     CsDirectiveCell* head;
@@ -193,9 +189,5 @@ typedef struct {
 bool cs_directive_eval(const CsDirectiveExprOps* ops, const void* context, const void* expression);
 bool cs_directive_dotnet_whitespace(char16_t c);
 bool cs_directive_guid_valid(CsFactText text);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -57,10 +57,6 @@
 
 #endif  // _WIN32
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #if defined(_WIN32)
 // --- Reentrant time conversion ------------------------------------------
 //
@@ -129,30 +125,5 @@ bool platform_program_on_path(const char *program);
 // the PATHEXT convention, which applies to resolving a bare name and not
 // to a path the caller spelled out -- so existence is the whole question.
 bool platform_is_executable_file(StrView path);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <ctime>
-#include <string>
-
-#include "base/cxx_shim.h"
-
-#if defined(_WIN32)
-// (C++ only: an overload of MSVC's one-argument mkdir, which C cannot
-// express -- C code uses fs_mkdir_p or _mkdir.) Windows has no POSIX mode bits, so the mode argument is accepted and
-// dropped: permissions on a created directory come from the parent's ACL.
-// Every caller in this tree passes 0700 purely to keep a private directory
-// private, which on Windows a per-user directory already is.
-inline int mkdir(const char *path, int /*mode*/) { return ::_mkdir(path); }
-#endif
-
-namespace mep::compat {
-inline long GmtOffsetSeconds(const std::tm &tm) { return platform_gmt_offset_seconds(&tm); }
-inline bool ProgramOnPath(const char *program) { return platform_program_on_path(program); }
-inline bool IsExecutableFile(const std::string &path) { return platform_is_executable_file(mepc::sv(path)); }
-}  // namespace mep::compat
-#endif
 
 #endif  // MEP_PLATFORM_COMPAT_H

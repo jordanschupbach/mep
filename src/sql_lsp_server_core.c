@@ -196,8 +196,10 @@ int sql_server_serve(const SqlServerAnalysis *analysis) {
     SqlServerSession session = {.state = SQL_SERVER_STATE_INIT, .analysis = analysis};
     lsp_documents_init(&session.context.documents);
     sql_server_workspace_init(&session.context.workspace);
+    sql_server_database_cache_init(&session.context.cache);
     rpc_stdio_run(&session, session_running, receive_message);
     sql_server_workspace_free(&session.context.workspace);
+    sql_server_database_cache_free(&session.context.cache);
     lsp_documents_free(&session.context.documents);
     return session.state.exit_code;
 }

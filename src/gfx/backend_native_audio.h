@@ -7,15 +7,7 @@
 
 #include "gfx/backend.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 GfxAudioBackend *gfx_native_audio_new(void);
 void gfx_native_audio_free(GfxAudioBackend *audio);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_GFX_BACKEND_NATIVE_AUDIO_H

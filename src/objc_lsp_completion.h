@@ -4,10 +4,6 @@
 #include "objc_lsp_decl.h"
 #include "objc_lsp_type.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Internal declaration categories used by completion's index adapters.
 typedef enum ObjcCompletionDeclKind {
     OBJC_COMPLETE_CLASS, OBJC_COMPLETE_CATEGORY, OBJC_COMPLETE_PROTOCOL,
@@ -46,7 +42,4 @@ void objc_complete(ObjcExpr expr, ObjcTypeLookup types, ObjcCompletionLookup loo
                    ObjcCompletionEmit emit, void *context);
 bool objc_is_completion_keyword(StrView word);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

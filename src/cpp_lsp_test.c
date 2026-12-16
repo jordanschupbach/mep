@@ -1,6 +1,6 @@
 #include "base/fs.h"
 #include "cpp_lsp_file_diagnostics.h"
-#include "cpp_lsp_index.h"
+#include "cpp_lsp_lookup.h"
 #include "cpp_lsp_symbols.h"
 #include "cpp_lsp_fold.h"
 #include "cpp_lsp_navigation.h"
@@ -11,8 +11,6 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-
-void cpp_lsp_test_native(void);
 
 static void check(bool condition, const char *expression, int line) {
     if (condition) return;
@@ -1568,7 +1566,7 @@ static void test_header_aliases_and_members(void) {
     str_free(&root);
 }
 
-void cpp_lsp_test_native(void) {
+static void cpp_lsp_test_native(void) {
     test_tokenizer();
     test_preprocessor();
     test_cyclic_base_lookup();
@@ -1594,4 +1592,25 @@ void cpp_lsp_test_native(void) {
     test_hover_templates();
     test_include_resolution();
     test_header_aliases_and_members();
+}
+
+static void test_declarator_text(void) {
+    CppNodeFields function = {.kind = CPP_NODE_Placeholder};
+    CHECK(function.kind == CPP_NODE_Placeholder);
+    CHECK(function.start.line == 0 && function.start.col == 0 && !function.is_definition);
+    CppAstTypeView type = {.base = SV_LIT("char"), .ptr_depth = 1};
+    Str text = cpp_ast_type_text(type);
+    CHECK(sv_eq_cstr(str_view(&text), "char *"));
+    str_free(&text);
+    CppAstParamView params[] = {{.name = SV_LIT("data"), .type = type, .has_default = true}, {.ellipsis = true}};
+    text = cpp_ast_signature_text(SV_LIT("read"), params, COUNT(params), SV_LIT("const &"));
+    CHECK(sv_eq_cstr(str_view(&text), "read(char *data = ..., ...) const &"));
+    str_free(&text);
+}
+
+int main(void) {
+    cpp_lsp_test_native();
+    test_declarator_text();
+    puts("mep-cpp-lsp-test: all checks passed");
+    return 0;
 }

@@ -1,10 +1,6 @@
 #ifndef MEP_LUA_BIND_BUFFER_H
 #define MEP_LUA_BIND_BUFFER_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 int l_buffer_delete(struct lua_State *lua);
@@ -41,9 +37,5 @@ int l_buffer_reload(struct lua_State *lua);
 int l_buffer_change_epoch(struct lua_State *lua);
 int l_buffer_save_epoch(struct lua_State *lua);
 int l_now(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

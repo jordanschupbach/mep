@@ -6,10 +6,6 @@
 #include "csharp_lsp_scope.h"
 #include "csharp_parse_driver.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CsLspCompletion CsLspCompletion;
 typedef struct {
     Str label;
@@ -117,7 +113,4 @@ void cs_lsp_hover_type(StrView signature, StrView full_name, StrView documentati
 void cs_lsp_hover_members(size_t count, const void* context, StrView (*display)(const void*, size_t),
                           StrView (*documentation)(const void*, size_t), Str* output);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

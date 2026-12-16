@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "ocaml_lsp_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(TSNode) OcamlPatternNames;
 OcamlPatternNames ocaml_lsp_pattern_names(TSNode pattern);
 Str ocaml_lsp_declaration_name(TSNode node, StrView source);
@@ -54,7 +50,4 @@ OcamlAttachedDocs ocaml_lsp_attach_docs(StrView source, const OcamlDocEntry *ent
                                          const OcamlDocItem *items, size_t item_count);
 void ocaml_lsp_attached_docs_free(OcamlAttachedDocs *docs);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

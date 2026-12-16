@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool zig_check_is_primitive(StrView name);
 bool zig_check_is_primitive_instruction(StrView name);
 typedef enum ZigCheckPrimitiveUse {
@@ -23,7 +19,4 @@ bool zig_check_identifiers_equal(StrView left, StrView right);
 const char *zig_check_library_name_error(StrView literal);
 const char *zig_check_test_name_error(StrView literal);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

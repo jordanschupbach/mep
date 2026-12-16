@@ -3,10 +3,6 @@
 
 #include "collab_session.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct EditorState;
 struct BufferCore;
 struct Pane;
@@ -45,9 +41,5 @@ void editor_collab_participants(const struct EditorState *editor, EditorParticip
 void editor_collab_agent_participants(EditorParticipantVisit visit, void *context);
 bool editor_collab_jump(struct EditorState *editor, StrView id);
 void editor_collab_focus_participant(struct EditorState *editor, int buffer_id, int row, int col);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

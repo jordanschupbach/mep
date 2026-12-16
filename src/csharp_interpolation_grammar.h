@@ -3,10 +3,6 @@
 
 #include "csharp_parser_directives.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     CsGreenText colon;
     CsGreenText format;
@@ -57,9 +53,5 @@ CsGreenNode* cs_interpolation_raw_literal(CsSyntaxArena* arena, const CsGreenNod
                                           unsigned text_field);
 CsGreenNode* cs_interpolation_text_token(CsSyntaxArena* arena, CsGreenText text, CsInterpolationKind kind,
                                           void* context, CsGreenNode* (*lex)(void*, CsGreenText));
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

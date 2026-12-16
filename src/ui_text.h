@@ -5,25 +5,20 @@
 // embedded fallback font a codepoint routes to, font baking and sizing (with
 // the background icon/emoji bake), UI chrome text, the buffer-line fast
 // path, line metrics, styled runs, scope guides and highlight-group color
-// resolution. C++ reaches these through ui_state.h's old-name wrappers;
-// what is left in ui_text.cpp is std::string helpers and the mepml
+// resolution. The frame loop reaches these through ui_state.h's old-name
+// wrappers; src/pure_c/ui_text.c has the string helpers and the mepml
 // rendered-line drawer.
 
 #include <stdbool.h>
 #include <stddef.h>
 
 #include "base/array.h"
-#include "base/defaults.h"
 #include "base/str.h"
 #include "editor_picker.h"
 #include "gfx/types.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-// An inclusive codepoint range. The field names are std::pair's, so C++
-// code that walked the old `std::pair<int, int>` tables reads unchanged.
+// An inclusive codepoint range. The field names are std::pair's, kept from
+// the old C++ `std::pair<int, int>` tables.
 typedef struct UiCodepointRange {
     int first, second;
 } UiCodepointRange;
@@ -55,9 +50,7 @@ bool ui_is_symbol_codepoint(int cp);
 // "StatusLine"), falling back to a substring heuristic sourced from the
 // same theme's base role colors for un-migrated decoration hl_group names
 // (e.g. "MepGitAdd") that don't match a group 1:1.
-MEP_BEGIN_C_STRUCT_RETURNS
 GfxColor ui_resolve_hl_group(StrView name);
-MEP_END_C_STRUCT_RETURNS
 
 // --- Font sizes and baking ---------------------------------------------
 
@@ -65,14 +58,14 @@ MEP_END_C_STRUCT_RETURNS
 #define UI_MAX_FONT_SIZE 96.0f
 #define UI_FONT_SIZE_STEP 2.0f
 // Ceiling on the icon font's *bake* size (not its draw size); see
-// ui_state.h's kMaxIconFontBakePx for why 96.
+// the old C++ ui_state.h's kMaxIconFontBakePx for why 96.
 #define UI_MAX_ICON_FONT_BAKE_PX 96
 // FONT_TTF_DEFAULT_CHARS_PADDING (rtext.c), LoadFontFromMemory's padding.
 #define UI_FONT_TTF_DEFAULT_CHARS_PADDING 4
 // How long zoom input has to rest before the real re-bake (PollFontRebake).
 #define UI_FONT_REBAKE_SETTLE_SECONDS 0.25
 
-// The math tier's baked set beyond ASCII (g_math_font); see ui_state.h's
+// The math tier's baked set beyond ASCII (g_math_font); see the old C++ ui_state.h's
 // kMathCodepoints comment for what it covers.
 extern const int ui_math_codepoints[];
 extern const size_t ui_math_codepoints_count;
@@ -98,6 +91,8 @@ void ui_build_icon_codepoints(UiCodepointArray *out);
 void ui_build_emoji_codepoints(UiCodepointArray *out);
 /** @brief Starts the icon+emoji glyph/atlas bakes on a background thread (native builds). */
 void ui_start_font_bakes_async(int base_size);
+/** @brief Starts rasterizing the office and maths faces in the background (once); ui_load_office_fonts / ui_load_math_fonts consume them. */
+void ui_start_document_font_bakes_async(void);
 /** @brief Bakes g_math_font: ASCII, the math codepoints and every extra asked for since. */
 void ui_bake_math_font(void);
 /** @brief Reloads g_font and the icon/math/terminal/symbol/emoji fonts at `size` (clamped). */
@@ -112,7 +107,7 @@ void ui_preview_font_size(float size);
 void ui_poll_font_rebake(void);
 /** @brief Ctrl+Shift+=/- zoom; polls the settle re-bake first. */
 void ui_handle_font_size_shortcuts(void);
-// Defined by the C++ menu code (ui_menus.cpp): re-lays the menu bar out
+// Defined by src/pure_c/ui_text.c: re-lays the menu bar out
 // after a font size change.
 void ui_recompute_menu_label_layout(void);
 
@@ -149,9 +144,7 @@ float ui_draw_text_spans(StrView text, GfxVector2 pos, float font_size, GfxColor
 /** @brief One buffer line on the monospace grid; `char_w` <= 0 uses g_char_width. */
 void ui_draw_line_fast(StrView line, float x, float y, float font_size, GfxColor tint, float char_w);
 /** @brief Where column `col` of a soft-wrapped row lands. */
-MEP_BEGIN_C_STRUCT_RETURNS
 GfxVector2 ui_wrap_pos(int col, int wrap_cols, float text_x, float base_ly, int line_height);
-MEP_END_C_STRUCT_RETURNS
 /** @brief Text on the editor's column grid, each glyph from its tier; `bold` double-draws. */
 void ui_draw_grid_text(StrView text, float x, float y, GfxColor color, bool bold);
 /** @brief The face a styled run draws from: "serif", "mono", else sans. */
@@ -171,11 +164,11 @@ size_t ui_column_to_byte_offset(StrView line, int col);
 /** @brief The character column of byte offset `byte_offset` in `line`. */
 int ui_byte_offset_to_column(StrView line, int byte_offset);
 
-// A delimiter pair spanning at least two rows; see ui_state.h.
+// A delimiter pair spanning at least two rows; see the old C++ ui_state.h.
 typedef struct UiScopeGuide {
-    int open_row MEP_DEFAULT(0);
-    int close_row MEP_DEFAULT(0);
-    int close_col MEP_DEFAULT(0);
+    int open_row /* default: 0 */;
+    int close_row /* default: 0 */;
+    int close_col /* default: 0 */;
 } UiScopeGuide;
 typedef ARRAY(UiScopeGuide) UiScopeGuideList;
 
@@ -189,26 +182,5 @@ void ui_find_scope_guides(const StrList *lines, StrView filetype, UiScopeGuideLi
 /** @brief ui_find_scope_guides cached per buffer; valid until the next call for the same buffer. */
 const UiScopeGuideList *ui_scope_guides_cached(int buffer_id, const StrList *lines, StrView filetype,
                                                int change_epoch);
-
-#ifdef __cplusplus
-}
-
-// C++ views of the tables, iterable like the arrays they were.
-struct UiCodepointRangeList {
-    const UiCodepointRange *items;
-    size_t count;
-    const UiCodepointRange *begin() const { return items; }
-    const UiCodepointRange *end() const { return items + count; }
-    size_t size() const { return count; }
-};
-struct UiCodepointList {
-    const int *items;
-    size_t count;
-    const int *begin() const { return items; }
-    const int *end() const { return items + count; }
-    size_t size() const { return count; }
-    int operator[](int i) const { return items[i]; }
-};
-#endif
 
 #endif  // MEP_UI_TEXT_H

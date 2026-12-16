@@ -3,10 +3,6 @@
 
 #include "ocaml_lsp_declaration.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum OcamlIndexedKind {
     OCAML_INDEX_VALUE, OCAML_INDEX_EXTERNAL, OCAML_INDEX_TYPE, OCAML_INDEX_CONSTRUCTOR,
     OCAML_INDEX_FIELD, OCAML_INDEX_EXCEPTION, OCAML_INDEX_MODULE, OCAML_INDEX_MODULE_TYPE,
@@ -39,7 +35,4 @@ void ocaml_index_set_file(OcamlIndexedModule *module, StrView path, StrView name
 void ocaml_index_retain(OcamlIndexedModule *module);
 void ocaml_index_free(OcamlIndexedModule *module);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

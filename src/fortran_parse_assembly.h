@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranSourcePos { int line, col; } FortranSourcePos;
 typedef ARRAY(FortranSourcePos) FortranSourcePositions;
 
@@ -55,9 +51,5 @@ typedef struct FortranSourceReadOps {
 } FortranSourceReadOps;
 
 void fortran_read_source_lines(size_t count, bool fixed, const FortranSourceReadOps *ops, void *context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -1,15 +1,11 @@
 #ifndef MEP_EMOJI_FONT_DATA_H
 #define MEP_EMOJI_FONT_DATA_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Noto Emoji (the MONOCHROME family -- deliberately not NotoColorEmoji:
-// its glyphs live in color tables (CBDT/COLR) that gfx/truetype.cpp's
+// its glyphs live in color tables (CBDT/COLR) that gfx/truetype.c's
 // glyf-only rasterizer can't read at all, and single-color outline emoji
 // match a terminal's aesthetic anyway), subsetted (fonttools pyftsubset)
-// to the pictograph blocks main.cpp's kEmojiCodepointRanges draws from --
+// to the pictograph blocks ui_emoji_codepoint_ranges draws from --
 // the fourth and lowest fallback tier (see TerminalCellFont/DrawUiText),
 // for emoji a real CLI emits into :terminal (starship's deno "sauropod"
 // U+1F995 was the motivating case) that no other embedded font covers.
@@ -61967,9 +61963,5 @@ static const unsigned char kEmojiFontTtf[] = {
 };
 
 static const unsigned int kEmojiFontTtfLen = 743172;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_EMOJI_FONT_DATA_H

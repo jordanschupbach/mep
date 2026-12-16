@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "parse_item.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsProductionAlias {
     StrView name;
     bool present, named;
@@ -41,9 +37,5 @@ void ts_production_infos_free(TsProductionInfos *infos);
 // with empty entries for visible variables.
 size_t ts_production_info_id(TsProductionInfos *infos, TsParseItemView item, TsReadParseStep read,
                              const TsInheritedFields *inherited);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

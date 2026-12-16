@@ -4,10 +4,6 @@
 #include "c_ast_parse_expression.h"
 #include "c_ast_typedefs.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CAstDeclSpec {
     CType type;
     CNode *tag;
@@ -22,7 +18,4 @@ bool c_ast_looks_like_declaration(const CAstParserCursor *cursor, const CAstType
 bool c_ast_looks_like_type(CAstExpressionParser *parser);
 CNode *c_ast_parse_type_name(CAstExpressionParser *parser);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "gap_lsp_vocab.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GapBinder {
     const char *callee;
     bool has_set;
@@ -28,7 +24,4 @@ bool gap_lsp_ident_char(int c);
 bool gap_lsp_valid_identifier(StrView name);
 StrList gap_lsp_top_level_names(StrView text);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

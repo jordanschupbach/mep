@@ -3,10 +3,6 @@
 
 #include "base/map.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranNameIndex {
     StrMap entries;
     size_t *order;
@@ -20,7 +16,4 @@ void fortran_name_index_seal(FortranNameIndex *index);
 /* Seal after inserting names and before ordered iteration. */
 StrView fortran_name_index_at(const FortranNameIndex *index, size_t position, int *value);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

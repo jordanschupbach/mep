@@ -3,10 +3,6 @@
 
 #include "zig_parse_token.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ZigParseState {
     StrView source;
     const ZigAstTokenEntry *tokens;
@@ -30,7 +26,4 @@ void zig_parse_scratch_push(ZigParseState *parser, ZigNodeIndex node);
 void zig_parse_warn(ZigParseState *parser, ZigAstError error);
 void zig_parse_nesting_error(ZigParseState *parser, bool zon);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

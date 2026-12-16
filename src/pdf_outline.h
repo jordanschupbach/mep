@@ -6,7 +6,7 @@
 // (which fully replaced PDFium before this file existed): reads the
 // `/Root /Outlines` dictionary tree a PDF viewer's own "bookmarks"/
 // "table of contents" panel shows, for mep's Structure sidebar
-// (kBuiltinStructure, main.cpp) to display for a PDF-backed buffer the
+// (kBuiltinStructure, builtin_lua.c) to display for a PDF-backed buffer the
 // same way it already shows LaTeX sections/code symbols for others.
 
 #include <stddef.h>
@@ -15,10 +15,6 @@
 #include "pdf_document.h"
 #include "pdf_object.h"
 #include "pdf_xref.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // Resolves a /Dest value (or an /A action dict's own /D) to a 0-based
 // page index -- shared with pdf_links.c (spec 12.5.6.5 Link
@@ -34,7 +30,7 @@ int pdf_outline_resolve_dest_page(const unsigned char *data, size_t len, const P
 // One bookmark entry, flattened out of the tree with a `depth` field --
 // the same "flat list + depth, not a real nested structure" convention
 // pdf_content.h's own PdfTextGlyph/pdf_text.h's search-match siblings use,
-// chosen for the identical reason: the consuming side (here, main.cpp's
+// chosen for the identical reason: the consuming side (here, the UI's
 // generic structure-sidebar rendering, which already expects exactly
 // this shape for LaTeX/Treesitter items) never needs to walk a real
 // tree, just indent by depth.
@@ -78,42 +74,5 @@ void pdf_outline_list_free(PdfOutlineList *list);
 // appears, with page -1.
 void pdf_outline_read(const unsigned char *data, size_t len, const PdfXref *table, const PdfDocument *document,
                       PdfOutlineList *out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstddef>
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace pdfoutline {
-
-inline int ResolveDestPage(const unsigned char *data, size_t len, const pdfxref::XrefTable &table,
-                           const pdfdoc::PdfDocument &document, const pdfobj::Object &dest_or_action) {
-    pdfobj::CObj d(dest_or_action);
-    return pdf_outline_resolve_dest_page(data, len, table.c(), document.c(), d.get());
-}
-
-struct OutlineItem {
-    std::string title;
-    int page = -1;
-    int depth = 0;
-};
-
-inline std::vector<OutlineItem> GetOutline(const unsigned char *data, size_t len, const pdfxref::XrefTable &table,
-                                           const pdfdoc::PdfDocument &document) {
-    PdfOutlineList list = {nullptr, 0, 0};
-    pdf_outline_read(data, len, table.c(), document.c(), &list);
-    std::vector<OutlineItem> out;
-    for (size_t i = 0; i < list.len; ++i) out.push_back({mepc::to_std(list.items[i].title), list.items[i].page, list.items[i].depth});
-    pdf_outline_list_free(&list);
-    return out;
-}
-
-}  // namespace pdfoutline
-#endif
 
 #endif  // MEP_PDF_OUTLINE_H

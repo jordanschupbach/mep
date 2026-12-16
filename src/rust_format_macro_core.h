@@ -6,10 +6,6 @@
 #include "rust_lex_keyword.h"
 #include "rust_lex_token.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum { RUST_MACRO_PAREN, RUST_MACRO_BRACE, RUST_MACRO_BRACKET, RUST_MACRO_INVISIBLE };
 uint8_t rust_format_macro_delimiter(size_t paren, size_t bracket, size_t brace);
 bool rust_format_macro_force_brackets(StrView name);
@@ -67,9 +63,5 @@ void rust_format_macro_spell_branch(Str* out, StrView args, StrView body, StrVie
                                     bool multiple, bool block_body);
 void rust_format_macro_spell_definition(Str* out, StrView visibility, StrView name, StrView body,
                                         StrView inner, StrView outer, bool rules, bool empty, bool multiple);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

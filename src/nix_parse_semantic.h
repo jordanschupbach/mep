@@ -3,10 +3,6 @@
 
 #include "nix_parse_ast.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct NixParseSemantics {
     NixAst *ast;
     StrView source, origin;
@@ -19,7 +15,4 @@ void nix_parse_record_binding(const NixParseSemantics *sem, NixAstNode *attrs, N
 void nix_parse_validate_formals(const NixParseSemantics *sem, const NixAstNode *lambda, int pos);
 void nix_parse_line_col(StrView source, int offset, int *line, int *col);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

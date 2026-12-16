@@ -27,10 +27,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CobolSourceFormat { COBOL_FORMAT_FIXED, COBOL_FORMAT_FREE } CobolSourceFormat;
 
 /** @brief Writes one format per line. A directive affects subsequent lines. */
@@ -54,52 +50,5 @@ const char *const *cobol_keywords(size_t *count);
 bool cobol_word_char(char c);
 /** @brief Returns an owned uppercase copy. */
 Str cobol_upper(StrView text);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim for the formatter and server while they migrate. ---
-#include "base/cxx_shim.h"
-
-enum class CobolFormat { Fixed = COBOL_FORMAT_FIXED, Free = COBOL_FORMAT_FREE };
-
-inline std::vector<CobolFormat> CobolLineFormats(const std::vector<std::string> &lines) {
-    const auto views = mepc::views(lines);
-    std::vector<CobolSourceFormat> formats(views.size());
-    cobol_line_formats(views.data(), views.size(), formats.data());
-    std::vector<CobolFormat> result;
-    result.reserve(formats.size());
-    for (CobolSourceFormat format : formats) result.push_back(static_cast<CobolFormat>(format));
-    return result;
-}
-
-inline CobolLineInfo CobolClassifyLine(const std::string &line, CobolFormat format) {
-    return cobol_classify_line(mepc::sv(line), static_cast<CobolSourceFormat>(format));
-}
-
-inline bool CobolDocCommentText(const std::string &line, std::string *text) {
-    StrView view;
-    if (!cobol_doc_comment_text(mepc::sv(line), &view)) return false;
-    if (text) *text = mepc::to_std(view);
-    return true;
-}
-
-inline bool CobolIsKeyword(const std::string &word) { return cobol_is_keyword(mepc::sv(word)); }
-inline const std::vector<std::string> &CobolKeywords() {
-    static const std::vector<std::string> list = [] {
-        size_t count;
-        const char *const *words = cobol_keywords(&count);
-        return std::vector<std::string>(words, words + count);
-    }();
-    return list;
-}
-
-inline bool CobolWordChar(char c) { return cobol_word_char(c); }
-inline std::string CobolUpper(const std::string &s) {
-    mepc::OwnedStr result;
-    *result.get() = cobol_upper(mepc::sv(s));
-    return result.str();
-}
-#endif
 
 #endif  // MEP_COBOL_SYNTAX_H

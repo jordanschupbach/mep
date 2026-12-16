@@ -3,10 +3,6 @@
 
 #include "php_lsp_type.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     PhpLspRange range;
     bool is_definition;
@@ -65,7 +61,4 @@ void php_lsp_references_free(PhpReferences *refs);
 StrView php_lsp_prepare_rename(const PhpTokens *tokens, int token, PhpLspRange *range);
 PhpTextEdits php_lsp_rename(const PhpTypeContext *ctx, int token, StrView new_name, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

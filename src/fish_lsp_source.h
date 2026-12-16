@@ -3,10 +3,6 @@
 
 #include "fish_parse_check.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FishLspSourceView {
     const char32_t *text;
     size_t len;
@@ -23,7 +19,4 @@ Str fish_lsp_fish_check(StrView input, StrView path);
 Str fish_lsp_render_diagnostic(StrView path, int line, int col, int severity, StrView message, StrView code);
 bool fish_lsp_diagnostic_fails(int severity);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

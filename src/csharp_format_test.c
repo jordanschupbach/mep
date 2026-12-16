@@ -123,6 +123,10 @@ static int corpus_files(int argc, char** argv, bool scramble) {
         else if (strcmp(arg, "--stdin-list") == 0) stdin_list = true;
         else argv[2 + files++] = argv[i];
     }
+    if (scramble && !*command.out_dir) {
+        fputs("--scramble requires --out DIR\n", stderr);
+        return 2;
+    }
     int status = 0;
     for (int i = 0; i < files; ++i) status |= process_path(&command, argv[2 + i]);
     if (stdin_list) status |= process_stdin(&command);

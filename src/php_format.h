@@ -29,16 +29,11 @@
 // the input; otherwise Format refuses with an error. Formatting its own
 // output changes nothing.
 
-#include "base/defaults.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct PhpFormatOptions {
-    int width MEP_DEFAULT(120);
-    int indent MEP_DEFAULT(4);
+    int width /* default: 120 */;
+    int indent /* default: 4 */;
 } PhpFormatOptions;
 
 typedef struct {
@@ -50,62 +45,3 @@ typedef struct {
 void php_format(StrView source, const PhpFormatOptions *options, PhpFormatResult *result);
 void php_format_result_free(PhpFormatResult *result);
 
-#ifdef __cplusplus
-}
-#include <string>
-#include <string_view>
-#include <vector>
-
-namespace phpfmt {
-
-using Options = PhpFormatOptions;
-
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
-};
-
-/** @brief Formats PHP source; on failure `ok` is false and `text` is the input unchanged. */
-Result Format(std::string_view src, const Options &opts = {});
-
-// --- The lexer (shared with mep-php-lsp) ---------------------------------------------
-
-enum class TokKind {
-    InlineHtml,  // text outside <?php ... ?>
-    OpenTag,     // <?php, <?=, <?
-    CloseTag,    // ?>
-    Variable,    // $name
-    Name,        // a name, qualified (Foo\Bar, \Foo) or not; also a keyword used as a name (after -> :: function const)
-    Keyword,     // a reserved word (lower-case in `lower`)
-    Number,
-    String,      // '...', "...", `...`
-    Heredoc,     // <<<ID ... ID and <<<'ID' ... ID (the whole literal)
-    Comment,     // // ..., # ..., /* ... */
-    DocComment,  // /** ... */
-    Operator,    // operators and punctuation (also #[ and $)
-    Newline,
-};
-
-struct Token {
-    TokKind kind = TokKind::Operator;
-    std::string_view text;
-    size_t offset = 0;  // byte offset in the source
-    int line = 0;       // 0-based line of the first character
-    int col = 0;        // byte column
-    int end_line = 0;   // line of the last character (strings, comments, heredocs may span lines)
-};
-
-/** @brief Tokens of `src` (views into it), newlines included; never fails. Starts in HTML mode. */
-std::vector<Token> Lex(std::string_view src);
-/** @brief The same, starting in PHP mode (a fragment of code without `<?php`). */
-std::vector<Token> LexCode(std::string_view src);
-/** @brief Whether `word` is a reserved PHP keyword (case-insensitive). */
-bool IsKeyword(std::string_view word);
-/** @brief Lower-case ASCII copy. */
-std::string Lower(std::string_view s);
-
-}  // namespace phpfmt
-
-#endif  // __cplusplus

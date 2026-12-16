@@ -5,10 +5,6 @@
 #include "base/str.h"
 #include "tree_sitter/api.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(TSNode) PrologNodes;
 typedef struct {
     StrView op;
@@ -86,7 +82,4 @@ void prolog_node_operator(StrView source, TSNode node, PrologOperator *out);
 TSNode prolog_top_level_at(const TSTree *tree, size_t offset);
 TSNode prolog_node_at(const TSTree *tree, StrView text, int line, int col);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

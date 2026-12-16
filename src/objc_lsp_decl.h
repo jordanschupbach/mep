@@ -3,10 +3,6 @@
 
 #include "objc_lsp_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ObjcMacro {
     StrView name, signature, doc;
     ObjcToken range;
@@ -118,7 +114,4 @@ void objc_collect_locals(StrView source, const ObjcLex *lex, int open, int close
 const ObjcLocal *objc_local_at(const ObjcLocals *locals, StrView name, int token);
 void objc_locals_free(ObjcLocals *locals);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

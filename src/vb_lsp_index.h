@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/map.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(int) VbDeclIndices;
 
 typedef struct VbDeclIndex {
@@ -20,9 +16,5 @@ void vb_decl_index_free(VbDeclIndex *index);
 void vb_decl_index_add(VbDeclIndex *index, StrView name, StrView container, int position);
 /* Borrowed indices in source order, valid until the next index mutation. */
 const VbDeclIndices *vb_decl_index_find(const VbDeclIndex *index, bool by_container, StrView key);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

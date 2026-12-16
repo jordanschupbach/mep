@@ -3,10 +3,6 @@
 
 #include "editor_buffer_core.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct EditorState;
 
 typedef struct CompletionQuery {
@@ -50,26 +46,13 @@ bool editor_snippet_crosses_region(const SnippetBufferEdit *edit, CursorPos star
 void editor_snippet_replace(BufferCore *buffer, CursorPos start, CursorPos end, StrView text, SnippetBufferEdit *edit);
 
 typedef struct SnippetPosition {
-#ifdef __cplusplus
-    int row = 0, col = 0;
-    bool operator==(const SnippetPosition &other) const { return row == other.row && col == other.col; }
-    bool operator<(const SnippetPosition &other) const {
-        return row < other.row || (row == other.row && col < other.col);
-    }
-    bool operator<=(const SnippetPosition &other) const { return !(other < *this); }
-#else
     int row, col;
-#endif
 } SnippetPosition;
 
 typedef struct SnippetSessionStop {
     int num;
     SnippetPosition s, e;
-#ifdef __cplusplus
-    mep_cxx::StrListField choices;
-#else
     StrList choices;
-#endif
     int choice;
 } SnippetSessionStop;
 
@@ -80,22 +63,13 @@ typedef struct SnippetSessionMirror {
 
 typedef struct SnippetSession {
     int buffer_id;
-#ifdef __cplusplus
-    mep_cxx::ListField<SnippetSessionStop> stops;
-    mep_cxx::ListField<SnippetSessionMirror> mirrors;
-#else
     ARRAY(SnippetSessionStop) stops;
     ARRAY(SnippetSessionMirror) mirrors;
-#endif
     int index;
     SnippetPosition region_s, region_e;
 } SnippetSession;
 
-#ifdef __cplusplus
-typedef mep_cxx::ListField<SnippetSession> SnippetSessions;
-#else
 typedef ARRAY(SnippetSession) SnippetSessions;
-#endif
 
 void editor_snippet_session_push(SnippetSessions *sessions, SnippetParseResult *parsed, int buffer_id, int row,
                                 int first_indent, int continuation_indent, const SnippetBufferEdit *edit);
@@ -116,9 +90,5 @@ void editor_completion_dismiss(struct EditorState *state, CompletionQuery *query
 void editor_completion_force(struct EditorState *state, CompletionQuery *query, StrView line, CursorPos cursor);
 bool editor_completion_can_accept(struct EditorState *state, size_t count);
 void editor_completion_replace(struct EditorState *state, BufferCore *buffer, CursorPos *cursor, StrView word);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

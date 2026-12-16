@@ -3,10 +3,6 @@
 
 #include "maxima_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct MxLspHover {
     Str text;
     MxLexRange range;
@@ -62,7 +58,4 @@ typedef struct MxLspSymbols {
 MxLspSymbols mx_lsp_symbols(const StrView *lines, size_t count);
 void mx_lsp_symbols_free(MxLspSymbols *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

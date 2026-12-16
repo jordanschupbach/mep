@@ -5,10 +5,6 @@
 #include "c_lsp_binding.h"
 #include "c_lsp_types.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CLspCursorWord {
     int start, end;
 } CLspCursorWord;
@@ -32,7 +28,4 @@ bool c_lsp_cursor_after_member(StrView text, int word_start);
 const CNode *c_lsp_member_record(const CLspTypes *types, const CLspScopes *scopes, const CLspBindings *bindings,
                                 StrView text, int word_start, CType *resolved_type);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

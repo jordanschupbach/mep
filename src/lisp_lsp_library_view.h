@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LispLibView LispLibView;
 typedef struct LispLibViewDefs {
     const void *const *items;
@@ -29,7 +25,4 @@ LispLibViewDefs lisp_lib_view_defs(const LispLibView *view, StrView package, Str
 /** @brief Returns owned symbol names in bytewise order. */
 StrList lisp_lib_view_symbols(const LispLibView *view, StrView package);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

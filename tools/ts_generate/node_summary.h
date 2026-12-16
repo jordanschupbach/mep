@@ -5,10 +5,6 @@
 #include "flatten_grammar.h"
 #include "node_type_json.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsChildQuantity {
     bool exists, required, multiple;
 } TsChildQuantity;
@@ -40,7 +36,4 @@ bool tsgen_node_summaries(const TsNodeSummaryInput *input, TsNodeSummaries *out,
 bool tsgen_render_node_summaries(const TsNodeSummaryInput *input, const TsNodeSummaries *summaries,
                                  const TsRuleSymbol *extras, size_t extra_count, TsJson *out, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

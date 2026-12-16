@@ -1,15 +1,10 @@
 #ifndef MEP_EDITOR_THEME_H
 #define MEP_EDITOR_THEME_H
 
-#include "base/defaults.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ThemeColor {
-    unsigned char r MEP_DEFAULT(0), g MEP_DEFAULT(0), b MEP_DEFAULT(0), a MEP_DEFAULT(255);
+    unsigned char r /* default: 0 */, g /* default: 0 */, b /* default: 0 */, a /* default: 255 */;
 } ThemeColor;
 
 typedef struct EditorPalette {
@@ -24,9 +19,5 @@ const EditorPalette *editor_theme_find(StrView name);
 bool editor_theme_apply(struct EditorState *editor, StrView name);
 bool editor_theme_resolve(const struct EditorState *editor, StrView name, ThemeColor *out);
 void editor_theme_free(struct EditorState *editor);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

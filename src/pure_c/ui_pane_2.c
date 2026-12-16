@@ -57,7 +57,7 @@ void TextPaneLayout(TextPaneCtx *tp) {
     // piece", which is exactly the pre-wrap-feature behavior -- so nothing
     // downstream needs a separate "is wrap on" branch of its own. Computed
     // up here (moved ahead of its old position further down) so it can
-    // reach Editor::UpdateScrollForPane, which needs the same budget to
+    // reach ed_update_scroll_for_pane, which needs the same budget to
     // keep the cursor's own wrapped row from scrolling half off-screen.
     tp->wrap_cols = 0;
     if (ed_wrap(&g_editor) && !buf->no_wrap) {
@@ -65,11 +65,11 @@ void TextPaneLayout(TextPaneCtx *tp) {
         tp->wrap_cols = max_int(1, (int)(avail_w / g_char_width));
     }
 
-    // Jupyter notebook buffer (Editor::notebooks_): rescans the cell
+    // Jupyter notebook buffer (EditorState's notebooks_): rescans the cell
     // markers and rebuilds the per-row output-block heights FIRST, so
     // UpdateScrollForPane just below, this pane's row loop, and its
     // RowSlot cursor lookup all see one agreed layout for this frame
-    // (Editor::NotebookTrailingSlots). nullptr for every other buffer.
+    // (ed_notebook_trailing_slots). nullptr for every other buffer.
     ed_set_render_char_metrics(&g_editor, (double)(g_char_width), (double)(tp->line_height));
     tp->nb_sess = ed_notebook_refresh(&g_editor, pane->buffer_id);
 
@@ -97,7 +97,7 @@ void TextPaneLayout(TextPaneCtx *tp) {
     gfx_begin_scissor_mode((int)(tp->x), (int)(tp->content_y), (int)(tp->w), (int)(tp->content_h));
 
     // Sub-row scroll offset (Pane::scroll_sub, set by
-    // Editor::ScrollFigureStep): how many of the top row's own visual
+    // ed_scroll_figure_step): how many of the top row's own visual
     // slots are scrolled off above the pane-> Nonzero only part-way
     // through a tall org figure -- and rather than teach each of the
     // walkers below about a partial top row, it is applied once, here, as
@@ -129,7 +129,7 @@ void TextPaneLayout(TextPaneCtx *tp) {
     if (tp->nb_sess) {
         const int nb_rows = (int)buf->lines.len;
         // Each row's slots exactly as the row loop below spends them
-        // (Editor::PaneRowSlots, the count the scroll walkers share): a
+        // (ed_pane_row_slots, the count the scroll walkers share): a
         // markdown heading's headroom, a rendered formula's rows and the
         // like included -- counting only wrap + outputs here put every
         // card below an .Rmd's `## heading` a row too high. Rows the loop

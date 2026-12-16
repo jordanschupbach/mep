@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum NixFmtTriviaKind {
     NIX_FMT_EMPTY_LINE,
     NIX_FMT_LINE_COMMENT,
@@ -38,7 +34,4 @@ NixFmtTriviaRun nixfmt_read_trivia(StrView source, size_t *offset, const size_t 
                                   bool split_trailing);
 void nixfmt_trivia_free(NixFmtTriviaRun *run);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

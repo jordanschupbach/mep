@@ -5,10 +5,6 @@
 #include "python_lsp_analysis.h"
 #include "python_lsp_vocab.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     Str label, documentation;
     StrList params;
@@ -20,7 +16,4 @@ PythonSignature python_lsp_signature(const PythonLspAnalysis *analysis, const Py
                                      PythonPosition pos);
 void python_lsp_signature_free(PythonSignature *signature);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

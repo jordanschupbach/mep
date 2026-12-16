@@ -6,10 +6,6 @@
 #include "csharp_source_index.h"
 #include "csharp_tree_positions.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef CsGreenNode* (*CsParseEntry)(void* context, CsGreenText text, CsSyntaxArena* arena);
 
 typedef struct {
@@ -44,9 +40,5 @@ void cs_tree_dump(const CsGreenNode* root, const char* path, size_t path_length,
                    CsSyntaxTextSink sink, void* context);
 void cs_tree_dump_diagnostic(uint16_t code, int start, int end, const char* message, size_t length,
                               CsSyntaxTextSink sink, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

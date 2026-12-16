@@ -26,10 +26,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief The most samples one access unit decodes to: 1024 frames of 2 channels. */
 #define AAC_MAX_FRAME_SAMPLES 2048
 
@@ -61,57 +57,5 @@ void aac_decoder_reset(AacDecoder *d);
  * @return True when all tables pass; false with `*error` set to the first problem. For the unit test.
  */
 bool aac_check_tables(Str *error);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstddef>
-#include <cstdint>
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace aac {
-class Decoder {
-public:
-    Decoder() : d_(aac_decoder_new()) {}
-    ~Decoder() { aac_decoder_free(d_); }
-    Decoder(const Decoder &) = delete;
-    Decoder &operator=(const Decoder &) = delete;
-    bool Configure(const uint8_t *asc, size_t len, std::string *error) {
-        Str e = STR_INIT;
-        const bool ok = aac_decoder_configure(d_, asc, len, &e);
-        if (!ok && error) *error = mepc::to_std(e);
-        str_free(&e);
-        return ok;
-    }
-    int SampleRate() const { return aac_decoder_sample_rate(d_); }
-    int Channels() const { return aac_decoder_channels(d_); }
-    bool Decode(const uint8_t *data, size_t len, std::vector<int16_t> *out, std::string *error) {
-        int16_t buf[AAC_MAX_FRAME_SAMPLES];
-        Str e = STR_INIT;
-        const bool ok = aac_decoder_decode(d_, data, len, buf, &e);
-        if (ok) out->insert(out->end(), buf, buf + 1024 * static_cast<size_t>(Channels()));
-        else if (error) *error = mepc::to_std(e);
-        str_free(&e);
-        return ok;
-    }
-    void Reset() { aac_decoder_reset(d_); }
-
-private:
-    AacDecoder *d_;
-};
-
-inline bool CheckTables(std::string *error) {
-    Str e = STR_INIT;
-    const bool ok = aac_check_tables(&e);
-    if (!ok && error) *error = mepc::to_std(e);
-    str_free(&e);
-    return ok;
-}
-}  // namespace aac
-#endif
 
 #endif  // MEP_AAC_DECODER_H

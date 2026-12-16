@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {
     RUST_COMMENT_NORMAL, RUST_COMMENT_START, RUST_COMMENT_BODY, RUST_COMMENT_END,
     RUST_COMMENT_STRING_START, RUST_COMMENT_STRING_END, RUST_COMMENT_STRING,
@@ -43,9 +39,5 @@ uint8_t rust_format_comment_slices(StrView source, bool grouped, RustFormatComme
 uint8_t rust_format_filter_code(Str* out, StrView source);
 uint8_t rust_format_filtered_fits(StrView source, size_t width, size_t max_width, size_t last_width, bool* fits);
 uint8_t rust_format_comment_content_changed(StrView original, StrView rewritten, bool* changed);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

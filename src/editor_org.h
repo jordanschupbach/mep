@@ -7,9 +7,6 @@
 // matchers, and the subtree and property queries over a buffer's lines.
 // Each is a port of the Lua pattern the builtin Org modules used before
 // (kept as written there, including its corner cases).
-//
-// OrgHeadlineParse is shared with C++ (pattern 2): C++ sees the strings as
-// std::string-shaped fields and gets value semantics.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -18,27 +15,14 @@
 #include "base/str.h"
 #include "org_doc.h"
 
-#ifdef __cplusplus
-#include <cstring>
-#include <utility>
 
-#include "base/cxx_fields.h"
-#define MEP_EDITOR_ORG_FIELD(cxx, c) cxx
-#else
-#define MEP_EDITOR_ORG_FIELD(cxx, c) c
-#endif
 
 // Which of the two the block settings popup (Mode::OrgBlockSettings) is
 // editing. Everything except "where a committed value goes" is identical
 // between them, which is why one mode, one renderer and one input handler
 // serve both.
-#ifdef __cplusplus
-enum class SettingsPanelSource : int {
-#define MEP_SETTINGS_SOURCE(cxx, c) cxx,
-#else
 typedef enum EditorSettingsSource {
 #define MEP_SETTINGS_SOURCE(cxx, c) EDITOR_SETTINGS_##c,
-#endif
     // Header arguments of an org block: a committed value is written into
     // the buffer, and the rows are re-read from the block afterwards.
     MEP_SETTINGS_SOURCE(OrgBlock, ORG_BLOCK)
@@ -47,17 +31,13 @@ typedef enum EditorSettingsSource {
     // which applies it and persists it. The rows are owned by whoever
     // opened the panel and are never re-derived from a buffer.
     MEP_SETTINGS_SOURCE(MepSettings, MEP_SETTINGS)
-#ifdef __cplusplus
-};
-typedef SettingsPanelSource EditorSettingsSource;
-#else
 } EditorSettingsSource;
-#endif
 #undef MEP_SETTINGS_SOURCE
 
-// One row of the block settings popup (Mode::OrgBlockSettings; C++'s
-// OrgBlockSettingRow, editor_types.h, converted per call): an option's spec (org_doc.h -- what it is and what input it takes) paired
-// with what this block currently has for it, and the buffer row that
+// One row of the block settings popup (Mode::OrgBlockSettings;
+// OrgBlockSettingRow in pure_c/editor_core_types.h): an option's spec
+// (org_doc.h -- what it is and what input it takes) paired with
+// what this block currently has for it, and the buffer row that
 // value lives on. `row` is the `#+HEADER:` line an argument was written
 // on when it came from one, so editing it writes it back where the user
 // put it instead of shadowing it from the `#+begin_` line.
@@ -65,7 +45,7 @@ typedef struct EditorSettingRow {
     OrgDocHeaderArgSpec spec;
     // The value as written on the block, "" when the block doesn't set
     // this option at all. For a switch row: "yes" or "".
-    MEP_EDITOR_ORG_FIELD(mep_cxx::StrField, Str) value;
+    Str value;
     // Where `value` was written, or -1 when the option is unset -- a new
     // value then goes on the block's own `#+begin_` line.
     int row;
@@ -74,30 +54,17 @@ typedef ARRAY(EditorSettingRow) EditorSettingRowList;
 
 // One line read as an Org headline (mep_org_parse_headline's fields).
 typedef struct OrgHeadlineParse {
-#ifdef __cplusplus
-    OrgHeadlineParse();
-    ~OrgHeadlineParse();
-    OrgHeadlineParse(const OrgHeadlineParse &other);
-    OrgHeadlineParse &operator=(const OrgHeadlineParse &other);
-    OrgHeadlineParse(OrgHeadlineParse &&other) noexcept;
-    OrgHeadlineParse &operator=(OrgHeadlineParse &&other) noexcept;
-#endif
     bool is_headline;
     int level;
-    MEP_EDITOR_ORG_FIELD(mep_cxx::StrField, Str) todo;  // empty if has_todo is false
+    Str todo;  // empty if has_todo is false
     bool has_todo;
-    MEP_EDITOR_ORG_FIELD(mep_cxx::StrField, Str) priority;  // single letter, empty if has_priority is false
+    Str priority;  // single letter, empty if has_priority is false
     bool has_priority;
-    MEP_EDITOR_ORG_FIELD(mep_cxx::StrField, Str) title;
-    MEP_EDITOR_ORG_FIELD(mep_cxx::StrField, Str) tags;  // colon-joined, e.g. "work:urgent"; empty if has_tags is false
+    Str title;
+    Str tags;  // colon-joined, e.g. "work:urgent"; empty if has_tags is false
     bool has_tags;
 } OrgHeadlineParse;
 
-#undef MEP_EDITOR_ORG_FIELD
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 void org_headline_parse_init(OrgHeadlineParse *h);
 void org_headline_parse_free(OrgHeadlineParse *h);
@@ -259,7 +226,7 @@ void editor_org_image_scan(const StrView *lines, size_t n, bool markdown, StrVie
 typedef ARRAY(bool) EditorOrgBoolArray;
 // Lists a directory's entry names and whether each is a directory.
 typedef void (*EditorOrgListDirFn)(void *ctx, StrView dir, StrList *names, EditorOrgBoolArray *is_dir);
-// Appends one entry to a listing (for C++ listers).
+// Appends one entry to a listing (for EditorOrgListDirFn listers).
 void editor_org_dir_entry_add(StrList *names, EditorOrgBoolArray *is_dir, StrView name, bool dir);
 // A `dir/pat*tern` glob's files (the pattern itself when it has no `*`
 // in its last component). Appended.
@@ -354,7 +321,7 @@ typedef struct EditorOrgSettingsHost {
     // The Settings panel's on_change(key, value, commit) Lua callback, and its release.
     void (*lua_change)(struct EditorState *ed, int ref, StrView key, StrView value, bool commit);
     void (*lua_unref)(struct EditorState *ed, int ref);
-    // The mepml block settings (editor_mepml.cpp).
+    // The mepml block settings (ed_begin_mepml_block_settings).
     void (*begin_mepml)(struct EditorState *ed, int fence_row);
     void (*mepml_reload)(struct EditorState *ed);
     void (*mepml_apply)(struct EditorState *ed, int index, StrView value);
@@ -399,27 +366,5 @@ void editor_org_settings_end_panel_session(struct EditorState *ed, const EditorO
 void editor_org_settings_begin_panel(struct EditorState *ed, const EditorOrgSettingsHost *host,
                                      EditorSettingRowList *rows, StrView title, int on_change_ref);
 void editor_org_settings_close(struct EditorState *ed, const EditorOrgSettingsHost *host);
-
-#ifdef __cplusplus
-}
-
-
-inline OrgHeadlineParse::OrgHeadlineParse() { org_headline_parse_init(this); }
-inline OrgHeadlineParse::~OrgHeadlineParse() { org_headline_parse_free(this); }
-inline OrgHeadlineParse::OrgHeadlineParse(const OrgHeadlineParse &other) : OrgHeadlineParse() {
-    org_headline_parse_copy(this, &other);
-}
-inline OrgHeadlineParse &OrgHeadlineParse::operator=(const OrgHeadlineParse &other) {
-    org_headline_parse_copy(this, &other);
-    return *this;
-}
-inline OrgHeadlineParse::OrgHeadlineParse(OrgHeadlineParse &&other) noexcept : OrgHeadlineParse() {
-    org_headline_parse_move(this, &other);
-}
-inline OrgHeadlineParse &OrgHeadlineParse::operator=(OrgHeadlineParse &&other) noexcept {
-    org_headline_parse_move(this, &other);
-    return *this;
-}
-#endif
 
 #endif

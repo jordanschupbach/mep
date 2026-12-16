@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/map.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum JuliaLspScopeKind {
     JL_SCOPE_MODULE, JL_SCOPE_FUNCTION, JL_SCOPE_SOFT, JL_SCOPE_LET, JL_SCOPE_STRUCT, JL_SCOPE_MACRO,
 } JuliaLspScopeKind;
@@ -31,9 +27,5 @@ void julia_lsp_scope_bind(JuliaLspScope *scope, StrView name, int variable);
 int julia_lsp_scope_lookup(const JuliaLspScopes *scopes, int scope, StrView name);
 void julia_lsp_scope_mark_eval(JuliaLspScopes *scopes, int scope);
 bool julia_lsp_scope_uses(const StrList *usings, StrView name);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

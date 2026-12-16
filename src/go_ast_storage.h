@@ -3,10 +3,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoAstStorage GoAstStorage;
 typedef void (*GoAstNodeDestroy)(void *node);
 
@@ -21,7 +17,4 @@ void go_ast_storage_record(GoAstStorage *storage, void *node, GoAstNodeDestroy d
 /** @brief Destroys registered nodes and releases the arena. Accepts NULL. */
 void go_ast_storage_free(GoAstStorage *storage);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

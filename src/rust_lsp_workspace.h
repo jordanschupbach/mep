@@ -3,10 +3,6 @@
 
 #include "rust_lsp_index_scan.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     size_t entries;
     int64_t deadline_ns;
@@ -39,9 +35,5 @@ bool rust_workspace_index_file(RustWorkspaceIndex* index, StrView path, StrView 
 typedef ARRAY(const RustIndexedFile*) RustWorkspaceIndexedFiles;
 /* Free the array storage with array_free. Records borrow from the workspace. */
 RustWorkspaceIndexedFiles rust_workspace_indexed_files(const RustWorkspaceIndex* index);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

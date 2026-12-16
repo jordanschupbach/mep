@@ -4,10 +4,6 @@
 #include "csharp_syntax.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     uint16_t code;
     uint8_t severity;
@@ -21,9 +17,5 @@ bool cs_tree_collect_diagnostics(const CsGreenNode* root, CsSyntaxBuilder* outpu
 
 void cs_tree_free_diagnostics(CsSyntaxBuilder* output);
 void cs_tree_format_diagnostic(const CsGreenDiagnostic* record, Str* message);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

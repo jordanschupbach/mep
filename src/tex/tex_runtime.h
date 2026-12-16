@@ -23,10 +23,6 @@
 #include "base/str.h"
 #include "tex/tex_pdf_state.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // --- The memory word ---------------------------------------------------------------
 //
 // tex.web's variant records, laid out as web2c lays them out: eight bytes,
@@ -36,10 +32,6 @@ extern "C" {
 
 // The anonymous struct is C11; in C++ (a header check compiling this as
 // C++) it is an extension.
-#if defined(__cplusplus) && (defined(__GNUC__) || defined(__clang__))
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wpedantic"
-#endif
 typedef struct TexTwoHalves {
     int32_t rh;
     union {
@@ -50,9 +42,6 @@ typedef struct TexTwoHalves {
         };
     };
 } TexTwoHalves;
-#if defined(__cplusplus) && (defined(__GNUC__) || defined(__clang__))
-#pragma GCC diagnostic pop
-#endif
 
 typedef struct TexFourQuarters {
     uint16_t b0;
@@ -68,9 +57,7 @@ typedef union TexMemoryWord {
     TexFourQuarters qqqq;
 } TexMemoryWord;
 
-#ifndef __cplusplus
 _Static_assert(sizeof(TexMemoryWord) == 8, "a memory word is eight bytes");
-#endif
 
 // --- Arrays ----------------------------------------------------------------------------
 //
@@ -218,9 +205,5 @@ TexEngineOptions *tex_engine_options(TexEngine *E);
 void tex_engine_set_resolver(TexEngine *E, TexResolver *r);
 /** @brief Runs the job: capacities, arrays, then tex.web's main program. Returns an exit status. */
 int tex_run(TexEngine *E);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -2,7 +2,7 @@
 #define MEP_TEST_RUNNER_H
 
 // The parsing side of the Tests sidebar (kBuiltinActivityBar's
-// mep.activity_test_panel, main.cpp): what tests a CMake build directory
+// mep.activity_test_panel, builtin_lua.c): what tests a CMake build directory
 // registers and what happened when ctest ran them, plus the one line
 // protocol every other test provider's driver speaks (assets/test_drivers).
 //
@@ -15,17 +15,13 @@
 //                         under --output-on-failure) attached.
 //
 // Pure string functions with no editor, buffer or Lua dependency (same ethos
-// as indent.h), so they're unit-tested on their own in test_runner_test.cpp
+// as indent.h), so they're unit-tested on their own in test_runner_test.c
 // against verbatim ctest and driver output.
 
 #include <stdbool.h>
 #include <stddef.h>
 
 #include "base/str.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef struct CtestEntry {
     Str name;
@@ -114,138 +110,5 @@ void test_protocol_cases(const StrView *lines, size_t n, StrList *out);
 // produced right before its result line, which keeps that right even when a
 // runner works on several files at once and their start lines interleave.
 void test_protocol_output(const StrView *lines, size_t n, CtestOutcomes *out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace meptest {
-
-struct CtestTest {
-    std::string name;
-    std::vector<std::string> command;
-    std::string working_dir;
-    std::vector<std::string> labels;
-};
-
-struct CtestResult {
-    std::string name;
-    std::string status;
-    std::string detail;
-    double seconds = 0.0;
-    std::vector<std::string> output;
-};
-
-struct CtestLine {
-    enum class Kind { Other, Start, Result };
-    Kind kind = Kind::Other;
-    CtestResult result;
-};
-
-struct ProtocolLine {
-    enum class Kind { Other, Runner, Case, Start, Result };
-    Kind kind = Kind::Other;
-    CtestResult result;
-    std::string runner;
-};
-
-namespace shim_detail {
-inline CtestResult FromC(const CtestOutcome &o) {
-    return CtestResult{mepc::to_std(o.name), mepc::to_std(o.status), mepc::to_std(o.detail), o.seconds, mepc::to_std(o.output)};
-}
-inline std::vector<CtestResult> Take(CtestOutcomes &o) {
-    std::vector<CtestResult> out;
-    for (size_t i = 0; i < o.len; i++) out.push_back(FromC(o.items[i]));
-    ctest_outcomes_free(&o);
-    return out;
-}
-}  // namespace shim_detail
-
-inline bool ParseCtestList(const std::string &json, std::vector<CtestTest> *out) {
-    CtestEntries e = {nullptr, 0, 0};
-    const bool ok = ctest_parse_list(mepc::sv(json), &e);
-    out->clear();
-    for (size_t i = 0; i < e.len; i++)
-        out->push_back(CtestTest{mepc::to_std(e.items[i].name), mepc::to_std(e.items[i].command),
-                                 mepc::to_std(e.items[i].working_dir), mepc::to_std(e.items[i].labels)});
-    ctest_entries_free(&e);
-    return ok;
-}
-
-inline CtestLine ParseCtestLine(const std::string &line) {
-    CtestOutcome o = {STR_INIT, STR_INIT, STR_INIT, 0.0, STRLIST_INIT};
-    const CtestLineKind k = ctest_parse_line(mepc::sv(line), &o);
-    CtestLine out;
-    out.kind = k == CTEST_LINE_START ? CtestLine::Kind::Start : k == CTEST_LINE_RESULT ? CtestLine::Kind::Result : CtestLine::Kind::Other;
-    out.result = shim_detail::FromC(o);
-    ctest_outcome_free(&o);
-    return out;
-}
-
-inline std::vector<CtestResult> ParseCtestOutput(const std::vector<std::string> &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    CtestOutcomes o = {nullptr, 0, 0};
-    ctest_parse_output(v.data(), v.size(), &o);
-    return shim_detail::Take(o);
-}
-
-inline std::string CtestExactNameRegex(const std::string &name) {
-    Str s = STR_INIT;
-    ctest_exact_name_regex(mepc::sv(name), &s);
-    return mepc::take_std(s);
-}
-
-inline std::string CtestBuildTarget(const CtestTest &test) {
-    CtestEntry e;
-    e.name = str_from(mepc::sv(test.name));
-    e.command = mepc::to_strlist(test.command);
-    e.working_dir = Str STR_INIT;
-    e.labels = StrList STRLIST_INIT;
-    Str s = STR_INIT;
-    ctest_build_target(&e, &s);
-    str_free(&e.name);
-    strlist_free(&e.command);
-    return mepc::take_std(s);
-}
-
-inline ProtocolLine ParseProtocolLine(const std::string &line) {
-    CtestOutcome o = {STR_INIT, STR_INIT, STR_INIT, 0.0, STRLIST_INIT};
-    Str runner = STR_INIT;
-    const TestProtoKind k = test_protocol_parse_line(mepc::sv(line), &o, &runner);
-    ProtocolLine out;
-    out.kind = k == TEST_PROTO_RUNNER   ? ProtocolLine::Kind::Runner
-               : k == TEST_PROTO_CASE   ? ProtocolLine::Kind::Case
-               : k == TEST_PROTO_START  ? ProtocolLine::Kind::Start
-               : k == TEST_PROTO_RESULT ? ProtocolLine::Kind::Result
-                                        : ProtocolLine::Kind::Other;
-    out.result = shim_detail::FromC(o);
-    out.runner = mepc::take_std(runner);
-    ctest_outcome_free(&o);
-    return out;
-}
-
-inline std::vector<std::string> ParseProtocolCases(const std::vector<std::string> &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    StrList l = STRLIST_INIT;
-    test_protocol_cases(v.data(), v.size(), &l);
-    std::vector<std::string> out = mepc::to_std(l);
-    strlist_free(&l);
-    return out;
-}
-
-inline std::vector<CtestResult> ParseProtocolOutput(const std::vector<std::string> &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    CtestOutcomes o = {nullptr, 0, 0};
-    test_protocol_output(v.data(), v.size(), &o);
-    return shim_detail::Take(o);
-}
-
-}  // namespace meptest
-#endif
 
 #endif  // MEP_TEST_RUNNER_H

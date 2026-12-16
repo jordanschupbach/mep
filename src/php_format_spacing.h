@@ -3,10 +3,6 @@
 
 #include "php_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     PHP_FMT_UNARY = 1u << 0,
     PHP_FMT_POSTFIX = 1u << 1,
@@ -29,7 +25,4 @@ bool php_format_would_merge(const PhpToken *a, const PhpToken *b);
 bool php_format_would_split(const PhpToken *a, const PhpToken *b);
 bool php_format_same_tokens(const PhpTokens *before, const PhpTokens *after, Str *why, int *line);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

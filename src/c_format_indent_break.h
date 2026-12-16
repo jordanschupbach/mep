@@ -3,10 +3,6 @@
 
 #include "c_format_annotation_pass.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtIndentBreakToken {
     const void *previous, *next, *matching, *next_operator;
     StrView text;
@@ -65,9 +61,5 @@ typedef struct CFmtNewlineColumn {
 } CFmtNewlineColumn;
 
 unsigned cfmt_indent_newline_column(const CFmtNewlineColumn *layout);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -4,10 +4,6 @@
 #include "vb_lsp_chain.h"
 #include "vb_lsp_lookup.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct VbResolveContext {
     VbLspSource *source;
     const VbLookupFile *const *files;
@@ -60,7 +56,4 @@ VbNativeHover vb_lsp_hover(const VbResolveContext *ctx, int line, int col);
 VbNativeDefinition vb_lsp_definition(const VbResolveContext *ctx, int line, int col);
 const char *vb_lsp_kind_word(VbDeclKind kind);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

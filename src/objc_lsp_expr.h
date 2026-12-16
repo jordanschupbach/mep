@@ -3,10 +3,6 @@
 
 #include "objc_lsp_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool objc_is_reserved(StrView word);
 bool objc_is_qualifier(StrView word);
 // Class and generic element names borrow from the input type.
@@ -40,7 +36,4 @@ typedef struct ObjcMessagePosition {
 // An absent message has open == -1; receiver_end == -1 while typing its receiver.
 ObjcMessagePosition objc_message_position(ObjcExpr expr, int before);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

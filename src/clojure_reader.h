@@ -41,10 +41,6 @@
 //
 // Positions are 0-based lines and 0-based byte columns.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum { CLJ_MAX_NESTING = 1000 };
 
 typedef struct CljRange {
@@ -121,9 +117,5 @@ CljNodeIndices clj_read_effective_kids(const CljReadResult *r, int node);
 
 /** @brief Reports whether a node is the symbol `name` with no namespace (or `clojure.core/name`). */
 bool clj_is_symbol(const CljNode *n, const char *name);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_CLOJURE_READER_H

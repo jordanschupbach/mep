@@ -1,7 +1,7 @@
 // mep.* bindings over the current buffer's lines and the buffer list:
 // line ranges and text, background buffers' lines, files read through
 // open buffers or from disk, unsaved/changed buffers, and the LaTeX maths
-// test the snippet engine asks per keystroke (the C++ editor through
+// test the snippet engine asks per keystroke (the editor through
 // editor_bridge.h).
 
 #include "lua_bind_lines.h"
@@ -334,7 +334,7 @@ int l_buffer_get_lines(lua_State *L) {
 
 // mep.read_lines(path [, max_lines]) -> array of lines, or nil if the
 // file is neither open in a buffer nor readable. Prefers an open buffer's
-// live (possibly unsaved) lines -- see Editor::ReadLinesForPath.
+// live (possibly unsaved) lines -- see ed_read_lines_for_path.
 /**
  * @brief Implements mep.read_lines(path, max_lines): returns a file's lines, preferring an open buffer's live contents.
  * @param L Lua state; arg 1 is the path, optional arg 2 caps the line count (a trailing "..." marks truncation).
@@ -388,7 +388,7 @@ static void unsaved_add(void *ctx, int id, StrView name) {
 }
 
 // mep.unsaved_buffers() -> array of {id=, name=}: every buffer with unsaved
-// changes a normal save could clear (Editor::IsUnsavedForQuit). Same skip
+// changes a normal save could clear (ed_is_unsaved_for_quit). Same skip
 // set as the :qa guard, so the popup and the guard never disagree.
 int l_unsaved_buffers(lua_State *L) {
     LuaUnsavedBufferList list = ARRAY_INIT;
@@ -454,7 +454,7 @@ int l_buffer_list(lua_State *L) {
 }
 
 // mep.pane_buffers() -> array of buffer ids currently shown by a pane in
-// the active tab's own split layout (Editor::PaneBuffersInActiveTab) --
+// the active tab's own split layout (ed_pane_buffers_in_active_tab) --
 // for a script that wants to "find an already-open terminal pane"
 // without spawning one itself (kBuiltinTermSend).
 /**
@@ -473,7 +473,7 @@ int l_pane_buffers(lua_State *L) {
 // Normal-mode keypress (a one-character string) while `buffer_id` is the
 // active pane's buffer and no operator/count/prefix is pending; returning
 // true swallows the key, anything else lets the builtin command run
-// (Editor::SetBufferOnKey's own comment, editor.h). Pass nil to clear.
+// (see ed_set_buffer_on_key). Pass nil to clear.
 /**
  * @brief Implements mep.buffer_set_on_key(buffer_id, fn): registers a buffer-scoped Normal-mode key filter.
  * @param L Lua state; arg 1 is the buffer id, arg 2 the callback function (or nil to clear).

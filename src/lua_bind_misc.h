@@ -1,10 +1,6 @@
 #ifndef MEP_LUA_BIND_MISC_H
 #define MEP_LUA_BIND_MISC_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 int l_stt_set_recording(struct lua_State *lua);
@@ -33,9 +29,5 @@ int l_titlebar_supported(struct lua_State *lua);
 int l_titlebar_visible(struct lua_State *lua);
 int l_titlebar_set_visible(struct lua_State *lua);
 int l_file_preview_text(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

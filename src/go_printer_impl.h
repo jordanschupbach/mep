@@ -3,10 +3,6 @@
 
 #include "go_print_expr.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void go_print_ast_token(GoPrinter *p, GoToken token);
 void go_print_ast_space(GoPrinter *p, unsigned char space);
 void go_print_ast_mode(GoPrinter *p, int flags);
@@ -23,7 +19,4 @@ void go_print_ast_decl(GoPrinter *p, GoAstNode *node);
 void go_print_ast_spec(GoPrinter *p, GoAstNode *node, size_t declaration_count, bool indent);
 void go_print_ast_file(GoPrinter *p, GoAstFile *file);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -30,7 +30,7 @@
 // The longest a slide stays blank waiting for its maths (one that fails
 // to compile never arrives).
 #define EDITOR_MEPML_PRESENT_REVEAL_WAIT 5.0
-// Editor::kCtrlCChordTimeoutSec.
+// kCtrlCChordTimeoutSec (pure_c/editor_core_types.h).
 #define EDITOR_MEPML_PRESENT_CTRL_C_TIMEOUT 0.6
 
 // --- State -------------------------------------------------------------------------------

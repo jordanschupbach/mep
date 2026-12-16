@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "sql_lsp_names.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct SqlLspKeywordDoc {
     const char *name;
     const char *synopsis;
@@ -33,9 +29,5 @@ const SqlLspKeywordDoc *sql_vocab_find_keyword(StrView name);
 bool sql_vocab_arity_ok(const SqlLspFunction *function, int n);
 void sql_vocab_wrap(Str *out, StrView text, size_t width);
 void sql_vocab_describe(Str *out, StrView raw, const SqlVocabObject *objects, size_t count);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

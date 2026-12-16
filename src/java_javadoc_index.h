@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JavaDocDecl {
     const char *kind;
     Str name, owner, package, signature, doc, file;
@@ -21,7 +17,4 @@ void java_javadoc_decl_free(JavaDocDecl *decl);
 void java_javadoc_decls_free(JavaDocDecls *decls);
 Str java_javadoc_package(StrView text);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

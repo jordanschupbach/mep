@@ -409,7 +409,7 @@ void ui_help_overlay_draw(void) {
 // the kind of input it actually is: a dropdown, a number, a text field or
 // a bare `-n`-style switch. The rows come from EditorState::
 // org_settings_rows_ (editor_org.h) -- copied at the start of the frame, as
-// Editor::OrgSettingsRows did, so a click that reloads them mid-draw does
+// ed_org_settings_rows did, so a click that reloads them mid-draw does
 // not pull them out from under the loop; all this does is draw them and
 // let the mouse pick one.
 
@@ -905,7 +905,7 @@ void ui_org_settings_overlay_draw(void) {
 // --- Read-only preview float (Mode::Preview) ------------------------------
 //
 // git-gutter's "preview hunk", mep.float_preview: the float frame sized to
-// its text, dismissed by any key or click (Editor::HandlePreviewInput).
+// its text, dismissed by any key or click (ed_handle_preview_input).
 // '+'/'-' lines get the git gutter's Add/Red groups.
 
 void ui_preview_overlay_draw(void) {

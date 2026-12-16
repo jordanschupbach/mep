@@ -33,16 +33,11 @@
 //
 // Pascal is case-insensitive: keywords are recognised in any case.
 
-#include "base/defaults.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct PascalFormatOptions {
-    int width MEP_DEFAULT(100);
-    int indent MEP_DEFAULT(2);
+    int width /* default: 100 */;
+    int indent /* default: 2 */;
 } PascalFormatOptions;
 
 typedef struct PascalFormatResult {
@@ -55,67 +50,3 @@ typedef struct PascalFormatResult {
 void pascal_format(StrView source, const PascalFormatOptions *options, PascalFormatResult *result);
 void pascal_format_result_free(PascalFormatResult *result);
 
-#ifdef __cplusplus
-}
-
-// --- C++ shim
-#include <string>
-#include <string_view>
-#include <vector>
-
-namespace pasfmt {
-
-using Options = PascalFormatOptions;
-
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
-};
-
-/** @brief Formats Pascal source; on failure `ok` is false and `text` is the input unchanged. */
-Result Format(std::string_view src, const Options &opts = {});
-
-// --- The lexer (shared with mep-pascal-lsp) ---------------------------------------------
-
-enum class TokKind {
-    Identifier,  // a name or a keyword (Pascal's directives are contextual: see IsReserved); &name too
-    Number,      // 12, 1.5e3, $FF, %101, &17
-    String,      // 'text' (with '' inside)
-    Char,        // #10, #$0A
-    Operator,    // := += -= *= /= <= >= <> .. + - * / = < > @ ^ **
-    Punct,       // ( ) [ ] , ; : .
-    Comment,     // // ..., { ... }, (* ... *)
-    DocComment,  // /// ..., {** ... }, (** ... *)
-    Directive,   // {$...} and (*$...*)
-    Newline,
-};
-
-struct Token {
-    TokKind kind = TokKind::Punct;
-    std::string_view text;
-    size_t offset = 0;  // byte offset in the source
-    int line = 0;       // 0-based line of the first character
-    int col = 0;        // byte column
-    int end_line = 0;   // line of the last character (comments may span lines)
-};
-
-struct LexResult {
-    std::vector<Token> toks;  // views into the source, newlines included
-    std::string error;        // an unterminated string or comment ("" when none)
-    int error_line = 0;       // 0-based
-};
-
-/** @brief Tokens of `src`; an unterminated literal or comment is reported and runs to the end of its line/file. */
-LexResult LexChecked(std::string_view src);
-/** @brief Tokens of `src` (views into it), newlines included; never fails. */
-std::vector<Token> Lex(std::string_view src);
-/** @brief Lower-cased ASCII copy of `s` (Pascal names compare case-insensitively). */
-std::string Lower(std::string_view s);
-/** @brief Whether `word` (any case) is a reserved word of Free Pascal's objfpc mode (`begin`, `class`, `of`, ...). */
-bool IsReserved(std::string_view word);
-
-}  // namespace pasfmt
-
-#endif  // __cplusplus

@@ -8,10 +8,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     int width, indent;
 } RubyFormatOptions;
@@ -25,34 +21,3 @@ typedef struct {
 /* A null options pointer selects the defaults. The caller owns both strings. */
 RubyFormatResult ruby_format(StrView source, const RubyFormatOptions *options);
 
-#ifdef __cplusplus
-}
-
-#include "base/cxx_shim.h"
-#include <string>
-#include <string_view>
-
-namespace rubyfmt {
-
-struct Options {
-    int width = 100;
-    int indent = 2;
-};
-
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
-};
-
-/** @brief Formats Ruby source; on failure `ok` is false and `text` is the input unchanged. */
-inline Result Format(std::string_view src, const Options &opts = {}) {
-    const RubyFormatOptions options{opts.width, opts.indent};
-    RubyFormatResult result = ruby_format(mepc::sv(src), &options);
-    return {result.ok, mepc::take_std(result.text), mepc::take_std(result.error), result.error_line};
-}
-
-}  // namespace rubyfmt
-
-#endif

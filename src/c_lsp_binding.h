@@ -3,10 +3,6 @@
 
 #include "c_lsp_scope.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CLspBindingKind {
     C_LSP_BIND_FUNCTION,
     C_LSP_BIND_VARIABLE,
@@ -55,7 +51,4 @@ typedef struct CLspBindingTarget {
 // Finds one name without building a full symbol table.
 CLspBindingTarget c_lsp_binding_target(const CNode *unit, const CNode *function, CPos cursor, StrView name);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

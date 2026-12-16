@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct BashIndexArithmeticRef {
     size_t start;
     StrView name;
@@ -16,11 +12,7 @@ typedef struct BashIndexArithmeticRef {
 typedef struct BashIndexScopes BashIndexScopes;
 
 typedef struct BashIndexVarInfo {
-#ifdef __cplusplus
-    bool array = false, scalar = false, readonly = false, exported = false, nameref = false, integer = false;
-#else
     bool array, scalar, readonly, exported, nameref, integer;
-#endif
 } BashIndexVarInfo;
 
 BashIndexScopes *bash_index_scopes_new(void);
@@ -64,9 +56,5 @@ bool bash_index_is_plain_literal(StrView text);
 StrView bash_index_option_letters(StrView text);
 int bash_index_first_nonblank(StrView line);
 bool bash_index_known_variable(StrView name);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -3,10 +3,6 @@
 
 #include "r_lsp_scope.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum { R_DIAG_ERROR = 1, R_DIAG_WARNING = 2, R_DIAG_INFORMATION = 3, R_DIAG_HINT = 4 } RDiagnosticSeverity;
 
 typedef struct {
@@ -43,7 +39,4 @@ StrView r_lsp_roxygen_tag(StrView text, size_t *column);
 RDiagnostics r_lsp_local_diagnostics(const RAst *ast, const StrView *lines, size_t count);
 void r_lsp_diagnostics_free(RDiagnostics *diagnostics);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

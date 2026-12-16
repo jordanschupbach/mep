@@ -6,10 +6,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // The edited prefix followed by the original, unedited suffix.
 typedef struct LispScanText {
     StrView prefix, suffix;
@@ -55,9 +51,5 @@ LispScanStop lisp_scan_parse(LispScanText text, long from, long limit, int targe
                              const LispScanState *old, bool stop_string_end);
 /** @brief Returns the end of the next sexp, or -1 on a scan error. */
 long lisp_scan_forward_sexp(LispScanText text, long from);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

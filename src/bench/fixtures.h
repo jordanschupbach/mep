@@ -7,10 +7,6 @@
 #define MEP_SOURCE_DIR "."
 #endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 Str bench_repo_path(StrView relative);
 Str bench_read_file_or_empty(const char *path);
 StrList bench_split_lines(StrView text);
@@ -35,9 +31,5 @@ static inline uint64_t bench_rng_next(BenchRng *rng) {
 static inline size_t bench_rng_below(BenchRng *rng, size_t n) {
     return n ? bench_rng_next(rng) % n : 0;
 }
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

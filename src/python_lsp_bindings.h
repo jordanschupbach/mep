@@ -3,13 +3,7 @@
 
 #include "python_lsp_scope.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#define PY_BIND_FIELD(cxx, c) cxx
-extern "C" {
-#else
-#define PY_BIND_FIELD(cxx, c) c
-#endif
+
 
 typedef enum {
     PY_BIND_IMPORT, PY_BIND_IMPORT_FROM, PY_BIND_FUNCTION, PY_BIND_CLASS, PY_BIND_PARAM,
@@ -24,19 +18,19 @@ typedef struct {
 typedef ARRAY(PythonUnpackStep) PythonUnpackPath;
 
 typedef struct {
-    PY_BIND_FIELD(mep_cxx::StrField, Str) name;
+    Str name;
     PythonBindKind kind;
     PyPos pos;
     int end_col, scope;
     const PyNode *node;
     bool used, annotation_only, augmented, unpacked, conditional;
-    PY_BIND_FIELD(mep_cxx::StrField, Str) detail, doc, type_name, import_module, import_symbol;
+    Str detail, doc, type_name, import_module, import_symbol;
     const PyNode *value, *iterable;
-    PY_BIND_FIELD(mep_cxx::ListField<PythonUnpackStep>, PythonUnpackPath) value_path;
+    PythonUnpackPath value_path;
 } PythonBinding;
 
 typedef struct {
-    PY_BIND_FIELD(mep_cxx::StrField, Str) name;
+    Str name;
     PyPos pos;
     int end_col, scope, binding;
     bool soft;  // A name from a string annotation counts as a read but can be undefined.
@@ -64,10 +58,4 @@ StrView python_annotation_type(const PyNode *node);
 StrView python_infer_type(const PythonBindingTable *table, const PythonScopes *scopes, const PyNode *node, int scope);
 void python_binding_table_free(PythonBindingTable *table);
 
-#ifdef __cplusplus
-}
-static_assert(sizeof(PythonUnpackPath) == sizeof(mep_cxx::ListField<PythonUnpackStep>));
-static_assert(alignof(PythonUnpackPath) == alignof(mep_cxx::ListField<PythonUnpackStep>));
-#endif
-#undef PY_BIND_FIELD
 #endif

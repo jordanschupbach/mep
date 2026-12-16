@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "rule_view.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TsExtractKind {
     TS_EXTRACT_HIDDEN, TS_EXTRACT_AUXILIARY, TS_EXTRACT_ANONYMOUS, TS_EXTRACT_NAMED,
 } TsExtractKind;
@@ -73,7 +69,4 @@ void tsgen_extract_result_free(TsExtractResult *result, TsExtractOps ops);
 // Result names for externals borrow input storage or the result's token names.
 bool tsgen_extract_tokens(const TsExtractInput *input, TsExtractOps ops, TsExtractResult *out, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

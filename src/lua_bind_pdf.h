@@ -1,10 +1,6 @@
 #ifndef MEP_LUA_BIND_PDF_H
 #define MEP_LUA_BIND_PDF_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 int l_pdf_note_latex_done(struct lua_State *lua);
@@ -23,9 +19,5 @@ int l_pdf_yank(struct lua_State *lua);
 int l_pdf_page_text(struct lua_State *lua);
 int l_pdf_page_text_quality(struct lua_State *lua);
 int l_pdf_page_png(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

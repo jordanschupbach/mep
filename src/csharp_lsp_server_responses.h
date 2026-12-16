@@ -6,10 +6,6 @@
 #include "csharp_lsp_project.h"
 #include "json.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void cs_lsp_json_range(JsonValue* value, CsLspDiagnosticRange range);
 void cs_lsp_publish_diagnostics(StrView uri, JsonValue diagnostics);
 void cs_lsp_index_document(struct CsLspProject* project, StrView path, const StrList* lines);
@@ -66,7 +62,4 @@ JsonValue* cs_lsp_json_signature_parameters(JsonValue* signature, StrView label,
 void cs_lsp_json_signature_parameter(JsonValue* item, StrView label);
 void cs_lsp_json_signature_active(JsonValue* result, int signature, int parameter);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

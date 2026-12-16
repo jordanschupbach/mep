@@ -32,7 +32,7 @@ static void notify(EditorState *ed, StrView message, EditorNotifyLevel level) {
 
 // mep.office_reload(path): re-reads local file `path` (docx or odt) and
 // re-decodes it INTO the current pane's existing OfficeSession in place
-// (Editor::ReloadOfficeBuffer) -- same role mep.html_reload/mep.pdf_reload
+// (ed_reload_office_buffer) -- same role mep.html_reload/mep.pdf_reload
 // play for their own formats. A no-op (with a notification) if the
 // current pane isn't an office pane, or if `path` can't be read.
 int l_office_reload(lua_State *L) {

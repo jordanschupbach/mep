@@ -3,10 +3,6 @@
 
 #include "token_set.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(size_t) TsCoincidentStates;
 
 typedef struct TsCoincidentTokens {
@@ -19,9 +15,5 @@ void ts_coincident_free(TsCoincidentTokens *index);
 // Add each parse state once, in increasing state order.
 void ts_coincident_add_state(TsCoincidentTokens *index, size_t state, const TsTokenSet *tokens);
 const TsCoincidentStates *ts_coincident_states(const TsCoincidentTokens *index, size_t a, size_t b);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

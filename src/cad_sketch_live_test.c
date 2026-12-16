@@ -5,12 +5,12 @@
 // What this covers that mep-cad-sketch-test cannot. That test exercises
 // cad_sketch.h and cad_constraint.h directly and proves the geometry is
 // right. This one goes through the whole stack the interactive tool is
-// built on -- JSON-RPC over the socket, the dispatch in agent_rpc.cpp,
-// the Editor::CadSketch* methods, the solver, and back out as JSON -- and
+// built on -- JSON-RPC over the socket, the dispatch in agent_rpc_cad.c,
+// the ed_cad_sketch_* functions, the solver, and back out as JSON -- and
 // so is the test that would catch an argument transposed in a binding, a
 // session not being refreshed after a change, or a failure reported as a
-// success. The keyboard path in Mode::CadSketch calls those same Editor
-// methods, which is why testing this surface tests both.
+// success. The keyboard path in Mode::CadSketch calls those same
+// functions, which is why testing this surface tests both.
 //
 // Needs a live display, same requirement as mep-agent-rpc-test and for
 // the same reason: it launches the real `mep` binary.
@@ -22,7 +22,7 @@
 //   KEYBOARD AND MOUSE -- Mode::CadSketch's own input: the rectangle tool
 //   driven by real clicks, a constraint applied with a keystroke, and a
 //   dimension typed into the prompt. That the two agree is the point --
-//   both end in the same Editor::CadSketch* calls.
+//   both end in the same ed_cad_sketch_* calls.
 //
 // Usage: mep-cad-sketch-live-test /path/to/mep
 

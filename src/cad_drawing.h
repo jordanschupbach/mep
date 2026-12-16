@@ -31,9 +31,6 @@
 // this is good for: a view to look at, check and print, not a
 // dimensioned drawing whose line ends are to be trusted to the
 // micrometre.
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef struct CadDrawingViewOptions {
     // The view direction, pointing *from* the viewer *into* the scene.
@@ -94,84 +91,5 @@ bool cad_make_drawing_view(const CadModel *model, const CadEntityId *bodies, siz
 // The view as SVG, which is the format that can be looked at without
 // anything else in the tree being involved. Hidden lines are dashed.
 Str cad_drawing_view_to_svg(const CadDrawingView *view, double width_mm, double margin_mm);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// HEAD's structs, converted to and from the C ones per call.
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace cad {
-
-struct DrawingViewOptions {
-    Vec3d direction{0.0, -1.0, 0.0};
-    Vec3d up{0.0, 0.0, 1.0};
-    TessellationOptions tessellation;
-    int pieces_per_edge = 64;
-    double relative_bias = 1e-5;
-    bool silhouettes = true;
-};
-
-struct DrawingSegment {
-    Vec2d a;
-    Vec2d b;
-    bool hidden = false;
-    EntityId edge = kNoEntity;
-};
-
-struct DrawingView {
-    std::vector<DrawingSegment> segments;
-    Interval x;
-    Interval y;
-    int visible = 0;
-    int hidden = 0;
-};
-
-inline bool MakeDrawingView(const Model &model, const std::vector<EntityId> &bodies,
-                            const DrawingViewOptions &options, DrawingView *out, std::string *error) {
-    const ModelCView view(model);
-    const CadDrawingViewOptions o{ToC(options.direction),       ToC(options.up),
-                                  tessellate_detail::ToC(options.tessellation), options.pieces_per_edge,
-                                  options.relative_bias,         options.silhouettes};
-    CadDrawingView c;
-    cad_drawing_view_init(&c);
-    Str e = STR_INIT;
-    const bool ok = cad_make_drawing_view(view.get(), bodies.data(), bodies.size(), &o, &c, &e);
-    *error = mepc::to_std(e);
-    str_free(&e);
-    out->segments.clear();
-    for (std::size_t i = 0; i < c.segments.len; ++i) {
-        const CadDrawingSegment &s = c.segments.items[i];
-        DrawingSegment d;
-        d.a = FromC(s.a);
-        d.b = FromC(s.b);
-        d.hidden = s.hidden;
-        d.edge = s.edge;
-        out->segments.push_back(d);
-    }
-    out->x = FromC(c.x);
-    out->y = FromC(c.y);
-    out->visible = c.visible;
-    out->hidden = c.hidden;
-    cad_drawing_view_free(&c);
-    return ok;
-}
-
-inline std::string DrawingViewToSvg(const DrawingView &view, double width_mm, double margin_mm = 10.0) {
-    std::vector<CadDrawingSegment> segments;
-    segments.reserve(view.segments.size());
-    for (const DrawingSegment &s : view.segments) segments.push_back(CadDrawingSegment{ToC(s.a), ToC(s.b), s.hidden, s.edge});
-    const CadDrawingView c{CadDrawingSegments{segments.data(), segments.size(), 0}, ToC(view.x), ToC(view.y),
-                           view.visible, view.hidden};
-    Str svg = cad_drawing_view_to_svg(&c, width_mm, margin_mm);
-    return mepc::take_std(svg);
-}
-
-}  // namespace cad
-#endif
 
 #endif

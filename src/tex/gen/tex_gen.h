@@ -11,10 +11,6 @@
 #include "tex/gen/tex_consts.h"
 #include "tex/tex_runtime.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {
     tc_font_max = 9000,
     tc_trie_op_size = 35111,
@@ -816,10 +812,6 @@ bool tex_open_fmt_file(TexEngine *E);  // §525
 bool tex_load_fmt_file(TexEngine *E);  // §1304
 void tex_final_cleanup(TexEngine *E);  // §1336
 void tex_init_prim(TexEngine *E);  // §1337
-
-#ifdef __cplusplus
-}
-#endif
 
 #include "tex/tex_engine_routines.h"
 

@@ -950,7 +950,7 @@ bool office_load_docx(const unsigned char *bytes, size_t len, OfficeDocument *ou
     // so a <w:tbl>'s position relative to surrounding paragraphs is
     // preserved -- a table isn't itself a paragraph, so it gets its own
     // fresh empty anchor paragraph pointing at it (OfficePara::table_ref),
-    // matching how Editor::InsertOfficeTablePrompt anchors a freshly
+    // matching how ed_insert_office_table_prompt anchors a freshly
     // inserted table to the (usually empty) paragraph the cursor was on.
     // An inline image lives *inside* one of the paragraph's own <w:r>
     // elements (<w:r><w:drawing>...<a:blip r:embed="rIdN"/>...), so unlike
@@ -1088,7 +1088,7 @@ static void emit_docx_run(const OfficePara *p, XmlNode *p_node, int s, int e, co
 
 // Builds `p_node`'s children (<w:pPr>, then a <w:r> per format run) from
 // `p`. Walks `p->spans` plus the implicit default-format gaps between them
-// -- the same segmentation BuildOfficeFormatRuns (main.cpp) computes for
+// -- the same segmentation BuildOfficeFormatRuns (ui_office.c) computes for
 // rendering, duplicated here in miniature rather than shared across the
 // raylib/non-raylib boundary those two files deliberately keep (see
 // office_doc.h's own top-of-file comment).
@@ -1180,7 +1180,7 @@ static void serialize_docx_table(const OfficeTable *t, XmlNode *tbl_node) {
 // what the original document.xml's root happened to declare. Width/height
 // are converted px -> EMU at a 96 DPI assumption (the same implicit
 // assumption OfficeImage::natural_w/h's pixel dimensions carry everywhere
-// else in this codebase) and capped to 6 inches wide, matching main.cpp's
+// else in this codebase) and capped to 6 inches wide, matching the UI's
 // own render-time "cap to the pane's content width" behavior.
 /**
  * @brief Builds a minimal inline <w:drawing> referencing an image relationship inside a run node.

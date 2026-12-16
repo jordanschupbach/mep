@@ -5,24 +5,12 @@
 #include "base/map.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TclLspTextRange {
-#ifdef __cplusplus
-    int line = 0, col = 0, end_line = 0, end_col = 0;
-#else
     int line, col, end_line, end_col;
-#endif
 } TclLspTextRange;
 
 typedef struct TclLspSpan {
-#ifdef __cplusplus
-    int start = 0, end = 0;
-#else
     int start, end;
-#endif
 } TclLspSpan;
 
 typedef struct TclLspRegion {
@@ -72,9 +60,5 @@ bool tcl_lsp_ends_with_tail(StrView qname, StrView name);
 bool tcl_lsp_accepts_arity(unsigned mask, bool more, int count);
 bool tcl_lsp_new_subcommand(StrView name);
 void tcl_lsp_uri_path(StrView uri, Str *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -3,10 +3,6 @@
 
 #include "zig_ast_layout.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ZigDeclModifiers {
     ZigTokenIndex visibility, linkage, library, threadlocal_token, comptime_token;
 } ZigDeclModifiers;
@@ -65,7 +61,4 @@ ZigNodeSlice zig_ast_root_declarations(ZigAstView ast, bool zon);
 bool zig_ast_builtin_parameters(ZigAstView ast, ZigNodeIndex node, ZigNodeIndex buffer[2], ZigNodeSlice *out);
 bool zig_ast_block_statements(ZigAstView ast, ZigNodeIndex node, ZigNodeIndex buffer[2], ZigNodeSlice *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

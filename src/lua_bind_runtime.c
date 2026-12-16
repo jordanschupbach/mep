@@ -62,18 +62,6 @@ int l_on_frame(lua_State *L) {
     return 0;
 }
 
-// std::thread::hardware_concurrency(): the online processors, 0 when unknown.
-static long hardware_threads(void) {
-#if defined(_WIN32)
-    SYSTEM_INFO info;
-    GetSystemInfo(&info);
-    return (long)info.dwNumberOfProcessors;
-#else
-    const long n = sysconf(_SC_NPROCESSORS_ONLN);
-    return n > 0 ? n : 0;
-#endif
-}
-
 // mep.cpu_count(): the machine's hardware threads (at least 1), for sizing
 // how many background jobs a feature runs at once (kBuiltinOrgLatex's
 // TeX compile cap).
@@ -83,7 +71,7 @@ static long hardware_threads(void) {
  * @return Number of values pushed (1).
  */
 int l_cpu_count(lua_State *L) {
-    const long n = hardware_threads();
+    const long n = thread_hardware_concurrency();
     lua_pushinteger(L, n > 1 ? (lua_Integer)n : 1);
     return 1;
 }

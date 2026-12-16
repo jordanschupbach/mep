@@ -4,10 +4,6 @@
 #include "cpp_frontend.h"
 #include "cpp_lsp_symbol_kind.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppHeaderSymbol {
     Str name, qualified, detail, doc, type_base, alias_target;
     StrList bases;
@@ -25,7 +21,4 @@ typedef struct CppLspHeader {
 CppLspHeader *cpp_lsp_parse_header(const StrList *lines, const CppFrontendOptions *options);
 void cpp_lsp_free_header(CppLspHeader *header);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

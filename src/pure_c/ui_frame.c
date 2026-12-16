@@ -132,6 +132,7 @@ void UpdateDrawFrame(void) {
     stats.swap_ms = g_frame_swap_ms;
     stats.draw_ms = since_ms(draw) - stats.swap_ms;
     ed_mepml_guis_end_frame(&g_editor);
+    if (editor_html_count(&g_editor) || intmap_len(&g_html_media_playback)) SyncHtmlMediaPlayback();
     if (g_pending_gantt_raster_export.buffer_id >= 0) {
         ExportGanttRaster(g_pending_gantt_raster_export.buffer_id, str_cstr(&g_pending_gantt_raster_export.format));
         str_free(&g_pending_gantt_raster_export.format);

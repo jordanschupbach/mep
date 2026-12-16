@@ -5,10 +5,6 @@
 #include "c_format_annotation_pass.h"
 #include "c_format_annotating_token.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtScopeToken {
     void *previous, *next;
     StrView text;
@@ -89,9 +85,5 @@ typedef struct CFmtBracketAnnotation {
 
 bool cfmt_annotate_square(const CFmtBracketAnnotation *parser);
 bool cfmt_annotate_brace(const CFmtBracketAnnotation *parser, CFmtAnnotationScopes *scopes);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

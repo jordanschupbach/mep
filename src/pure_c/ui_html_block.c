@@ -175,8 +175,11 @@ static void layout_children(DomNode *node, float content_x, float *y, const Html
             continue;
         }
         if (child->style.display_none) continue;
-        // Result fragments have no browser viewport. Fixed and sticky children
-        // participate in normal flow, as they do in the reference's inline view.
+        if ((child->style.position == CSS_POS_FIXED || child->style.position == CSS_POS_STICKY) &&
+            ctx->viewport_w > 0 && !ctx->in_fixed_subtree) {
+            LayoutFixedElement(child, ctx, out);
+            continue;
+        }
         if (child->style.block) {
             *y = HtmlFlushWords(&words, content_x, *y, ctx, out);
             HtmlLayoutBlock(child, content_x, y, ctx, out);

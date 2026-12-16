@@ -3,10 +3,6 @@
 
 #include "lisp_lsp_analysis_node.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LispLspLambdaShape {
     int required, optional;
     bool rest, key, allow_other_keys;
@@ -21,7 +17,4 @@ LispLspLambdaShape lisp_lsp_lambda_text(StrView text);
 /** @brief Splits a lambda list into owned top-level parameter spellings. */
 StrList lisp_lsp_lambda_split(StrView text);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -18,10 +18,6 @@ typedef void *MepWinHandle;
 #include <pthread.h>
 #endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef void (*ThreadFn)(void *ctx);
 
 typedef struct Thread {
@@ -41,6 +37,8 @@ bool thread_start_stack(Thread *t, ThreadFn fn, void *ctx, size_t stack_bytes);
 void thread_join(Thread *t);
 /** @brief Lets a started thread run on unjoined; its resources go when it ends. */
 void thread_detach(Thread *t);
+/** @brief The online hardware threads (std::thread::hardware_concurrency); 0 when unknown. */
+int thread_hardware_concurrency(void);
 
 typedef struct Mutex {
 #ifdef _WIN32
@@ -112,9 +110,5 @@ void atomic_int_store(AtomicInt *a, int64_t v);
 int64_t atomic_int_add(AtomicInt *a, int64_t delta);
 /** @brief Sets to `desired` if it equals `*expected`; otherwise stores the current value in `*expected`. */
 bool atomic_int_cas(AtomicInt *a, int64_t *expected, int64_t desired);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_BASE_THREAD_H

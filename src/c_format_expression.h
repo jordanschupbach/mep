@@ -3,10 +3,6 @@
 
 #include "c_format_token_traits.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtExpressionToken {
     void *previous, *next, *matching;
     uint16_t kind;
@@ -23,9 +19,5 @@ typedef struct CFmtExpressionSink {
 } CFmtExpressionSink;
 
 void cfmt_annotate_expression(void *first, const CFmtExpressionSink *sink);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

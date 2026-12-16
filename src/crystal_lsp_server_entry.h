@@ -4,10 +4,6 @@
 #include "json.h"
 #include "crystal_lsp_diagnostics.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 
 typedef void (*CrystalLspIndexFile)(void* context, StrView path, StrView text);
 void crystal_lsp_index_workspace(StrView root, CrystalLspIndexFile index_file, void* context);
@@ -78,9 +74,5 @@ typedef struct {
     int line, column;
     bool include_declaration;
 } CrystalLspRequest;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

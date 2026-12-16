@@ -3,10 +3,6 @@
 
 #include "rust_lex_token.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef RustLexTokenKind (*RustParseRecoveryLookahead)(const void* parser, size_t distance);
 typedef RustLexTokenKind (*RustParseRecoveryKind)(void* parser);
 typedef void (*RustParseRecoveryBump)(void* parser);
@@ -26,9 +22,5 @@ typedef struct {
 } RustParseBlockOps;
 
 void rust_parse_block_statements(const RustParseBlockOps* ops, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

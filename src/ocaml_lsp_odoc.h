@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 Str ocaml_odoc_markdown(StrView raw);
 Str ocaml_odoc_summary(StrView raw);
 
@@ -18,7 +14,4 @@ StrList ocaml_odoc_parameter_docs(StrView raw, const StrView *labels, size_t cou
 Str ocaml_odoc_item(StrView signature, StrView qualifier, StrView kind, StrView owner,
                     StrView raw, bool deprecated, StrView deprecation);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

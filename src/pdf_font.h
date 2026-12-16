@@ -60,10 +60,6 @@
 #include "pdf_object.h"
 #include "pdf_xref.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // A loaded font; opaque. Create with pdf_font_new, release with
 // pdf_font_free.
 typedef struct PdfFont PdfFont;
@@ -145,78 +141,5 @@ bool pdf_font_type3_char_proc(const PdfFont *font, uint32_t code, StrView *out_c
 // encodings: a composite font's CID has no inherent Unicode meaning
 // without either source).
 void pdf_font_unicode_text(const PdfFont *font, uint32_t code, Str *out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstddef>
-#include <string>
-
-#include "base/cxx_shim.h"
-
-namespace pdffont {
-
-class PdfFont {
-public:
-    PdfFont() : c_(pdf_font_new()) {}
-    ~PdfFont() {
-        if (c_) pdf_font_free(c_);
-    }
-    PdfFont(const PdfFont &) = delete;
-    PdfFont &operator=(const PdfFont &) = delete;
-    PdfFont(PdfFont &&o) noexcept : c_(o.c_), type3_resources_(std::move(o.type3_resources_)) { o.c_ = nullptr; }
-    PdfFont &operator=(PdfFont &&o) noexcept {
-        if (this != &o) {
-            if (c_) pdf_font_free(c_);
-            c_ = o.c_;
-            o.c_ = nullptr;
-            type3_resources_ = std::move(o.type3_resources_);
-        }
-        return *this;
-    }
-
-    void Load(const unsigned char *doc_data, size_t doc_len, const pdfxref::XrefTable &table,
-              const pdfobj::Object &font_dict) {
-        pdfobj::CObj dict(font_dict);
-        pdf_font_load(c_, doc_data, doc_len, table.c(), dict.get());
-        type3_resources_ = pdfobj::FromC(*pdf_font_type3_resources(c_));
-    }
-    int BytesPerCode() const { return pdf_font_bytes_per_code(c_); }
-    bool WordSpacingApplies(uint32_t code) const { return pdf_font_word_spacing_applies(c_, code); }
-    double GetWidth(uint32_t code) const { return pdf_font_width(c_, code); }
-    unsigned char *GetGlyphBitmap(uint32_t code, float scale_x, float scale_y, int *width, int *height, int *xoff,
-                                  int *yoff) const {
-        return pdf_font_glyph_bitmap(c_, code, scale_x, scale_y, width, height, xoff, yoff);
-    }
-    unsigned char *GetGlyphBitmapMatrix(uint32_t code, float a, float b, float c, float d, int *width, int *height,
-                                        int *xoff, int *yoff, float dx = 0.0f, float dy = 0.0f) const {
-        return pdf_font_glyph_bitmap_matrix(c_, code, a, b, c, d, width, height, xoff, yoff, dx, dy);
-    }
-    void FreeGlyphBitmap(unsigned char *bitmap) const { pdf_font_free_glyph_bitmap(c_, bitmap); }
-    bool IsType3() const { return pdf_font_is_type3(c_); }
-    const double *Type3FontMatrix() const { return pdf_font_type3_matrix(c_); }
-    const pdfobj::Object &Type3Resources() const { return type3_resources_; }
-    bool Type3CharProc(uint32_t code, std::string *out_content) const {
-        StrView v;
-        if (!pdf_font_type3_char_proc(c_, code, &v)) return false;
-        *out_content = mepc::to_std(v);
-        return true;
-    }
-    std::string GetUnicodeText(uint32_t code) const {
-        Str s = STR_INIT;
-        pdf_font_unicode_text(c_, code, &s);
-        return mepc::take_std(s);
-    }
-
-    const ::PdfFont *c() const { return c_; }
-
-private:
-    ::PdfFont *c_;
-    pdfobj::Object type3_resources_;
-};
-
-}  // namespace pdffont
-#endif
 
 #endif  // MEP_PDF_FONT_H

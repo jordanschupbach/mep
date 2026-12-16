@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LispReaderString {
     Str value;
     size_t end;
@@ -30,7 +26,4 @@ LispReaderToken lisp_reader_scan_token(StrView text, size_t start);
 /** @brief Maps a canonical package name boundary back into its raw token. */
 size_t lisp_reader_symbol_name_offset(StrView raw, size_t canonical_offset);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

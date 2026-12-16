@@ -3,10 +3,6 @@
 
 #include "editor_buffer_core.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct EditorState;
 
 void editor_fold_create(BufferCore *buffer, int start, int end, bool closed, StrView provider);
@@ -30,9 +26,5 @@ void editor_fold_snap_panes(struct EditorState *editor, const BufferCore *buffer
 int editor_fold_visible_step(const BufferCore *buffer, int row, int direction);
 void editor_fold_set_all(BufferCore *buffer, bool closed);
 void editor_fold_adjust_level(BufferCore *buffer, int delta);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -4,10 +4,6 @@
 #include "apl_lsp_resolve.h"
 #include "base/array.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum AplCompletionMode {
     APL_COMPLETE_NONE, APL_COMPLETE_NAME, APL_COMPLETE_MEMBER, APL_COMPLETE_KEY,
     APL_COMPLETE_SYSTEM, APL_COMPLETE_COMMAND, APL_COMPLETE_CONTROL,
@@ -55,7 +51,4 @@ void apl_lsp_visit_definition_completions(const AplCompletionContext *completion
                                           const AplResolveDocument *const *workspace, size_t count,
                                           AplDefinitionCompletionVisit visit, void *context);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

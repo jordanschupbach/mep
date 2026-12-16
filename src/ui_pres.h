@@ -16,10 +16,6 @@
 #include "gfx/types.h"
 #include "ui_math.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // One run of a laid-out line: text in one face, size and colour.
 typedef struct UiPresRun {
     Str text;  // as in the paragraph (tabs included)
@@ -66,9 +62,5 @@ void ui_pres_layout_text(const PresShape *sh, float k, UiPresLayout *out);
 
 /** @brief Draws the pane: toolbar, thumbnails, canvas, footer; and handles its mouse. */
 void ui_pres_draw_pane(int pane_id, int buffer_id, PresSession *sess, float x, float y, float w, float h, bool is_active);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_UI_PRES_H

@@ -7,6 +7,7 @@ typedef enum {
     HEADER_PRESENT,
     HEADER_RENDER,
     HEADER_VIEW,
+    HEADER_HTML,
     HEADER_EXPORT,
     HEADER_BLOCK,
     HEADER_RUN,
@@ -29,6 +30,7 @@ static void header_click(void *ctx) {
         case HEADER_PRESENT: ed_run_command(&g_editor, SV_LIT("MepmlPresent")); break;
         case HEADER_RENDER: ed_run_command(&g_editor, SV_LIT("MepmlRawToggle")); break;
         case HEADER_VIEW: ed_run_command(&g_editor, SV_LIT("DocViewToggle")); break;
+        case HEADER_HTML: ed_run_command(&g_editor, SV_LIT("HtmlViewToggle")); break;
         case HEADER_EXPORT:
             g_org_export_menu_pane = g_org_export_menu_pane == c->pane ? -1 : c->pane;
             g_org_export_menu_anchor = c->rect;
@@ -68,6 +70,12 @@ static HeaderButtons header_buttons(const PaneFrame *pf) {
     int id = pf->pane->buffer_id;
     if (!pf->term_sess && !pf->img_sess && !pf->pdf_sess && !pf->video_sess && !pf->music_sess && !pf->office_sess &&
         !pf->sheet_sess && !pf->kanban_sess && !pf->gantt_sess) {
+        if (html_is_path(str_view(&pf->buf->filename)))
+            add_button(&buttons, HEADER_HTML, pf->html_sess ? " \uf121 " : " \uf0ac ", pf->html_sess ? "Cyan" : "Comment",
+                       pf->html_sess ? "Show the page's source (<Space>bv)" : "Render the page (<Space>bv)", size);
+    }
+    if (!pf->term_sess && !pf->img_sess && !pf->pdf_sess && !pf->video_sess && !pf->music_sess && !pf->office_sess &&
+        !pf->sheet_sess && !pf->kanban_sess && !pf->gantt_sess && !pf->html_sess) {
         Str ft = LspFiletype(str_view(&pf->buf->filename));
         bool mepml = sv_eq_cstr(str_view(&ft), "mepml"), org = sv_eq_cstr(str_view(&ft), "org");
         if (mepml) {
@@ -137,7 +145,7 @@ static void register_chip(int pane, int buffer, int tab, GfxRectangle rect) {
 }
 
 static Str buffer_label(const Buffer *buf, int id) {
-    Str label = ed_special_buffer_name(&g_editor, id);
+    Str label = ed_is_mail_buffer(&g_editor, id) ? ed_mail_pane_title(&g_editor, id) : ed_special_buffer_name(&g_editor, id);
     if (!label.len) {
         if (buf->scratch || !buf->filename.len)
             str_set(&label, buf->scratch ? SV_LIT("[Scratch]") : SV_LIT("[No Name]"));
@@ -278,6 +286,15 @@ static Str session_label(const PaneFrame *pf, size_t *caret, bool *center, float
         *left = 6;
         return str_printf("%s%s  [%s, Ctrl-R]", *filename ? filename : "Untitled Document", suffix,
                           pf->office_sess->theme_colors ? "theme" : "paper");
+    }
+    if (pf->html_sess) {
+        const HtmlSession *hs = pf->html_sess;
+        Str mail = hs->chrome ? (Str){0} : ed_mail_pane_title(&g_editor, pf->pane->buffer_id);
+        const Str *title = mail.len ? &mail : hs->doc.title.len ? &hs->doc.title : &hs->source;
+        Str label = str_printf("%s%s  %ld%%  [%s, Ctrl-R]", hs->chrome ? "HTML: " : "", str_cstr(title),
+                               lroundf(hs->zoom * 100), hs->theme_colors ? "theme" : "page colors");
+        str_free(&mail);
+        return label;
     }
     if (pf->sheet_sess) {
         const SheetSession *s = pf->sheet_sess;

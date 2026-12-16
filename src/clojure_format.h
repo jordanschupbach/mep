@@ -31,10 +31,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CljFormatResult {
     bool ok;
     Str text;        // the formatted text; the input unchanged when !ok
@@ -45,9 +41,5 @@ typedef struct CljFormatResult {
 /** @brief Formats Clojure source; on failure `ok` is false and `text` is the input unchanged. */
 CljFormatResult clj_format(StrView src);
 void clj_format_result_free(CljFormatResult *result);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_CLOJURE_FORMAT_H

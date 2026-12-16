@@ -6,10 +6,6 @@
 #include "base/array.h"
 #include "zig_format_text.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum ZigFormatIndentKind {
     ZIG_FORMAT_INDENT_NORMAL, ZIG_FORMAT_INDENT_AFTER_EQUALS, ZIG_FORMAT_INDENT_BINOP, ZIG_FORMAT_INDENT_FIELD
 } ZigFormatIndentKind;
@@ -181,7 +177,4 @@ bool zig_format_render_index(ZigFormatIndent *indent, ZigFormatWriter *writer, S
                              ZigNodeIndex node, ZigFormatSpace space, size_t *disabled_offset,
                              void *context, ZigFormatRenderChild child, ZigFormatMultiline multiline);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

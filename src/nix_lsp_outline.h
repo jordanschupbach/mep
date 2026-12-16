@@ -5,10 +5,6 @@
 #include "nix_lsp_text.h"
 #include "nix_parse.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct NixOutlineSymbol {
     StrView name, detail;
     int kind;  // LSP SymbolKind
@@ -35,7 +31,4 @@ void nix_lsp_outline_free(NixOutline *outline);
 NixFoldRanges nix_lsp_folds(NixLspText text, const NixParseResult *parse);
 void nix_lsp_folds_free(NixFoldRanges *folds);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

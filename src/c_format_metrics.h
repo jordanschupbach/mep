@@ -5,10 +5,6 @@
 #include "c_format_costs.h"
 #include "c_format_spacing.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtMetricToken {
     void *previous, *next, *matching;
     const void *first_child_start, *last_child_end;
@@ -42,9 +38,5 @@ typedef struct CFmtLineMetrics {
 
 void cfmt_measure_first_token(const CFmtLineMetrics *line);
 void cfmt_measure_line(const CFmtLineMetrics *line);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

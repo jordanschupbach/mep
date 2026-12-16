@@ -4,14 +4,9 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-enum class OctaveTokenKind : uint8_t {
-#define OCTAVE_TOKEN(name) name
-#else
 typedef uint8_t OctaveTokenKind;
 enum {
 #define OCTAVE_TOKEN(name) OCTAVE_TOKEN_##name
-#endif
     OCTAVE_TOKEN(Eof),
     OCTAVE_TOKEN(Newline),     // a statement-ending newline ('\n' token)
     OCTAVE_TOKEN(Comma),       // ',' (possibly synthetic: a separator the lexer inserted inside [] / {})
@@ -30,10 +25,6 @@ enum {
     OCTAVE_TOKEN(LexError),
 };
 #undef OCTAVE_TOKEN
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef enum OctaveEndType {
     OCTAVE_END_NONE,
@@ -220,9 +211,5 @@ typedef struct OctaveOperatorStep {
 
 OctaveOperatorStep octave_operator_step(StrView text, size_t pos, bool may_be_command, bool previous_space,
                                         bool matrix_spacing, bool previous_op);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

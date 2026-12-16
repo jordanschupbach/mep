@@ -2,7 +2,7 @@
 // MINIAUDIO_REMOVAL_PLAN.md for the full removal writeup). Replaces
 // third_party/miniaudio.h with a small ALSA playback backend + the
 // existing in-tree WavDoc (wav_doc.h) decoder -- confirmed sufficient
-// for every real call site: main.cpp's <audio>/<video> element bridge
+// for every real call site: the UI's <audio>/<video> element bridge
 // (HtmlMediaPlayback) only ever plays PCM16 WAV in practice (the html-
 // doc-test fixture, and mep's own speech-to-text debug recordings via
 // `ffmpeg -ar 16000 -ac 1`, both PCM16), which WavDoc already parses.
@@ -389,7 +389,7 @@ static void na_unload_sound(GfxAudioBackend *self, GfxSound sound) {
 static void na_play_sound(GfxAudioBackend *self, GfxSound sound) {
     (void)self;
     // raylib's PlaySound always (re)starts from the beginning, unlike
-    // ResumeSound -- see main.cpp's own SyncHtmlMediaPlayback comment on
+    // ResumeSound -- see ui_html_media.c's own SyncHtmlMediaPlayback comment on
     // this exact distinction, preserved here.
     if (sound.backend_handle == NULL) return;
     SoundState *s = (SoundState *)sound.backend_handle;

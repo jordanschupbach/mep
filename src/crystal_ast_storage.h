@@ -7,10 +7,6 @@
 
 #include "crystal_lex_text.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef uint8_t CrystalNodeKind;
 enum {
     CRYSTAL_NODE_Nop,
@@ -112,15 +108,6 @@ enum {
 
 const char* crystal_node_kind_name(CrystalNodeKind kind);
 
-typedef struct CrystalAstStorage CrystalAstStorage;
-typedef void (*CrystalAstInit)(void* node, CrystalNodeKind kind);
-typedef void (*CrystalAstDestroy)(void* node);
-/* Allocates a node with fundamental alignment and registers it after initialization. */
-void* crystal_ast_storage_make(CrystalAstStorage** storage, size_t node_size, CrystalNodeKind kind,
-                               CrystalAstInit init);
-size_t crystal_ast_storage_size(const CrystalAstStorage* storage);
-void crystal_ast_storage_free(CrystalAstStorage* storage, CrystalAstDestroy destroy);
-
 typedef struct { int line, column; } CrystalAstLocation;
 typedef struct {
     CrystalNodeKind kind;
@@ -177,9 +164,5 @@ typedef struct {
     CrystalTextSink emit;
 } CrystalAstDumpOps;
 void crystal_ast_dump(const void* root, const CrystalAstDumpOps* ops, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

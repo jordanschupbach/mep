@@ -17,10 +17,6 @@
 
 #include "lua_format_cst.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef bool (*LfTokFn)(void *ud, const LfTokenRef *t);
 
 /** @brief Walks every token of `node` (of `kind`); true when `f` stopped it. */
@@ -41,9 +37,5 @@ LfTokenRef *lf_last_tok_mut(Arena *arena, LfNodeKind kind, void *node);
 
 /** @brief sizeof the node type of `kind` (for shallow copies). */
 size_t lf_node_size(LfNodeKind kind);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_LUA_FORMAT_WALK_H

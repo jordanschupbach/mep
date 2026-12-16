@@ -3,9 +3,6 @@
 
 // Each generated font array lives in one object. The UI, PDF renderer and
 // SVG rasterizer share the bytes without parsing megabytes of initializers.
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef struct EmbeddedFont {
     const unsigned char *data;
@@ -32,9 +29,5 @@ extern const EmbeddedFont kSymbolFontBytes;
 
 extern const EmbeddedFont kJetBrainsMonoRegularBytes;
 extern const EmbeddedFont kEmojiFontBytes;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

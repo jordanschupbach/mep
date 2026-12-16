@@ -55,10 +55,6 @@
 // file of several megabytes is read once per change, whatever the number of
 // edits to the documents that use it. A module is reference-counted: the
 // cache holds one reference, each document that loaded it another.
-//
-// The structs are one layout for C and C++ (C sees Str / arrays / StrMap;
-// C++, through MEP_DTS_FIELD, base/cxx_fields.h's std::-shaped views), so
-// js_lsp_test.cpp reads `decl->sigs[1].params` as it did.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -69,23 +65,14 @@
 #include "base/str.h"
 #include "base/thread.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#define MEP_DTS_FIELD(cxx, c) cxx
-#else
-#define MEP_DTS_FIELD(cxx, c) c
-#endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /** @brief One call or construct signature, as written. */
 typedef struct JsDtsSignature {
-    MEP_DTS_FIELD(mep_cxx::StrField, Str) type_params;  // "<T>" or ""
-    MEP_DTS_FIELD(mep_cxx::StrField, Str) params;       // "(a: number, b?: number)"
-    MEP_DTS_FIELD(mep_cxx::StrField, Str) ret;          // "number"; "" for a constructor
-    MEP_DTS_FIELD(mep_cxx::StrField, Str) doc;          // its JSDoc, as markdown
+    Str type_params;  // "<T>" or ""
+    Str params;       // "(a: number, b?: number)"
+    Str ret;          // "number"; "" for a constructor
+    Str doc;          // its JSDoc, as markdown
 } JsDtsSignature;
 
 typedef ARRAY(JsDtsSignature) JsDtsSignatureArray;
@@ -94,19 +81,16 @@ typedef enum JsDtsMemberKind { JS_DTS_METHOD, JS_DTS_PROPERTY, JS_DTS_ENUM_MEMBE
 
 /** @brief A member of a class or interface, or an enum's member. */
 typedef struct JsDtsMember {
-#ifdef __cplusplus
-    enum KindT { Method, Property, EnumMember };
-#endif
     int kind;  // JsDtsMemberKind
-    MEP_DTS_FIELD(mep_cxx::StrField, Str) name;
+    Str name;
     bool is_static;
     bool readonly;
     bool optional;
     bool abstract_;
-    MEP_DTS_FIELD(mep_cxx::StrField, Str) access;  // "protected", "private" or ""
-    MEP_DTS_FIELD(mep_cxx::StrField, Str) type;    // Property: its type; EnumMember: its value as written
-    MEP_DTS_FIELD(mep_cxx::ListField<JsDtsSignature>, JsDtsSignatureArray) sigs;  // Method: every overload
-    MEP_DTS_FIELD(mep_cxx::StrField, Str) doc;     // Property / EnumMember: the JSDoc
+    Str access;  // "protected", "private" or ""
+    Str type;    // Property: its type; EnumMember: its value as written
+    JsDtsSignatureArray sigs;  // Method: every overload
+    Str doc;     // Property / EnumMember: the JSDoc
 } JsDtsMember;
 
 typedef ARRAY(JsDtsMember) JsDtsMemberArray;
@@ -126,20 +110,17 @@ typedef struct JsDtsModule JsDtsModule;
 
 /** @brief A declared name, with every declaration of it merged (overloads, `interface` + `class`, + `namespace`). */
 typedef struct JsDtsDecl {
-#ifdef __cplusplus
-    enum KindT { Function, Class, Interface, Enum, Variable, Namespace, TypeAlias };
-#endif
     int kind;  // JsDtsDeclKind
-    MEP_DTS_FIELD(mep_cxx::StrField, Str) name;
-    MEP_DTS_FIELD(mep_cxx::StrField, Str) doc;
+    Str name;
+    Str doc;
     bool abstract_;                                     // Class
     bool const_enum;                                    // Enum
-    MEP_DTS_FIELD(mep_cxx::StrField, Str) var_kind;     // Variable: "const", "let" or "var"
-    MEP_DTS_FIELD(mep_cxx::StrField, Str) type_params;  // Class / Interface / TypeAlias: "<T = any>" or ""
-    MEP_DTS_FIELD(mep_cxx::StrListField, StrList) bases;  // Class: its `extends`; Interface: each `extends`
-    MEP_DTS_FIELD(mep_cxx::ListField<JsDtsSignature>, JsDtsSignatureArray) sigs;  // Function: overloads; Class: ctors
-    MEP_DTS_FIELD(mep_cxx::ListField<JsDtsMember>, JsDtsMemberArray) members;     // in file order
-    MEP_DTS_FIELD(mep_cxx::StrField, Str) type;  // Variable: its type; TypeAlias: what it names
+    Str var_kind;     // Variable: "const", "let" or "var"
+    Str type_params;  // Class / Interface / TypeAlias: "<T = any>" or ""
+    StrList bases;  // Class: its `extends`; Interface: each `extends`
+    JsDtsSignatureArray sigs;  // Function: overloads; Class: ctors
+    JsDtsMemberArray members;     // in file order
+    Str type;  // Variable: its type; TypeAlias: what it names
     JsDtsScope *ns;          // owned: Namespace, or a namespace merged into a function/class/enum
     const JsDtsScope *scope; // where it is declared (names in its types resolve from there)
     int line;                // 0-based line of its first declaration
@@ -173,15 +154,6 @@ struct JsDtsScope {
     // Exported name -> local name (Str); "default" for `export default X`, "export=" for `export = X`.
     StrMap exports;
     bool explicit_exports;  // has export syntax (else everything declared is visible)
-#ifdef __cplusplus
-    /** @brief The declaration `name` names here, or in an enclosing scope. */
-    const JsDtsDecl *Find(const std::string &name) const { return js_dts_scope_find(this, mepc_dts_sv(name)); }
-    /** @brief What `name` is to an importer of this scope ("" names nothing). */
-    const JsDtsDecl *Export(const std::string &name) const { return js_dts_scope_export(this, mepc_dts_sv(name)); }
-    /** @brief `export = X`'s X, or null. */
-    const JsDtsDecl *ExportEquals() const { return js_dts_scope_export_equals(this); }
-    static StrView mepc_dts_sv(const std::string &s) { return sv_make(s.data(), s.size()); }
-#endif
 };
 
 const JsDtsDecl *js_dts_class_of_type(const JsDtsModule *m, const JsDtsScope *in, StrView type);
@@ -189,21 +161,10 @@ const JsDtsMember *js_dts_member(const JsDtsModule *m, const JsDtsDecl *cls, Str
                                  const JsDtsDecl **owner);
 
 struct JsDtsModule {
-    MEP_DTS_FIELD(mep_cxx::StrField, Str) path;
+    Str path;
     JsDtsScope root;
     StrMap ambient;  // `declare module "name" { ... }` -> JsDtsScope * (owned)
     AtomicInt refs;  // js_dts_module_retain / js_dts_module_release
-#ifdef __cplusplus
-    /** @brief The class or interface a type names (`Circle`, `Shape | null`, `ns.Base<T>`), or null. */
-    const JsDtsDecl *ClassOfType(const JsDtsScope *in, const std::string &type) const {
-        return js_dts_class_of_type(this, in, sv_make(type.data(), type.size()));
-    }
-    /** @brief The member `name` of a class / interface, looking through `extends` (nearest first). */
-    const JsDtsMember *Member(const JsDtsDecl *cls, const std::string &name, bool statics,
-                              const JsDtsDecl **owner = nullptr) const {
-        return js_dts_member(this, cls, sv_make(name.data(), name.size()), statics, owner);
-    }
-#endif
 };
 
 /** @brief Every member of a class / interface and its bases, nearest first, each name once (appended). */
@@ -232,28 +193,5 @@ void js_dts_decl_hover(Str *out, const JsDtsModule *m, const JsDtsDecl *d);
 void js_dts_member_hover(Str *out, const JsDtsModule *m, const JsDtsDecl *owner, const JsDtsMember *mem);
 /** @brief What a module is, for the variable it is bound to: its file and its exports. */
 void js_dts_module_note(Str *out, const JsDtsModule *m, const JsDtsScope *scope);
-
-#ifdef __cplusplus
-}
-#endif
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// js_lsp_test.cpp reads the parsed structs through the C++ views above;
-// JsDtsParse hands it a module that releases itself.
-
-#ifdef __cplusplus
-
-#include <memory>
-#include <string>
-
-static_assert(sizeof(JsDtsSignature) == 4 * sizeof(Str), "JsDtsSignature: one layout for C and C++");
-
-inline std::shared_ptr<const JsDtsModule> JsDtsParse(const std::string &text, const std::string &path) {
-    return std::shared_ptr<const JsDtsModule>(
-        js_dts_parse(sv_make(text.data(), text.size()), sv_make(path.data(), path.size())),
-        [](const JsDtsModule *m) { js_dts_module_release(m); });
-}
-
-#endif  // __cplusplus
 
 #endif  // MEP_JS_LSP_DTS_H

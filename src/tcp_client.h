@@ -23,10 +23,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TcpConn TcpConn;
 
 /** @brief Connects (300ms timeout per address) and starts the reader thread; check tcp_conn_connect_failed. */
@@ -62,44 +58,5 @@ bool tcp_manager_is_running(int id);
 /** @brief Call once per frame: delivers received data and reports closed connections. */
 void tcp_manager_poll_all(void);
 void tcp_manager_shutdown_all(void);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <functional>
-#include <string>
-
-#include "base/cxx_shim.h"
-
-constexpr int kTcpClientIdBase = TCP_CLIENT_ID_BASE;
-
-class TcpJsonRpcManager {
-public:
-    static TcpJsonRpcManager &Instance() {
-        static TcpJsonRpcManager instance;
-        return instance;
-    }
-    struct Callbacks {
-        std::function<void(const std::string &)> on_data_raw;
-        std::function<void(int)> on_exit;
-    };
-    int Connect(const std::string &host, int port, Callbacks callbacks) {
-        auto *box = new Callbacks(std::move(callbacks));
-        TcpCallbacks c{};
-        if (box->on_data_raw)
-            c.on_data_raw = [](void *x, StrView d) { static_cast<Callbacks *>(x)->on_data_raw(mepc::to_std(d)); };
-        if (box->on_exit) c.on_exit = [](void *x, int code) { static_cast<Callbacks *>(x)->on_exit(code); };
-        c.ctx = box;
-        c.ctx_free = [](void *x) { delete static_cast<Callbacks *>(x); };
-        return tcp_manager_connect(host.c_str(), port, &c);
-    }
-    bool Send(int id, const std::string &data) { return tcp_manager_send(id, mepc::sv(data)); }
-    void Close(int id) { tcp_manager_close(id); }
-    bool IsRunning(int id) const { return tcp_manager_is_running(id); }
-    void PollAll() { tcp_manager_poll_all(); }
-    void ShutdownAll() { tcp_manager_shutdown_all(); }
-};
-#endif
 
 #endif  // MEP_TCP_CLIENT_H

@@ -4,10 +4,6 @@
 #include "python_nodes.h"
 #include "python_lexer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     const PyNode *owner;
     StrView name;
@@ -23,7 +19,4 @@ const PythonToken *python_cursor_keyword(const PythonTokens *tokens, PythonPosit
 bool python_node_in_interpolation(const PyNode *node, PyPos pos);
 const PyNode *python_node_receiver_at_dot(const PyNode *node, PyPos dot);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

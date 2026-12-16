@@ -5,10 +5,6 @@
 #include "apl_lsp_completion.h"
 #include "apl_lsp_signature.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct AplQueryLocation { StrView path; AplAnalysisRange range; } AplQueryLocation;
 typedef ARRAY(AplQueryLocation) AplQueryLocations;
 typedef struct AplQueryReference { AplAnalysisRange range; bool is_definition; } AplQueryReference;
@@ -35,7 +31,4 @@ AplQuerySignature apl_lsp_signature_at(const AplAnalysis *doc, const AplResolveD
 AplQueryCompletions apl_lsp_completions_at(const AplAnalysis *doc, const AplResolveDocument *const *workspace,
                                            size_t count, int line, int col);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

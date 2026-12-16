@@ -4,10 +4,6 @@
 #include "apl_lsp_brackets.h"
 #include "apl_lsp_docs.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct AplAssignment {
     bool defines;
     AplDefinitionKind kind;
@@ -36,7 +32,4 @@ typedef struct AplDfnUse {
 /** @brief Classifies a special token's use in the currently open dfn. */
 AplDfnUse apl_lsp_dfn_use(const AplBracketStack *stack, const AplToken *token, const AplToken *next);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

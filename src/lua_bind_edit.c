@@ -1,5 +1,5 @@
 // The core editing surface of mep.*: lines, cursor, modes, commands and
-// key mappings (the C++ editor through editor_bridge.h).
+// key mappings (the editor through editor_bridge.h).
 
 #include "lua_bind_edit.h"
 
@@ -56,7 +56,7 @@ int l_line_count(lua_State *L) {
 // mep.visual_selection() -> string ("" if no Visual selection is active).
 // Charwise/linewise selections join lines with '\n'; a Visual Block
 // selection returns one row's slice per line, also '\n'-joined, matching
-// how a blockwise register's own text looks (see Editor::YankRange).
+// how a blockwise register's own text looks (a blockwise yank).
 // Read-only: unlike y/d in Visual mode, this writes no register and
 // leaves the selection itself untouched, so it's safe to call just to
 // *look* at what's selected (e.g. before sending it to a REPL/AI chat).
@@ -197,7 +197,7 @@ int l_command(lua_State *L) {
 // gU/gJ/gv). A bare mep.map only ever sees a single already-unprefixed
 // keystroke, so it can't reach anything typed after a pending "g" the
 // way this can. Fires as a freestanding action, never composed with a
-// pending operator (see Editor::DispatchNormalKey's own comment on why:
+// pending operator (see ed_dispatch_normal_key's own comment on why:
 // unlike gg/ge/gE, a Lua-side g-action -- e.g. an LSP goto-definition --
 // can't resolve a target position synchronously for ApplyOperator).
 /**

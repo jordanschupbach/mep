@@ -3,7 +3,7 @@
 
 // The analysis half of mep's own Java language server (the wire half is
 // java_lsp_server.c, the `mep-java-lsp` binary; the `java_ls` entry
-// in main.cpp's kBuiltinLsp spawns it). Everything here is a pure function
+// in builtin_lua.c's kBuiltinLsp spawns it). Everything here is a pure function
 // of the document text, so the whole server is testable without a client
 // (java_lsp_test.c). Positions are 0-based lines and 0-based byte
 // columns (`positionEncoding: "utf-8"`).
@@ -12,10 +12,6 @@
 // every function below.
 
 #include "base/str.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef struct JavaCoreDocument JavaCoreDocument;
 
@@ -62,9 +58,5 @@ Str java_lsp_format_diagnostic(StrView path, JavaCoreRange range, int severity, 
 bool java_lsp_diagnostic_fails(int severity);
 JavaCoreEdit java_lsp_format(const StrView *lines, size_t count, int width, Str *error);
 JavaCoreEdit java_lsp_format_document(const JavaCoreDocument *doc, int width, Str *error);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

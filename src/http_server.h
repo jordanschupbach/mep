@@ -26,10 +26,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct HttpServer HttpServer;
 
 HttpServer *http_server_new(void);
@@ -52,41 +48,5 @@ long http_server_request_count(const HttpServer *s);
 
 /** @brief The Content-Type the server sends for a file, by its (case-insensitive) suffix. */
 const char *http_content_type_for_path(StrView path);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-
-#include "base/cxx_shim.h"
-
-class HttpStaticServer {
-public:
-    HttpStaticServer() : s_(http_server_new()) {}
-    ~HttpStaticServer() { http_server_free(s_); }
-    HttpStaticServer(const HttpStaticServer &) = delete;
-    HttpStaticServer &operator=(const HttpStaticServer &) = delete;
-    bool Start(const std::string &root, int port, std::string *error) {
-        Str e = STR_INIT;
-        const bool ok = http_server_start(s_, root.c_str(), port, &e);
-        if (!ok && error) *error = mepc::to_std(e);
-        str_free(&e);
-        root_ = http_server_root(s_);
-        return ok;
-    }
-    void Stop() { http_server_stop(s_); }
-    int Port() const { return http_server_port(s_); }
-    const std::string &Root() const { return root_; }
-    bool Running() const { return http_server_running(s_); }
-    long RequestCount() const { return http_server_request_count(s_); }
-
-private:
-    HttpServer *s_;
-    std::string root_;
-};
-
-inline std::string HttpContentTypeForPath(const std::string &path) { return http_content_type_for_path(mepc::sv(path)); }
-#endif
 
 #endif  // MEP_HTTP_SERVER_H

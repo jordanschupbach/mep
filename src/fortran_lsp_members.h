@@ -6,10 +6,6 @@
 #include "fortran_lsp_resolve.h"
 #include "fortran_lsp_refs.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranMemberSymbol {
     FortranSymbolKind kind;
     StrView name, type, extends, result;
@@ -56,7 +52,4 @@ typedef struct FortranOverloadOps {
 void fortran_overloads(const FortranMembersOps *members, const FortranOverloadOps *ops,
                        FortranLookupTarget target, FortranLookupTarget via, StrView called, void *ctx);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -3,10 +3,6 @@
 
 #include "c_format_indent_break.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtIndentFrame {
     const void *Tok;
     unsigned Indent;
@@ -61,9 +57,5 @@ typedef struct CFmtRealScope {
 CFmtIndentFrame cfmt_indent_open_scope(const CFmtIndentFrame *frame, const CFmtRealScope *scope);
 bool cfmt_indent_pop_scope(CFmtIndentBreakToken current, bool first, size_t depth);
 void cfmt_indent_close_scope(CFmtIndentFrame *frame, const CFmtRealScope *scope);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

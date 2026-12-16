@@ -3,10 +3,6 @@
 
 #include "lisp_lsp_binding.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LispDocumentHover {
     LispReaderRange range;
     Str text;
@@ -20,7 +16,4 @@ Str lisp_lsp_binding_title(const LispBinding *binding);
 /** @brief Returns an owned, whitespace-collapsed first paragraph. */
 Str lisp_lsp_first_paragraph(StrView doc);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

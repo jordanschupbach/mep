@@ -1,8 +1,10 @@
 # Dependency removal: everything in-house
 
-Goal: mep builds from this repository with a C++ compiler and CMake, and
+Goal: mep builds from this repository with a C compiler and CMake, and
 runs on macOS, Linux and Windows talking only to the operating system.
-No third-party libraries are linked, nothing is fetched at configure time,
+(The compiler half is done: since the C migration every source file mep
+owns is C17 and CMake enables only the C language, so clang, gcc or
+TinyCC builds it and no C++ compiler or runtime is involved.) No third-party libraries are linked, nothing is fetched at configure time,
 and no built-in feature quietly needs an external program on `PATH`.
 
 **Kept on purpose:** the platform web engine behind the `:Browser` pane
@@ -32,8 +34,10 @@ Status legend: `[ ]` not started, `[~]` in progress, `[x]` done.
 OS frameworks/system libraries that are part of the platform rather than
 third-party: Cocoa, AudioToolbox, Security, CoreFoundation,
 ApplicationServices, ScreenCaptureKit (macOS); user32, gdi32, crypt32,
-ws2_32, bcrypt (Windows); libc, libstdc++/libc++, pthreads, libdl. These
-stay; the plan only changes how a few of them are reached.
+ws2_32, bcrypt (Windows); libc, pthreads, libdl. These stay; the plan
+only changes how a few of them are reached. (libstdc++/libc++ were on
+this list while mep was C++; mep is C now and links no C++ runtime, and
+`scripts/deps-audit.sh` fails a binary that has one.)
 
 Already in-house (good to build on): PNG/JPEG/GIF/BMP codecs, DEFLATE
 (`deflate.cpp`), ZIP, H.264/AAC/MP4, PDF read/write/raster, TrueType/CFF/
@@ -75,7 +79,9 @@ grammar loading (`dlopen` of user `.so` files) is also optional.
 
 ### 1d. Build and dev tooling
 
-CMake, a C++20 compiler (Homebrew LLVM on macOS for modules), Ninja.
+CMake, a C17 compiler (clang, gcc or TinyCC; Homebrew LLVM's clang on
+macOS), Ninja. *(At the audit this was a C++20 compiler with modules;
+the C migration removed that requirement.)*
 Also: Python 3 scripts (`scripts/*.py`, `tools/*.py`: help pages,
 amalgamation, benches, fixture generation), Deno (`deno.json`,
 `mcp/*.ts`, wasm launcher), Emscripten, pkg-config, mold/lld, Nix flake
@@ -101,8 +107,9 @@ Rules once this lands:
   backend, an LSP) and every such path has an in-house default.
 * Third-party code is allowed only under `third_party/`, vendored (no
   network at configure time), and listed in this file with a decision.
-* The Linux binary has no `DT_NEEDED` entry besides libc/libm/libstdc++/
-  libdl/libpthread; GL and X11 are loaded at runtime.
+* The Linux binary has no `DT_NEEDED` entry besides libc/libm/libdl/
+  libpthread; GL and X11 are loaded at runtime. (No C++ runtime:
+  `scripts/deps-audit.sh` rejects libstdc++, libc++ and libc++abi.)
 
 ---------------------------------------------------------------------------
 
@@ -114,7 +121,8 @@ behind a setting until the in-house path has parity, then deletes it.
 ### Phase 0 -- guardrails
 
 - [x] `just deps-audit`: prints linked libraries (`otool -L`, `ldd`)
-      and fails on anything not in an allowlist.
+      and fails on anything not in an allowlist, and on any C++ runtime
+      (libstdc++/libc++/libc++abi) in the binary.
       *(2026-10-16: `scripts/deps-audit.sh` + `scripts/deps-allowlist.txt`;
       every entry is classified os / kept / user / optional / temporary,
       temporary ones name their phase. Windows `dumpbin` not done.)*
@@ -481,7 +489,7 @@ same result shapes, one view at a time; `editor.cpp` worktree code next.
 
 - [~] Port `scripts/*.py` and `tools/*.py` that the normal build or
       `just test` needs (help page generation, `check_help.py`,
-      amalgamation) to small C++ tools built by CMake, or to Lua run by
+      amalgamation) to small C tools built by CMake, or to Lua run by
       `mep --headless`. Benchmarks/fixture generators can stay Python
       longer (dev only) but should follow.
       *(2026-10-16: `tools/check_help.cpp`, `gen_reference_pages.cpp`,

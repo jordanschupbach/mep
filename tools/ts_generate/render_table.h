@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "parse_compat.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsRenderActionList {
     const void *actions;
     size_t count;
@@ -50,9 +46,5 @@ size_t ts_render_dense_prefix(const size_t *row_sizes, size_t count, size_t symb
 // Sort the input cells and replace buckets. Return the number of encoded words.
 size_t ts_render_small_row(TsRenderCell *cells, size_t count, TsRenderBuckets *buckets);
 void ts_render_buckets_free(TsRenderBuckets *buckets);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

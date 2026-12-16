@@ -3,10 +3,6 @@
 
 #include "cpp_parse_stmt.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppDeclaratorFields {
     int ptr_depth;
     bool is_ref, is_function, is_array, is_pack, is_override;
@@ -34,7 +30,4 @@ CppNodeFields *cpp_parse_simple_declaration(const CppStmtParser *parser, bool in
 CppNodeFields *cpp_parse_binding_declaration(const CppStmtParser *parser, bool catch_parameter);
 void cpp_declarator_free(const CppStmtParser *parser, CppDeclarator *decl);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

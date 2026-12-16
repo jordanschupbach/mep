@@ -2,13 +2,11 @@
 #define MEP_EDITOR_MEPML_RENDER_H
 
 // A mepml buffer's render state (C_MIGRATION_PLAN.md Stage 10, editor_mepml
-// unit 1): what Editor::MepmlScan and its helpers record per row for
+// unit 1): what ed_mepml_scan and its helpers record per row for
 // DrawPane and the row walkers to read. The records live in BufferCore
 // (editor_buffer_core.h), as IntMaps of `{row, value}` entries (the row
-// maps of editor_org_render.h), so C++ reads them through
-// editor_org_render_cxx::RowMapField as it read the unordered_maps they
-// replace. Records holding strings or lists have C++ value semantics
-// (their own init/free/copy) -- pattern 2.
+// maps of editor_org_render.h). Records holding strings or lists have
+// their own init/free/copy.
 //
 // Each record's meaning is noted at its BufferCore field.
 
@@ -23,24 +21,8 @@
 #include "editor_org_render.h"
 #include "mepml_doc.h"
 
-#ifdef __cplusplus
-#include <cstring>
 
-#include "base/cxx_fields.h"
-#define MEP_MEPML_RENDER_FIELD(cxx, c) cxx
-#define MEP_MEPML_RENDER_DEFAULT(value) = value
-#define MEP_MEPML_RENDER_VALUE(T) \
-    T();                          \
-    ~T();                         \
-    T(const T &other);            \
-    T &operator=(const T &other); \
-    T(T &&other) noexcept;        \
-    T &operator=(T &&other) noexcept;
-#else
-#define MEP_MEPML_RENDER_FIELD(cxx, c) c
-#define MEP_MEPML_RENDER_DEFAULT(value)
 #define MEP_MEPML_RENDER_VALUE(T)
-#endif
 
 // A heading's look as its sheets give it (beyond its size).
 typedef struct MepmlHeadingLook {
@@ -48,8 +30,8 @@ typedef struct MepmlHeadingLook {
     bool bold, italic;
     int align;  // 0 left, 1 centre, 2 right
     bool underline, strike;
-    MEP_MEPML_RENDER_FIELD(mep_cxx::StrField, Str) line_hl;  // the decoration's colour, "" for the text's
-    MEP_MEPML_RENDER_FIELD(mep_cxx::StrField, Str) color_hl;
+    Str line_hl;  // the decoration's colour, "" for the text's
+    Str color_hl;
 } MepmlHeadingLook;
 
 // One column of a row of columns: its rows and its share of the width.
@@ -63,34 +45,31 @@ typedef ARRAY(int) MepmlRowList;
 // prose rows inside them (which soft-wrap to their column).
 typedef struct MepmlColumnsBlock {
     MEP_MEPML_RENDER_VALUE(MepmlColumnsBlock)
-#ifdef __cplusplus
-    using Column = MepmlColumn;
-#endif
     int start_row, end_row;
-    MEP_MEPML_RENDER_FIELD(mep_cxx::ListField<MepmlColumn>, MepmlColumnList) columns;
-    MEP_MEPML_RENDER_FIELD(mep_cxx::ListField<int>, MepmlRowList) prose_rows;
+    MepmlColumnList columns;
+    MepmlRowList prose_rows;
 } MepmlColumnsBlock;
 typedef ARRAY(MepmlColumnsBlock) MepmlColumnsBlockList;
 
-// Where a row of a laid-out row of columns is drawn (Editor::MepmlColumnsPlace).
+// Where a row of a laid-out row of columns is drawn (ed_mepml_columns_place).
 typedef struct MepmlColumnPlace {
-    int x_cols MEP_MEPML_RENDER_DEFAULT(0), w_cols MEP_MEPML_RENDER_DEFAULT(0);
-    int block_start MEP_MEPML_RENDER_DEFAULT(0), block_end MEP_MEPML_RENDER_DEFAULT(0);
+    int x_cols /* default: 0 */, w_cols /* default: 0 */;
+    int block_start /* default: 0 */, block_end /* default: 0 */;
     // The row's drawn length (its prose concealed), -1 when not a prose row.
-    int drawn_cols MEP_MEPML_RENDER_DEFAULT(-1);
+    int drawn_cols /* default: -1 */;
 } MepmlColumnPlace;
 
 // A row holding text drawn larger than body size: its largest run's scale,
 // valid while the row's text hashes to `text_hash` (editor_mepml_text_hash).
 typedef struct MepmlRowScale {
-    float scale MEP_MEPML_RENDER_DEFAULT(1.0f);
-    uint64_t text_hash MEP_MEPML_RENDER_DEFAULT(0);
+    float scale /* default: 1.0f */;
+    uint64_t text_hash /* default: 0 */;
 } MepmlRowScale;
 
 // One picture in a table cell.
 typedef struct MepmlTableImage {
     MEP_MEPML_RENDER_VALUE(MepmlTableImage)
-    MEP_MEPML_RENDER_FIELD(mep_cxx::StrField, Str) path;
+    Str path;
     int width, height;  // native pixels, 0/0 if unknown
     int col, cols;      // the cell's content box, display columns
 } MepmlTableImage;
@@ -98,14 +77,14 @@ typedef ARRAY(MepmlTableImage) MepmlTableImageList;
 
 typedef struct MepmlTableImageRow {
     MEP_MEPML_RENDER_VALUE(MepmlTableImageRow)
-    MEP_MEPML_RENDER_FIELD(mep_cxx::ListField<MepmlTableImage>, MepmlTableImageList) cells;
+    MepmlTableImageList cells;
     uint64_t text_hash;
 } MepmlTableImageRow;
 
 // Generated content drawn in place of a row (\toc, \bibliography).
 typedef struct MepmlVirtualBlock {
     MEP_MEPML_RENDER_VALUE(MepmlVirtualBlock)
-    MEP_MEPML_RENDER_FIELD(editor_org_render_cxx::StyledLinesField, MepmlRenderedLines) lines;
+    MepmlRenderedLines lines;
     uint64_t text_hash;         // the directive row's text when built
     OrgCardColor wash, border;  // the card behind them: the element's background and border-color
 } MepmlVirtualBlock;
@@ -113,18 +92,18 @@ typedef struct MepmlVirtualBlock {
 // What a folded run of rows reads as (a document header's title line).
 typedef struct MepmlFoldSummary {
     MEP_MEPML_RENDER_VALUE(MepmlFoldSummary)
-    MEP_MEPML_RENDER_FIELD(mep_cxx::StrField, Str) title;
-    MEP_MEPML_RENDER_FIELD(mep_cxx::StrField, Str) detail;
+    Str title;
+    Str detail;
     float title_scale;   // 1 by default: drawn this much larger than body text
     uint64_t text_hash;  // the fold's first row when built
-    MEP_MEPML_RENDER_FIELD(mep_cxx::StrField, Str) title_hl;  // "OrgHeadlineLevel1" by default
+    Str title_hl;  // "OrgHeadlineLevel1" by default
     bool keep_under_cursor;
 } MepmlFoldSummary;
 
 // A set of tabs' strip row (or, `footer`, the rule under its shown tab).
 typedef struct MepmlTabRow {
     MEP_MEPML_RENDER_VALUE(MepmlTabRow)
-    MEP_MEPML_RENDER_FIELD(mep_cxx::StrListField, StrList) titles;
+    StrList titles;
     int active;
     int set;
     bool footer;  // the rule under the shown tab, not the strip
@@ -142,7 +121,7 @@ typedef struct MepmlAltNote {
     MEP_MEPML_RENDER_VALUE(MepmlAltNote)
     int first, last;          // the block's rows
     int alt_first, alt_last;  // its \alttext()'s rows, -1 when inline or none
-    MEP_MEPML_RENDER_FIELD(mep_cxx::StrField, Str) text;
+    Str text;
     // An inline formula's byte columns (first on `first`, last on `last`); -1 for a block.
     int col_first, col_last;
 } MepmlAltNote;
@@ -151,8 +130,8 @@ typedef ARRAY(MepmlAltNote) MepmlAltNoteList;
 // Row map entries (editor_org_render.h's row maps): the row and the value.
 #define MEP_MEPML_ROW_ENTRY(Name, ValueT)                     \
     typedef struct Name {                                     \
-        int MEP_MEPML_RENDER_FIELD(first, row);               \
-        ValueT MEP_MEPML_RENDER_FIELD(second, value);         \
+        int row;               \
+        ValueT value;         \
     } Name;
 MEP_MEPML_ROW_ENTRY(MepmlRowIntEntry, int)
 MEP_MEPML_ROW_ENTRY(MepmlRowFloatEntry, float)
@@ -164,14 +143,10 @@ MEP_MEPML_ROW_ENTRY(MepmlTableImageRowEntry, MepmlTableImageRow)
 MEP_MEPML_ROW_ENTRY(MepmlVirtualBlockEntry, MepmlVirtualBlock)
 MEP_MEPML_ROW_ENTRY(MepmlFoldSummaryEntry, MepmlFoldSummary)
 MEP_MEPML_ROW_ENTRY(MepmlTabRowEntry, MepmlTabRow)
-MEP_MEPML_ROW_ENTRY(MepmlConcealEntry, MEP_MEPML_RENDER_FIELD(mep_cxx::ListField<MepmlConcealRun>, MepmlConcealRunList))
+MEP_MEPML_ROW_ENTRY(MepmlConcealEntry, MepmlConcealRunList)
 #undef MEP_MEPML_ROW_ENTRY
 
 struct BufferCore;
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 void mepml_heading_look_init(MepmlHeadingLook *l);
 void mepml_heading_look_free(MepmlHeadingLook *l);
@@ -235,71 +210,6 @@ void editor_mepml_conceal_sort_row(struct BufferCore *buf, int row);
 void editor_mepml_alt_note_add(struct BufferCore *buf, int first, int last, int alt_first, int alt_last, StrView text,
                                int col_first, int col_last);
 
-#ifdef __cplusplus
-}
-
-#define MEP_MEPML_RENDER_VALUE_DEF(T, prefix)                                             \
-    inline T::T() { prefix##_init(this); }                                                \
-    inline T::~T() { prefix##_free(this); }                                               \
-    inline T::T(const T &other) : T() { prefix##_copy(this, &other); }                    \
-    inline T &T::operator=(const T &other) {                                              \
-        if (this != &other) prefix##_copy(this, &other);                                  \
-        return *this;                                                                     \
-    }                                                                                     \
-    inline T::T(T &&other) noexcept {                                                     \
-        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&other), sizeof(T)); \
-        prefix##_init(&other);                                                            \
-    }                                                                                     \
-    inline T &T::operator=(T &&other) noexcept {                                          \
-        if (this != &other) {                                                             \
-            prefix##_free(this);                                                          \
-            std::memcpy(static_cast<void *>(this), static_cast<const void *>(&other), sizeof(T)); \
-            prefix##_init(&other);                                                        \
-        }                                                                                 \
-        return *this;                                                                     \
-    }
-MEP_MEPML_RENDER_VALUE_DEF(MepmlHeadingLook, mepml_heading_look)
-MEP_MEPML_RENDER_VALUE_DEF(MepmlColumnsBlock, mepml_columns_block)
-MEP_MEPML_RENDER_VALUE_DEF(MepmlTableImage, mepml_table_image)
-MEP_MEPML_RENDER_VALUE_DEF(MepmlTableImageRow, mepml_table_image_row)
-MEP_MEPML_RENDER_VALUE_DEF(MepmlVirtualBlock, mepml_virtual_block)
-MEP_MEPML_RENDER_VALUE_DEF(MepmlFoldSummary, mepml_fold_summary)
-MEP_MEPML_RENDER_VALUE_DEF(MepmlTabRow, mepml_tab_row)
-MEP_MEPML_RENDER_VALUE_DEF(MepmlAltNote, mepml_alt_note)
-#undef MEP_MEPML_RENDER_VALUE_DEF
-
-namespace editor_org_render_cxx {
-#define MEP_MEPML_ROW_OPS(E, init_fn, free_fn)       \
-    template <> struct RowEntryOps<E> {              \
-        static void init(void *e) { init_fn(e); }    \
-        static void free(void *e) { free_fn(e); }    \
-    };
-MEP_MEPML_ROW_OPS(MepmlRowIntEntry, mepml_row_int_entry_init, mepml_row_plain_entry_free)
-MEP_MEPML_ROW_OPS(MepmlRowFloatEntry, mepml_row_float_entry_init, mepml_row_plain_entry_free)
-MEP_MEPML_ROW_OPS(MepmlRowFlagEntry, mepml_row_flag_entry_init, mepml_row_plain_entry_free)
-MEP_MEPML_ROW_OPS(MepmlHeadingLookEntry, mepml_heading_look_entry_init, mepml_heading_look_entry_free)
-MEP_MEPML_ROW_OPS(MepmlColumnPlaceEntry, mepml_column_place_entry_init, mepml_row_plain_entry_free)
-MEP_MEPML_ROW_OPS(MepmlRowScaleEntry, mepml_row_scale_entry_init, mepml_row_plain_entry_free)
-MEP_MEPML_ROW_OPS(MepmlTableImageRowEntry, mepml_table_image_row_entry_init, mepml_table_image_row_entry_free)
-MEP_MEPML_ROW_OPS(MepmlVirtualBlockEntry, mepml_virtual_block_entry_init, mepml_virtual_block_entry_free)
-MEP_MEPML_ROW_OPS(MepmlFoldSummaryEntry, mepml_fold_summary_entry_init, mepml_fold_summary_entry_free)
-MEP_MEPML_ROW_OPS(MepmlTabRowEntry, mepml_tab_row_entry_init, mepml_tab_row_entry_free)
-MEP_MEPML_ROW_OPS(MepmlConcealEntry, mepml_conceal_entry_init, mepml_conceal_entry_free)
-#undef MEP_MEPML_ROW_OPS
-
-// A set of rows (an IntMap of flag entries), read like std::unordered_set<int>.
-struct RowSetField : RowMapField<MepmlRowFlagEntry> {
-    void insert(int row) { (*this)[row] = true; }
-};
-}  // namespace editor_org_render_cxx
-
-static_assert(sizeof(mep_cxx::ListField<MepmlColumn>) == sizeof(MepmlColumnList), "column list layout");
-static_assert(sizeof(mep_cxx::ListField<MepmlTableImage>) == sizeof(MepmlTableImageList), "image list layout");
-static_assert(sizeof(mep_cxx::ListField<MepmlConcealRun>) == sizeof(MepmlConcealRunList), "conceal list layout");
-#endif
-
-#undef MEP_MEPML_RENDER_FIELD
-#undef MEP_MEPML_RENDER_DEFAULT
 #undef MEP_MEPML_RENDER_VALUE
 
 #endif

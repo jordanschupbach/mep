@@ -48,9 +48,6 @@
 // is what a feature being consumed looks like from here -- and a
 // refusal naming that edge is worth far more than a body that validates
 // and is wrong.
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef struct CadModifyOptions {
     CadTolerance tolerance;
@@ -107,112 +104,5 @@ bool cad_draft_faces(const CadModel *model, CadEntityId body, const CadEntityId 
 bool cad_shell_body(const CadModel *model, CadEntityId body, const CadEntityId *open_faces, size_t open_count,
                     double thickness, const CadModifyOptions *options, CadModel *out, CadEntityId *out_body,
                     Str *error);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The input is read through a ModelCView. The C builds into a fresh Model
-// (Model::EditInC on an empty one, so a p-curve failure still hands back
-// what was built), which replaces `out` only when the C emptied its own
-// output -- the C sets out_body then, which is how the shim can tell.
-#include <climits>
-#include <memory>
-#include <string>
-#include <utility>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace cad {
-
-struct ModifyOptions {
-    Tolerance tolerance;
-};
-
-// One face's replacement surface. The surface's parameter domain is
-// ignored and recomputed from where the face's corners end up, so a
-// caller building one of these need only get its position right.
-struct FaceSurface {
-    EntityId face = kNoEntity;
-    std::shared_ptr<const Surface> surface;
-};
-
-namespace modify_detail {
-template <class F>
-bool Run(Model *out, EntityId *out_body, std::string *error, F op) {
-    Model fresh;
-    EntityId body = INT_MIN;  // the C sets it when it empties its output
-    Str e = STR_INIT;
-    const bool ok = fresh.EditInC([&](CadModel *m) { return op(m, &body, &e); });
-    *error = mepc::take_std(e);
-    if (body != INT_MIN) {
-        *out = std::move(fresh);
-        *out_body = body;
-    }
-    return ok;
-}
-}  // namespace modify_detail
-
-// Re-solves `body` against replacement surfaces, keeping its topology.
-// Faces not named in `replacements` keep the surface they had.
-inline bool RebuildOnSurfaces(const Model &model, EntityId body, const std::vector<FaceSurface> &replacements,
-                              const ModifyOptions &options, Model *out, EntityId *out_body, std::string *error) {
-    const ModelCView view(model);
-    std::vector<SurfaceViewScratch> scratch(replacements.size());
-    std::vector<CadSurface> views(replacements.size());
-    std::vector<CadFaceSurface> c(replacements.size());
-    for (std::size_t i = 0; i < replacements.size(); ++i) {
-        c[i].face = replacements[i].face;
-        c[i].surface = nullptr;
-        if (replacements[i].surface) {
-            views[i] = replacements[i].surface->View(&scratch[i]);
-            c[i].surface = &views[i];
-        }
-    }
-    const CadModifyOptions o{ToC(options.tolerance)};
-    return modify_detail::Run(out, out_body, error, [&](CadModel *m, EntityId *b, Str *e) {
-        return cad_rebuild_on_surfaces(view.get(), body, c.data(), c.size(), &o, m, b, e);
-    });
-}
-
-// Moves every face along its own outward normal. A positive distance
-// grows the body, a negative one shrinks it.
-inline bool OffsetBody(const Model &model, EntityId body, double distance, const ModifyOptions &options, Model *out,
-                       EntityId *out_body, std::string *error) {
-    const ModelCView view(model);
-    const CadModifyOptions o{ToC(options.tolerance)};
-    return modify_detail::Run(out, out_body, error, [&](CadModel *m, EntityId *b, Str *e) {
-        return cad_offset_body(view.get(), body, distance, &o, m, b, e);
-    });
-}
-
-// Tilts each named face by `angle` about the line where it meets the
-// neutral plane (see cad_draft_faces).
-inline bool DraftFaces(const Model &model, EntityId body, const std::vector<EntityId> &faces,
-                       const Vec3d &neutral_point, const Vec3d &pull_direction, double angle,
-                       const ModifyOptions &options, Model *out, EntityId *out_body, std::string *error) {
-    const ModelCView view(model);
-    const CadModifyOptions o{ToC(options.tolerance)};
-    return modify_detail::Run(out, out_body, error, [&](CadModel *m, EntityId *b, Str *e) {
-        return cad_draft_faces(view.get(), body, faces.data(), faces.size(), ToC(neutral_point),
-                               ToC(pull_direction), angle, &o, m, b, e);
-    });
-}
-
-// Hollows the body out to a wall of `thickness`, opening it at each face
-// in `open_faces` (see cad_shell_body).
-inline bool ShellBody(const Model &model, EntityId body, const std::vector<EntityId> &open_faces, double thickness,
-                      const ModifyOptions &options, Model *out, EntityId *out_body, std::string *error) {
-    const ModelCView view(model);
-    const CadModifyOptions o{ToC(options.tolerance)};
-    return modify_detail::Run(out, out_body, error, [&](CadModel *m, EntityId *b, Str *e) {
-        return cad_shell_body(view.get(), body, open_faces.data(), open_faces.size(), thickness, &o, m, b, e);
-    });
-}
-
-}  // namespace cad
-
-#endif  // __cplusplus
 
 #endif

@@ -3,10 +3,6 @@
 
 #include "julia_parse_buffer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum JuliaLiteralKind {
     JULIA_LITERAL_FLOAT, JULIA_LITERAL_FLOAT32, JULIA_LITERAL_CHAR, JULIA_LITERAL_STRING,
 } JuliaLiteralKind;
@@ -31,7 +27,4 @@ void julia_validate_tokens(JuliaParseBuffer *buffer, StrView source, const Julia
                            const size_t *remapped, size_t remapped_count,
                            JuliaDiagnostics *diagnostics);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

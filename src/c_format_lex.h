@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "c_format_raw_lexer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtLexToken {
     StrView text;
     size_t whitespace_start, whitespace_end;
@@ -23,7 +19,4 @@ typedef ARRAY(CFmtLexToken) CFmtLexTokens;
 bool cfmt_lex(StrView text, unsigned tab_width, CFmtLexTokens *out);
 void cfmt_lex_free(CFmtLexTokens *tokens);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -3,10 +3,6 @@
 
 #include "fortran_parse_expr.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranParsedRef {
     Str name;
     FortranSourcePos pos, end;
@@ -33,7 +29,4 @@ bool fortran_refs_scan(FortranParsedReferences *records, FortranExprTokens token
                        FortranRefContext first, size_t max_depth, void (*depth_error)(void *, size_t), void *ctx);
 void fortran_refs_free(FortranParsedReferences *records);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

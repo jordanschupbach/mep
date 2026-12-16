@@ -3,8 +3,9 @@
 
 // The CAD panes (plans/CAD_FEM_PLAN.md Parts D.5, F.5 and L): one session
 // per buffer for each of the 2D sketcher (CadSketchSession), the part pane
-// (CadSession) and the viewer (ViewerSession), opened by Editor::NewCadSketch
-// / NewCad / OpenCadInPlace / NewViewer and never reaped. Sessions are boxed
+// (CadSession) and the viewer (ViewerSession), opened by
+// ed_new_cad_sketch / ed_new_cad / ed_open_cad_in_place / ed_new_viewer and
+// never reaped. Sessions are boxed
 // in EditorState::cad_sketch_sessions_ / cad_sessions_ / viewer_sessions_
 // (IntMaps of session pointers), so pointers to them stay valid across
 // inserts -- a viewer's on_frame callback may open another viewer while the
@@ -17,10 +18,6 @@
 // scenes are plain CPU data (cad_*.h, view_scene.h); cameras are
 // yaw/pitch/distance/target; the UI caches what it draws keyed by
 // `generation`.
-//
-// Shared with C++ as one struct per session (C_MIGRATION_PLAN.md, pattern
-// 2): the lists read as std::vector-shaped ListFields, the strings as
-// StrFields, the enums as the enum classes C++ always had.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -35,30 +32,7 @@
 #include "model3d_doc.h"
 #include "view_scene.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-// What a click does in Mode::CadSketch (plans/CAD_FEM_PLAN.md Part D.5).
-// Each drawing tool collects the points it needs and then calls exactly
-// one Editor::CadSketchAdd* method, so the tool state here is a click
-// counter and nothing more.
-enum class CadSketchTool : int {
-    Select,
-    Point,
-    Line,       // two clicks, then chains from the last point
-    Rectangle,  // two clicks (opposite corners), built as four constrained lines
-    Circle,     // centre, then a point on the rim
-    Arc,        // centre, start, end
-};
-// What the CAD pane is showing (plans/CAD_FEM_PLAN.md Part F.5).
-enum class CadView : int { Shaded, Wireframe, Drawing };
-#define MEP_CAD_FIELD(cxx, c) cxx
-#else
-#define MEP_CAD_FIELD(cxx, c) c
-#endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef enum EditorCadSketchTool {
     EDITOR_CAD_SKETCH_TOOL_SELECT,
@@ -81,11 +55,11 @@ typedef struct CadSketchSession {
     // and the sidebar always describe the current state rather than the
     // state as of the last explicit solve.
     CadSketchDiagnosis diagnosis;
-    MEP_CAD_FIELD(mep_cxx::ListField<CadSketchProfile>, CadSketchProfiles) profiles;
+    CadSketchProfiles profiles;
 
     // View. `pixels_per_unit` is the zoom; `view_centre` is the sketch
     // coordinate at the middle of the viewport.
-    MEP_CAD_FIELD(cad::Vec2d, CadVec2) view_centre;
+    CadVec2 view_centre;
     double pixels_per_unit;
     int viewport_w;
     int viewport_h;
@@ -94,15 +68,15 @@ typedef struct CadSketchSession {
     // drawn still opens centred.
     bool view_fitted;
 
-    MEP_CAD_FIELD(CadSketchTool, EditorCadSketchTool) tool;
+    EditorCadSketchTool tool;
     // Points clicked so far for a multi-click tool, in sketch units.
-    MEP_CAD_FIELD(mep_cxx::ListField<cad::Vec2d>, CadVec2s) pending;
+    CadVec2s pending;
 
     // The current selection. Points and entities are kept apart because
     // most constraints take one or the other, and a constraint applied to
     // the wrong sort is a mistake worth refusing rather than guessing at.
-    MEP_CAD_FIELD(mep_cxx::ListField<int>, CadInts) selected_points;
-    MEP_CAD_FIELD(mep_cxx::ListField<int>, CadInts) selected_entities;
+    CadInts selected_points;
+    CadInts selected_entities;
 
     // Set while the mouse is dragging a point; cleared on release.
     CadSketchId dragging;
@@ -116,14 +90,7 @@ typedef struct CadSketchSession {
     // draws without having to diff the sketch.
     int generation;
     // Set by a solve that could not be satisfied, shown in the pane.
-    MEP_CAD_FIELD(mep_cxx::StrField, Str) message;
-#ifdef __cplusplus
-    // Created and freed by editor_cad_* only (boxed in EditorState).
-    CadSketchSession() = delete;
-    CadSketchSession(const CadSketchSession &) = delete;
-    CadSketchSession &operator=(const CadSketchSession &) = delete;
-    ~CadSketchSession() = delete;
-#endif
+    Str message;
 } CadSketchSession;
 
 // A CAD part open in a pane.
@@ -139,9 +106,9 @@ typedef struct CadSession {
     // Geometry read from a file that carries no tree. Empty for a part
     // built here.
     CadModel imported;
-    MEP_CAD_FIELD(mep_cxx::ListField<CadEntityId>, CadEntityIds) imported_bodies;
+    CadEntityIds imported_bodies;
     bool from_import;
-    MEP_CAD_FIELD(mep_cxx::StrField, Str) source_path;
+    Str source_path;
 
     // The mesh of whatever the document currently is, rebuilt on demand.
     CadTessellationMesh tessellation;
@@ -159,24 +126,18 @@ typedef struct CadSession {
     bool camera_target_pinned;
     bool camera_distance_pinned;
 
-    MEP_CAD_FIELD(CadView, EditorCadView) view;
+    EditorCadView view;
     // Which feature the outliner has highlighted, or -1.
     int selected_feature;
     // Features whose rebuild failed, for the outliner to mark. Filled by
     // every rebuild.
-    MEP_CAD_FIELD(mep_cxx::ListField<int>, CadInts) failed_features;
+    CadInts failed_features;
 
     int viewport_w;
     int viewport_h;
     // Bumped whenever the document changes, so the UI can cache.
     int generation;
-    MEP_CAD_FIELD(mep_cxx::StrField, Str) message;
-#ifdef __cplusplus
-    CadSession() = delete;
-    CadSession(const CadSession &) = delete;
-    CadSession &operator=(const CadSession &) = delete;
-    ~CadSession() = delete;
-#endif
+    Str message;
 } CadSession;
 
 // A viewer (plans/CAD_FEM_PLAN.md Part L): a camera, a time, and a script.
@@ -213,12 +174,12 @@ typedef struct ViewerSession {
     // --- The script ------------------------------------------------------
     // The .lua bound to this viewer, if any, so that saving it can rebuild
     // the scene.
-    MEP_CAD_FIELD(mep_cxx::StrField, Str) script_path;
+    Str script_path;
     // A Lua registry reference to the on_frame callback, or -1. Owned by
     // LuaEnv, which is what releases it.
     int on_frame_ref;
     // What the last run of the script said, error or otherwise.
-    MEP_CAD_FIELD(mep_cxx::StrField, Str) message;
+    Str message;
     // Set while the script is running, so a scene-building call knows
     // which viewer it belongs to without being told.
     bool running;
@@ -235,12 +196,6 @@ typedef struct ViewerSession {
     Model3DVec3 drawn_target;
     int drawn_w, drawn_h;
     bool drawn_reduced;
-#ifdef __cplusplus
-    ViewerSession() = delete;
-    ViewerSession(const ViewerSession &) = delete;
-    ViewerSession &operator=(const ViewerSession &) = delete;
-    ~ViewerSession() = delete;
-#endif
 } ViewerSession;
 
 struct EditorState;
@@ -349,7 +304,7 @@ void editor_cad_viewer_summary(const struct EditorState *editor, int buffer_id, 
 void editor_cad_viewer_script_argument(const struct EditorState *editor, StrView args, Str *out);
 void editor_cad_viewer_handle_input(struct EditorState *editor);
 
-// -- Host (the C++ editor, defined in editor_cad.cpp until it is C) --
+// -- Host (the editor, defined in src/pure_c/editor_cad_impl.c) --
 int editor_cad_host_current_buffer(const struct EditorState *editor);
 /** @brief A new empty buffer; its id. */
 int editor_cad_host_create_buffer(struct EditorState *editor);
@@ -368,16 +323,5 @@ void editor_cad_host_begin_prompt(struct EditorState *editor, StrView title, Str
 /** @brief The editor's Lua environment, or NULL. */
 struct LuaEnvState *editor_cad_host_lua(const struct EditorState *editor);
 
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-static_assert(sizeof(CadSketchTool) == sizeof(EditorCadSketchTool), "CadSketchTool must match");
-static_assert(sizeof(CadView) == sizeof(EditorCadView), "CadView must match");
-static_assert(sizeof(mep_cxx::ListField<CadSketchProfile>) == sizeof(CadSketchProfiles), "profiles must match");
-static_assert(sizeof(mep_cxx::ListField<cad::Vec2d>) == sizeof(CadVec2s), "pending must match");
-#endif
-
-#undef MEP_CAD_FIELD
 
 #endif  // MEP_EDITOR_CAD_H

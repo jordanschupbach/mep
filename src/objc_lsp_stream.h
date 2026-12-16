@@ -3,10 +3,6 @@
 
 #include "objc_lsp_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Token queries return indices into the significant-token list.
 int objc_token_at(const ObjcLex *lex, size_t offset);
 int objc_tokens_before(const ObjcLex *lex, size_t offset);
@@ -28,7 +24,4 @@ typedef ARRAY(ObjcFoldRange) ObjcFoldRanges;
 ObjcFoldRanges objc_folds(StrView source, const ObjcLex *lex, const ObjcFoldRange *declarations, size_t count);
 void objc_folds_free(ObjcFoldRanges *folds);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

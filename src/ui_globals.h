@@ -3,41 +3,33 @@
 
 // The driver's plain-value globals (fonts, flags, sizes, popup anchors,
 // per-frame rects and scroll/drag scalars): C variables, defined in
-// ui_globals.c, that main.cpp and the ui_*.cpp files share (C migration
-// Stage 11, `ui_state.h` to C). The globals with container types are
-// still C++ and live in ui_state.h.
+// ui_globals.c, that main.c and the ui_*.c files share (C migration
+// Stage 11, `ui_state.h` to C). The globals with container types live in
+// src/pure_c/ui_state.h.
 
 #include <stdbool.h>
 
-#include "base/defaults.h"
 #include "base/str.h"
 #include "gfx/types.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#define MEP_UI_STR mep_cxx::StrField
-extern "C" {
-#else
 #define MEP_UI_STR Str
-#endif
 
 #define UI_DEFAULT_FONT_SIZE 33.75f
 
 // The editor, for C code that needs EditorState (theme lookups, sessions).
-// Set first thing in main(); g_editor itself is a C++ object.
+// Set first thing in main() (ui_state_init_globals).
 struct EditorState;
 extern struct EditorState *g_ui_editor;
 
-// Struct-typed state. Their C++ default member initializers (MEP_DEFAULT)
-// are what `T{}` resets to; the C definitions in ui_globals.c spell the
-// same values out.
+// Struct-typed state. The C definitions in ui_globals.c spell out their
+// initial values (the old C++ default member initializers).
 
 // Where the focused row-cursor pane (the file tree) drew its cursor row this
 // frame -- recorded by DrawPane, read by DrawFilePreviewFloat to put the
 // preview box level with the row it previews. pane_id -1: not drawn.
 typedef struct RowCursorAnchor {
-    int pane_id MEP_DEFAULT(-1);
-    float y MEP_DEFAULT(0);
+    int pane_id /* default: -1 */;
+    float y /* default: 0 */;
 } RowCursorAnchor;
 extern RowCursorAnchor g_row_cursor_anchor;
 
@@ -47,8 +39,8 @@ extern RowCursorAnchor g_row_cursor_anchor;
 // shape (target a fraction, not resize a split/sidebar) from anything
 // PaneDragState already models.
 typedef struct OfficeScrollDragState {
-    bool active MEP_DEFAULT(false);
-    float grab_offset_y MEP_DEFAULT(0.0f);  // mouse.y - thumb.y at drag start, kept constant through the drag
+    bool active /* default: false */;
+    float grab_offset_y /* default: 0.0f */;  // mouse.y - thumb.y at drag start, kept constant through the drag
 } OfficeScrollDragState;
 extern OfficeScrollDragState g_office_scroll_drag;
 
@@ -60,10 +52,10 @@ extern OfficeScrollDragState g_office_scroll_drag;
 // both be on screen and a drag belongs to the pane it started in -- which
 // the buffer id is what records.
 typedef struct CadCameraDragState {
-    bool active MEP_DEFAULT(false);
-    bool panning MEP_DEFAULT(false);  // false = orbiting
-    int buffer_id MEP_DEFAULT(-1);
-    float last_x MEP_DEFAULT(0.0f), last_y MEP_DEFAULT(0.0f);
+    bool active /* default: false */;
+    bool panning /* default: false */;  // false = orbiting
+    int buffer_id /* default: -1 */;
+    float last_x /* default: 0.0f */, last_y /* default: 0.0f */;
 } CadCameraDragState;
 extern CadCameraDragState g_cad_camera_drag;
 
@@ -76,9 +68,9 @@ extern CadCameraDragState g_cad_camera_drag;
 // `local_mouse`), not screen-absolute, so the box is agnostic to where the
 // pane itself sits on screen.
 typedef struct Model3DVertexBoxSelectState {
-    bool active MEP_DEFAULT(false);
-    int buffer_id MEP_DEFAULT(0);
-    float start_x MEP_DEFAULT(0), start_y MEP_DEFAULT(0);
+    bool active /* default: false */;
+    int buffer_id /* default: 0 */;
+    float start_x /* default: 0 */, start_y /* default: 0 */;
 } Model3DVertexBoxSelectState;
 extern Model3DVertexBoxSelectState g_model3d_vertex_box_select;
 
@@ -89,20 +81,20 @@ extern Model3DVertexBoxSelectState g_model3d_vertex_box_select;
 // was drawn this frame (Ctrl-\ Ctrl-N snapshot, or no terminal focused) --
 // the same stale-guard style as g_pane_border_rects.
 typedef struct TerminalGridCapture {
-    int buffer_id MEP_DEFAULT(-1);
-    bool is_active MEP_DEFAULT(false);
-    float grid_x MEP_DEFAULT(0), grid_y MEP_DEFAULT(0);  // top-left pixel of cell (0,0)
-    float cell_w MEP_DEFAULT(0), cell_h MEP_DEFAULT(0);
-    int cols MEP_DEFAULT(0), rows MEP_DEFAULT(0);
+    int buffer_id /* default: -1 */;
+    bool is_active /* default: false */;
+    float grid_x /* default: 0 */, grid_y /* default: 0 */;  // top-left pixel of cell (0,0)
+    float cell_w /* default: 0 */, cell_h /* default: 0 */;
+    int cols /* default: 0 */, rows /* default: 0 */;
 } TerminalGridCapture;
 extern TerminalGridCapture g_terminal_grid;
 
 typedef struct ViewerDragState {
-    bool active MEP_DEFAULT(false);
-    bool panning MEP_DEFAULT(false);
-    bool scrubbing MEP_DEFAULT(false);
-    int buffer_id MEP_DEFAULT(-1);
-    float last_x MEP_DEFAULT(0.0f), last_y MEP_DEFAULT(0.0f);
+    bool active /* default: false */;
+    bool panning /* default: false */;
+    bool scrubbing /* default: false */;
+    int buffer_id /* default: -1 */;
+    float last_x /* default: 0.0f */, last_y /* default: 0.0f */;
 } ViewerDragState;
 extern ViewerDragState g_viewer_drag;
 
@@ -154,7 +146,7 @@ extern GfxFont g_emoji_font;
 // embedding the much larger full Noto Sans Symbols family.
 extern GfxFont g_symbol_font;
 // Same "separate atlas, same reload point" pattern as g_icon_font just
-// above, for LaTeX-math rendering (main.cpp's own HTML-pane math layout,
+// above, for LaTeX-math rendering (the HTML pane's own math layout,
 // further down): g_font's baked set is ASCII-only, and Greek letters/math
 // operators aren't in it. Baked from the *same* embedded TTF
 // (kJetBrainsMonoRegularTtf) rather than a second font file, just with a
@@ -184,7 +176,7 @@ extern bool g_math_rebake_pending;
 // Same "separate atlas, same reload point" pattern as g_icon_font/
 // g_math_font above -- for VTerm cell rendering (DrawTerminalGrid,
 // further down). A real shell prompt (starship et al., already the
-// motivating case for TERM=xterm-256color -- see Editor::TerminalSpawn's
+// motivating case for TERM=xterm-256color -- see ed_terminal_spawn's
 // own comment) and most full-screen TUIs lean heavily on box-drawing/
 // block-element glyphs for borders and progress bars, general-purpose
 // arrows/punctuation, and Powerline's own separator glyphs for prompt
@@ -204,7 +196,7 @@ extern bool g_math_rebake_pending;
 // block; TerminalCellFont's symbol tier picks them up).
 extern GfxFont g_terminal_font;
 // The 4 Liberation Sans weight/style variants for WYSIWYG office panes
-// (Editor::OfficeSession) -- unlike g_font, these are loaded once at a
+// (OfficeSession) -- unlike g_font, these are loaded once at a
 // fixed oversampled base size and never reloaded, since office text is
 // drawn at many different sizes in the same frame (body text, several
 // heading levels, per-session zoom) rather than one global size the way
@@ -342,14 +334,13 @@ extern GfxRectangle g_pane_control_tooltip_anchor;
 // after the whole pane tree so it always paints over every pane rather
 // than risking a later sibling pane's DrawPane call overwriting it (same
 // "collect during traversal, draw once at the end" idiom as
-// g_ui_click_regions itself). Empty text = nothing to draw. (C++ sees a
-// StrField over the same Str.)
+// g_ui_click_regions itself). Empty text = nothing to draw.
 extern MEP_UI_STR g_pane_control_tooltip_text;
 extern bool g_hint_mode_active;
 extern bool g_pane_pick_active;
 // Double-click detection state for sidebar rows -- GLFW/raylib has no
 // built-in notion of a double-click, so this is the same "two presses
-// within a short wall-clock window" idiom Editor::pending_ctrl_c_ already
+// within a short wall-clock window" idiom EditorState's pending_ctrl_c_ already
 // uses for its own Ctrl-C Ctrl-C chord (see its own header comment for
 // why a timeout, not "next event clears it", is the right tool once
 // timing rather than an intervening keystroke is what distinguishes the
@@ -398,7 +389,7 @@ extern bool g_font_settle_bake_started;  // settle-triggered icon+emoji bake is 
 // be seen a second time here, by whichever row happened to be under the
 // pointer. Reset at the draw call site whenever the popup isn't up.
 extern bool g_org_settings_overlay_armed;
-// File preview float (Editor::FilePreview, editor_file_preview.cpp): a
+// File preview float (FilePreview, editor_file_preview_impl.c): a
 // compact box beside the focused file tree showing the row under its
 // cursor -- a text file's first lines, an image, a PDF's first page. Kept
 // small on purpose (at most ~40% of the screen across, ~45% down) and
@@ -407,7 +398,7 @@ extern GfxTexture2D g_file_preview_tex;
 extern unsigned g_file_preview_tex_gen;
 extern GfxTexture2D g_picker_file_preview_tex;
 extern unsigned g_picker_file_preview_tex_gen;
-// Sidebar popout (mod1+m, Editor::ToggleSidebarPopout): the focused
+// Sidebar popout (mod1+m, ed_toggle_sidebar_popout): the focused
 // sidebar zoomed into a picker-sized centered float -- its flattened rows
 // on the left (the exact same FlattenSidebar rows, cursor, scroll_offset
 // and row hit-rects the docked panel uses, so every key/click behaves
@@ -423,7 +414,7 @@ extern unsigned g_picker_file_preview_tex_gen;
 // float's own rows (re-registered below) respond, and DispatchChromeClicks
 // collapses the popout on a click outside its box.
 extern GfxRectangle g_sidebar_popout_rect;
-// The floating editable pane (Editor::OpenFloatPane; the Todo sidebar's
+// The floating editable pane (ed_open_float_pane; the Todo sidebar's
 // 'e'): DrawFloatFrame's centered box at the popout/picker overlays' own
 // 80%/80% footprint, with an ordinary DrawPane inside it -- header,
 // gutter, cursor, wrap and scroll all exactly as a docked pane's, since
@@ -437,7 +428,7 @@ extern GfxRectangle g_float_pane_rect;
 // wider than a chip, so it scrolls through a fixed window. The marquee is
 // phased off a start time rather than a per-frame offset so it is
 // frame-rate independent and restarts at the title's first character
-// whenever the track changes. (C++ sees a StrField over the same Str.)
+// whenever the track changes.
 extern MEP_UI_STR g_youtube_chip_title;
 extern double g_youtube_chip_title_since;
 // The pill's right-click miniplayer (DrawYoutubeMiniplayer): a small
@@ -536,9 +527,5 @@ extern int g_sheet_last_edge_click_row;
 
 // Two presses on the same target closer together than this are a double-click.
 #define UI_DOUBLE_CLICK_THRESHOLD_SEC 0.4
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_UI_GLOBALS_H

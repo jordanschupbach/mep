@@ -791,6 +791,12 @@ void editor_html_open_in_place(EditorState *editor, StrView origin, StrView sour
     if (buffer_id < 0) buffer_id = editor_html_host_find_buffer(editor, source);
     if (buffer_id < 0) buffer_id = editor_html_host_create_buffer(editor, source);
     if (!editor_html_find(editor, buffer_id)) {
+        if (editor_html_host_modified(editor, buffer_id)) {
+            editor_html_convert_to_html(editor, buffer_id);
+            editor_html_host_show_buffer(editor, buffer_id);
+            editor_html_host_sync_mode(editor);
+            return;
+        }
         StrList none = STRLIST_INIT;
         editor_html_host_set_lines(editor, buffer_id, &none);
         // Built in its final home: the page's live script runtime keeps
@@ -813,6 +819,10 @@ void editor_html_reload_buffer(EditorState *editor, int buffer_id, StrView origi
                                size_t len) {
     HtmlSession *sess = editor_html_find(editor, buffer_id);
     if (!sess) return;
+    if (editor_html_host_modified(editor, buffer_id)) {
+        str_set(&editor->status_message_, SV_LIT("Save the HTML source before navigating"));
+        return;
+    }
     editor_html_host_set_filename(editor, buffer_id, source);
     populate_session(editor, sess, origin, source, bytes, len);
 }
@@ -821,6 +831,10 @@ void editor_html_navigate_buffer(EditorState *editor, int buffer_id, StrView ori
                                  size_t len) {
     HtmlSession *sess = editor_html_find(editor, buffer_id);
     if (!sess) return;
+    if (editor_html_host_modified(editor, buffer_id)) {
+        str_set(&editor->status_message_, SV_LIT("Save the HTML source before navigating"));
+        return;
+    }
     if (sess->history.len) {
         for (size_t i = sess->history_index + 1; i < sess->history.len; i++) html_history_entry_free(&sess->history.items[i]);
         sess->history.len = sess->history_index + 1;
@@ -833,7 +847,7 @@ void editor_html_navigate_buffer(EditorState *editor, int buffer_id, StrView ori
 
 bool editor_html_navigate_history(EditorState *editor, int buffer_id, int direction) {
     HtmlSession *sess = editor_html_find(editor, buffer_id);
-    if (!sess || direction == 0 || !sess->history.len) return false;
+    if (!sess || editor_html_host_modified(editor, buffer_id) || direction == 0 || !sess->history.len) return false;
     if ((direction < 0 && sess->history_index == 0) || (direction > 0 && sess->history_index + 1 >= sess->history.len)) return false;
     sess->history_index = (size_t)((int)sess->history_index + (direction < 0 ? -1 : 1));
     const HtmlHistoryEntry *entry = &sess->history.items[sess->history_index];
@@ -914,6 +928,12 @@ static void split_lines(StrView content, StrList *out) {
 
 void editor_html_convert_to_text(EditorState *editor, int buffer_id) {
     if (!editor_html_find(editor, buffer_id)) return;
+    // A preview of unsaved source keeps the buffer's original lines and undo history.
+    if (editor_html_host_modified(editor, buffer_id)) {
+        editor_html_session_remove(editor, buffer_id);
+        editor->change_epoch_++;
+        return;
+    }
     Str path = STR_INIT;
     editor_html_host_filename(editor, buffer_id, &path);
     StrList lines = STRLIST_INIT;
@@ -947,8 +967,10 @@ void editor_html_convert_to_html(EditorState *editor, int buffer_id) {
     HtmlSession *sess = editor_html_session_ensure(editor, buffer_id);  // in place: see editor_html_open_in_place
     populate_session(editor, sess, str_view(&path), str_view(&path), (const unsigned char *)content.ptr, content.len);
     history_push(&sess->history, str_view(&path), str_view(&path), str_view(&content));
-    StrList none = STRLIST_INIT;
-    editor_html_host_set_lines(editor, buffer_id, &none);
+    if (!editor_html_host_modified(editor, buffer_id)) {
+        StrList none = STRLIST_INIT;
+        editor_html_host_set_lines(editor, buffer_id, &none);
+    }
     str_free(&content);
     str_free(&path);
     // See editor_html_convert_to_text on this bump.

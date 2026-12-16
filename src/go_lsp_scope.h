@@ -5,10 +5,6 @@
 #include "base/map.h"
 #include "go_ast_nodes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum GoLspSymKind {
     GO_LSP_SYM_VAR,
     GO_LSP_SYM_CONST,
@@ -65,9 +61,5 @@ int go_lsp_scope_lookup(const GoLspScopes *scopes, int block, StrView name);
 /** @brief Finds a declaration visible at pos, skipping locals declared later. */
 int go_lsp_scope_lookup_at(const GoLspScopes *scopes, const GoLspSymArray *symbols, int file_scope,
                            StrView name, GoAstPos pos);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

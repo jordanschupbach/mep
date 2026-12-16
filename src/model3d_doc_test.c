@@ -808,7 +808,7 @@ int main(void) {
         CHECK(d3.len == 0);
 
         // A corrupted/cyclic parent chain (shouldn't occur via
-        // Editor::Model3DSetParent's own cycle check, but descendants
+        // ed_model3_d_set_parent's own cycle check, but descendants
         // itself must not infinite-loop if it ever does) terminates via
         // the visited-set guard instead of hanging.
         Model3DObject *root_ptr = model3d_scene_find_object(&tree, root);

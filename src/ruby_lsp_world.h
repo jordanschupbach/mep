@@ -4,10 +4,6 @@
 #include "ruby_lsp_extract.h"
 #include "ruby_lsp_diagnostic.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct RubyWorld RubyWorld;
 typedef struct YardDoc YardDoc;
 
@@ -57,7 +53,4 @@ RubyWorldMatches ruby_world_methods_named(const RubyWorld *world, StrView name);
 RubyWorldMatches ruby_world_public_methods(const RubyWorld *world);
 void ruby_world_matches_free(RubyWorldMatches *matches);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

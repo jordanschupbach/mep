@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct BashGrammarStop {
     const char *const *words;
     size_t word_count;
@@ -48,9 +44,5 @@ bool bash_grammar_at_stop(StrView source, size_t pos, const BashGrammarStop *sto
 BashGrammarTerminator bash_grammar_terminator(StrView source, size_t pos, const BashGrammarStop *stop, char *separator);
 BashPipelinePrefix bash_grammar_pipeline_prefix(StrView source, size_t pos);
 const char *bash_grammar_chain_operator(StrView source, size_t pos, bool pipeline);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

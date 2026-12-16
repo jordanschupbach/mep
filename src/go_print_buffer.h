@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "go_print_text.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {
     GO_PRINT_WS_IGNORE = 0,
     GO_PRINT_WS_BLANK = ' ',
@@ -52,7 +48,4 @@ GoPrintBreaks go_print_comment_suffix(GoPrintBuffer *buffer, bool needs_linebrea
 void go_print_record_build_line(GoPrintBuffer *buffer, StrView text);
 void go_print_buffer_finish(const GoPrintBuffer *buffer, unsigned mode, int tab_width, Str *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -4,10 +4,6 @@
 #include "python_lsp_classes.h"
 #include "python_lsp_collect.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     PythonScopes scopes;
     PythonBindingTable bindings;
@@ -20,7 +16,4 @@ typedef struct {
 void python_lsp_analyze(PythonLspAnalysis *analysis, PythonLspSource source, const PyNode *module);
 void python_lsp_analysis_free(PythonLspAnalysis *analysis);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

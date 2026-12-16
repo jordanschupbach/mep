@@ -17,10 +17,6 @@
 #include "mepml_doc.h"
 #include "org_doc.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct EditorState;
 
 typedef struct EditorMepmlPagePx {
@@ -86,7 +82,7 @@ const EditorMepmlPresent *editor_mepml_present(const struct EditorState *editor)
 // Frees it (with the style state).
 void editor_mepml_present_free(EditorMepmlStyles *s);
 
-// Editor::MepmlPresent*: see editor.h.
+// The presentation view (formerly Editor::MepmlPresent*).
 bool editor_mepml_present_start(struct EditorState *editor, bool fullscreen, Str *error);
 void editor_mepml_present_stop(struct EditorState *editor);
 void editor_mepml_present_show_page(struct EditorState *editor, bool keep_cursor);
@@ -148,11 +144,12 @@ void editor_mepml_latex_fragments_of(const MepmlDocument *doc, const StrList *li
 void editor_mepml_latex_fragments(struct EditorState *editor, OrgDocLatexFragments *out);
 // The current buffer's literal spans (code, results, maths, markup ...), 1-based (appended).
 void editor_mepml_literal_spans(struct EditorState *editor, OrgLiteralSpan **out, size_t *n);
-// Editor::MepmlSpliceResults.
+// Splices a block's run output in as its results (formerly
+// Editor::MepmlSpliceResults).
 bool editor_mepml_splice_results(struct EditorState *editor, int buffer_id, int fence_row, StrView code, StrView output,
                                  StrView run_key);
 
-// --- Host (editor_mepml.cpp) ---
+// --- Host (pure_c/editor_mepml_impl.c) ---
 typedef struct EditorMepmlPaneInfo {
     int id;  // ActivePaneId()
     int buffer_id;
@@ -183,9 +180,5 @@ void editor_mepml_host_set_font_px(float px);
 void editor_mepml_host_view_reset(struct EditorState *editor, int buffer_id);
 // The current pane's slide in visual lines, walked as the draw loop does.
 int editor_mepml_host_present_slots(struct EditorState *editor);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

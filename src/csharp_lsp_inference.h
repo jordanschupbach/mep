@@ -7,10 +7,6 @@
 #include "csharp_lsp_scope.h"
 #include "csharp_lsp_type_name.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     CS_LSP_INFER_UNKNOWN,
     CS_LSP_INFER_FIXED,
@@ -133,7 +129,4 @@ void cs_lsp_bcl_bases(StrView kind, StrView base, StrView interfaces, bool array
                       void (*emit)(void*, StrView), void* context);
 const char* cs_lsp_source_fallback_base(StrView kind, bool has_class_base);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

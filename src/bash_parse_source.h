@@ -4,20 +4,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Lines and byte columns are 0-based. The end of a range is exclusive.
 typedef struct BashRange {
-#ifdef __cplusplus
-    int line = 0;
-    int col = 0;
-    int end_line = 0;
-    int end_col = 0;
-#else
     int line, col, end_line, end_col;
-#endif
 } BashRange;
 
 typedef struct BashSourceMap {
@@ -37,18 +26,4 @@ void bash_source_range(const BashSourceMap *map, size_t start, size_t end, BashR
 bool bash_range_contains(const BashRange *range, int line, int col);
 bool bash_range_touches(const BashRange *range, int line, int col);
 
-#ifdef __cplusplus
-}
-
-// --- C++ shim
-/** @brief Reports whether (line, col) lies inside a range, end-exclusive. */
-inline bool BashRangeContains(const BashRange &r, int line, int col) {
-    return bash_range_contains(&r, line, col);
-}
-
-/** @brief Reports whether (line, col) lies inside a range or right at its end. */
-inline bool BashRangeTouches(const BashRange &r, int line, int col) {
-    return bash_range_touches(&r, line, col);
-}
-#endif
 #endif

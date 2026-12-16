@@ -6,10 +6,6 @@
 #include "pipeline.h"
 #include "production_info.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsRenderInput {
     StrView name;
     const TsRuleSymbol *symbols;
@@ -29,9 +25,5 @@ typedef struct TsRenderInput {
 
 // On success replaces the initialized parser output.
 bool ts_render_c(const TsRenderInput *input, Str *parser, Str *error);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

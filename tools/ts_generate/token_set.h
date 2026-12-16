@@ -6,10 +6,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TsTokenKind {
     TS_TOKEN_TERMINAL,
     TS_TOKEN_EXTERNAL,
@@ -43,7 +39,4 @@ size_t ts_tokens_hash(const TsTokenSet *set);
 // Returns the first set bit at or after start, or SIZE_MAX.
 size_t ts_token_next_bit(const TsTokenBits *bits, size_t start);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

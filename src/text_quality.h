@@ -38,10 +38,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Plain literals, not ((size_t)N): C++ includers expand these, and a C cast
 // there is a -Wold-style-cast error.
 #define TEXT_QUALITY_MIN_CHARS 200u
@@ -86,38 +82,5 @@ TextQuality text_quality_measure(StrView text);
 //     page would be called garbage, which an earlier version of
 //     this did.
 bool text_quality_degenerate(const TextQuality *q);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-
-#include "base/cxx_shim.h"
-
-namespace textq {
-struct Quality {
-    size_t chars = 0;
-    size_t distinct = 0;
-    size_t digits = 0;
-    size_t nonascii = 0;
-    bool Degenerate() const {
-        const TextQuality c = {chars, distinct, digits, nonascii};
-        return text_quality_degenerate(&c);
-    }
-    static constexpr size_t kMinChars = TEXT_QUALITY_MIN_CHARS;
-    static constexpr size_t kMaxDistinct = TEXT_QUALITY_MAX_DISTINCT;
-};
-inline Quality Measure(const std::string &text) {
-    const TextQuality c = text_quality_measure(mepc::sv(text));
-    Quality q;
-    q.chars = c.chars;
-    q.distinct = c.distinct;
-    q.digits = c.digits;
-    q.nonascii = c.nonascii;
-    return q;
-}
-}  // namespace textq
-#endif
 
 #endif  // MEP_TEXT_QUALITY_H

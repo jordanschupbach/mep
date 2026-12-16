@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "c_ast_frontend.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CLspMacro {
     CPos position;
     bool function_like;
@@ -23,7 +19,4 @@ void c_lsp_macros_free(StrMap *macros);
 // Records identifiers in untaken branches, directives, and macro bodies.
 StrMap c_lsp_unanalyzed_names(const CAstFrontend *frontend);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

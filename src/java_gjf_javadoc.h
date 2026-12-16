@@ -9,16 +9,8 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief Formats a classic Javadoc comment, or returns the original on malformed input.
  *  The result is owned and indentation uses UTF-16 columns. */
 Str java_gjf_format_javadoc(StrView input, int block_indent);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

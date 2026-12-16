@@ -4,10 +4,6 @@
 #include "base/mem.h"
 #include "cpp_ast_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppPpExpandToken {
     CppLexToken lex;
     bool from_macro;
@@ -42,7 +38,4 @@ size_t cpp_pp_try_expand(CppPpExpansion *state, const CppPpExpandTokens *in, siz
 /** @brief Frees temporary spellings and macro views, retaining the budget and truncation state. */
 void cpp_pp_expansion_clear(CppPpExpansion *state);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

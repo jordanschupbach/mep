@@ -4,9 +4,9 @@
 // Normal mode and the mod1 modifier: key dispatch (counts, registers,
 // operators, prefixes, the z/g/[/] families), the per-frame Normal input
 // loop with its held-motion pacing, `.` repeat, macros, Lua key mappings,
-// mod1 shortcuts and the fixed tab/workspace chords. The C++ editor
-// supplies the services that are still its own through the
-// editor_normal_host_* hooks (editor_normal.cpp).
+// mod1 shortcuts and the fixed tab/workspace chords. The rest of the
+// editor supplies its services through the editor_normal_host_* hooks
+// (src/pure_c/editor_normal_impl.c).
 
 #include "base/str.h"
 #include "editor_state.h"
@@ -14,17 +14,13 @@
 
 #include <stdbool.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct LuaEnvState;
 
 // Seconds within which a second Ctrl-C (or Ctrl-E/Ctrl-K) completes a
 // Ctrl-C chord.
 #define EDITOR_CTRL_C_CHORD_TIMEOUT_SEC 0.6
 
-// Replay sentinels shared with the editor's ReplayKey (editor.h) and
+// Replay sentinels shared with the editor's ReplayKey (editor_core_types.h) and
 // InsertReplayKey (editor_insert.h).
 enum {
     EDITOR_REPLAY_ESCAPE = -1,
@@ -102,7 +98,7 @@ void editor_macro_start(struct EditorState *editor, char reg);
 void editor_macro_stop(struct EditorState *editor);
 void editor_macro_play(struct EditorState *editor, char reg, int count);
 
-// --- Host hooks (editor_normal.cpp) ---
+// --- Host hooks (src/pure_c/editor_normal_impl.c) ---
 
 typedef enum EditorNormalQuery {
     NORMAL_Q_TERMINAL_BUFFER,     // arg: buffer id
@@ -201,9 +197,5 @@ void editor_normal_host_apply_operator(struct EditorState *editor, char op, Curs
 void editor_normal_host_operator_search(struct EditorState *editor, char key, char op, CursorPos start);
 // A :command registered from Lua (RegisterLuaCommand).
 bool editor_normal_host_lua_command(const struct EditorState *editor, const char *name, int *ref);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

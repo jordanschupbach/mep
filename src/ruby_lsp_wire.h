@@ -3,10 +3,6 @@
 
 #include "json.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct RubyNativeDocument RubyWireDocument;
 
 typedef enum {
@@ -31,7 +27,4 @@ bool ruby_wire_lint(const RubyWireDocument *doc, StrView file, Str *output);
 Str ruby_wire_doc_for(const RubyWireDocument *doc, StrView name);
 int ruby_wire_cli(int argc, char **argv);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

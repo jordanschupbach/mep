@@ -4,10 +4,6 @@
 #include "octave_lsp_ranges.h"
 #include "octave_lsp_scope.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OctaveLspNativeReference {
     OctaveLspRange range;
     bool is_definition;
@@ -28,7 +24,4 @@ void octave_lsp_match_name(const OctaveTokenBuffer *tokens, const OctaveLspScope
 bool octave_lsp_match_rename(const OctaveTokenBuffer *tokens, const OctaveLspScopes *analysis,
                              int line, int col, bool syntax_ok, StrView name, OctaveLspNameMatch *match, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

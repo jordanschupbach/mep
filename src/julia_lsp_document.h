@@ -14,14 +14,6 @@ struct JuliaWireDocument {
     JuliaLspPackages packages;
 };
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void julia_lsp_analyze_document(JuliaWireDocument *document, JuliaLspLintFacts *facts);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

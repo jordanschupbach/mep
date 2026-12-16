@@ -6,10 +6,6 @@
 
 #include "base/array.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(char32_t) FishUnescaped;
 
 /* Reuse a zero-initialized buffer. On an invalid escape it retains the decoded prefix. */
@@ -17,7 +13,4 @@ bool fish_unescape(const char32_t *input, size_t len, bool special, bool allow_i
                    bool no_backslashes, FishUnescaped *result);
 void fish_unescaped_free(FishUnescaped *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

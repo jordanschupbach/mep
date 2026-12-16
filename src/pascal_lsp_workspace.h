@@ -4,10 +4,6 @@
 #include "pascal_lsp_document.h"
 #include "lsp_workspace_files.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** Build the run command for a source filename. */
 Str pascal_lsp_run_file_command(StrView path);
 void pascal_lsp_run_append_argument(Str *command, StrView arg);
@@ -30,7 +26,4 @@ void pascal_workspace_index_file(PascalWorkspace *workspace, StrView path);
 size_t pascal_workspace_index_size(const PascalWorkspace *workspace);
 PascalWorkspaceFiles pascal_workspace_query_files(const PascalWorkspace *workspace, const PascalLspDocument *doc);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

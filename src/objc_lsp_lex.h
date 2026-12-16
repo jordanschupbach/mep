@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum ObjcTokenKind {
     OBJC_TOKEN_IDENT,
     OBJC_TOKEN_AT_WORD,
@@ -37,7 +33,4 @@ bool objc_ident_char(unsigned char c);
 ObjcLex objc_lex(StrView source);
 void objc_lex_free(ObjcLex *lex);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

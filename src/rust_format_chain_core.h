@@ -4,10 +4,6 @@
 #include "rust_format_shape.h"
 #include "rust_format_text.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     StrView (*text)(const void* context, size_t index);
     bool (*comment)(const void* context, size_t index);
@@ -44,9 +40,5 @@ bool rust_format_chain_only_tries(StrView text);
 typedef void (*RustFormatChainPrefix)(void* context, const void* expr, bool method_receiver);
 void rust_format_chain_prefixes(const void* expr, RustFormatExprInspect inspect,
                                  RustFormatChainPrefix append, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

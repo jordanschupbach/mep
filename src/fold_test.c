@@ -193,7 +193,7 @@ int main(void) {
         folds_list_free(&folds);
     }
     // A range that survived an edit as a single line isn't a fold anymore
-    // -- the same rule Editor::CreateFold applies when one is first made.
+    // -- the same rule ed_create_fold applies when one is first made.
     // A *reversed* one is, though: that is just the range written
     // backwards, which CreateFold also accepts by swapping the ends.
     {
@@ -318,7 +318,7 @@ int main(void) {
     }
 
     // --- Canonical ordering -------------------------------------------------
-    // Editor::LayoutFingerprint hashes the list in order, so two providers
+    // The editor's layout fingerprint hashes the list in order, so two providers
     // that built the same ranges in different orders must normalize to the
     // same sequence -- otherwise every rebuild reads as a change worth
     // writing a session file for.

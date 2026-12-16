@@ -5,10 +5,6 @@
 #include "ocaml_lsp_outline.h"
 #include "ocaml_lsp_resolve.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum OcamlTargetKind {
     OCAML_TARGET_NONE, OCAML_TARGET_VALUE, OCAML_TARGET_MODULE, OCAML_TARGET_MODULE_TYPE, OCAML_TARGET_TYPE,
     OCAML_TARGET_CONSTRUCTOR, OCAML_TARGET_FIELD, OCAML_TARGET_CLASS, OCAML_TARGET_METHOD, OCAML_TARGET_LABEL,
@@ -54,7 +50,4 @@ void ocaml_lsp_resolved_target_free(OcamlResolvedTarget *target);
 Str ocaml_lsp_target_markdown(const OcamlTargetModel *model, const OcamlResolvedTarget *target);
 Str ocaml_lsp_named_documentation(const OcamlTargetModel *model, StrView name, uint32_t byte);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -4,10 +4,6 @@
 #include "base/mem.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JuliaWireDocument JuliaWireDocument;
 typedef enum JuliaWireMethod {
     JULIA_WIRE_COMPLETION, JULIA_WIRE_HOVER, JULIA_WIRE_SYMBOLS, JULIA_WIRE_FOLDS,
@@ -99,7 +95,4 @@ void julia_wire_close(JuliaWireDocument *document);
 void julia_wire_diagnostics(const JuliaWireDocument *document, JuliaWireResult *result);
 void julia_wire_query(const JuliaWireDocument *document, const JuliaWireQuery *query, JuliaWireResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

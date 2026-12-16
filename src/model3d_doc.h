@@ -8,47 +8,13 @@
 // the vertex arrays are copied out into the structs below and the gfx
 // model/mesh unloaded immediately; nothing here stores a GPU handle. The UI
 // is the only place a scene's meshes become GPU-resident.
-//
-// Shared with C++ as one struct per type (C_MIGRATION_PLAN.md, pattern 2):
-// C++ names them MeshData, Vec3f, Vec2f, TextureData, RgbaColorF,
-// Object3D, Light and Scene, sees std::string/std::vector-shaped field
-// wrappers, value semantics over the C init/copy/free, and the member
-// functions it always had (forwarding to the model3d_* functions below).
 
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "base/defaults.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-#include <string>
-#include <vector>
 
-#include "base/cxx_fields.h"
-// The enum-class-typed fields stay enum classes for C++ (same int
-// representation and values as the C enums C code sees).
-enum class PrimitiveKind : int { None, Cube, Sphere, Cylinder, Cone, Plane, Torus, Wedge, Imported };
-// Which per-object texture slot a texture is assigned to
-// (model.setTextureMap's "kind" param) -- Albedo is the original
-// texture_index; Normal/Roughness/Metallic are the PBR maps.
-enum class TextureMapKind : int { Albedo, Normal, Roughness, Metallic };
-enum class LightType : int { Directional, Point };
-#define MEP_MODEL3D_FIELD(cxx, c) cxx
-#define MEP_MODEL3D_VALUE_MEMBERS(T) \
-    T();                             \
-    T(const T &o);                   \
-    T(T &&o) noexcept;               \
-    T &operator=(const T &o);        \
-    T &operator=(T &&o) noexcept;    \
-    ~T();
-#else
-#define MEP_MODEL3D_FIELD(cxx, c) c
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef enum Model3DPrimitiveKind {
     MODEL3D_PRIM_NONE,
@@ -90,51 +56,32 @@ typedef struct Model3DBytes {
 // UVs) -- the GPU upload generates flat per-triangle normals if `normals`
 // is empty, and treats a missing `texcoords` as all-zero.
 typedef struct Model3DMesh {
-    MEP_MODEL3D_FIELD(mep_cxx::StrField, Str) name;
-    MEP_MODEL3D_FIELD(mep_cxx::ListField<float>, Model3DFloats) positions;       // 3 floats/vertex
-    MEP_MODEL3D_FIELD(mep_cxx::ListField<float>, Model3DFloats) normals;         // 3 floats/vertex, or empty
-    MEP_MODEL3D_FIELD(mep_cxx::ListField<float>, Model3DFloats) texcoords;       // 2 floats/vertex, or empty
-    MEP_MODEL3D_FIELD(mep_cxx::ListField<unsigned int>, Model3DIndices) indices;  // 3 indices per triangle
-#ifdef __cplusplus
-    MEP_MODEL3D_VALUE_MEMBERS(Model3DMesh)
-    int VertexCount() const { return static_cast<int>(positions.size() / 3); }
-    int TriangleCount() const { return static_cast<int>(indices.size() / 3); }
-    void RemoveVertices(const std::vector<int> &vertex_indices);
-    void MergeVertices(const std::vector<int> &vertex_indices);
-    void RecalculateNormals();
-    std::vector<int> SubdivideFaces(const std::vector<int> &vertex_indices);
-    std::vector<int> ExtrudeFaces(const std::vector<int> &vertex_indices, float distance);
-    bool DissolveVertex(int vertex_index);
-    std::vector<int> InsetFaces(const std::vector<int> &vertex_indices, float amount);
-    int AddVertex(float x, float y, float z);
-    bool MakeFace(const std::vector<int> &vertex_indices);
-    int MergeByDistance(float threshold);
-    void FlipNormals();
-#endif
+    Str name;
+    Model3DFloats positions;       // 3 floats/vertex
+    Model3DFloats normals;         // 3 floats/vertex, or empty
+    Model3DFloats texcoords;       // 2 floats/vertex, or empty
+    Model3DIndices indices;  // 3 indices per triangle
 } Model3DMesh;
 
 typedef struct Model3DVec3 {
-    float x MEP_DEFAULT(0.0f), y MEP_DEFAULT(0.0f), z MEP_DEFAULT(0.0f);
+    float x /* default: 0.0f */, y /* default: 0.0f */, z /* default: 0.0f */;
 } Model3DVec3;
 
 // One point of a lathe profile: distance from the revolve axis and height.
 typedef struct Model3DVec2 {
-    float radius MEP_DEFAULT(0.0f), height MEP_DEFAULT(0.0f);
+    float radius /* default: 0.0f */, height /* default: 0.0f */;
 } Model3DVec2;
 
 // One texture's CPU-side pixels (TextureData in C++), RGBA8, width*height*4.
 typedef struct Model3DTexture {
-    MEP_MODEL3D_FIELD(mep_cxx::StrField, Str) name;
+    Str name;
     int width;
     int height;
-    MEP_MODEL3D_FIELD(mep_cxx::ListField<unsigned char>, Model3DBytes) pixels;
-#ifdef __cplusplus
-    MEP_MODEL3D_VALUE_MEMBERS(Model3DTexture)
-#endif
+    Model3DBytes pixels;
 } Model3DTexture;
 
 typedef struct Model3DColor {
-    float r MEP_DEFAULT(0.0f), g MEP_DEFAULT(0.0f), b MEP_DEFAULT(0.0f), a MEP_DEFAULT(1.0f);
+    float r /* default: 0.0f */, g /* default: 0.0f */, b /* default: 0.0f */, a /* default: 1.0f */;
 } Model3DColor;
 
 // One object in the scene (Object3D in C++): a reference to a mesh plus its
@@ -144,9 +91,9 @@ typedef struct Model3DColor {
 // index the scene's textures (-1 = none); rotation is Euler XYZ degrees.
 typedef struct Model3DObject {
     int id;
-    MEP_MODEL3D_FIELD(mep_cxx::StrField, Str) name;
+    Str name;
     int mesh_index;
-    MEP_MODEL3D_FIELD(PrimitiveKind, Model3DPrimitiveKind) kind;
+    Model3DPrimitiveKind kind;
     Model3DVec3 position;
     Model3DVec3 rotation_deg;
     Model3DVec3 scale;
@@ -159,26 +106,20 @@ typedef struct Model3DObject {
     float metallic;
     bool visible;
     int parent;
-#ifdef __cplusplus
-    MEP_MODEL3D_VALUE_MEMBERS(Model3DObject)
-#endif
 } Model3DObject;
 
 // A scene light (Light in C++): directional (direction) or point
 // (position, range). Ids share the scene's object id counter.
 typedef struct Model3DLight {
     int id;
-    MEP_MODEL3D_FIELD(mep_cxx::StrField, Str) name;
-    MEP_MODEL3D_FIELD(LightType, Model3DLightType) type;
+    Str name;
+    Model3DLightType type;
     Model3DVec3 position;
     Model3DVec3 direction;
     Model3DColor color;
     float intensity;
     float range;
     bool visible;
-#ifdef __cplusplus
-    MEP_MODEL3D_VALUE_MEMBERS(Model3DLight)
-#endif
 } Model3DLight;
 
 typedef struct Model3DMeshList {
@@ -209,26 +150,12 @@ typedef struct Model3DVec3List {
 // A whole scene (Scene in C++). Meshes may be shared by several objects;
 // `source_path` is where it was imported/opened from ("" for a new one).
 typedef struct Model3DScene {
-    MEP_MODEL3D_FIELD(mep_cxx::ListField<Model3DMesh>, Model3DMeshList) meshes;
-    MEP_MODEL3D_FIELD(mep_cxx::ListField<Model3DTexture>, Model3DTextureList) textures;
-    MEP_MODEL3D_FIELD(mep_cxx::ListField<Model3DObject>, Model3DObjectList) objects;
-    MEP_MODEL3D_FIELD(mep_cxx::ListField<Model3DLight>, Model3DLightList) lights;
+    Model3DMeshList meshes;
+    Model3DTextureList textures;
+    Model3DObjectList objects;
+    Model3DLightList lights;
     int next_object_id;
-    MEP_MODEL3D_FIELD(mep_cxx::StrField, Str) source_path;
-#ifdef __cplusplus
-    MEP_MODEL3D_VALUE_MEMBERS(Model3DScene)
-    int AddObject(Model3DObject obj);
-    Model3DObject *FindObject(int id);
-    const Model3DObject *FindObject(int id) const;
-    int AddLight(Model3DLight light);
-    Model3DLight *FindLight(int id);
-    const Model3DLight *FindLight(int id) const;
-    bool RemoveLight(int id);
-    bool RemoveObject(int id);
-    int TotalTriangleCount() const;
-    std::vector<int> Descendants(int object_id) const;
-    int EnsureUniqueMesh(int object_id);
-#endif
+    Str source_path;
 } Model3DScene;
 
 // -- Value types --
@@ -321,151 +248,5 @@ bool model3d_save_gltf(const Model3DScene *scene, StrView path, Str *error);
 void model3d_gltf_text(const Model3DScene *scene, Str *out);
 /** @brief Case-insensitive .obj/.gltf/.glb/.iqm/.vox/.m3d extension check. */
 bool model3d_is_path(StrView path);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstring>
-
-#include "base/cxx_shim.h"
-
-using MeshData = Model3DMesh;
-using Vec3f = Model3DVec3;
-using Vec2f = Model3DVec2;
-using TextureData = Model3DTexture;
-using RgbaColorF = Model3DColor;
-using Object3D = Model3DObject;
-using Light = Model3DLight;
-using Scene = Model3DScene;
-
-static_assert(sizeof(PrimitiveKind) == sizeof(Model3DPrimitiveKind), "PrimitiveKind must match");
-static_assert(sizeof(LightType) == sizeof(Model3DLightType), "LightType must match");
-static_assert(sizeof(mep_cxx::ListField<float>) == sizeof(Model3DFloats), "ListField must match");
-static_assert(sizeof(mep_cxx::ListField<Model3DMesh>) == sizeof(Model3DMeshList), "ListField must match");
-
-#define MEP_MODEL3D_VALUE_DEFS(T, prefix)                                                    \
-    inline T::T() { prefix##_init(this); }                                                   \
-    inline T::T(const T &o) { prefix##_copy(this, &o); }                                    \
-    inline T::T(T &&o) noexcept {                                                            \
-        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o);     \
-        prefix##_init(&o);                                                                   \
-    }                                                                                        \
-    inline T &T::operator=(const T &o) {                                                     \
-        if (this != &o) {                                                                    \
-            prefix##_free(this);                                                             \
-            prefix##_copy(this, &o);                                                         \
-        }                                                                                    \
-        return *this;                                                                        \
-    }                                                                                        \
-    inline T &T::operator=(T &&o) noexcept {                                                 \
-        if (this != &o) {                                                                    \
-            prefix##_free(this);                                                             \
-            std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o); \
-            prefix##_init(&o);                                                               \
-        }                                                                                    \
-        return *this;                                                                        \
-    }                                                                                        \
-    inline T::~T() { prefix##_free(this); }
-MEP_MODEL3D_VALUE_DEFS(Model3DMesh, model3d_mesh)
-MEP_MODEL3D_VALUE_DEFS(Model3DTexture, model3d_texture)
-MEP_MODEL3D_VALUE_DEFS(Model3DObject, model3d_object)
-MEP_MODEL3D_VALUE_DEFS(Model3DLight, model3d_light)
-MEP_MODEL3D_VALUE_DEFS(Model3DScene, model3d_scene)
-#undef MEP_MODEL3D_VALUE_DEFS
-
-namespace model3d_shim {
-inline std::vector<int> TakeInts(Model3DInts &l) {
-    std::vector<int> out(l.items, l.items + l.len);
-    std::free(l.items);
-    return out;
-}
-}  // namespace model3d_shim
-
-inline void Model3DMesh::RemoveVertices(const std::vector<int> &v) { model3d_mesh_remove_vertices(this, v.data(), v.size()); }
-inline void Model3DMesh::MergeVertices(const std::vector<int> &v) { model3d_mesh_merge_vertices(this, v.data(), v.size()); }
-inline void Model3DMesh::RecalculateNormals() { model3d_mesh_recalculate_normals(this); }
-inline std::vector<int> Model3DMesh::SubdivideFaces(const std::vector<int> &v) {
-    Model3DInts out = {nullptr, 0, 0};
-    model3d_mesh_subdivide_faces(this, v.data(), v.size(), &out);
-    return model3d_shim::TakeInts(out);
-}
-inline std::vector<int> Model3DMesh::ExtrudeFaces(const std::vector<int> &v, float distance) {
-    Model3DInts out = {nullptr, 0, 0};
-    model3d_mesh_extrude_faces(this, v.data(), v.size(), distance, &out);
-    return model3d_shim::TakeInts(out);
-}
-inline bool Model3DMesh::DissolveVertex(int vertex_index) { return model3d_mesh_dissolve_vertex(this, vertex_index); }
-inline std::vector<int> Model3DMesh::InsetFaces(const std::vector<int> &v, float amount) {
-    Model3DInts out = {nullptr, 0, 0};
-    model3d_mesh_inset_faces(this, v.data(), v.size(), amount, &out);
-    return model3d_shim::TakeInts(out);
-}
-inline int Model3DMesh::AddVertex(float x, float y, float z) { return model3d_mesh_add_vertex(this, x, y, z); }
-inline bool Model3DMesh::MakeFace(const std::vector<int> &v) { return model3d_mesh_make_face(this, v.data(), v.size()); }
-inline int Model3DMesh::MergeByDistance(float threshold) { return model3d_mesh_merge_by_distance(this, threshold); }
-inline void Model3DMesh::FlipNormals() { model3d_mesh_flip_normals(this); }
-
-inline int Model3DScene::AddObject(Model3DObject obj) { return model3d_scene_add_object(this, &obj); }
-inline Model3DObject *Model3DScene::FindObject(int id) { return model3d_scene_find_object(this, id); }
-inline const Model3DObject *Model3DScene::FindObject(int id) const { return model3d_scene_find_object(this, id); }
-inline int Model3DScene::AddLight(Model3DLight light) { return model3d_scene_add_light(this, &light); }
-inline Model3DLight *Model3DScene::FindLight(int id) { return model3d_scene_find_light(this, id); }
-inline const Model3DLight *Model3DScene::FindLight(int id) const { return model3d_scene_find_light(this, id); }
-inline bool Model3DScene::RemoveLight(int id) { return model3d_scene_remove_light(this, id); }
-inline bool Model3DScene::RemoveObject(int id) { return model3d_scene_remove_object(this, id); }
-inline int Model3DScene::TotalTriangleCount() const { return model3d_scene_total_triangles(this); }
-inline std::vector<int> Model3DScene::Descendants(int object_id) const {
-    Model3DInts out = {nullptr, 0, 0};
-    model3d_scene_descendants(this, object_id, &out);
-    return model3d_shim::TakeInts(out);
-}
-inline int Model3DScene::EnsureUniqueMesh(int object_id) { return model3d_scene_ensure_unique_mesh(this, object_id); }
-
-/**
- * @brief Loads an OBJ/glTF/GLB/IQM/VOX/M3D file, appending one object per mesh (with its material) to `out`.
- * @return false (with *error set) if nothing could be loaded.
- */
-inline bool LoadModel3DFile(const std::string &path, Scene *out, std::string *error) {
-    Str e = STR_INIT;
-    const bool ok = model3d_load_file(mepc::sv(path), out, &e);
-    if (!ok && error) *error = mepc::to_std(e);
-    str_free(&e);
-    return ok;
-}
-inline int AddPrimitiveToScene(Scene *scene, PrimitiveKind kind) {
-    return model3d_add_primitive(scene, static_cast<Model3DPrimitiveKind>(kind));
-}
-inline int AddLatheToScene(Scene *scene, const std::vector<Vec2f> &profile, int segments, bool cap_top, bool cap_bottom) {
-    return model3d_add_lathe(scene, profile.data(), profile.size(), segments, cap_top, cap_bottom);
-}
-inline int AddCustomMeshToScene(Scene *scene, const std::vector<Vec3f> &positions, const std::vector<unsigned int> &indices,
-                                const std::string &name, const std::vector<float> &texcoords = {}) {
-    return model3d_add_custom_mesh(scene, positions.data(), positions.size(), indices.data(), indices.size(), mepc::sv(name),
-                                   texcoords.data(), texcoords.size());
-}
-inline bool DescribePrimitiveKind(PrimitiveKind kind, std::string *out_pivot, std::string *out_dimensions) {
-    const char *pivot = "", *dims = "";
-    if (!model3d_describe_primitive(static_cast<Model3DPrimitiveKind>(kind), &pivot, &dims)) return false;
-    *out_pivot = pivot;
-    *out_dimensions = dims;
-    return true;
-}
-inline int LoadTextureIntoScene(Scene *scene, const std::string &path, std::string *error) {
-    Str e = STR_INIT;
-    const int index = model3d_load_texture(scene, mepc::sv(path), &e);
-    if (index < 0 && error) *error = mepc::to_std(e);
-    str_free(&e);
-    return index;
-}
-inline bool SaveModel3DGltf(const Scene &scene, const std::string &path, std::string *error) {
-    Str e = STR_INIT;
-    const bool ok = model3d_save_gltf(&scene, mepc::sv(path), &e);
-    if (!ok && error) *error = mepc::to_std(e);
-    str_free(&e);
-    return ok;
-}
-inline bool IsModel3DPath(const std::string &path) { return model3d_is_path(mepc::sv(path)); }
-#endif
 
 #endif  // MEP_MODEL3D_DOC_H

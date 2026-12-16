@@ -3,10 +3,6 @@
 
 #include "python_format_lexer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     PythonFormatTokenKind kind;
     Str text;
@@ -19,7 +15,4 @@ void python_format_proof_append(PythonFormatProof *proof, const PythonFormatToke
 void python_format_proof_free(PythonFormatProof *proof);
 bool python_format_verify(const PythonFormatProof *before, const PythonFormatProof *after, Str *why);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

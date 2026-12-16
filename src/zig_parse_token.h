@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "zig_ast_layout.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(ZigAstTokenEntry) ZigParseTokens;
 
 typedef struct ZigOperator {
@@ -27,7 +23,4 @@ ZigTokenIndex zig_parse_eat_tokens(ZigAstView ast, ZigTokenIndex *cursor, const 
 ZigTokenIndex zig_parse_eat_doc_comments(StrView source, ZigAstView ast, ZigTokenIndex *cursor,
                                          ZigTokenIndex *same_line);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

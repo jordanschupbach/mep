@@ -8,10 +8,6 @@
 #include "base/str.h"
 #include "crystal_token.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 int crystal_digit_value(uint32_t codepoint);
 /* Writes up to 39 decimal digits without a terminator, or returns zero on overflow or invalid input. */
 size_t crystal_number_to_decimal(const char* text, size_t length, int base, char out[39]);
@@ -44,9 +40,5 @@ CrystalNumberType crystal_number_type(const CrystalNumberBody* body, int digits,
                                      bool negative, bool has_value);
 
 bool crystal_number_normalize(const CrystalNumberBody* body, StrView raw, char sign, Str* value, int* digits);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

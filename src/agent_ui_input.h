@@ -6,31 +6,28 @@
 #include "base/str.h"
 
 // Synthetic mouse/keyboard input for the agent-control socket's "ui.*"
-// RPC methods (main.cpp registers them via agent_rpc's RegisterUiMethod)
+// RPC methods (pure_c/ui_agent.c registers them via agent_ui_method_register)
 // -- lets an external agent (an MCP client driving this MCP__mep-agent
 // server) click/drag/type into mep's own real window the same way
 // Playwright drives a browser, by injecting real X11 events via the
 // XTest extension at the window's actual screen position.
 //
-// Deliberately its own translation unit, NOT included from main.cpp
+// Deliberately its own translation unit, NOT included from the UI files
 // alongside raylib.h: X11's Xlib.h typedefs `Font` (as `XID`), which
 // collided with raylib's own `Font` struct typedef the moment both
 // headers landed in one translation unit (raylib itself is gone now,
-// but gfx::types.h's own Font-shaped state means the same risk exists
-// for any future header that lands in main.cpp). Keeping every
+// but gfx/types.h's own Font-shaped state means the same risk exists
+// for any future header that lands in a UI file). Keeping every
 // Xlib-native include inside agent_ui_input.c (and out of this header)
-// means main.cpp only ever sees the plain, X11-free declarations below.
+// means the UI only ever sees the plain, X11-free declarations below.
 //
 // Linux/X11 only (guarded by the same NOT EMSCRIPTEN/NOT WIN32/NOT APPLE
 // condition as CMakeLists.txt's link step) -- agent_ui_available() reports false
 // everywhere else, and every function below is then a safe no-op.
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // Call once, after InitWindow() (so the backend has a live window) and
 // before registering any "ui.*" RPC method -- `native_window_handle` is
-// gfx::Platform::GetNativeWindowHandle()'s return value (a
+// gfx_get_native_window_handle()'s return value (a
 // GfxNativeWindowHandle*, passed as void* so this header stays
 // Xlib-free -- see gfx/native_window_handle.h). Resolves and caches the
 // window's X11 Display/Window and confirms the XTest extension is
@@ -76,24 +73,5 @@ bool agent_ui_key_event(StrView key, bool down);
 // keysym mapping (only printable ASCII, 0x20-0x7e, is supported) or if
 // agent_ui_available() is false.
 bool agent_ui_type_char(char c);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-
-#include "base/cxx_shim.h"
-
-namespace mep::agent_ui {
-inline void Init(void *native_window_handle) { agent_ui_init(native_window_handle); }
-inline bool Available() { return agent_ui_available(); }
-inline void MouseMove(int x, int y) { agent_ui_mouse_move(x, y); }
-inline void MouseButton(int x, int y, int button, bool down) { agent_ui_mouse_button(x, y, button, down); }
-inline void Scroll(int x, int y, int ticks) { agent_ui_scroll(x, y, ticks); }
-inline bool KeyEvent(const std::string &key, bool down) { return agent_ui_key_event(mepc::sv(key), down); }
-inline bool TypeChar(char c) { return agent_ui_type_char(c); }
-}  // namespace mep::agent_ui
-#endif
 
 #endif  // MEP_AGENT_UI_INPUT_H

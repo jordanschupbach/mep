@@ -4,10 +4,6 @@
 #include "rust_format_text.h"
 #include "rust_format_shape.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef uint32_t (*RustFormatVisitorAttrEnd)(const void* context, size_t index);
 size_t rust_format_visitor_skip_start(StrView source, uint32_t main_start, size_t count,
                                       RustFormatVisitorAttrEnd attr_end, const void* context);
@@ -66,9 +62,5 @@ typedef struct {
 } RustFormatCloseBlock;
 uint8_t rust_format_visitor_close_block(StrView source, RustFormatIndent* indent, RustFormatCloseBlock options,
                                         const RustFormatCloseBlockOps* ops, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

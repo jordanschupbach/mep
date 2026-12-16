@@ -7,7 +7,7 @@
 #
 # The generated file is committed, so building mep never needs those
 # headers; re-run this only to refresh the list against a newer standard
-# library. See scripts/gen_cpp_std_names.cpp for what is extracted and
+# library. See scripts/gen_cpp_std_names.c for what is extracted and
 # why the extraction is a parse rather than a regex.
 set -euo pipefail
 
@@ -56,7 +56,7 @@ echo "$(wc -l < "$work/macros.txt") macro names" >&2
 
 objects=()
 c_sources=(
-  base/array base/fs base/map base/mem base/sort base/str
+  base/array base/fs base/map base/mem base/sort base/str base/umap
   cpp_ast_lex cpp_ast_text cpp_frontend cpp_parse_decl cpp_parse_expr
   cpp_parse_scan cpp_parse_stmt cpp_parse_tree cpp_pp_condition
   cpp_pp_directive cpp_pp_driver cpp_pp_expand cpp_pp_include cpp_pp_macros
@@ -66,8 +66,8 @@ for source in "${c_sources[@]}"; do
   "$cc" -std=gnu17 -O2 -I "$root/src" -c "$root/src/$source.c" -o "$obj"
   objects+=("$obj")
 done
-"$cxx" -std=gnu++20 -O2 -I "$root/src" \
-  "$root/scripts/gen_cpp_std_names.cpp" "$root/src/cpp_ast.cpp" "${objects[@]}" \
+"$cc" -std=gnu17 -O2 -I "$root/src" \
+  "$root/scripts/gen_cpp_std_names.c" "${objects[@]}" \
   -o "$work/gen"
 
 LC_ALL=C "$work/gen" "$work/all.ii" "$root/src/cpp_lsp_std_names.c" "$work/macros.txt"

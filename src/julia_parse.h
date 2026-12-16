@@ -6,10 +6,6 @@
 #include "julia_parse_kinds.h"
 #include "julia_tokenize.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum { JULIA_MAX_NESTING_DEPTH = 4000 };
 
 typedef struct JuliaParseResult {
@@ -22,7 +18,4 @@ typedef struct JuliaParseResult {
 void julia_parse(StrView text, JuliaParseResult *result);
 void julia_parse_result_free(JuliaParseResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

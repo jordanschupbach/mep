@@ -5,10 +5,6 @@
 #include "base/str.h"
 #include "ocaml_lsp_bindings.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OcamlEdit {
     int line, col, end_line, end_col;
     Str text;
@@ -25,7 +21,4 @@ OcamlEdits ocaml_lsp_rename_edits(const OcamlLocalAnalysis *analysis,
                                        const OcamlLocalBinding *binding, StrView name);
 void ocaml_lsp_edits_free(OcamlEdits *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

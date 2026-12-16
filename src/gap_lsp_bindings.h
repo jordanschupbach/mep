@@ -5,10 +5,6 @@
 #include "base/map.h"
 #include "gap_expression.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GapBinding {
     Str name;
     char kind;           /* p: parameter, l: local, g: global */
@@ -49,7 +45,4 @@ const GapTokenList *gap_binding_definitions(const GapBindings *bindings, StrView
 void gap_bindings_walk(GapBindings *bindings, const GapNativeParse *parse,
                        void (*function_named)(void *ctx, int node, StrView name), void *ctx);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

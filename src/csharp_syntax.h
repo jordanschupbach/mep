@@ -1,7 +1,7 @@
 #ifndef MEP_CSHARP_SYNTAX_H
 #define MEP_CSHARP_SYNTAX_H
 
-// mep's C# syntax trees: a C++ port of Roslyn's green trees (the immutable,
+// mep's C# syntax trees: a C port of Roslyn's green trees (the immutable,
 // position-free nodes Roslyn's parser builds -- Microsoft.CodeAnalysis's
 // GreenNode and the C# InternalSyntax classes), with Roslyn's node and token
 // kinds (SyntaxKind, numbered as Roslyn numbers them) and its syntax
@@ -9,8 +9,8 @@
 //
 // Roslyn is MIT-licensed: Copyright (c) .NET Foundation and Contributors
 // (https://github.com/dotnet/roslyn/blob/main/License.txt). This file, the
-// lexer (csharp_lexer*.cpp) and the parsers (csharp_parser*.cpp,
-// csharp_directive_parser.cpp, csharp_doc_parser.cpp) are translations of
+// lexer (csharp_lexer*.c) and the parsers (csharp_parser*.c,
+// csharp_directive_parser.c, csharp_doc_parser.c) are translations of
 // Roslyn's src/Compilers/{Core,CSharp}/Portable/{Syntax,Parser} at the
 // commit the .NET 10 SDK's compiler was built from (5.6.0-2.26329.109,
 // dotnet/dotnet 35b593be).
@@ -20,9 +20,9 @@
 //     code units, so positions are Roslyn's own. ParseText (csharp_parser.h)
 //     takes UTF-8 and keeps a UTF-8 <-> UTF-16 offset map.
 //   - A GreenNode is a node (a Syntax.xml node, its fields as slots, see
-//     csharp_syntax_factory.h for reading them by name), a list (kind List:
+//     csharp_syntax_metadata.h for reading them by name), a list (kind List:
 //     the items of a SyntaxList / SeparatedSyntaxList -- an empty list is
-//     nullptr and a one-item list is the item itself, as in Roslyn), a token
+//     NULL and a one-item list is the item itself, as in Roslyn), a token
 //     (text, leading and trailing trivia), or a trivia (text; structured
 //     trivia -- directives, skipped tokens, doc comments -- are nodes sitting
 //     in a token's trivia list).
@@ -35,403 +35,84 @@
 #include "csharp_green_walk.h"
 #include "csharp_syntax_arena.h"
 
-#ifndef __cplusplus
 #include "csharp_green_node.h"
 #include "csharp_syntax_tables.h"
 #include "csharp_syntax_text.h"
-#else
-// --- C++ shim
+#include "csharp_syntax_metadata.h"
+#include "csharp_syntax_constructors.h"
+#include "base/str.h"
 
-#include <cstdint>
-#include <memory>
-#include <new>
-#include <string>
-#include <string_view>
-#include <type_traits>
-#include <vector>
-
-namespace csharp {
-
-// --- Kinds ------------------------------------------------------------------
-
-enum class SyntaxKind : uint16_t {
-#define CS_KIND(name, value) name = value,
-#include "csharp_syntax_kinds.inc"
-#undef CS_KIND
-};
-
-/** @brief The kind's name as Roslyn spells it ("ClassDeclaration", "IdentifierToken"). */
-const char *KindName(SyntaxKind kind);
-
-// --- Diagnostics --------------------------------------------------------------
-
-enum class ErrorCode : uint16_t {
-    Void = 0,
-    Unknown = 1,
-#define CS_ERROR(name, number, severity, message) name = number,
+typedef uint16_t CsErrorCode;
+enum {
+    CS_ERROR_Void = 0,
+    CS_ERROR_Unknown = 1,
+#define CS_ERROR(name, number, severity, message) CS_ERROR_##name = number,
 #include "csharp_errors.inc"
 #undef CS_ERROR
 };
 
-enum class DiagnosticSeverity : uint8_t { Hidden, Info, Warning, Error };
+typedef struct CsGreenLiteralValue {
+    enum {
+        CS_VALUE_None,
+        CS_VALUE_Int32,
+        CS_VALUE_UInt32,
+        CS_VALUE_Int64,
+        CS_VALUE_UInt64,
+        CS_VALUE_Single,
+        CS_VALUE_Double,
+        CS_VALUE_Decimal,
+        CS_VALUE_Char,
+        CS_VALUE_Bool
+    } type;
+    uint64_t bits;
+    double real;
+} CsGreenLiteralValue;
 
-/** @brief "CS1002". */
-std::string ErrorId(ErrorCode code);
-/** @brief The resource text with its {0} placeholders ("{0} expected"). */
-const char *ErrorMessageFormat(ErrorCode code);
-DiagnosticSeverity ErrorSeverity(ErrorCode code);
+#define CS_TEXT(s) ((CsGreenText){s, sizeof(s) / sizeof(char16_t) - 1})
+static inline CsGreenNode *cs_node_slot(const CsGreenNode *n, int i) {
+    return n && i >= 0 && i < n->slot_count ? n->slots[i] : NULL;
+}
+static inline CsGreenNode *cs_node_field(const CsGreenNode *n, CsSyntaxField f) {
+    return n ? cs_node_slot(n, cs_factory_field_slot(n->kind, (unsigned)f)) : NULL;
+}
+static inline int cs_node_width(const CsGreenNode *n) {
+    return n->full_width - cs_green_trivia_width(n, false) - cs_green_trivia_width(n, true);
+}
+static inline bool cs_node_directive(const CsGreenNode *n) {
+    const CsSyntaxNodeInfo *info = n->type == CS_GREEN_NODE ? cs_factory_node_info(n->kind) : NULL;
+    return info && info->directive;
+}
+static inline bool cs_node_structured(const CsGreenNode *n) {
+    const CsSyntaxNodeInfo *info = n->type == CS_GREEN_NODE ? cs_factory_node_info(n->kind) : NULL;
+    return info && info->structured;
+}
+static inline int cs_list_count(const CsGreenNode *n) {
+    return !n ? 0 : n->type == CS_GREEN_LIST ? n->slot_count : 1;
+}
+static inline CsGreenNode *cs_list_at(CsGreenNode *n, int i) {
+    return n && n->type == CS_GREEN_LIST ? n->slots[i] : n;
+}
+static inline CsGreenText cs_kind_text(CsSyntaxKind k) {
+    CsFactText t = cs_fact_kind_text(k);
+    return (CsGreenText){t.data, t.length};
+}
+static inline CsFactText cs_fact_text(CsGreenText t) {
+    return (CsFactText){t.data, t.size};
+}
 
-using Text = std::u16string_view;
-
-struct SyntaxDiagnosticInfo;
-
-/** @brief The message with its arguments substituted, as UTF-8. */
-std::string FormatDiagnosticMessage(const SyntaxDiagnosticInfo &d);
-
-// --- Text helpers ------------------------------------------------------------
-
-std::string ToUtf8(Text text);
-std::u16string ToUtf16(std::string_view utf8);
-
-// --- Arena --------------------------------------------------------------------
-
-/**
- * @brief Owns every green node, text and builder of one parse. Allocation is a bump pointer; nothing is freed
- *        before the arena dies. CurrentArena() is the one the factories allocate from (ArenaScope sets it).
- */
-class Arena {
-public:
-    Arena();
-    explicit Arena(CsSyntaxArena& borrowed);
-    ~Arena();
-    Arena(const Arena &) = delete;
-    Arena &operator=(const Arena &) = delete;
-
-    void *Allocate(size_t bytes, size_t align = alignof(std::max_align_t));
-    template <class T>
-    T *NewArray(size_t n) {
-        static_assert(std::is_trivially_destructible<T>::value, "arena types are never destroyed");
-        T *p = static_cast<T *>(Allocate(sizeof(T) * (n ? n : 1), alignof(T)));
-        for (size_t i = 0; i < n; i++) new (p + i) T();
-        return p;
-    }
-    /** @brief A copy of `text` that lives as long as the arena. */
-    Text CopyText(Text text);
-    Text CopyText(const std::u16string &text) { return CopyText(Text(text)); }
-    /** @brief Storage for a SyntaxListBuilder, freed with the arena. */
-    CsSyntaxBuilder* NewBuilderStorage();
-    CsSyntaxArena* Storage() { return storage_; }
-
-private:
-    CsSyntaxArena owned_{};
-    CsSyntaxArena* storage_ = &owned_;
-};
-
-Arena *CurrentArena();
-
-class ArenaScope {
-public:
-    explicit ArenaScope(Arena *arena);
-    ~ArenaScope();
-    ArenaScope(const ArenaScope &) = delete;
-    ArenaScope &operator=(const ArenaScope &) = delete;
-
-private:
-    Arena *saved_;
-};
-
-// --- Green nodes ----------------------------------------------------------------
-
-enum NodeFlags : uint16_t {
-    kIsNotMissing = 1 << 0,
-    kContainsDiagnostics = 1 << 1,
-    kContainsStructuredTrivia = 1 << 2,
-    kContainsDirectives = 1 << 3,
-    kContainsSkippedText = 1 << 4,
-    kInheritMask = kIsNotMissing | kContainsDiagnostics | kContainsStructuredTrivia | kContainsDirectives |
-                   kContainsSkippedText,
-};
-
-enum class GreenType : uint8_t { Node, List, Token, Trivia };
-
-/** @brief A token's literal value (Roslyn's boxed SyntaxToken.Value), for numeric and character literals. */
-struct LiteralValue {
-    enum Type : uint8_t { None, Int32, UInt32, Int64, UInt64, Single, Double, Decimal, Char, Bool };
-    Type type = None;
-    uint64_t bits = 0;   // integers (two's complement), Char (the UTF-16 unit), Bool
-    double real = 0;     // Single, Double, and Decimal (approximated)
-};
-
-}  // namespace csharp
-
-#include "csharp_green_node.h"
-
-namespace csharp {
-
-
-/** @brief The node's diagnostics, in order. */
-inline const SyntaxDiagnosticInfo *DiagsBegin(const GreenNode *n) { return n->diags; }
-inline const SyntaxDiagnosticInfo *DiagsEnd(const GreenNode *n) { return n->diags + n->diag_count; }
-
-/** @brief A copy of `node` with `diags` as its diagnostics (Roslyn's WithDiagnosticsGreen). */
-GreenNode *WithDiagnosticsGreen(const GreenNode *node, const SyntaxDiagnosticInfo *diags, int count);
-/** @brief A copy of `node` with `extra` appended to its diagnostics (SyntaxParser.WithAdditionalDiagnostics). */
-GreenNode *WithAdditionalDiagnostics(const GreenNode *node, const SyntaxDiagnosticInfo &extra);
-
-/** @brief Preorder list of a node and everything below it, tokens included, trivia not (GreenNode.EnumerateNodes). */
-std::vector<GreenNode *> EnumerateNodes(GreenNode *node);
-
-// --- Lists ----------------------------------------------------------------------
-
-/** @brief A read view of a green list (Roslyn's InternalSyntax SyntaxList<T>): nullptr is empty, a non-list
- *         node is a one-item list. */
-struct SyntaxList {
-    GreenNode *node = nullptr;
-    SyntaxList() = default;
-    SyntaxList(GreenNode *n) : node(n) {}  // NOLINT: implicit, as Roslyn's conversions are
-    int Count() const { return node == nullptr ? 0 : node->IsList() ? node->slot_count : 1; }
-    GreenNode *operator[](int i) const { return node == nullptr ? nullptr : node->IsList() ? node->slots[i] : node; }
-    bool Any() const { return node != nullptr; }
-    bool Any(SyntaxKind kind) const;
-    GreenNode *First() const { return (*this)[0]; }
-    GreenNode *Last() const { return (*this)[Count() - 1]; }
-    GreenNode *Node() const { return node; }
-    operator GreenNode *() const { return node; }  // NOLINT
-};
-
-/** @brief A read view of a separated list: nodes at even indexes, separators at odd ones. */
-struct SeparatedSyntaxList {
-    SyntaxList list;
-    SeparatedSyntaxList() = default;
-    SeparatedSyntaxList(GreenNode *n) : list(n) {}  // NOLINT
-    int Count() const { return cs_green_separated_count(list.Count(), false); }
-    int SeparatorCount() const { return cs_green_separated_count(list.Count(), true); }
-    GreenNode *operator[](int i) const { return list[cs_green_separated_index(i, false)]; }
-    GreenNode *GetSeparator(int i) const { return list[cs_green_separated_index(i, true)]; }
-    SyntaxList GetWithSeparators() const { return list; }
-    GreenNode *Node() const { return list.node; }
-    operator GreenNode *() const { return list.node; }  // NOLINT
-};
-
-/**
- * @brief Roslyn's SyntaxListBuilder (and SeparatedSyntaxListBuilder<T>, which is the same thing plus
- *        AddSeparator). A handle: copies refer to the same items, as the C# struct wrappers do. A
- *        default-constructed builder is null (IsNull()), like a `SyntaxListBuilder? x = null`.
- */
-class SyntaxListBuilder {
-public:
-    SyntaxListBuilder() = default;
-    explicit SyntaxListBuilder(CsSyntaxBuilder* items) : items_(items) {}
-    /** @brief A fresh builder in the current arena (`new SyntaxListBuilder(n)`). */
-    static SyntaxListBuilder Create();
-
-    bool IsNull() const { return items_ == nullptr; }
-    int Count() const { return static_cast<int>(items_->count); }
-    GreenNode *&operator[](int i) { return Data()[i]; }
-    GreenNode *operator[](int i) const { return Data()[i]; }
-    GreenNode *&Last() { return Data()[items_->count - 1]; }
-    /** @brief Adds an item; a list is added item by item; nullptr is ignored. */
-    SyntaxListBuilder &Add(GreenNode *item);
-    void AddSeparator(GreenNode *separator) { Add(separator); }
-    void AddRange(SyntaxList list) { AddRange(list, 0, list.Count()); }
-    void AddRange(SyntaxList list, int offset, int length);
-    void AddRange(const SyntaxListBuilder &other);
-    /** @brief SeparatedSyntaxListBuilder.AddRange(nodes, count), verbatim (its offset quirk included). */
-    void AddRangeSeparated(SeparatedSyntaxList nodes, int count);
-    void RemoveLast() { --items_->count; }
-    void Clear() { items_->count = 0; }
-    bool Any(SyntaxKind kind) const;
-    std::vector<GreenNode *> ToArray() const {
-        if (!items_->count) return {};
-        return {Data(), Data() + items_->count};
-    }
-    /** @brief nullptr for none, the item for one, else a list node. */
-    GreenNode *ToListNode() const;
-    GreenNode *ToList() const { return items_ == nullptr ? nullptr : ToListNode(); }
-    operator GreenNode *() const { return ToList(); }  // NOLINT: SyntaxListBuilder<T> -> SyntaxList<T>
-    operator SyntaxList() const { return SyntaxList(ToList()); }  // NOLINT
-    operator SeparatedSyntaxList() const { return SeparatedSyntaxList(ToList()); }  // NOLINT
-    GreenNode** Data() const { return static_cast<GreenNode**>(items_->data); }
-    CsSyntaxBuilder* Storage() const { return items_; }
-
-private:
-    CsSyntaxBuilder* items_ = nullptr;
-};
-using SeparatedSyntaxListBuilder = SyntaxListBuilder;
-
-/** @brief Roslyn's SyntaxListPool: hands out cleared builders and takes them back. */
-class SyntaxListPool {
-public:
-    SyntaxListBuilder Allocate();
-    SyntaxListBuilder AllocateSeparated() { return Allocate(); }
-    void Free(SyntaxListBuilder builder);
-    /** @brief builder.ToList(), then Free(builder) (SyntaxListPoolExtensions.ToListAndFree). */
-    GreenNode *ToListAndFree(SyntaxListBuilder builder) {
-        GreenNode *list = builder.ToList();
-        Free(builder);
-        return list;
-    }
-
-private:
-    CsSyntaxBuilderPool pool_{};
-};
-
-// --- Construction (Roslyn's InternalSyntax.SyntaxFactory, the hand-written half) ---------
-// The generated half (one function per Syntax.xml node) is csharp_syntax_factory.h.
-
-namespace SyntaxFactory {
-
-/** @brief A node of `kind` with these slots (nullptr allowed); computes widths and flags. */
-GreenNode *MakeNode(SyntaxKind kind, GreenNode *const *slots, int count);
-/** @brief A list node of these items (callers normally use SyntaxListBuilder). */
-GreenNode *MakeList(GreenNode *const *items, int count);
-GreenNode *List(GreenNode *a, GreenNode *b);
-GreenNode *List(GreenNode *a, GreenNode *b, GreenNode *c);
-
-// Trivia.
-GreenNode *Trivia(SyntaxKind kind, Text text);
-GreenNode *Whitespace(Text text);
-GreenNode *EndOfLine(Text text);
-GreenNode *Comment(Text text);
-GreenNode *ConflictMarker(Text text);
-GreenNode *DisabledText(Text text);
-GreenNode *PreprocessingMessage(Text text);
-GreenNode *DocumentationCommentExteriorTrivia(Text text);
-extern GreenNode *const Space;  // a single " " (identity matters to Roslyn in a few places)
-
-// Tokens.
-/** @brief A token with its kind's well-known text; for kinds without one (identifiers, literals...), a missing token. */
-GreenNode *Token(SyntaxKind kind);
-GreenNode *Token(GreenNode *leading, SyntaxKind kind, GreenNode *trailing);
-GreenNode *Token(GreenNode *leading, SyntaxKind kind, Text text, GreenNode *trailing);
-GreenNode *Token(GreenNode *leading, SyntaxKind kind, Text text, Text value_text, GreenNode *trailing);
-GreenNode *MissingToken(SyntaxKind kind);
-GreenNode *MissingToken(GreenNode *leading, SyntaxKind kind, GreenNode *trailing);
-GreenNode *Identifier(Text text);
-GreenNode *Identifier(GreenNode *leading, Text text, GreenNode *trailing);
-GreenNode *Identifier(SyntaxKind contextual_kind, GreenNode *leading, Text text, Text value_text, GreenNode *trailing);
-/** @brief A token carrying a value (Roslyn's SyntaxToken.WithValue): literals, bad tokens, XML text. */
-GreenNode *TokenWithValue(SyntaxKind kind, GreenNode *leading, Text text, Text value_text, const LiteralValue *value,
-                          GreenNode *trailing);
-GreenNode *Literal(GreenNode *leading, Text text, SyntaxKind kind, Text value, GreenNode *trailing);
-GreenNode *BadToken(GreenNode *leading, Text text, GreenNode *trailing);
-GreenNode *XmlTextLiteral(GreenNode *leading, Text text, Text value, GreenNode *trailing);
-GreenNode *XmlTextNewLine(GreenNode *leading, Text text, Text value, GreenNode *trailing);
-GreenNode *XmlTextNewLine(Text text);
-GreenNode *XmlEntity(GreenNode *leading, Text text, Text value, GreenNode *trailing);
-
-}  // namespace SyntaxFactory
-
-// Token operations (Roslyn's SyntaxToken members).
-/** @brief The token with its leading (trailing) trivia replaced; kind, text, value and diagnostics kept. */
-GreenNode *TokenWithLeadingTrivia(const GreenNode *token, GreenNode *trivia);
-GreenNode *TokenWithTrailingTrivia(const GreenNode *token, GreenNode *trivia);
-/** @brief A copy of a node or token with one slot replaced (diagnostics kept, like the rewriter's Update). */
-GreenNode *WithSlot(const GreenNode *node, int index, GreenNode *child);
-
-// --- Facts (Roslyn's SyntaxFacts / SyntaxKindFacts, csharp_syntax_facts.cpp) ----------------
-
-namespace SyntaxFacts {
-
-Text GetText(SyntaxKind kind);
-bool IsAnyToken(SyntaxKind kind);
-bool IsTrivia(SyntaxKind kind);
-bool IsPunctuation(SyntaxKind kind);
-bool IsLanguagePunctuation(SyntaxKind kind);
-bool IsPreprocessorPunctuation(SyntaxKind kind);
-bool IsPunctuationOrKeyword(SyntaxKind kind);
-bool IsLiteral(SyntaxKind kind);
-bool IsKeywordKind(SyntaxKind kind);
-bool IsReservedKeyword(SyntaxKind kind);
-bool IsContextualKeyword(SyntaxKind kind);
-bool IsQueryContextualKeyword(SyntaxKind kind);
-bool IsPreprocessorKeyword(SyntaxKind kind);
-bool IsPreprocessorContextualKeyword(SyntaxKind kind);
-SyntaxKind GetKeywordKind(Text text);
-SyntaxKind GetContextualKeywordKind(Text text);
-SyntaxKind GetPreprocessorKeywordKind(Text text);
-bool IsPredefinedType(SyntaxKind kind);
-bool IsTypeSyntax(SyntaxKind kind);
-bool IsName(SyntaxKind kind);
-bool IsAccessorDeclaration(SyntaxKind kind);
-SyntaxKind GetAccessorDeclarationKind(SyntaxKind keyword);
-bool IsAnyUnaryExpression(SyntaxKind token);
-bool IsPrefixUnaryExpression(SyntaxKind token);
-bool IsPrefixUnaryExpressionOperatorToken(SyntaxKind token);
-SyntaxKind GetPrefixUnaryExpression(SyntaxKind token);
-bool IsPostfixUnaryExpression(SyntaxKind token);
-SyntaxKind GetPostfixUnaryExpression(SyntaxKind token);
-bool IsUnaryOperatorDeclarationToken(SyntaxKind token);
-bool IsAnyOverloadableOperator(SyntaxKind kind);
-bool IsOverloadableBinaryOperator(SyntaxKind kind);
-bool IsOverloadableUnaryOperator(SyntaxKind kind);
-bool IsOverloadableCompoundAssignmentOperator(SyntaxKind kind);
-bool IsBinaryExpression(SyntaxKind token);
-bool IsBinaryExpressionOperatorToken(SyntaxKind token);
-SyntaxKind GetBinaryExpression(SyntaxKind token);
-bool IsAssignmentExpression(SyntaxKind kind);
-bool IsAssignmentExpressionOperatorToken(SyntaxKind token);
-SyntaxKind GetAssignmentExpression(SyntaxKind token);
-SyntaxKind GetCheckStatement(SyntaxKind keyword);
-SyntaxKind GetLiteralExpression(SyntaxKind token);
-bool IsLiteralExpression(SyntaxKind token);
-SyntaxKind GetBaseTypeDeclarationKind(SyntaxKind kind);
-SyntaxKind GetTypeDeclarationKind(SyntaxKind kind);
-SyntaxKind GetPrimaryFunction(SyntaxKind keyword);
-SyntaxKind GetSwitchLabelKind(SyntaxKind keyword);
-SyntaxKind GetInstanceExpression(SyntaxKind token);
-bool IsAttributeTargetSpecifier(SyntaxKind kind);
-bool IsDocumentationCommentTrivia(SyntaxKind kind);
-bool IsPreprocessorDirective(SyntaxKind kind);
-// The rest of SyntaxKindFacts.cs.
-std::vector<SyntaxKind> GetReservedKeywordKinds();
-std::vector<SyntaxKind> GetKeywordKinds();
-std::vector<SyntaxKind> GetPreprocessorKeywordKinds();
-std::vector<SyntaxKind> GetPunctuationKinds();
-std::vector<SyntaxKind> GetContextualKeywordKinds();
-bool IsAccessibilityModifier(SyntaxKind kind);
-bool IsGlobalMemberDeclaration(SyntaxKind kind);
-bool IsTypeDeclaration(SyntaxKind kind);
-bool IsNamespaceMemberDeclaration(SyntaxKind kind);
-bool IsPostfixUnaryExpressionToken(SyntaxKind token);
-bool IsIncrementOrDecrementOperator(SyntaxKind token);
-bool IsPrimaryFunction(SyntaxKind keyword);
-bool IsInstanceExpression(SyntaxKind token);
-bool IsAccessorDeclarationKeyword(SyntaxKind keyword);
-bool IsTypeParameterVarianceKeyword(SyntaxKind kind);
-// SyntaxFacts.cs's extension methods on InternalSyntax.SyntaxToken (`token.IsIdentifierVar()`).
-bool IsIdentifierVar(const GreenNode *node);
-bool IsIdentifierVarOrPredefinedType(const GreenNode *node);
-
-// Characters (SyntaxFacts.cs / CharacterInfo.cs).
-bool IsHexDigit(char16_t c);
-bool IsBinaryDigit(char16_t c);
-bool IsDecDigit(char16_t c);
-int HexValue(char16_t c);
-int BinaryValue(char16_t c);
-int DecValue(char16_t c);
-bool IsWhitespace(char16_t ch);
-bool IsNewLine(char16_t ch);
-bool IsNewLine(char16_t ch1, char16_t ch2);
-bool IsIdentifierStartCharacter(char16_t ch);
-bool IsIdentifierPartCharacter(char16_t ch);
-bool IsValidIdentifier(Text name);
-bool IsLetterChar(int unicode_category);
-bool IsDecimalDigitChar(int unicode_category);
-bool IsConnectingChar(int unicode_category);
-bool IsCombiningChar(int unicode_category);
-bool IsFormattingChar(char16_t ch);
-bool IsFormattingChar(int unicode_category);
-bool IsNonAsciiQuotationMark(char16_t ch);
-bool ContainsDroppedIdentifierCharacters(Text name);
-
-}  // namespace SyntaxFacts
-
-/** @brief .NET's char.GetUnicodeCategory for a UTF-16 unit (System.Globalization.UnicodeCategory numbering). */
-int GetUnicodeCategory(char16_t ch);
-
-}  // namespace csharp
-
-#endif  // __cplusplus
-
-#endif  // MEP_CSHARP_SYNTAX_H
+CsGreenText cs_text_slice(CsGreenText text, size_t start, size_t count);
+bool cs_text_equal(CsGreenText a, CsGreenText b);
+Str cs_text_utf8(CsGreenText text);
+CsGreenText cs_text_utf16(StrView text);
+CsGreenText cs_text_copy(CsGreenText text);
+CsGreenNode *cs_node_require(CsGreenNode *n);
+void *cs_node_alloc(size_t size, size_t alignment);
+CsGreenNode *cs_node_diagnostics(const CsGreenNode *n, const CsGreenDiagnostic *items, int count);
+CsGreenNode *cs_node_diagnostic(const CsGreenNode *n, CsGreenDiagnostic extra);
+CsGreenNode *cs_node_replace(const CsGreenNode *n, int slot, CsGreenNode *child);
+CsSyntaxBuilder *cs_list_builder(void);
+CsSyntaxBuilder *cs_list_acquire(CsSyntaxBuilderPool *pool);
+CsSyntaxBuilder *cs_list_add(CsSyntaxBuilder *b, CsGreenNode *n);
+CsGreenNode *cs_list_build(const CsSyntaxBuilder *b);
+CsGreenNode *cs_list_release(CsSyntaxBuilderPool *pool, CsSyntaxBuilder *b);
+#endif

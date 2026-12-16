@@ -3,10 +3,6 @@
 
 #include "ruby_lsp_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 Str ruby_path_expression(StrView source, StrView file, TSNode node);
 void ruby_path_normalize_directives(StrList *paths, StrView file);
 StrList ruby_lsp_load_paths(StrView file, const StrView *extra, size_t extra_count,
@@ -14,7 +10,4 @@ StrList ruby_lsp_load_paths(StrView file, const StrView *extra, size_t extra_cou
                             bool has_override);
 Str ruby_lsp_resolve_require(StrView name, bool relative, StrView file, const StrList *load_paths);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

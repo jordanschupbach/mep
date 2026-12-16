@@ -11,10 +11,6 @@
 #include "base/str.h"
 #include "git/git.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 GitOdb *git_odb_new(StrView objects_dir);
 void git_odb_free(GitOdb *odb);
 /** @brief `data` replaced. */
@@ -27,9 +23,5 @@ void git_odb_find_prefix(GitOdb *odb, StrView hex, GitOids *out, size_t limit);
 // Longest common hex-prefix length between `oid` and any *other* object.
 int git_odb_max_common_prefix(GitOdb *odb, const GitOid *oid);
 void git_odb_reload(GitOdb *odb);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_GIT_ODB_H

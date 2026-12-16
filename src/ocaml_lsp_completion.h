@@ -6,10 +6,6 @@
 #include "ocaml_lsp_outline.h"
 #include "ocaml_lsp_resolve.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OcamlCompletion {
     Str label, detail, documentation;
     int kind;
@@ -32,7 +28,4 @@ OcamlCompletions ocaml_lsp_completions(const OcamlDocument *document, const Ocam
                                       int line, int column);
 void ocaml_lsp_completions_free(OcamlCompletions *completions);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

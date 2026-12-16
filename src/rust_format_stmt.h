@@ -5,10 +5,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     bool (*local)(void* context);
     bool (*expr)(void* context, size_t width, bool subexpression);
@@ -21,9 +17,5 @@ bool rust_format_last_expression(RustAstStmtKind statement, RustAstExprKind expr
 void rust_format_statement(RustAstStmtKind statement, RustAstExprKind expression, bool last,
                            bool modern_style, bool trailing_semicolon, size_t width,
                            const RustFormatStatementOps* ops, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

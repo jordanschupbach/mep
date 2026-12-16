@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool python_format_string_prefix_char(char c);
 Str python_format_normalize_string(StrView token);
 Str python_format_normalize_number(StrView token);
@@ -20,7 +16,4 @@ typedef struct {
 
 Str python_format_reindent_text(StrView source, const PythonFormatIndent *indents, size_t count, int width);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

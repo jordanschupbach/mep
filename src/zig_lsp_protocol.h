@@ -4,10 +4,6 @@
 #include "json.h"
 #include "base/map.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum ZigLspMethod {
     ZIG_LSP_UNKNOWN,
     ZIG_LSP_IGNORE,
@@ -73,7 +69,4 @@ typedef struct ZigLspHandlers {
 
 void zig_lsp_receive(ZigLspSession *session, const ZigLspHandlers *handlers, void *context, StrView body);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

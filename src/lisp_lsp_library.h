@@ -34,10 +34,6 @@
 #include "lisp_lsp_library_cache.h"
 #include "lisp_lsp_library_view.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief Returns the owned list of ASDF files available to the document. */
 StrList lisp_lib_document_asds(StrView document);
 
@@ -47,7 +43,4 @@ LispLibCachedIndex *lisp_lib_library_for(StrView document, const StrView *packag
 /** @brief The view and its source records are valid while the entry is retained. */
 const LispLibView *lisp_lib_library_view(const LispLibCachedIndex *entry);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

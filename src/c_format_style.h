@@ -5,10 +5,6 @@
 #include "c_format_spacing.h"
 #include "c_format_whitespace.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CFmtShortFunctionStyle {
     CFMT_SHORT_FUNCTION_NONE,
     CFMT_SHORT_FUNCTION_INLINE_ONLY,
@@ -84,7 +80,4 @@ typedef struct CFmtStyle {
 
 CFmtStyle cfmt_style(const CFmtOptions *options);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

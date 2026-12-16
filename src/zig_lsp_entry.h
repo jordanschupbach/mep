@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 int zig_lsp_run_server(void);
 typedef struct ZigLspFormatEdit {
     Str text, error;
@@ -17,7 +13,4 @@ typedef struct ZigLspFormatEdit {
 ZigLspFormatEdit zig_lsp_format_lines(const StrView *lines, size_t count, int width);
 void zig_lsp_format_edit_free(ZigLspFormatEdit *edit);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

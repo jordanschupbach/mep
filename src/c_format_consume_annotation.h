@@ -4,10 +4,6 @@
 #include "c_format_directive_annotation.h"
 #include "c_format_scope_annotation.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtParameterSink {
     void *context;
     void (*counts)(void *token, unsigned parameters, unsigned blocks);
@@ -33,9 +29,5 @@ typedef struct CFmtConsumeAnnotation {
 } CFmtConsumeAnnotation;
 
 bool cfmt_annotating_consume(const CFmtConsumeAnnotation *parser);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

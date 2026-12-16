@@ -3,10 +3,6 @@
 
 #include "objc_lsp_type.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ObjcSignatureParam {
     StrView keyword, type, name;
 } ObjcSignatureParam;
@@ -43,7 +39,4 @@ void objc_signature_consider(ObjcSignatureCandidates *candidates, ObjcSignatureD
 ObjcSignature objc_signature_at(ObjcExpr expr, ObjcTypeLookup types, ObjcSignatureLookup lookup, int before);
 void objc_signature_free(ObjcSignature *signature);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

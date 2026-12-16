@@ -3,10 +3,6 @@
 
 #include "r_lsp_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {
     R_PREC_HELP = 1,
     R_PREC_EQ,
@@ -32,7 +28,4 @@ int r_lsp_unary_precedence(RLexKind kind, StrView text);
 Str r_lsp_describe_token(RLexKind kind, StrView text);
 bool r_lsp_statement_end(RLexKind kind);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

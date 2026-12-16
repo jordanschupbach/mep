@@ -3,10 +3,6 @@
 
 #include "fortran_parse_structure.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranStatementInput {
     size_t token_count;
     StrView label;
@@ -31,7 +27,4 @@ typedef struct FortranStatementPassOps {
 
 void fortran_statement_pass(size_t count, bool unresolved_include, const FortranStatementPassOps *ops, void *ctx);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

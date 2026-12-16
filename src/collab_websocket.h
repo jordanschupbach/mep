@@ -13,10 +13,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ssl_st SSL;
 typedef struct ssl_ctx_st SSL_CTX;
 
@@ -54,79 +50,5 @@ bool websock_send_close(WebSock *ws, uint16_t code, StrView reason);
 // of `path` into `*out`. Absent keys and malformed percent escapes give an
 // empty string rather than an attempt to repair the input.
 void collab_query_value(StrView path, StrView key, Str *out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstdint>
-#include <string>
-
-#include "base/cxx_shim.h"
-
-namespace mep::collab {
-
-class WebSocket {
-public:
-    WebSocket() { websock_init(&ws_, -1); }
-    explicit WebSocket(int fd) { websock_init(&ws_, fd); }
-    WebSocket(const WebSocket &) = delete;
-    WebSocket &operator=(const WebSocket &) = delete;
-    WebSocket(WebSocket &&other) noexcept : ws_(other.ws_) { websock_init(&other.ws_, -1); }
-    WebSocket &operator=(WebSocket &&other) noexcept {
-        if (this != &other) {
-            websock_free(&ws_);
-            ws_ = other.ws_;
-            websock_init(&other.ws_, -1);
-        }
-        return *this;
-    }
-    ~WebSocket() { websock_free(&ws_); }
-    bool valid() const { return websock_valid(&ws_); }
-    int fd() const { return ws_.fd; }
-    void Close() { websock_close(&ws_); }
-    bool Accept(std::string *request_path, std::string *error) {
-        Str p = STR_INIT, e = STR_INIT;
-        const bool ok = websock_accept(&ws_, &p, &e);
-        if (ok && request_path) *request_path = mepc::to_std(p);
-        if (!ok && error) *error = mepc::to_std(e);
-        str_free(&p);
-        str_free(&e);
-        return ok;
-    }
-    static WebSocket Connect(const std::string &url, std::string *error) {
-        WebSocket s;
-        Str e = STR_INIT;
-        if (!websock_connect(&s.ws_, url.c_str(), &e) && error) *error = mepc::to_std(e);
-        str_free(&e);
-        return s;
-    }
-    bool ReceiveText(std::string *text, std::string *error) {
-        Str t = STR_INIT, e = STR_INIT;
-        const bool ok = websock_receive_text(&ws_, &t, &e);
-        if (text) *text = mepc::to_std(t);
-        if (!ok && error && e.len) *error = mepc::to_std(e);
-        str_free(&t);
-        str_free(&e);
-        return ok;
-    }
-    bool SendText(const std::string &text) { return websock_send_text(&ws_, mepc::sv(text)); }
-    bool SendClose(uint16_t code = 1000, const std::string &reason = "") {
-        return websock_send_close(&ws_, code, mepc::sv(reason));
-    }
-    WebSock *c() { return &ws_; }
-
-private:
-    WebSock ws_;
-};
-
-inline std::string QueryValue(const std::string &path, const std::string &key) {
-    Str s = STR_INIT;
-    collab_query_value(mepc::sv(path), mepc::sv(key), &s);
-    return mepc::take_std(s);
-}
-
-}  // namespace mep::collab
-#endif
 
 #endif  // MEP_COLLAB_WEBSOCKET_H

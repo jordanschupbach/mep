@@ -16,10 +16,6 @@
 #include "java_javadoc_index.h"
 #include "java_javadoc_render.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JavaDocSearchPath {
     const StrView *files;
     size_t file_count;
@@ -32,9 +28,5 @@ bool java_javadoc_matches(StrView package, StrView owner, StrView declaration, S
 Str java_javadoc_package_root(StrView file, StrView text);
 StrList java_javadoc_split_path(StrView list);
 JavaDocDecls java_javadoc_find(StrView name, JavaDocSearchPath where, size_t max_results);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

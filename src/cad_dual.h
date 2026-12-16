@@ -21,10 +21,6 @@
 // lines, at eight; the widest in Part E.6 is a mate between two
 // instances, at fourteen.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define CAD_DUAL_MAX_LOCAL 16
 
 typedef struct CadDual {
@@ -69,48 +65,5 @@ typedef struct CadLocalVars {
 
 /** @brief `value` as a variable in the next free slot, mapped to `global_column` (a constant when that is < 0 or the slots are full). */
 CadDual cad_local_vars_variable(CadLocalVars *vars, double value, int global_column);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstddef>
-
-namespace cad {
-
-inline constexpr int kMaxLocal = CAD_DUAL_MAX_LOCAL;
-
-namespace dual_detail {
-inline std::size_t Idx(int i) { return static_cast<std::size_t>(i); }
-}  // namespace dual_detail
-
-struct Dual : CadDual {
-    Dual() : CadDual{} {}
-    // Implicit, so a constant can be written as a plain number inside a
-    // residual and the formula reads the way it does on paper.
-    Dual(double value) : CadDual(cad_dual_const(value)) {}  // NOLINT(google-explicit-constructor)
-    Dual(const CadDual &c) : CadDual(c) {}                   // NOLINT(google-explicit-constructor)
-};
-
-inline Dual operator+(const Dual &a, const Dual &b) { return cad_dual_add(a, b); }
-inline Dual operator-(const Dual &a, const Dual &b) { return cad_dual_sub(a, b); }
-inline Dual operator*(const Dual &a, const Dual &b) { return cad_dual_mul(a, b); }
-inline Dual operator/(const Dual &a, const Dual &b) { return cad_dual_div(a, b); }
-inline Dual Sqrt(const Dual &a) { return cad_dual_sqrt(a); }
-inline Dual Atan2(const Dual &y, const Dual &x) { return cad_dual_atan2(y, x); }
-
-struct Softening {
-    double squared = 1e-24;
-};
-
-inline Dual SmoothAbs(const Dual &a, const Softening &soft) { return cad_dual_smooth_abs(a, CadSoftening{soft.squared}); }
-
-struct LocalVars : CadLocalVars {
-    LocalVars() : CadLocalVars{} {}
-    Dual Variable(double value, int global_column) { return cad_local_vars_variable(this, value, global_column); }
-};
-
-}  // namespace cad
-#endif
 
 #endif  // MEP_CAD_DUAL_H

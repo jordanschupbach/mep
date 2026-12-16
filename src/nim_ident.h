@@ -5,10 +5,6 @@
 #include "base/mem.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct NimIdentCache {
     StrMap entries;
     Arena spellings;
@@ -25,7 +21,4 @@ StrView nim_ident_get(NimIdentCache *cache, StrView source, int *id);
 void nim_ident_normalize(Str *out, StrView source);
 bool nim_ident_equal(StrView a, StrView b);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

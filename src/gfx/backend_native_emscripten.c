@@ -25,7 +25,7 @@
 //    GetKeyPressed (the shim queued unknown ones too, which came back as
 //    Key::None and ended a caller's drain loop early).
 //  * The mouse cursor shape and the clipboard work (the shim's were
-//    no-ops); the clipboard shares editor.cpp's window.__mepClipboardText
+//    no-ops); the clipboard shares the editor's window.__mepClipboardText
 //    cache, since a browser can't read the clipboard synchronously.
 
 #include <emscripten/em_js.h>
@@ -215,8 +215,8 @@ EM_JS(void, mep_html5_set_cursor, (const char *name), {
     if (c) c.style.cursor = UTF8ToString(name);
 });
 
-// Same cache editor.cpp's mep_js_clipboard_* bridge keeps (see the comment
-// there): writes go to the cache and to navigator.clipboard; reads return
+// Same cache the editor's mep_js_clipboard_* bridge keeps (see the comment
+// in src/pure_c/editor_impl_1.c): writes go to the cache and to navigator.clipboard; reads return
 // the cache and kick off a readText() whose result serves the next read.
 EM_JS(void, mep_html5_clipboard_write, (const char *text_ptr), {
     var text = UTF8ToString(text_ptr);
@@ -391,7 +391,7 @@ static bool on_mouse_move(int type, const EmscriptenMouseEvent *e, void *user) {
 // Wheel units match the GLFW shim's: a DOM_DELTA_PIXEL event is 100 px per
 // step, a DOM_DELTA_LINE one 3 lines per step, a page 80 steps; any
 // non-zero movement counts as at least one step; y is negated so wheel-down
-// is negative (GLFW's convention, which editor.cpp's wheel code assumes).
+// is negative (GLFW's convention, which the editor's wheel code assumes).
 // x keeps the DOM sign (positive = right, as the X11 backend reports it)
 // but now in the same steps -- the shim passed raw pixels for x.
 static double wheel_steps(double delta, unsigned int mode) {
@@ -590,7 +590,7 @@ static bool np_is_window_maximized(GfxPlatformBackend *self) {
 }
 
 // Stored only: the browser paces the main loop with
-// requestAnimationFrame (main.cpp's emscripten_set_main_loop(..., 0, 0)).
+// requestAnimationFrame (main.c's emscripten_set_main_loop(..., 0, 0)).
 static void np_set_target_fps(GfxPlatformBackend *self, int fps) { platform_of(self)->ctx->target_fps = fps; }
 static int np_get_screen_width(GfxPlatformBackend *self) { return platform_of(self)->ctx->fb_w; }
 static int np_get_screen_height(GfxPlatformBackend *self) { return platform_of(self)->ctx->fb_h; }
@@ -638,7 +638,7 @@ static void np_set_mouse_cursor(GfxPlatformBackend *self, GfxMouseCursor cursor)
     mep_html5_set_cursor(css);
 }
 
-// Nothing under Emscripten consumes this (agent_ui_input.cpp and GUI
+// Nothing under Emscripten consumes this (agent_ui_input.c and GUI
 // embedding are native-only); non-null once the canvas has a context.
 static void *np_get_native_window_handle(GfxPlatformBackend *self) {
     GfxNativeContext *ctx = platform_of(self)->ctx;

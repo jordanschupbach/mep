@@ -427,7 +427,7 @@ int main(int argc, char **argv) {
     // The file tree pane came back once, not twice: its saved path is a
     // directory, and letting LoadFile hand that to the on_directory_open
     // hook mid-rebuild used to add a second tree pane beside the restored
-    // one (hence Editor::DirectoryPaneBuffer).
+    // one (hence ed_directory_pane_buffer).
     int tree_panes = 0;
     for (size_t i = 0; i < tjson_len(&restored_leaves); i++) {
         const Str *name = buffer_name(&restored_names, tjson_get_int(tjson_at(&restored_leaves, i), "buffer_id", -1));
@@ -451,7 +451,7 @@ int main(int argc, char **argv) {
     CHECK_CTX(notes_open, "notes.txt was a background buffer tab and should be open after restore");
     // Nothing shows a leftover placeholder: every restored pane is either on
     // a real file, the tree, or a terminal, and the throwaway empty buffers
-    // the rebuild used were retired (Editor::ApplyPaneRestore).
+    // the rebuild used were retired (ed_apply_pane_restore).
     int unnamed_buffers = 0;
     for (size_t i = 0; i < restored_names.len; i++) {
         if (restored_names.items[i].name.len == 0) unnamed_buffers++;

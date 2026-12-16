@@ -3,10 +3,6 @@
 
 #include "php_lsp_decl.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     Str path, real;
 } PhpWorkspacePath;
@@ -21,11 +17,7 @@ void php_lsp_workspace_files_free(PhpWorkspaceFiles *files);
 bool php_lsp_read_source(const char *path, Str *text);
 
 typedef struct {
-#ifdef __cplusplus
-    mep_cxx::StrField path, real;
-#else
     Str path, real;
-#endif
     PhpDecls symbols;
 } PhpIndexedFile;
 
@@ -48,7 +40,4 @@ void php_lsp_class_named(const PhpIndexedFile *const *files, size_t count, StrVi
 PhpDeclRefs php_lsp_members(const PhpIndexedFile *const *files, size_t count, PhpDeclRef base,
                              const StrView *name, bool property);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

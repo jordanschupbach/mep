@@ -3,10 +3,6 @@
 
 #include "crystal_lsp_positions.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     StrView message;
     int line, column;
@@ -24,9 +20,5 @@ CrystalRecoveryResult crystal_lsp_parse_recover(size_t line_count, CrystalPositi
 
 bool crystal_lsp_parse_warning(StrView warning, size_t line_count, CrystalPositionLine line_at,
                                const void* context, CrystalDiagSite* result);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

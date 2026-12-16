@@ -1,10 +1,6 @@
 #ifndef MEP_LUA_BIND_LAYOUT_H
 #define MEP_LUA_BIND_LAYOUT_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 int l_nav_pane(struct lua_State *lua);
@@ -49,9 +45,5 @@ int l_menubar_tap_toggle_set(struct lua_State *lua);
 int l_menubar_tap_toggle_enabled(struct lua_State *lua);
 int l_set_statusline(struct lua_State *lua);
 int l_set_winbar_click(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

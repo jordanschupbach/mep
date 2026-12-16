@@ -5,10 +5,6 @@
 #include "crystal_lsp_diagnostics.h"
 #include "crystal_lsp_project.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef StrView (*CrystalPositionLine)(const void* context, size_t index);
 typedef CrystalDiagRange (*CrystalPositionRange)(const void* context, size_t index);
 int crystal_lsp_byte_column(StrView line, int column);
@@ -81,9 +77,5 @@ typedef enum {
     CRYSTAL_RENAME_INSTANCE, CRYSTAL_RENAME_CLASS
 } CrystalRenameKind;
 bool crystal_lsp_rename_name(StrView name, CrystalRenameKind kind, size_t* add_sigils);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

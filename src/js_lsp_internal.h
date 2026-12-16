@@ -45,10 +45,6 @@
 #include "js_lsp_vocab.h"
 #include "js_parse.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum JsVarKind {
     JSV_VAR,
     JSV_LET,
@@ -274,9 +270,5 @@ int jslsp_edit_distance(StrView a, StrView b, int cap);
  * no-duplicate-case compares them).
  */
 bool jslsp_same_node(const JsNode *a, const JsNode *b, bool tokens);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_JS_LSP_INTERNAL_H

@@ -1,5 +1,5 @@
 // Demonstrates the per-frame cost of mep's mep.on_frame hook mechanism
-// (LuaEnv::RunFrameHooks, lua_env.cpp) at increasing hook counts -- the
+// (lua_env_run_frame_hooks, lua_env.c) at increasing hook counts -- the
 // shape of the bug fixed alongside this benchmark: every mep.on_frame(fn)
 // call used to register a permanent per-frame Lua call with no way to
 // ever unregister it, so a repeatable user action (starting an AI agent
@@ -14,7 +14,7 @@
 // Mirrors LuaEnv::RunFrameHooks's exact call shape (lua_rawgeti +
 // lua_pcall(0, 1, 0), a truthy return value drops the hook) directly
 // against a bare lua_State rather than the real LuaEnv/Editor: linking
-// editor.cpp here would pull in the whole gfx-backed application for no
+// the editor here would pull in the whole gfx-backed application for no
 // benefit, since what's actually being measured is the Lua call boundary
 // itself (the cost driver), not any editor-specific behavior.
 
@@ -28,8 +28,8 @@
 
 typedef ARRAY(int) HookRefs;
 
-// One frame's worth of hook dispatch -- see LuaEnv::RunFrameHooks's own
-// comment (lua_env.cpp) for why this is index-based rather than a
+// One frame's worth of hook dispatch -- see lua_env_run_frame_hooks's own
+// comment (lua_env.c) for why this is index-based rather than a
 // range-for: a hook re-entrantly registering a new one (mep.on_frame
 // chaining, the real leak's own shape) push_back's into `refs` mid-loop,
 // which a cached iterator/pointer wouldn't survive.

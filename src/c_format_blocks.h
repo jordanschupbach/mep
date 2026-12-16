@@ -5,10 +5,6 @@
 #include "c_format_delimiters.h"
 #include "c_format_unwrapped.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CFmtBraceKind {
     CFMT_BRACE_UNKNOWN,
     CFMT_BRACE_BLOCK,
@@ -49,9 +45,5 @@ void cfmt_parse_file(const CFmtBlockParser *parser);
 void cfmt_parse_level(const CFmtBlockParser *parser, const void *opening);
 void cfmt_parse_block(const CFmtBlockParser *parser, bool declaration, unsigned add_levels, bool munch_semi);
 void cfmt_parse_child_block(const CFmtBlockParser *parser);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

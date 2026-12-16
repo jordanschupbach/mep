@@ -3,10 +3,6 @@
 
 #include "r_lsp_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     R_AST_ERROR,
     R_AST_NUM,
@@ -68,7 +64,4 @@ typedef struct {
 RAst r_lsp_parse(const StrView *lines, size_t count);
 void r_lsp_parse_free(RAst *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

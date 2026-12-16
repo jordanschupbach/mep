@@ -2,7 +2,7 @@
 // command line (ex addresses/ranges, :s :g :v :m :t, the ExecuteCommandLine
 // dispatcher, :normal) and the Lua-facing API (lines, TODO scan, DAP
 // breakpoints, termsend, path <-> buffer lookups).
-// Translated from the C++ (the behavioural oracle); see
+// Translated from the former C++; see
 // plans/pure_c_translation_brief.md. Order of the dispatcher's branches and
 // every message are kept exactly.
 //
@@ -538,7 +538,7 @@ static void ecl_set(EditorState *e, StrView args) {
                 }
             } else if (sv_eq_cstr(key, "idlefps")) {
                 // How often an idle mep redraws (0 = every frame, as
-                // busy as when in use) -- see Editor::IdleFps.
+                // busy as when in use) -- see ed_idle_fps.
                 long v;
                 if (parse_long_whole(val, &v) && v >= 0 && v <= 1000) {
                     e->idle_fps_ = (int)v;
@@ -945,7 +945,7 @@ static void ecl_dispatch(EditorState *e, StrView name, StrView args) {
         ed_open_music_in_place(e, args);
         ed_sync_mode_to_active_pane_buffer(e);
     } else if (IS("exec")) {
-        // Another program's window as this pane (editor_exec.cpp).
+        // Another program's window as this pane (editor_exec_impl.c).
         ed_open_exec_in_place(e, args);
         ed_sync_mode_to_active_pane_buffer(e);
     } else if (IS("youtube") || IS("yt")) {

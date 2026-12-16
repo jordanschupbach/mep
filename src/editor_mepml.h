@@ -23,9 +23,7 @@
 //   sheets give it, for DrawPane.
 //
 // The state is one C struct held by pointer in EditorState (mepml_styles_,
-// created on first use). OrgCardColor / OrgCardLook are shared with C++
-// (pattern 2): C++ sees `hl` as a std::string-shaped field and gets value
-// semantics.
+// created on first use). OrgCardColor / OrgCardLook hold `hl` as a Str.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -38,12 +36,7 @@
 #include "mepml_element.h"
 #include "mepml_style.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#define MEP_EDITOR_MEPML_FIELD(cxx, c) cxx
-#else
-#define MEP_EDITOR_MEPML_FIELD(cxx, c) c
-#endif
+
 
 struct EditorState;
 struct BufferCore;
@@ -55,21 +48,13 @@ struct MepJob;
 // literal "#rrggbb") at an opacity; no group is no colour at all (`none`).
 // Unset, the painter's own colour for the card stands.
 typedef struct OrgCardColor {
-#ifdef __cplusplus
-    OrgCardColor();
-    ~OrgCardColor();
-    OrgCardColor(const OrgCardColor &other);
-    OrgCardColor &operator=(const OrgCardColor &other);
-    OrgCardColor(OrgCardColor &&other) noexcept;
-    OrgCardColor &operator=(OrgCardColor &&other) noexcept;
-#endif
     bool set;
-    MEP_EDITOR_MEPML_FIELD(mep_cxx::StrField, Str) hl;
+    Str hl;
     float alpha;  // 1 unless set
 } OrgCardColor;
 
 // A card's colours when a style sheet sets them (a mepml block: its
-// element's computed style, Editor::MepmlBuildCards): the paper behind it,
+// element's computed style, editor_mepml_build_cards): the paper behind it,
 // its title band, its kind chip, its outline (and the outline while the
 // cursor is inside it), the rule down its left edge. Org's cards leave all
 // of it empty, and DrawPane paints them as it always has.
@@ -82,27 +67,19 @@ typedef struct OrgCardLook {
     OrgCardColor button, header_text;
 } OrgCardLook;
 
-// A table as DrawPane's org table pass draws it (Editor::OrgTables): a
+// A table as DrawPane's org table pass draws it (ed_org_tables): a
 // run of consecutive `|`-delimited rows, with what it takes to draw a
 // real grid over them -- which columns carry a column rule, which rows are
 // `|---+---|` horizontal rules (drawn as a line, their dashes concealed),
 // and where the header block ends. Org/Markdown's are scanned per call;
-// a mepml table's come from its layout (Editor::MepmlTableLayout), in
+// a mepml table's come from its layout (mscan_table_layout, editor_mepml_scan.c), in
 // *display* columns.
 typedef struct OrgTableGrid {
-#ifdef __cplusplus
-    OrgTableGrid();
-    ~OrgTableGrid();
-    OrgTableGrid(const OrgTableGrid &other);
-    OrgTableGrid &operator=(const OrgTableGrid &other);
-    OrgTableGrid(OrgTableGrid &&other) noexcept;
-    OrgTableGrid &operator=(OrgTableGrid &&other) noexcept;
-#endif
     int start_row, end_row;  // inclusive
     int indent;              // column the leading '|' sits at
     int width;               // columns from `indent` to the trailing '|'
-    MEP_EDITOR_MEPML_FIELD(mep_cxx::ListField<int>, MepmlInts) rule_cols;  // columns every body row carries a '|' at
-    MEP_EDITOR_MEPML_FIELD(mep_cxx::ListField<int>, MepmlInts) sep_rows;   // rows that are a `|---+---|` rule
+    MepmlInts rule_cols;  // columns every body row carries a '|' at
+    MepmlInts sep_rows;   // rows that are a `|---+---|` rule
     int header_end_row;  // last row above the first rule, -1 when the table has none
     // Rows of a wrapped table that stepped aside for the cursor or a
     // Visual selection (Buffer::org_table_wrap_rows) and so draw their
@@ -112,7 +89,7 @@ typedef struct OrgTableGrid {
     // -- and every rule above and below simply stops at them. Always empty
     // for a table rendered as stored, where the grid covers every row
     // including the cursor's.
-    MEP_EDITOR_MEPML_FIELD(mep_cxx::ListField<int>, MepmlInts) raw_rows;
+    MepmlInts raw_rows;
     // A mepml table's colours (its element's computed style): `wash` the
     // colour its header and stripes are shades of, `border` and
     // `border_active` its outline, `rule` its grid lines. Unset (org's
@@ -126,11 +103,6 @@ typedef struct OrgTableGridList {
     size_t len, cap;
 } OrgTableGridList;
 
-#undef MEP_EDITOR_MEPML_FIELD
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // OrgTableGrid's init gives header_end_row -1, everything else empty.
 void org_table_grid_init(OrgTableGrid *g);
@@ -173,7 +145,7 @@ typedef struct EditorMepmlRead {
 typedef ARRAY(EditorMepmlRead) EditorMepmlReads;
 
 // One parse of a buffer, kept for as long as its text is the same
-// (Editor::MepmlParseCurrent): keyed on the text itself, compared line by
+// (ed_mepml_parse_current): keyed on the text itself, compared line by
 // line (a memcmp's cost next to a parse), not on an edit counter, so no
 // mutation path can leave it stale. Each buffer has a plain entry and, when
 // its text uses files (has_imports), an entry parsed with its imports.
@@ -216,7 +188,7 @@ typedef struct EditorMepmlParse {
     StrMap part_styles;
 } EditorMepmlParse;
 
-// What the last full scan of a buffer (Editor::MepmlScan) was made from,
+// What the last full scan of a buffer (ed_mepml_scan) was made from,
 // so a scan that differs only in the cursor's row can re-emit just the rows
 // that depend on it (the scan's patch path). Moving the cursor re-ran the
 // whole scan -- every decoration in the document rebuilt, every image
@@ -279,8 +251,8 @@ typedef struct EditorMepmlStyles {
     // What the scan lays out per buffer id: its tables' grids
     // (OrgTableGridList *, boxed; editor_mepml_table_layout) and its block
     // cards (struct OrgBlockCardList *, boxed; editor_mepml_build_cards).
-    // A buffer the scan cleared has none. C++ keeps a copy of each for
-    // OrgTables()/OrgBlockCards() (editor_mepml_host_layout_changed).
+    // A buffer the scan cleared has none. The editor keeps a copy of each
+    // for ed_org_tables/ed_org_block_cards (editor_mepml_host_layout_changed).
     IntMap table_grids;
     IntMap block_cards;
     // The terminal runs inside block results, by ascending id (boxed;
@@ -320,7 +292,7 @@ void editor_mepml_sheets(struct EditorState *editor, EditorMepmlSheetList *out, 
 // The same, never memoized.
 void editor_mepml_sheets_collect(struct EditorState *editor, EditorMepmlSheetList *out, Str *signature);
 
-// The scan memo (Editor::MepmlScanMemo): entering the outermost scan and
+// The scan memo: entering the outermost scan and
 // leaving it both reset the memoized sheets. The memo is per buffer: a
 // call for another buffer resets it first (editor_mepml_memo_use).
 void editor_mepml_memo_enter(struct EditorState *editor);
@@ -460,27 +432,27 @@ void editor_mepml_tab_sets(const MepmlDocument *doc, EditorMepmlTabSets *out);
 // A signature of the sets (BufferCore::mepml_tabs_sig): their rows and titles.
 uint64_t editor_mepml_tabs_sig(const EditorMepmlTabSets *sets);
 // The current buffer's "mepml-tabs" folds, tab strips and rules
-// (Editor::RecomputeMepmlTabFolds): each set folded to the tab it shows --
+// (ed_recompute_mepml_tab_folds): each set folded to the tab it shows --
 // the one the cursor is in, else the one last shown.
 void editor_mepml_recompute_tab_folds(struct EditorState *editor);
-// Shows tab `tab` (wrapping) of set `set` (Editor::MepmlSelectTab).
+// Shows tab `tab` (wrapping) of set `set` (ed_mepml_select_tab).
 bool editor_mepml_select_tab(struct EditorState *editor, int set, int tab);
 // Steps the set round the cursor (else the next below it) by `delta` tabs;
 // *title is the tab now shown ("" when there was none to step).
 bool editor_mepml_cycle_tab(struct EditorState *editor, int delta, Str *title);
-// j/k across a tab's edge (Editor::MepmlTabStep).
+// j/k across a tab's edge (ed_mepml_tab_step).
 bool editor_mepml_tab_step(struct EditorState *editor, bool down);
-// The current buffer's "mepml" folds (Editor::RecomputeMepmlFolds), then its tabs'.
+// The current buffer's "mepml" folds (ed_recompute_mepml_folds), then its tabs'.
 void editor_mepml_recompute_folds(struct EditorState *editor);
 // Folds or unfolds every document header of the current buffer at once
-// (Editor::MepmlToggleHeaderFolds): closed when any was open. 1 closed,
+// (editor_mepml_toggle_header_folds): closed when any was open. 1 closed,
 // 0 opened, -1 when it is no mepml buffer or has no header.
 int editor_mepml_toggle_header_folds(struct EditorState *editor);
 
 // --- The scan (editor_mepml_scan.c) -------------------------------------------------
 
 // The current buffer's mepml decorations in namespace `ns` and every
-// registry DrawPane reads (Editor::MepmlScan): headings, captions, tables,
+// registry DrawPane reads (ed_mepml_scan): headings, captions, tables,
 // cards, folds' summaries, links, images, conceal runs. A scan that differs
 // from the last only in the cursor's row re-emits just the rows that
 // depend on it. `own_diagnostics`: draw the parser's diagnostics (off when
@@ -501,7 +473,7 @@ void editor_mepml_style_rendered(struct EditorState *editor, MepmlRenderedLines 
 const OrgTableGridList *editor_mepml_table_grids(const struct EditorState *editor, int buffer_id);
 const struct OrgBlockCardList *editor_mepml_block_cards(const struct EditorState *editor, int buffer_id);
 // Places the rows of the current buffer's sets of columns (\columns) side
-// by side in pane `pane_cols` wide (Editor::MepmlColumnsPlace): each row's
+// by side in pane `pane_cols` wide (ed_mepml_columns_place): each row's
 // column, and the padding that lines the columns' tops up. `cursor_row`
 // the pane's; `plain` a pane showing the source as written.
 typedef struct EditorMepmlPaneRows {
@@ -591,7 +563,7 @@ const StrList *editor_mepml_synced_get(const MepmlSynced *s, StrView key);
 void editor_mepml_synced_set(MepmlSynced *s, StrView key, const StrList *lines);
 void editor_mepml_synced_copy(MepmlSynced *dst, const MepmlSynced *src);
 
-// A buffer's text parsed as Editor::MepmlParseBuffer does: alone, or --
+// A buffer's text parsed as ed_mepml_parse_buffer does: alone, or --
 // when it uses files -- with its imports, as the absolute `filename`.
 // Replaces *out (initialized).
 void editor_mepml_parse_lines(StrView filename, const StrList *lines, MepmlDocument *out);
@@ -668,19 +640,19 @@ void editor_mepml_settings_begin(struct EditorState *ed, const struct EditorOrgS
 void editor_mepml_settings_reload(struct EditorState *ed, const struct EditorOrgSettingsHost *host);
 void editor_mepml_settings_apply(struct EditorState *ed, const struct EditorOrgSettingsHost *host, int index, StrView value);
 
-// --- Host (editor_mepml.cpp) ---
+// --- Host (src/pure_c/editor_mepml_impl.c) ---
 // Buffer `id`, or NULL past the end.
 struct BufferCore *editor_mepml_host_buffer_at(struct EditorState *editor, int id);
 // Whether `path` is a mepml document (LspFiletype).
 bool editor_mepml_host_filetype_is_mepml(StrView path);
-// Editor::ReplaceLinesAt / SetLineAt (undoable edits of buffer `buffer_id`).
+// ed_replace_lines_at / ed_set_line_at (undoable edits of buffer `buffer_id`).
 void editor_mepml_host_replace_lines(struct EditorState *editor, int buffer_id, int row, int row_end, const StrList *lines);
 void editor_mepml_host_set_line(struct EditorState *editor, int buffer_id, int row, StrView text);
-// Buffer `buffer_id`'s file as Editor::ResolveBufferPath resolves it (replacing *out).
+// Buffer `buffer_id`'s file as ed_resolve_buffer_path resolves it (replacing *out).
 void editor_mepml_host_buffer_path(const struct EditorState *editor, int buffer_id, Str *out);
-// Editor::ReloadBufferFromDisk(buffer_id, false).
+// ed_reload_buffer_from_disk(buffer_id, false).
 void editor_mepml_host_reload_buffer(struct EditorState *editor, int buffer_id);
-// Editor::MepmlStylesStale: a sheet saved since the last scan (looked for a few times a second).
+// ed_mepml_styles_stale: a sheet saved since the last scan (looked for a few times a second).
 bool editor_mepml_host_styles_stale(struct EditorState *editor);
 // Whether HTML can be measured (a renderer installed its measurer).
 bool editor_mepml_host_can_measure_html(const struct EditorState *editor);
@@ -689,11 +661,11 @@ bool editor_mepml_host_can_measure_html(const struct EditorState *editor);
 void editor_mepml_host_pane_cols(const struct EditorState *editor, int *pane_cols, int *buffer_cols);
 // The rendered height of `html` at `cols` columns, or -1 with no measurer.
 int editor_mepml_host_html_measure(struct EditorState *editor, StrView html, StrView base_dir, int cols);
-// Editor::OrgResolvePath (replacing *out).
+// ed_org_resolve_path (replacing *out).
 void editor_mepml_host_resolve_path(const struct EditorState *editor, StrView path, Str *out);
 // Buffer `buffer_id`'s grids or cards changed (the host's copies follow).
 void editor_mepml_host_layout_changed(struct EditorState *editor, int buffer_id);
-// Whether the current buffer is a mepml document (Editor::IsMepmlBuffer).
+// Whether the current buffer is a mepml document (ed_is_mepml_buffer).
 bool editor_mepml_host_is_mepml_buffer(const struct EditorState *editor);
 // The current buffer, to change.
 struct BufferCore *editor_mepml_host_buffer(struct EditorState *editor);
@@ -701,7 +673,7 @@ struct BufferCore *editor_mepml_host_buffer(struct EditorState *editor);
 void editor_mepml_host_pane_cursor(const struct EditorState *editor, int *buffer_id, int *row);
 // Moves the current pane's cursor to `row` (its column kept; not clamped).
 void editor_mepml_host_set_cursor_row(struct EditorState *editor, int row);
-// Editor::ClampCursor.
+// ed_clamp_cursor.
 void editor_mepml_host_clamp_cursor(struct EditorState *editor);
 // The current buffer.
 const struct BufferCore *editor_mepml_host_current_core(const struct EditorState *editor);
@@ -717,7 +689,7 @@ void editor_mepml_host_doc_sheet_sources(struct EditorState *editor, StrList *pa
 // col) of the current buffer into *target (replaced); false when none.
 bool editor_mepml_link_at(const struct EditorState *editor, int row, int col, Str *target);
 // Plays or pauses the video drawn at (or near) the cursor
-// (Editor::MepmlVideoToggleAtCursor); false when there is none.
+// (ed_mepml_video_toggle_at_cursor); false when there is none.
 bool editor_mepml_host_video_toggle(struct EditorState *editor);
 
 // --- Accessibility (editor_mepml_a11y.c) ---
@@ -728,54 +700,5 @@ struct A11yDocument;
 // when the buffer holds nothing with an accessibility reader.
 bool editor_mepml_accessibility(struct EditorState *editor, int buffer_id, struct A11yDocument *own,
                                 const struct A11yDocument **doc, Str *error);
-
-#ifdef __cplusplus
-}
-
-inline OrgCardColor::OrgCardColor() { org_card_color_init(this); }
-inline OrgCardColor::~OrgCardColor() { org_card_color_free(this); }
-inline OrgCardColor::OrgCardColor(const OrgCardColor &other) : OrgCardColor() { org_card_color_copy(this, &other); }
-inline OrgCardColor &OrgCardColor::operator=(const OrgCardColor &other) {
-    org_card_color_copy(this, &other);
-    return *this;
-}
-inline OrgCardColor::OrgCardColor(OrgCardColor &&other) noexcept : OrgCardColor() { org_card_color_move(this, &other); }
-inline OrgCardColor &OrgCardColor::operator=(OrgCardColor &&other) noexcept {
-    org_card_color_move(this, &other);
-    return *this;
-}
-
-inline OrgTableGrid::OrgTableGrid() { org_table_grid_init(this); }
-inline OrgTableGrid::~OrgTableGrid() { org_table_grid_free(this); }
-inline OrgTableGrid::OrgTableGrid(const OrgTableGrid &other) : OrgTableGrid() { org_table_grid_copy(this, &other); }
-inline OrgTableGrid &OrgTableGrid::operator=(const OrgTableGrid &other) {
-    org_table_grid_copy(this, &other);
-    return *this;
-}
-inline OrgTableGrid::OrgTableGrid(OrgTableGrid &&other) noexcept : OrgTableGrid() { org_table_grid_move(this, &other); }
-inline OrgTableGrid &OrgTableGrid::operator=(OrgTableGrid &&other) noexcept {
-    org_table_grid_move(this, &other);
-    return *this;
-}
-static_assert(sizeof(mep_cxx::ListField<int>) == sizeof(MepmlInts));
-
-// An EditorMepmlSheetList owned by C++ (Editor::MepmlSheets).
-struct MepmlSheetSet {
-    EditorMepmlSheetList list = {nullptr, 0, 0};
-    MepmlSheetSet() = default;
-    ~MepmlSheetSet() { editor_mepml_sheet_list_free(&list); }
-    MepmlSheetSet(const MepmlSheetSet &) = delete;
-    MepmlSheetSet &operator=(const MepmlSheetSet &) = delete;
-    MepmlSheetSet(MepmlSheetSet &&o) noexcept : list(o.list) { o.list = {nullptr, 0, 0}; }
-    MepmlSheetSet &operator=(MepmlSheetSet &&o) noexcept {
-        if (this != &o) {
-            editor_mepml_sheet_list_free(&list);
-            list = o.list;
-            o.list = {nullptr, 0, 0};
-        }
-        return *this;
-    }
-};
-#endif
 
 #endif

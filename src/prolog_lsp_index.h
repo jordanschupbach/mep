@@ -3,10 +3,6 @@
 
 #include "base/map.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     StrMap predicates, names, docs, exports, discontiguous, groups, declarations;
 } PrologPredicateIndex;
@@ -27,7 +23,4 @@ int prolog_predicate_index_find(const PrologPredicateIndex *index, StrView key);
 int prolog_predicate_index_doc(const PrologPredicateIndex *index, StrView key);
 PrologPredicateMatches prolog_predicate_index_name(const PrologPredicateIndex *index, StrView name);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

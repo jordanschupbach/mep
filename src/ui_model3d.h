@@ -13,10 +13,6 @@
 #include "base/str.h"
 #include "editor_model3d.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define UI_MODEL3D_MENUBAR_H 26.0f
 #define UI_MODEL3D_TOOL_SIDEBAR_W 92.0f
 #define UI_MODEL3D_SIDEBAR_W 240.0f
@@ -51,9 +47,5 @@ bool ui_model3d_render_animation_to_video_file(int buffer_id, const char *path, 
 
 /** @brief Draws the pane and handles its mouse. */
 void ui_model3d_draw_pane(int pane_id, int buffer_id, Model3DSession *sess, float x, float y, float w, float h, bool is_active);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_UI_MODEL3D_H

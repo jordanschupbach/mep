@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "csharp_tree_positions.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     CsTreeReadOps nodes;
     unsigned start_tag;
@@ -26,9 +22,5 @@ void cs_lsp_doc_collapse_spaces(StrView text, Str* out);
 void cs_lsp_doc_summary(const CsLspDocOps* ops, CsGreenText source, const void* declaration, Str* out);
 
 extern const CsLspDocOps cs_lsp_documentation_ops;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

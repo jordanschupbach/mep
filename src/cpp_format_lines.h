@@ -3,10 +3,6 @@
 
 #include "cpp_format_annotate.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppFmtLine {
     size_t lo, hi;
     int level, blanks;
@@ -25,7 +21,4 @@ typedef struct CppFmtLineOptions {
 /** @brief Groups annotated tokens into unwrapped lines. Free the result with array_free. */
 CppFmtLines cpp_fmt_build_lines(const CppFmtAnnotatedTokens *tokens, StrView source, CppFmtLineOptions options);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

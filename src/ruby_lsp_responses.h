@@ -3,10 +3,6 @@
 
 #include "ruby_lsp_wire.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct { int line, col, end_line, end_col; } RubyWireRange;
 typedef struct { StrView label, insert_text, detail, documentation; int kind, start, end; } RubyWireCompletion;
 typedef struct { RubyWireRange range; StrView code, message; int severity; bool unnecessary, deprecated; } RubyWireDiagnostic;
@@ -40,7 +36,4 @@ JsonValue ruby_wire_edits_json(const RubyWireEdit *items, size_t count, const St
 JsonValue ruby_wire_signatures_json(const RubyWireSignature *items, size_t count, int active_signature, int active_param);
 JsonValue ruby_wire_analysis_query(const RubyWireDocument *doc, RubyWireRequest request, const RubyWireQuery *query, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

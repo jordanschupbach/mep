@@ -3,10 +3,6 @@
 
 #include "fortran_lsp_model.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranLspDocument FortranLspDocument;
 
 typedef struct FortranDocumentImport {
@@ -41,7 +37,4 @@ StrView fortran_lsp_document_path(const FortranLspDocument *doc);
 const FortranLspDocument *fortran_lsp_import(const FortranLspDocument *doc, StrView name);
 const FortranDocumentImport *fortran_lsp_import_at(const FortranLspDocument *doc, size_t index, StrView *name);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

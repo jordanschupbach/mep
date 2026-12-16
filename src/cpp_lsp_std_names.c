@@ -2,7 +2,7 @@
 //
 // Every name the C++ standard library declares, extracted from a real
 // preprocessed translation unit that includes every standard header (see
-// scripts/gen_cpp_std_names.cpp). mep's C++ language server checks an
+// scripts/gen_cpp_std_names.c). mep's C++ language server checks an
 // unresolved identifier against this list before reporting it as undefined,
 // and offers it as a completion after `std::`.
 //

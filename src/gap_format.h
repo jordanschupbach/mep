@@ -9,10 +9,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GapFormatResult {
     bool ok;
     Str text, error;
@@ -22,7 +18,3 @@ typedef struct GapFormatResult {
 GapFormatResult gap_format(StrView source, int indent);
 void gap_format_result_free(GapFormatResult *result);
 
-#ifdef __cplusplus
-}
-
-#endif

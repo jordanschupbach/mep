@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "prolog_lsp_builtins.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     const PrologBuiltin *const *items;
     size_t len;
@@ -22,7 +18,4 @@ size_t prolog_lsp_builtin_module_count(void);
 StrView prolog_lsp_builtin_module_at(size_t index);
 StrView prolog_lsp_builtin_library_module(StrView library);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

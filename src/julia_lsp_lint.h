@@ -4,10 +4,6 @@
 #include "julia_lsp_diagnostics.h"
 #include "julia_lsp_navigation.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JuliaLspLintArgument {
     int scope, variable;
 } JuliaLspLintArgument;
@@ -35,7 +31,4 @@ void julia_lsp_prebind_locals(const JuliaLspSyntax *syntax, StrView text, JuliaL
                              JuliaLspVariables *vars, JuliaLspLintFacts *facts,
                              int node, int scope, bool permit_soft_scope_warning);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -3,10 +3,6 @@
 
 #include "go_pkg_index.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoPkgEntryView {
     StrView kind, signature, doc, file;
     int line;
@@ -18,7 +14,4 @@ Str go_pkg_doc_query(StrView name, StrView dir, const GoLspDocSource *files, siz
 Str go_pkg_member_doc(StrView receiver, StrView member, StrView dir, const GoLspDocSource *files, size_t count, StrView before);
 StrView go_pkg_import_basename(StrView path);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

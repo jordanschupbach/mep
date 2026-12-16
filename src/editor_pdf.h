@@ -11,13 +11,8 @@
 // rasterizing (one page at a time on a worker job), scrolling and zoom,
 // search, the annotate-mode caret and selections, annotations and their
 // save, auto-reload and the Pdf/PdfNav/PdfAnnotate keys; drawing is the
-// UI's, and the C++ editor keeps buffer opening and a few hooks
-// (editor_pdf_host_* below).
-//
-// Shared with C++ as one struct each (C_MIGRATION_PLAN.md, pattern 2):
-// C++ sees std::string/std::vector-shaped field wrappers, the document as
-// a counted mep_cxx::PdfDocRef, and the rasters and per-page selection
-// quads as small page-keyed maps (find/end/->second).
+// UI's, and the editor core keeps buffer opening and a few hooks
+// (editor_pdf_host_* below, in pure_c/editor_pdf_impl.c).
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -27,19 +22,7 @@
 #include "editor_buffer_core.h"
 #include "pdf_doc.h"
 
-#ifdef __cplusplus
-#include <string>
-#include <vector>
 
-#include "base/cxx_fields.h"
-#define MEP_EDITOR_PDF_FIELD(cxx, c) cxx
-#else
-#define MEP_EDITOR_PDF_FIELD(cxx, c) c
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // Visual gap (screen pixels, unscaled by zoom) drawn between consecutive
 // pages in the PDF viewer's continuous-scroll stack. Shared between the
@@ -90,7 +73,7 @@ typedef struct PdfBufferState {
     bool fit_page_pending;
     // Counted: a background render holds its own reference, so an
     // in-place reload can't free it under a worker.
-    MEP_EDITOR_PDF_FIELD(mep_cxx::PdfDocRef, PdfDocCore *) doc;
+    PdfDocCore * doc;
     // Annotations created this session but not yet written to the file, in
     // page point space. The file's own existing annotations are re-read per
     // page for drawing and are NOT duplicated here; `pending_annots` holds
@@ -105,7 +88,7 @@ typedef struct PdfBufferState {
     // pending_annots. Session (pending) annots are edited/deleted in place in
     // pending_annots instead. All three clear after a successful save+reload.
     PdfMarkupAnnotList annot_edits;
-    MEP_EDITOR_PDF_FIELD(mep_cxx::ListField<PdfAnnotDelete>, PdfAnnotDeleteList) annot_deletes;
+    PdfAnnotDeleteList annot_deletes;
     // Bumped on every change to the annotation set above. Each viewing
     // pane's PdfSession remembers the value it last rebuilt its raster
     // overlays against (last_annot_generation) and, when it falls behind,
@@ -114,8 +97,8 @@ typedef struct PdfBufferState {
     int annot_generation;
     // The `/` picker's results for what is typed in it so far
     // (editor_pdf_find); accepting one makes them the pane's search.
-    MEP_EDITOR_PDF_FIELD(mep_cxx::StrField, Str) find_query;
-    MEP_EDITOR_PDF_FIELD(mep_cxx::ListField<PdfTextHit>, PdfTextHitList) find_matches;
+    Str find_query;
+    PdfTextHitList find_matches;
     // The file as this document was last read from (or written to) it --
     // the PDF analogue of Buffer::disk, and what the auto-reload watcher
     // compares against to notice that pdflatex (or anything else) rewrote
@@ -133,21 +116,12 @@ typedef struct PdfBufferState {
     double seen_at;
     // The store's reference plus one per PdfSession viewing this buffer.
     int refs;
-#ifdef __cplusplus
-    // True when there are unsaved annotation changes of any kind.
-    bool HasUnsavedAnnots() const { return pending_annots.len != 0 || annot_edits.len != 0 || !annot_deletes.empty(); }
-    // Created and freed by editor_pdf_* only (boxed in EditorState).
-    PdfBufferState() = delete;
-    PdfBufferState(const PdfBufferState &) = delete;
-    PdfBufferState &operator=(const PdfBufferState &) = delete;
-    ~PdfBufferState() = delete;
-#endif
 } PdfBufferState;
 
-// One cached page raster of a PdfSession (PdfSession::PageRaster in C++).
+// One cached page raster of a PdfSession.
 typedef struct PdfPageRaster {
     int page;
-    MEP_EDITOR_PDF_FIELD(mep_cxx::ListField<unsigned char>, PdfByteList) rgba;
+    PdfByteList rgba;
     int w, h;
     // Bumped whenever this specific page is (re)rendered (new page entered
     // the window, or a rescale invalidated every cached raster). The UI's
@@ -158,28 +132,22 @@ typedef struct PdfPageRaster {
     // on this page, at this raster's own scale -- recomputed alongside rgba
     // and whenever search_matches itself changes, so the UI's draw code
     // never needs to touch the PDF stack itself.
-    MEP_EDITOR_PDF_FIELD(mep_cxx::ListField<PdfTextHighlight>, PdfTextHighlightList) highlights;
+    PdfTextHighlightList highlights;
     // This page's own Link annotations, device-pixel converted at this
     // raster's own scale -- computed once alongside rgba, not every frame:
     // the hint system would otherwise re-walk this page's /Annots every
     // frame a PDF pane with links is on screen, and a link's rect only
     // changes when the page is re-rastered anyway.
-    MEP_EDITOR_PDF_FIELD(mep_cxx::ListField<PdfPageLink>, PdfPageLinkList) links;
+    PdfPageLinkList links;
     // This page's markup annotations (existing /Highlight and /Text from
     // the file, plus any session-created ones targeting this page),
     // device-pixel converted at this raster's own scale. `pending_index >=
     // 0` marks an unsaved, session-created annotation.
-    MEP_EDITOR_PDF_FIELD(mep_cxx::ListField<PdfAnnotOverlay>, PdfAnnotOverlayList) annots;
+    PdfAnnotOverlayList annots;
     // What a tagged PDF describes in words on this page (a figure's
     // alternative text, a formula's, a table's summary), in device pixels
     // like `links`: shown when the pointer rests on one.
-    MEP_EDITOR_PDF_FIELD(mep_cxx::ListField<PdfDescribedRegion>, PdfDescribedRegionList) described;
-#ifdef __cplusplus
-    PdfPageRaster() = delete;
-    PdfPageRaster(const PdfPageRaster &) = delete;
-    PdfPageRaster &operator=(const PdfPageRaster &) = delete;
-    ~PdfPageRaster() = delete;
-#endif
+    PdfDescribedRegionList described;
 } PdfPageRaster;
 
 typedef struct PdfPageRasterList {
@@ -190,13 +158,7 @@ typedef struct PdfPageRasterList {
 // One page's share of a selection that spans pages.
 typedef struct PdfPageQuads {
     int page;
-    MEP_EDITOR_PDF_FIELD(mep_cxx::ListField<PdfQuad>, PdfQuadList) quads;
-#ifdef __cplusplus
-    PdfPageQuads() = delete;
-    PdfPageQuads(const PdfPageQuads &) = delete;
-    PdfPageQuads &operator=(const PdfPageQuads &) = delete;
-    ~PdfPageQuads() = delete;
-#endif
+    PdfQuadList quads;
 } PdfPageQuads;
 
 // Kept sorted by page (it was a std::map; the UI draws page by page).
@@ -208,8 +170,7 @@ typedef struct PdfPageQuadsList {
 // A resolved reference to one annotation (session or file), used both for
 // the annotation currently under the mouse (hover_annot, refreshed each
 // frame by the UI's PDF pane for the active pane) and as the target the
-// note prompt applies to when editing/attaching (PdfSession::AnnotTarget
-// in C++).
+// note prompt applies to when editing/attaching.
 typedef struct PdfAnnotTarget {
     bool valid;
     int page;
@@ -217,15 +178,7 @@ typedef struct PdfAnnotTarget {
     int pending_index;  // index into pending_annots when !from_file
     int src_obj, src_gen;  // file object when from_file
     int kind;  // 0 highlight, 1 note
-    MEP_EDITOR_PDF_FIELD(mep_cxx::StrField, Str) contents;  // current text (to prefill an edit prompt)
-#ifdef __cplusplus
-    PdfAnnotTarget();
-    PdfAnnotTarget(const PdfAnnotTarget &o);
-    PdfAnnotTarget(PdfAnnotTarget &&o) noexcept;
-    PdfAnnotTarget &operator=(const PdfAnnotTarget &o);
-    PdfAnnotTarget &operator=(PdfAnnotTarget &&o) noexcept;
-    ~PdfAnnotTarget();
-#endif
+    Str contents;  // current text (to prefill an edit prompt)
 } PdfAnnotTarget;
 
 /** @brief Invalid, page and pending_index -1. */
@@ -254,84 +207,6 @@ bool editor_pdf_render_take(EditorPdfRender *r, PdfByteList *rgba, int *w, int *
 /** @brief Joins the worker and frees the render. NULL is a no-op. */
 void editor_pdf_render_free(EditorPdfRender *r);
 
-#ifdef __cplusplus
-}
-
-// A page render's result, as a C++ worker (the picker preview) produces it.
-struct PdfRenderResult {
-    bool ok = false;
-    std::vector<unsigned char> rgba;
-    int w = 0, h = 0;
-    std::string warning;
-};
-
-namespace mep_cxx {
-
-// A page-keyed C array read like the std::map/std::unordered_map it was:
-// find/end/count/empty/size/clear and iteration over entries whose
-// `first` is the page and `second` the value (the element itself, or one
-// field of it).
-template <class List, class E, class V, V &(*Value)(E &), void (*Clear)(List *)> struct PageMapField {
-    E *items;
-    size_t len;
-    size_t cap;
-
-    struct Entry {
-        const int &first;
-        V &second;
-    };
-    class iterator {
-    public:
-        struct Arrow {
-            Entry e;
-            const Entry *operator->() const { return &e; }
-        };
-        iterator() : e_(nullptr) {}
-        explicit iterator(E *e) : e_(e) {}
-        Entry operator*() const { return Entry{e_->page, Value(*e_)}; }
-        Arrow operator->() const { return Arrow{**this}; }
-        iterator &operator++() {
-            ++e_;
-            return *this;
-        }
-        bool operator==(const iterator &o) const { return e_ == o.e_; }
-        bool operator!=(const iterator &o) const { return e_ != o.e_; }
-
-    private:
-        E *e_;
-    };
-    using const_iterator = iterator;
-
-    PageMapField() = default;
-    PageMapField(const PageMapField &) = delete;
-    PageMapField &operator=(const PageMapField &) = delete;
-    size_t size() const { return len; }
-    bool empty() const { return len == 0; }
-    iterator begin() const { return iterator(items); }
-    iterator end() const { return iterator(items + len); }
-    iterator find(int page) const {
-        for (size_t i = 0; i < len; i++)
-            if (items[i].page == page) return iterator(items + i);
-        return end();
-    }
-    size_t count(int page) const { return find(page) != end() ? 1 : 0; }
-    void clear() { Clear(c()); }
-    List *c() { return reinterpret_cast<List *>(this); }
-    const List *c() const { return reinterpret_cast<const List *>(this); }
-};
-
-inline PdfPageRaster &PdfRasterValue(PdfPageRaster &r) { return r; }
-inline ListField<PdfQuad> &PdfPageQuadsValue(PdfPageQuads &q) { return q.quads; }
-using PdfRasterMapField =
-    PageMapField<PdfPageRasterList, PdfPageRaster, PdfPageRaster, PdfRasterValue, editor_pdf_rasters_clear>;
-using PdfPageQuadsMapField =
-    PageMapField<PdfPageQuadsList, PdfPageQuads, ListField<PdfQuad>, PdfPageQuadsValue, editor_pdf_page_quads_clear>;
-
-}  // namespace mep_cxx
-
-extern "C" {
-#endif
-
 // One PDF-viewer pane's state, keyed by pane id (a second pane on the same
 // file gets an independent page/scroll/zoom of its own) -- a PDF buffer's
 // own lines are a dummy single empty line. Unlike an image's fixed
@@ -354,7 +229,7 @@ typedef struct PdfSession {
     PdfBufferState *shared;
     // shared->doc, with a reference of its own, kept as a direct member so
     // the render/query call sites read `doc`.
-    MEP_EDITOR_PDF_FIELD(mep_cxx::PdfDocRef, PdfDocCore *) doc;
+    PdfDocCore * doc;
     // Value of shared->annot_generation this pane last rebuilt its raster
     // overlays for; a mismatch (a sibling pane changed the annotation set)
     // triggers a recompute of the page annotations on the next frame.
@@ -387,7 +262,7 @@ typedef struct PdfSession {
     bool theme_colors;
 
     // Lazily rendered, evicted to a small band around `page` every frame.
-    MEP_EDITOR_PDF_FIELD(mep_cxx::PdfRasterMapField, PdfPageRasterList) rasters;
+    PdfPageRasterList rasters;
     int next_raster_generation;
     // The one page render in flight on a worker job: a heavy page (a
     // plotted mesh of tens of thousands of paths) can take far longer than
@@ -408,18 +283,18 @@ typedef struct PdfSession {
     // all subsequent character/Backspace/Enter/Escape input instead of the
     // normal pan/zoom/page-nav keys. search_input is the in-progress query.
     bool search_active;
-    MEP_EDITOR_PDF_FIELD(mep_cxx::StrField, Str) search_input;
+    Str search_input;
     // The last *submitted* query; empty means no active search / no
     // highlights. Set together with search_matches by editor_pdf_run_search.
-    MEP_EDITOR_PDF_FIELD(mep_cxx::StrField, Str) search_query;
-    MEP_EDITOR_PDF_FIELD(mep_cxx::ListField<PdfTextHit>, PdfTextHitList) search_matches;  // document-wide, in page order
+    Str search_query;
+    PdfTextHitList search_matches;  // document-wide, in page order
     // Index into search_matches the last n/p/search-submit jumped to; -1 if
     // there's no current match. Drawn more prominently than other matches.
     int search_current;
 
     // --- 'g' go-to-page prompt (Mode::PdfNav) ---
     bool nav_goto_active;
-    MEP_EDITOR_PDF_FIELD(mep_cxx::StrField, Str) nav_goto_input;
+    Str nav_goto_input;
 
     // Set once the first time any page reports missing/undecodable content,
     // so the blank-page diagnostic surfaces a single time per document.
@@ -434,7 +309,7 @@ typedef struct PdfSession {
     int sel_page;  // page the selection lives on (-1 = none)
     double sel_anchor_dx, sel_anchor_dy;
     double sel_head_dx, sel_head_dy;
-    MEP_EDITOR_PDF_FIELD(mep_cxx::ListField<PdfQuad>, PdfQuadList) sel_quads;  // current selection, point space
+    PdfQuadList sel_quads;  // current selection, point space
 
     // --- vim caret (annotate mode) ---
     // A keyboard text caret over the page's text, moving over `caret_rows`
@@ -445,7 +320,7 @@ typedef struct PdfSession {
     // navigable, displayed equations included. -1 = no caret.
     int caret_page;
     int caret_glyph;
-    MEP_EDITOR_PDF_FIELD(mep_cxx::ListField<PdfGlyphBox>, PdfGlyphBoxList) caret_glyphs;  // point space, caret_page's
+    PdfGlyphBoxList caret_glyphs;  // point space, caret_page's
     PdfCaretRows caret_rows;
     int caret_row, caret_col;
     bool visual_active;
@@ -457,7 +332,7 @@ typedef struct PdfSession {
     // one. Empty for a mouse drag, which is single-page by nature and keeps
     // using sel_page/sel_quads; the draw code prefers this when it has
     // anything in it.
-    MEP_EDITOR_PDF_FIELD(mep_cxx::PdfPageQuadsMapField, PdfPageQuadsList) sel_quads_pages;
+    PdfPageQuadsList sel_quads_pages;
     // Mode-local leader: in annotate mode, <space> starts this; the next
     // key is an annotation action (h/n/d/c/1-5/q).
     bool annot_leader;
@@ -472,18 +347,8 @@ typedef struct PdfSession {
     // While true, keystrokes build up a sticky note's text; Enter commits
     // it at the current selection/match, Escape cancels.
     bool note_input_active;
-    MEP_EDITOR_PDF_FIELD(mep_cxx::StrField, Str) note_input;
+    Str note_input;
     size_t note_caret;  // byte offset of the insertion caret within note_input (UTF-8 boundary)
-#ifdef __cplusplus
-    using PageRaster = PdfPageRaster;
-    using AnnotTarget = PdfAnnotTarget;
-    using RenderResult = PdfRenderResult;
-    // Created and freed by editor_pdf_* only (boxed in EditorState).
-    PdfSession() = delete;
-    PdfSession(const PdfSession &) = delete;
-    PdfSession &operator=(const PdfSession &) = delete;
-    ~PdfSession() = delete;
-#endif
 } PdfSession;
 
 struct EditorState;
@@ -596,7 +461,7 @@ void editor_pdf_handle_note_input(struct EditorState *editor, PdfSession *sess);
 void editor_pdf_handle_search_input(struct EditorState *editor, PdfSession *sess);
 void editor_pdf_handle_nav_goto_input(PdfSession *sess);
 
-// -- Host (the C++ editor, defined in editor_pdf.cpp until it is C) --
+// -- Host (the editor core, defined in pure_c/editor_pdf_impl.c) --
 int editor_pdf_host_current_pane(const struct EditorState *editor);
 int editor_pdf_host_current_buffer(const struct EditorState *editor);
 int editor_pdf_host_active_pane(const struct EditorState *editor);
@@ -613,40 +478,5 @@ void editor_pdf_host_yank(struct EditorState *editor, StrView text);
 bool editor_pdf_host_lua_has(const struct EditorState *editor, const char *fn);
 /** @brief Calls Lua global `fn` with the first `nargs` (2 or 3) strings; a no-op without Lua. */
 void editor_pdf_host_lua_call(struct EditorState *editor, const char *fn, int nargs, StrView a, StrView b, StrView c);
-
-#ifdef __cplusplus
-}
-
-inline PdfAnnotTarget::PdfAnnotTarget() { editor_pdf_annot_target_init(this); }
-inline PdfAnnotTarget::PdfAnnotTarget(const PdfAnnotTarget &o) { editor_pdf_annot_target_copy(this, &o); }
-inline PdfAnnotTarget::PdfAnnotTarget(PdfAnnotTarget &&o) noexcept {
-    std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o);
-    editor_pdf_annot_target_init(&o);
-}
-inline PdfAnnotTarget &PdfAnnotTarget::operator=(const PdfAnnotTarget &o) {
-    if (this != &o) {
-        editor_pdf_annot_target_free(this);
-        editor_pdf_annot_target_copy(this, &o);
-    }
-    return *this;
-}
-inline PdfAnnotTarget &PdfAnnotTarget::operator=(PdfAnnotTarget &&o) noexcept {
-    if (this != &o) {
-        editor_pdf_annot_target_free(this);
-        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof o);
-        editor_pdf_annot_target_init(&o);
-    }
-    return *this;
-}
-inline PdfAnnotTarget::~PdfAnnotTarget() { editor_pdf_annot_target_free(this); }
-
-static_assert(sizeof(mep_cxx::PdfRasterMapField) == sizeof(PdfPageRasterList), "PdfRasterMapField must match");
-static_assert(sizeof(mep_cxx::PdfPageQuadsMapField) == sizeof(PdfPageQuadsList), "PdfPageQuadsMapField must match");
-static_assert(sizeof(mep_cxx::ListField<PdfTextHit>) == sizeof(PdfTextHitList), "ListField must match PdfTextHitList");
-static_assert(sizeof(mep_cxx::ListField<PdfQuad>) == sizeof(PdfQuadList), "ListField must match PdfQuadList");
-
-// Same value under its old C++ name (the UI's page stack).
-inline constexpr float kPdfPageGapPx = EDITOR_PDF_PAGE_GAP_PX;
-#endif
 
 #endif  // MEP_EDITOR_PDF_H

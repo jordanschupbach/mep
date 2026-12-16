@@ -4,10 +4,6 @@
 #include "lisp_lsp_binding.h"
 #include "lisp_lsp_library_query.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LispSignatureParams {
     StrList params;
     int active;
@@ -39,7 +35,4 @@ int lisp_lsp_typed_arguments(const LispReaderTree *tree, int list, int line, int
 /** @brief Returns owned parameter labels and the active parameter for a valid list node. Release labels with strlist_free. */
 LispSignatureParams lisp_lsp_signature_params(const LispReaderTree *tree, int list, int line, int col, StrView lambda);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

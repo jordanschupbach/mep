@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct BashArithSpan {
     size_t start;
     size_t end;
@@ -39,7 +35,4 @@ typedef enum BashArithAction {
 /** @brief Advances to the next expansion, quote, delimiter, or error. */
 BashArithAction bash_arith_scan_next(StrView text, BashArithCloser closer, size_t *pos, int *depth);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

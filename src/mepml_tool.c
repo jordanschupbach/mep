@@ -18,7 +18,7 @@
 //
 // `run` runs every code block of the documents and writes their results
 // into them, as the editor's C-c C-c does, with no window: it is `mep
-// --run-mepml` (main.cpp, RunHeadlessMepml), which holds the editor's block
+// --run-mepml` (ui_mepml_cli.c, RunHeadlessMepml), which holds the editor's block
 // runner, and is found beside this binary ($MEP_EXECUTABLE or --mep PATH
 // otherwise). `convert --run` and `build --run` run the blocks first and
 // then export, so a document compiles from any directory to any format in

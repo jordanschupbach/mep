@@ -3,10 +3,6 @@
 
 #include "haskell_lsp_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(size_t) HaskellCodeTokens;
 
 typedef struct HaskellCodeRange {
@@ -34,7 +30,4 @@ Str haskell_code_post_doc(const HaskellTokens *tokens, const HaskellCodeTokens *
 HaskellTypeParts haskell_split_type(const HaskellTokens *tokens, const HaskellCodeTokens *code, size_t start, size_t end);
 void haskell_type_parts_free(HaskellTypeParts *parts);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

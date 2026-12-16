@@ -4,10 +4,6 @@
 #include "fish_lsp_index.h"
 #include "fish_lsp_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FishLspDocument FishLspDocument;
 
 typedef struct FishLspDocumentRange {
@@ -34,7 +30,4 @@ const FishLspNativeDiagnostic *fish_lsp_document_diagnostics(const FishLspDocume
 size_t fish_lsp_document_offset(const FishLspDocument *doc, int line, int col);
 FishLspDocumentRange fish_lsp_document_range(const FishLspDocument *doc, FishCheckRange range);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

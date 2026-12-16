@@ -376,8 +376,8 @@ static bool is_supported(const char *const *argv) {
     return git_is_supported(v, n);
 }
 
-// Every git argv mep itself issues (src/main.cpp's kBuiltinGit/kBuiltinFileTree,
-// src/editor.cpp) must be in-house -- except the network ones and rebase.
+// Every git argv mep itself issues (src/builtin_lua.c's kBuiltinGit/kBuiltinFileTree,
+// the editor in src/pure_c/) must be in-house -- except the network ones and rebase.
 static void test_supported_argv(void) {
     static const char *const local[][12] = {
         {"git", "-C", "/tmp", "status", "--ignored", "--porcelain"},

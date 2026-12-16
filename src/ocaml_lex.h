@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum OcamlTokenKind {
     OCAML_TOKEN_IDENT, OCAML_TOKEN_UIDENT, OCAML_TOKEN_KEYWORD, OCAML_TOKEN_NUMBER,
     OCAML_TOKEN_CHAR, OCAML_TOKEN_STRING, OCAML_TOKEN_QSTRING, OCAML_TOKEN_COMMENT,
@@ -31,7 +27,4 @@ typedef struct OcamlLex {
 OcamlLex ocaml_lex(StrView source);
 void ocaml_lex_free(OcamlLex *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

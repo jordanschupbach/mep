@@ -3,10 +3,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum GoAstNodeKind {
 #define GO_AST_NODE(name) GO_AST_##name,
 #define GO_AST_ONE(field)
@@ -94,7 +90,4 @@ GoAstChildCursor go_ast_child_cursor(void *node, GoAstNodeKind kind, GoAstReadCh
 /** @brief Returns the next borrowed child, or NULL once all fields are visited. */
 void *go_ast_child_next(GoAstChildCursor *cursor);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

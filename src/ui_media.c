@@ -58,7 +58,7 @@ static GfxVector2 uimedia_v2(float x, float y) {
     return v;
 }
 
-// PointInRect (ui_click.cpp): half-open on the right/bottom edges.
+// PointInRect (ui_click.c): half-open on the right/bottom edges.
 static bool uimedia_in_rect(GfxVector2 p, GfxRectangle r) {
     return p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height;
 }

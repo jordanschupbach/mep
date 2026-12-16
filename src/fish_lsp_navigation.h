@@ -3,10 +3,6 @@
 
 #include "fish_lsp_index.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FishLspNativeTarget {
     StrView name;
     FishCheckRange range;
@@ -28,7 +24,4 @@ FishLspNativeTarget fish_lsp_prepare_rename(const FishLspIndex *index, FishCheck
 Str fish_lsp_rename(const FishLspIndex *index, FishCheckText source, size_t offset, StrView new_name,
                     FishLspEmitReference emit, void *ctx);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

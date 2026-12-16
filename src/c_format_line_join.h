@@ -3,10 +3,6 @@
 
 #include "c_format_annotation_pass.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtJoinToken {
     void *next, *previous;
     uint16_t kind;
@@ -46,9 +42,5 @@ bool cfmt_line_starts_extern_block(const CFmtJoinRules *rules, CFmtJoinLine curr
 unsigned cfmt_line_join_count(const CFmtJoinRules *rules, size_t index, unsigned indent);
 
 void cfmt_line_join_apply(const CFmtJoinRules *rules, size_t index, unsigned count);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

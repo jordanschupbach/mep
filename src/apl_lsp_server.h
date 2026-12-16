@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct AplServer AplServer;
 
 AplServer *apl_server_create(void);
@@ -16,7 +12,4 @@ int apl_server_exit_code(const AplServer *server);
 void apl_server_handle(void *server, StrView body);
 void apl_server_send(StrView body);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

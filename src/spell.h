@@ -4,7 +4,7 @@
 // mep's own dependency-free spell checker -- there is no libhunspell/aspell
 // linkage and no compiled .spl format anywhere in the build (a deliberate
 // "keep dependencies to an absolute minimum" choice, same ethos as the
-// in-house fzf-style FuzzyScore in editor.h). Instead this loads a plaintext
+// in-house fzf-style FuzzyScore in editor_types.h). Instead this loads a plaintext
 // one-word-per-line wordlist bundled as an asset (assets/spell/en_US.words,
 // SCOWL-derived) and does its own membership check + edit-distance/phonetic
 // suggestion ranking. This is Neovim's own approach minus the binary .spl
@@ -22,10 +22,6 @@
 
 #include "base/map.h"
 #include "base/str.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef struct SpellIndexList {
     int *items;
@@ -69,7 +65,7 @@ void spell_free(SpellDict *d);
 // Returns false if the file could not be opened (checker then treats every
 // word as correct, i.e. spell-checking is effectively off, rather than
 // flagging the whole buffer). The caller resolves the asset path -- e.g.
-// via main.cpp's DashboardAssetPath("spell/en_US.words") -- so this module
+// via ui_layout.c's DashboardAssetPath("spell/en_US.words") -- so this module
 // stays free of any asset-location logic.
 bool spell_load_dictionary(SpellDict *d, const char *path);
 // Points the checker at the user's personal spellfiles and loads their
@@ -123,71 +119,5 @@ Str spell_match_case(StrView suggestion, StrView pattern);
 // back to ~/.config/mep/spell), mirroring mep's init.lua/parsers convention.
 // Leaves both empty if neither env var is usable.
 void spell_default_personal_paths(Str *good_out, Str *wrong_out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-#include <string_view>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace spell {
-
-class SpellChecker {
-   public:
-    SpellChecker() { spell_init(&d_); }
-    ~SpellChecker() { spell_free(&d_); }
-    SpellChecker(const SpellChecker &) = delete;
-    SpellChecker &operator=(const SpellChecker &) = delete;
-    bool LoadDictionary(const std::string &path) { return spell_load_dictionary(&d_, path.c_str()); }
-    void SetPersonalFiles(const std::string &good_path, const std::string &wrong_path) {
-        spell_set_personal_files(&d_, mepc::sv(good_path), mepc::sv(wrong_path));
-    }
-    bool ready() const { return spell_ready(&d_); }
-    bool IsMisspelled(std::string_view word) const { return spell_is_misspelled(&d_, mepc::sv(word)); }
-    std::vector<std::string> Suggest(std::string_view word, int max = 9) const {
-        StrList l = STRLIST_INIT;
-        spell_suggest(&d_, mepc::sv(word), max, &l);
-        std::vector<std::string> out = mepc::to_std(l);
-        strlist_free(&l);
-        return out;
-    }
-    void AddGood(std::string_view word) { spell_add_good(&d_, mepc::sv(word)); }
-    void AddWrong(std::string_view word) { spell_add_wrong(&d_, mepc::sv(word)); }
-    void set_ignore_uppercase(bool v) { spell_set_ignore_uppercase(&d_, v); }
-
-   private:
-    SpellDict d_;
-};
-
-inline std::string ToLowerAscii(std::string_view s) {
-    Str r = spell_to_lower_ascii(mepc::sv(s));
-    return mepc::take_std(r);
-}
-inline int EditDistance(std::string_view a, std::string_view b, int max_dist) {
-    return spell_edit_distance(mepc::sv(a), mepc::sv(b), max_dist);
-}
-inline std::string Soundex(std::string_view word) {
-    Str r = spell_soundex(mepc::sv(word));
-    return mepc::take_std(r);
-}
-inline std::string MatchCase(std::string_view suggestion, std::string_view pattern) {
-    Str r = spell_match_case(mepc::sv(suggestion), mepc::sv(pattern));
-    return mepc::take_std(r);
-}
-inline void DefaultPersonalPaths(std::string *good_out, std::string *wrong_out) {
-    Str g = STR_INIT, w = STR_INIT;
-    spell_default_personal_paths(&g, &w);
-    if (good_out) *good_out = mepc::to_std(g);
-    if (wrong_out) *wrong_out = mepc::to_std(w);
-    str_free(&g);
-    str_free(&w);
-}
-
-}  // namespace spell
-#endif
 
 #endif  // MEP_SPELL_H

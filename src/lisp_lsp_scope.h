@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "lisp_reader_tree.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum LispScopeNamespace {
     LISP_SCOPE_VAR, LISP_SCOPE_FUNC, LISP_SCOPE_BLOCK, LISP_SCOPE_TAG, LISP_SCOPE_TYPE, LISP_SCOPE_DATA,
 } LispScopeNamespace;
@@ -87,7 +83,4 @@ int lisp_scope_first_global(const LispScopeIndex *index, const void *bindings, L
 /** @brief Finds the earliest global matching a name, preferring a function binding. */
 int lisp_scope_global_by_name(const LispScopeIndex *index, const void *bindings, LispBindingNameAt at, StrView name);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

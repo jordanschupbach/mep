@@ -41,10 +41,6 @@ typedef struct InlineVideo {
 
 struct EditorState;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 InlineVideo *editor_inline_video_find(const struct EditorState *editor, StrView path);
 InlineVideo *editor_inline_video_for(struct EditorState *editor, StrView path);
 void editor_inline_video_toggle(InlineVideo *video, double now);
@@ -53,7 +49,4 @@ void editor_inline_video_tick(struct EditorState *editor, double now);
 void editor_inline_video_remove(struct EditorState *editor, StrView path);
 void editor_inline_video_free_all(struct EditorState *editor);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

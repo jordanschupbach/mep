@@ -5,10 +5,6 @@
 #include "go_print_layout.h"
 #include "go_lines.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoPrintEmitter {
     GoPrintBuffer buffer;
     GoPrintComments comments;
@@ -48,7 +44,4 @@ int go_print_linebreak(GoPrintEmitter *emitter, int line, int minimum, unsigned 
 GoPrintBreaks go_print_emitter_flush(GoPrintEmitter *emitter, GoPrintPosition next, GoToken token);
 void go_print_emitter_finish(GoPrintEmitter *emitter, Str *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

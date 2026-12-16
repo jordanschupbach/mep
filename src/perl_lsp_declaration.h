@@ -6,10 +6,6 @@
 #include "base/str.h"
 #include "perl_lsp_syntax.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct TSNode;
 
 typedef enum {
@@ -62,7 +58,4 @@ bool perl_lsp_package_name(StrView name);
 PerlDecls perl_lsp_extract_declarations(struct TSNode root, StrView source);
 void perl_lsp_declarations_free(PerlDecls *file);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

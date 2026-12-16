@@ -23,11 +23,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "base/defaults.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef enum RasterFillRule { RASTER_FILL_NONZERO, RASTER_FILL_EVENODD } RasterFillRule;
 
@@ -38,9 +33,9 @@ typedef enum RasterFillRule { RASTER_FILL_NONZERO, RASTER_FILL_EVENODD } RasterF
 // used by the nonzero fill rule; ignored (every crossing just toggles
 // in/out) under the even-odd rule.
 typedef struct RasterEdge {
-    float x_at_ymin MEP_DEFAULT(0), dxdy MEP_DEFAULT(0);
-    float ymin MEP_DEFAULT(0), ymax MEP_DEFAULT(0);
-    int winding MEP_DEFAULT(0);
+    float x_at_ymin /* default: 0 */, dxdy /* default: 0 */;
+    float ymin /* default: 0 */, ymax /* default: 0 */;
+    int winding /* default: 0 */;
 } RasterEdge;
 
 typedef struct RasterEdges {
@@ -87,9 +82,9 @@ unsigned char *raster_fill_region(RasterEdge *edges, size_t nedges, int x0, int 
 // instead of each carrying its own bounding-box/edge-list/malloc
 // boilerplate.
 typedef struct RasterSegment {
-    bool is_curve MEP_DEFAULT(false);
-    float x MEP_DEFAULT(0), y MEP_DEFAULT(0);                                        // end point
-    float c1x MEP_DEFAULT(0), c1y MEP_DEFAULT(0), c2x MEP_DEFAULT(0), c2y MEP_DEFAULT(0);  // cubic control points (is_curve only)
+    bool is_curve /* default: false */;
+    float x /* default: 0 */, y /* default: 0 */;                                        // end point
+    float c1x /* default: 0 */, c1y /* default: 0 */, c2x /* default: 0 */, c2y /* default: 0 */;  // cubic control points (is_curve only)
 } RasterSegment;
 
 typedef struct RasterContour {
@@ -109,77 +104,5 @@ typedef struct RasterContour {
 // device pixels (the same contract as gfx::tt::GetGlyphBitmap).
 unsigned char *raster_outline(const RasterContour *contours, size_t ncontours, float a, float b, float c, float d, int *width,
                               int *height, int *xoff, int *yoff, float dx, float dy);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstdlib>
-#include <vector>
-
-namespace gfx {
-namespace raster {
-
-enum class FillRule { kNonZero, kEvenOdd };
-using Edge = RasterEdge;
-using OutlineSegment = RasterSegment;
-
-struct OutlineContour {
-    float start_x = 0, start_y = 0;
-    std::vector<OutlineSegment> segments;  // implicitly closed back to (start_x, start_y)
-};
-
-namespace shim_detail {
-inline void Take(RasterEdges &e, std::vector<Edge> &edges) {
-    edges.insert(edges.end(), e.items, e.items + e.len);
-    std::free(e.items);
-}
-inline std::vector<unsigned char> Buffer(unsigned char *px, int width, int height) {
-    std::vector<unsigned char> out;
-    const size_t n = static_cast<size_t>(width > 0 ? width : 0) * static_cast<size_t>(height > 0 ? height : 0);
-    if (px) out.assign(px, px + n);
-    else out.assign(n, 0);
-    std::free(px);
-    return out;
-}
-inline RasterFillRule C(FillRule rule) { return rule == FillRule::kNonZero ? RASTER_FILL_NONZERO : RASTER_FILL_EVENODD; }
-}  // namespace shim_detail
-
-inline void AddLine(std::vector<Edge> &edges, float x0, float y0, float x1, float y1) {
-    RasterEdges e = {nullptr, 0, 0};
-    raster_add_line(&e, x0, y0, x1, y1);
-    shim_detail::Take(e, edges);
-}
-inline void FlattenQuadratic(std::vector<Edge> &edges, float x0, float y0, float cx, float cy, float x1, float y1) {
-    RasterEdges e = {nullptr, 0, 0};
-    raster_flatten_quadratic(&e, x0, y0, cx, cy, x1, y1);
-    shim_detail::Take(e, edges);
-}
-inline void FlattenCubic(std::vector<Edge> &edges, float x0, float y0, float c1x, float c1y, float c2x, float c2y, float x1,
-                         float y1) {
-    RasterEdges e = {nullptr, 0, 0};
-    raster_flatten_cubic(&e, x0, y0, c1x, c1y, c2x, c2y, x1, y1);
-    shim_detail::Take(e, edges);
-}
-inline std::vector<unsigned char> Rasterize(std::vector<Edge> &edges, int width, int height,
-                                            FillRule rule = FillRule::kNonZero) {
-    return shim_detail::Buffer(raster_fill(edges.data(), edges.size(), width, height, shim_detail::C(rule)), width, height);
-}
-inline std::vector<unsigned char> RasterizeRegion(std::vector<Edge> &edges, int x0, int y0, int width, int height,
-                                                  FillRule rule = FillRule::kNonZero) {
-    return shim_detail::Buffer(raster_fill_region(edges.data(), edges.size(), x0, y0, width, height, shim_detail::C(rule)),
-                               width, height);
-}
-inline unsigned char *RasterizeOutline(const std::vector<OutlineContour> &contours, float a, float b, float c, float d,
-                                       int *width, int *height, int *xoff, int *yoff, float dx = 0.0f, float dy = 0.0f) {
-    std::vector<RasterContour> cs;
-    cs.reserve(contours.size());
-    for (const OutlineContour &ct : contours) cs.push_back(RasterContour{ct.start_x, ct.start_y, ct.segments.data(), ct.segments.size()});
-    return raster_outline(cs.data(), cs.size(), a, b, c, d, width, height, xoff, yoff, dx, dy);
-}
-
-}  // namespace raster
-}  // namespace gfx
-#endif
 
 #endif  // MEP_GFX_RASTERIZER_H

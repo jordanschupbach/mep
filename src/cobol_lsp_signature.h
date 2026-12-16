@@ -3,10 +3,6 @@
 
 #include "cobol_lsp_document.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CobolLspSignature {
     bool found;
     Str label;
@@ -18,7 +14,4 @@ typedef struct CobolLspSignature {
 CobolLspSignature cobol_lsp_signature_at(const CobolLspSourceDocument *doc, int line, int col);
 void cobol_lsp_signature_free(CobolLspSignature *signature);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

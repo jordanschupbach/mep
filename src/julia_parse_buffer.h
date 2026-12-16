@@ -3,10 +3,6 @@
 
 #include "julia_green_tree.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JuliaRawToken {
     JuliaKind kind;
     int64_t startbyte, endbyte;
@@ -15,9 +11,6 @@ typedef struct JuliaRawToken {
 
 typedef struct JuliaStreamPosition {
     uint32_t token_index, range_index;
-#ifdef __cplusplus
-    bool operator==(const JuliaStreamPosition &) const = default;
-#endif
 } JuliaStreamPosition;
 
 typedef struct JuliaPeekBehind {
@@ -31,9 +24,6 @@ typedef struct JuliaFullToken {
     JuliaKind kind;
     uint16_t flags;
     uint32_t first_byte, last_byte;
-#ifdef __cplusplus
-    uint32_t span() const { return 1 + last_byte - first_byte; }
-#endif
 } JuliaFullToken;
 
 typedef struct JuliaByteRange {
@@ -85,7 +75,4 @@ JuliaByteRange julia_buffer_diagnostic_here(const JuliaParseBuffer *buffer, size
 JuliaByteRange julia_buffer_diagnostic_marks(const JuliaParseBuffer *buffer, size_t first, size_t last,
                                              bool trim_whitespace);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -27,10 +27,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     FORTRAN_VOCAB_FUNCTION,
     FORTRAN_VOCAB_SUBROUTINE,
@@ -54,9 +50,5 @@ typedef struct FortranVocabEntry {
 
 const FortranVocabEntry *FortranVocab(size_t *count);                          // sorted by (name, module)
 const FortranVocabEntry *FortranVocabFind(const char *lower_name, size_t len);  // first match by name, binary search
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

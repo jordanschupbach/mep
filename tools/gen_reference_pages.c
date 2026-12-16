@@ -592,14 +592,10 @@ static bool key_index(StrView help, StrView lua_text, const HelpPages *pages, si
 }
 
 static bool api_pages(StrView repo, StrView help, size_t *total, size_t *undocumented) {
-    // The bindings: kMepFuncs and the C++ ones in lua_bind.cpp, the rest in
+    // The bindings: kMepFuncs (lua_bind_register.c) and the bindings in
     // src/lua_bind_*.c. Their doc comments are read from all of them.
-    Str path = path_join(repo, SV_LIT("src/lua_bind.cpp"));
     Str text = STR_INIT;
-    bool read = read_tool_text(str_cstr(&path), &text);
-    if (!read) fprintf(stderr, "gen_reference_pages: cannot read %s\n", str_cstr(&path));
-    str_free(&path);
-    if (!read) return false;
+    bool read = true;
     Str src_dir = path_join(repo, SV_LIT("src"));
     StrList names_in_src = STRLIST_INIT;
     fs_list_dir(str_cstr(&src_dir), &names_in_src);
@@ -648,7 +644,7 @@ static bool api_pages(StrView repo, StrView help, size_t *total, size_t *undocum
         free(order);
         for (size_t i = 0; i < family_count && ok; ++i) ok = write_family(help, &families[i], &groups[i], &descriptions);
     } else {
-        fprintf(stderr, "gen_reference_pages: found no bindings -- has lua_bind.cpp changed shape?\n");
+        fprintf(stderr, "gen_reference_pages: found no bindings -- has lua_bind_register.c changed shape?\n");
     }
     for (size_t i = 0; i < family_count; ++i) strlist_free(&groups[i]);
     for (size_t i = 0; i < strmap_len(&descriptions); ++i) str_free(strmap_value_at(&descriptions, i));

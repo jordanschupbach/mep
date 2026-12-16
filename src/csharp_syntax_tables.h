@@ -4,10 +4,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {
     CS_SYNTAX_Hidden, CS_SYNTAX_Info, CS_SYNTAX_Warning, CS_SYNTAX_Error
 };
@@ -27,9 +23,5 @@ typedef struct {
     void (*argument)(void* context, size_t index);
 } CsSyntaxDiagnosticSink;
 void cs_syntax_format_error(uint16_t code, size_t arg_count, const CsSyntaxDiagnosticSink* sink, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

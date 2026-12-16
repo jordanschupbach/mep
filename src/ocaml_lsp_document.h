@@ -4,10 +4,6 @@
 #include "ocaml_lsp_bindings.h"
 #include "ocaml_lsp_index.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OcamlDocument {
     Str source, directory;
     StrList include_dirs;
@@ -33,7 +29,4 @@ typedef struct OcamlCompletionPrefix {
 OcamlCompletionPrefix ocaml_lsp_completion_prefix(const OcamlDocument *doc, int line, int column);
 bool ocaml_lsp_completion_matches(StrView name, StrView prefix);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

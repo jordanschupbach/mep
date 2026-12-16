@@ -3,10 +3,6 @@
 
 #include "fortran_parse_decl.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum FortranUnitField {
     FORTRAN_UNIT_PREFIX, FORTRAN_UNIT_TYPE, FORTRAN_UNIT_RESULT, FORTRAN_UNIT_END_OF, FORTRAN_UNIT_GROUP,
     FORTRAN_UNIT_PARENT,
@@ -38,7 +34,4 @@ bool fortran_parse_use(FortranExprTokens tokens, size_t start, const FortranUnit
 bool fortran_parse_derived_type(FortranExprTokens tokens, size_t start, const FortranUnitSink *sink);
 bool fortran_parse_interface(FortranExprTokens tokens, size_t start, bool abstract, const FortranUnitSink *sink);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

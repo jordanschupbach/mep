@@ -421,10 +421,6 @@ def emit(g, states, trans, actions, defaults):
         '',
         '#include <stdint.h>',
         '',
-        '#ifdef __cplusplus',
-        'extern "C" {',
-        '#endif',
-        '',
         'enum {',
         f'    NIX_PARSE_TOKEN_COUNT = {ntok},',
         f'    NIX_PARSE_NONTERM_COUNT = {nnt},',
@@ -468,7 +464,7 @@ def emit(g, states, trans, actions, defaults):
         'const uint8_t nix_parse_has_explicit[NIX_PARSE_STATE_COUNT]',
     ]
     header.extend('extern ' + declaration + ';' for declaration in table_names)
-    header.extend(['', '#ifdef __cplusplus', '}', '#endif', '', '#endif', ''])
+    header.extend(['', '#endif', ''])
     w = source.append
     w('// How bison names each token in "unexpected X, expecting Y".')
     w(table_names[0] + ' = {')

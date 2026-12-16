@@ -7,45 +7,6 @@
 
 #include "base/mem.h"
 
-typedef struct CrystalAstEntry {
-    struct CrystalAstEntry* previous;
-    alignas(max_align_t) unsigned char payload[];
-} CrystalAstEntry;
-
-struct CrystalAstStorage {
-    Arena arena;
-    CrystalAstEntry* newest;
-    size_t count;
-};
-
-void* crystal_ast_storage_make(CrystalAstStorage** storage, size_t node_size, CrystalNodeKind kind,
-                               CrystalAstInit init) {
-    if (!*storage) {
-        *storage = xcalloc(1, sizeof(**storage));
-        arena_init(&(*storage)->arena);
-    }
-    if (node_size > SIZE_MAX - sizeof(CrystalAstEntry)) abort();
-    CrystalAstEntry* entry = arena_alloc(&(*storage)->arena, sizeof(*entry) + node_size);
-    void* node = entry->payload;
-    init(node, kind);
-    entry->previous = (*storage)->newest;
-    (*storage)->newest = entry;
-    ++(*storage)->count;
-    return node;
-}
-
-size_t crystal_ast_storage_size(const CrystalAstStorage* storage) {
-    return storage ? storage->count : 0;
-}
-
-void crystal_ast_storage_free(CrystalAstStorage* storage, CrystalAstDestroy destroy) {
-    if (!storage) return;
-    for (CrystalAstEntry* entry = storage->newest; entry; entry = entry->previous)
-        destroy(entry->payload);
-    arena_free(&storage->arena);
-    free(storage);
-}
-
 const char* crystal_node_kind_name(CrystalNodeKind k) {
     switch (k) {
         case CRYSTAL_NODE_Nop: return "Nop";

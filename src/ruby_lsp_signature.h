@@ -3,10 +3,6 @@
 
 #include "ruby_lsp_infer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct { Str label, documentation; } RubySignatureParameter;
 typedef struct {
     Str label, documentation;
@@ -20,7 +16,4 @@ typedef struct {
 RubySignatureHelp ruby_lsp_signature_help(const RubyInferOps *doc, uint32_t start, uint32_t offset);
 void ruby_lsp_signature_help_free(RubySignatureHelp *help);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

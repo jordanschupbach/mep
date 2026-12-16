@@ -3,10 +3,6 @@
 
 #include "octave_lsp_outline.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OctaveLspNativeSignature {
     Str label, documentation;
     StrList parameters;
@@ -18,7 +14,4 @@ void octave_lsp_signature_at(const OctaveLspOutlineInput *input, const StrView *
                               StrView path, int line, int col, OctaveLspNativeSignature *result);
 void octave_lsp_signature_free(OctaveLspNativeSignature *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

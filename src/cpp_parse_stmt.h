@@ -3,10 +3,6 @@
 
 #include "cpp_parse_expr.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CppStatementChild {
     CPP_STMT_BODY,
     CPP_STMT_ELSE,
@@ -65,7 +61,4 @@ typedef struct CppSpecifierFlags {
 void cpp_parse_specifiers(const CppStmtParser *parser, bool type_only, CppSpecifierFlags *flags, CppNodeFields **type,
                           CppNodeFields **embedded, void *context, CppAttributeSink sink);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

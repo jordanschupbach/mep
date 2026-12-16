@@ -3,7 +3,7 @@
 
 // The analysis half of mep's own APL language server (the wire half is
 // apl_lsp_server.c, the `mep-apl-lsp` binary; the `apl_ls` entry in
-// main.cpp's mep.lsp_servers spawns it). Everything here is a pure function
+// builtin_lua.c's mep.lsp_servers spawns it). Everything here is a pure function
 // of the document text (plus, for cross-file answers, the other files'
 // analyses: AplLspWorkspace), so the whole server is testable without a
 // client (apl_lsp_test.c). Positions are 0-based lines and 0-based byte

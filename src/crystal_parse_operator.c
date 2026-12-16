@@ -1255,6 +1255,10 @@ int crystal_parse_declared_parameters(const CrystalDeclaredParamsParseOps* ops, 
     ops->advance(context);
     for (int index = 0; ops->token(context) != CRYSTAL_TOK_OP_RPAREN; ++index) {
         const CrystalDeclaredParam param = ops->parameter(context, found_default, splat_index >= 0);
+        if (ops->token(context) == CRYSTAL_TOK_EOF_) {
+            ops->check_close(context, false);
+            break;
+        }
         found_default |= param.default_value;
         if (splat_index < 0 && param.splat) splat_index = index;
         if (param.block) {

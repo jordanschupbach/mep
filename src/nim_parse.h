@@ -7,10 +7,6 @@
 #include "nim_ident.h"
 #include "nim_literal.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum NimTokenKind {
     NIM_TOK_INVALID, NIM_TOK_EOF, NIM_TOK_SYMBOL,
     NIM_TOK_ADDR, NIM_TOK_AND, NIM_TOK_AS, NIM_TOK_ASM, NIM_TOK_BIND, NIM_TOK_BLOCK, NIM_TOK_BREAK, NIM_TOK_CASE, NIM_TOK_CAST, NIM_TOK_CONCEPT, NIM_TOK_CONST, NIM_TOK_CONTINUE, NIM_TOK_CONVERTER, NIM_TOK_DEFER, NIM_TOK_DISCARD,
@@ -113,7 +109,4 @@ typedef struct NimNode {
     ARRAY(struct NimNode *) kids;
 } NimNode;
 
-#ifdef __cplusplus
-}
-#endif
 #endif

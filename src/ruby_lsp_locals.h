@@ -3,10 +3,6 @@
 
 #include "ruby_lsp_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum { RUBY_LOCAL_PARAM, RUBY_LOCAL_ASSIGNMENT, RUBY_LOCAL_BLOCK, RUBY_LOCAL_RESCUE, RUBY_LOCAL_FOR } RubyLocalKind;
 typedef struct {
     StrView name;
@@ -24,7 +20,4 @@ RubyOccurrences ruby_lsp_word_occurrences(StrView source, TSNode root, TSNode ta
 void ruby_lsp_occurrences_free(RubyOccurrences *occurrences);
 bool ruby_lsp_valid_local_name(StrView name);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

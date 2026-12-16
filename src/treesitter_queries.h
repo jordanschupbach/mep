@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TSLanguage TSLanguage;
 typedef struct TSQuery TSQuery;
 
@@ -44,7 +40,4 @@ typedef struct TsDynamicHighlightQuery {
 const TsDynamicHighlightQuery *ts_dynamic_highlight_query(StrView filetype);
 #endif
 
-#ifdef __cplusplus
-}
-#endif
 #endif

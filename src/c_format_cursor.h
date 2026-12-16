@@ -4,10 +4,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtCursorToken {
     unsigned newlines, column;
     bool eof, comment, line_comment, unescaped_newline;
@@ -42,9 +38,5 @@ void *cfmt_cursor_leave_macro(CFmtCursor *cursor);
 
 bool cfmt_cursor_continues_comment(CFmtCursorToken current, CFmtCursorToken previous,
                                   CFmtCursorToken min_column);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

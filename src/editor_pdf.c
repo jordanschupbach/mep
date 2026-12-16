@@ -53,7 +53,7 @@ static const double kPdfAutoReloadSettleSec = 0.4;
 // image and HTML panes.
 static const float kWheelPixelsPerNotch = 50.0f;
 static const float kWheelZoomStepPerNotch = 1.25f;
-// The `/` picker's context-snippet limit (kFindResultLimit in C++).
+// The `/` picker's context-snippet limit.
 static const size_t kFindResultLimit = 2000;
 
 // std::min/std::max/std::clamp, exactly (NaN included).

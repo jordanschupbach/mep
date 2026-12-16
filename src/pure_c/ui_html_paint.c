@@ -249,13 +249,28 @@ static void paint_svg(const HtmlLayoutCtx *ctx, HtmlSvgRun svg, float sx, float 
 
     svg_display_list_free(&list);
 }
+// Keep a single hint per anchor, including links split across runs or images.
+static void add_link(IntMap *groups, const DomNode *node, StrView href, GfxRectangle rect, int pane, int id) {
+    if (!node || !href.len) return;
+    bool added;
+    size_t *index = intmap_put(groups, (uintptr_t)node, &added);
+    if (added) {
+        *index = g_link_hint_rects.len;
+        array_push(&g_link_hint_rects, ((LinkHintRect){pane, id, rect, false, -1, str_from(href)}));
+        return;
+    }
+    GfxRectangle *r = &g_link_hint_rects.items[*index].rect;
+    float right = fmaxf(r->x + r->width, rect.x + rect.width), bottom = fmaxf(r->y + r->height, rect.y + rect.height);
+    r->x = fminf(r->x, rect.x);
+    r->y = fminf(r->y, rect.y);
+    r->width = right - r->x;
+    r->height = bottom - r->y;
+}
 void PaintHtmlLayout(const HtmlLayout *layout, const HtmlLayoutCtx *ctx, float x, float pad, float top, float content_y,
                      float content_h, bool theme, int pane_id, int buffer_id, bool interactive) {
 
-    // Embedded results are passive. Browser hit regions belong to the standalone pane.
-    (void)pane_id;
-    (void)buffer_id;
-    (void)interactive;
+    IntMap links = UI_INTMAP_INIT(size_t);
+    const DomNode *focused = interactive ? ed_html_focused_field(&g_editor, buffer_id) : NULL;
     for (size_t bg_i = 0; bg_i < layout->backgrounds.len; bg_i++) {
         const HtmlBgRect bg = layout->backgrounds.items[bg_i];
         float ry = top + bg.y;
@@ -332,6 +347,21 @@ void PaintHtmlLayout(const HtmlLayout *layout, const HtmlLayoutCtx *ctx, float x
             themed_run.color = theme_fg;
             DrawHtmlRun(x + pad + run.x, ry, &themed_run);
         }
+        if (interactive && (run.node || run.link_href.len)) {
+            GfxFont font = run.font ? *run.font : g_font;
+            float rw = gfx_measure_text_ex(font, str_cstr(&run.text), run.font_size, run.letter_spacing).x;
+            GfxRectangle rect = {x + pad + run.x, ry, rw, run.font_size};
+            add_link(&links, run.link_node, str_view(&run.link_href), rect, pane_id, buffer_id);
+            if (run.node) {
+                rect.height *= 1.2f;
+                array_push(&g_html_click_rects,
+                           ((HtmlClickRect){pane_id, buffer_id, rect, run.node, str_from(str_view(&run.link_href))}));
+                if (run.node == focused && fmod(gfx_get_time(), 1) < 0.6) {
+                    float caret = rect.x + rw - gfx_measure_text_ex(font, "]", run.font_size, 0).x;
+                    gfx_draw_rectangle((int)caret, (int)ry, 2, (int)run.font_size, ResolveHlGroup(SV_LIT("Cursor")));
+                }
+            }
+        }
     }
     for (size_t img_i = 0; img_i < layout->images.len; img_i++) {
         const HtmlImageRun img = layout->images.items[img_i];
@@ -348,7 +378,9 @@ void PaintHtmlLayout(const HtmlLayout *layout, const HtmlLayoutCtx *ctx, float x
         GfxRectangle src = {0, 0, (float)(tex->width), (float)(tex->height)};
         GfxRectangle dst = {x + pad + img.x, ry, img.w, img.h};
         gfx_draw_texture_pro(*tex, src, dst, (GfxVector2){0, 0}, 0.0f, (GfxColor)GFX_WHITE_INIT);
+        if (interactive) add_link(&links, img.link_node, str_view(&img.link_href), dst, pane_id, buffer_id);
     }
+    intmap_free(&links);
     for (size_t m_i = 0; m_i < layout->math_runs.len; m_i++) {
         const HtmlMathRun m = layout->math_runs.items[m_i];
         float ry = top + m.y;

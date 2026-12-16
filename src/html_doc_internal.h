@@ -11,10 +11,6 @@
 #include "base/str.h"
 #include "html_doc.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief `s` with every byte passed through tolower() (std::tolower on unsigned char, as the C++ did). */
 Str html_lower(StrView s);
 /** @brief Whether `c` is space for an istream in the classic locale (" \t\n\v\f\r"). */
@@ -28,9 +24,5 @@ void html_push_utf8(Str *out, long cp);
 
 /** @brief Frees a html_compute_styles rule cache (NULL is a no-op). */
 void html_css_cache_free(HtmlCssRuleCache *cache);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_HTML_DOC_INTERNAL_H

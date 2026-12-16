@@ -5,14 +5,13 @@
 #include <stddef.h>
 
 #include "base/array.h"
-#include "base/defaults.h"
 #include "base/map.h"
 #include "base/str.h"
 
 // Deliberately raylib-free (same reasoning as sheet_doc.h/pdf_doc.h): the
 // outline model and its parsing/rewrite helpers are pure CPU-side data
 // structures operating on plain lines (StrView arrays), usable/testable
-// without a GL context. main.cpp/editor.cpp own turning this into an
+// without a GL context. The editor and UI (src/pure_c/) own turning this into an
 // interactive Kanban board / Gantt chart and splicing rewritten lines back
 // into a Buffer's own `lines` (the org file's *actual* text -- there is no
 // separate binary model to save, unlike Workbook/OfficeDoc; see the
@@ -42,55 +41,10 @@
 // to (pass an empty one). Each struct with owned fields has an _init and a
 // _free.
 
-// The outline (OrgDocTimestamp, OrgDocHeadline, OrgDocOutline) is one
-// struct for both languages (C_MIGRATION_PLAN.md pattern 2): C++ sees its
-// Str / StrList / array fields through base/cxx_fields.h, under the old
-// names OrgTimestamp / OrgHeadline / OrgOutline, so a Kanban or Gantt
-// session can hold it in C while C++ drawing code reads it as before.
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#define MEP_ORG_FIELD(cxx, c) cxx
-// C++ special members over the C init/copy/free of a value type.
-#define MEP_ORG_VALUE_MEMBERS(T) \
-    T();                         \
-    T(const T &o);               \
-    T(T &&o) noexcept;           \
-    T &operator=(const T &o);    \
-    T &operator=(T &&o) noexcept; \
-    ~T();
-// An optional string (OrgDocOptStr) read like std::optional<std::string>.
-struct OrgOptStrField {
-    bool present;
-    mep_cxx::StrField value_;
-    bool has_value() const { return present; }
-    explicit operator bool() const { return present; }
-    const mep_cxx::StrField &operator*() const { return value_; }
-    const mep_cxx::StrField *operator->() const { return &value_; }
-    std::string value() const { return value_.str(); }
-    std::string value_or(const std::string &d) const { return present ? value_.str() : d; }
-    OrgOptStrField &operator=(const std::string &s) {
-        present = true;
-        value_ = s;
-        return *this;
-    }
-    void reset() {
-        present = false;
-        value_ = "";
-    }
-};
-// OrgDocHeaderArgSpec's kind, as C++ names it (defined with the shim below).
-enum class OrgHeaderArgKind;
-// OrgLspStatus's state, as C++ names it (defined with the shim below).
-enum class OrgLspState;
-#define MEP_ORG_ENUM_FIELD(cxx, c) cxx
-#else
-#define MEP_ORG_ENUM_FIELD(cxx, c) c
-#define MEP_ORG_FIELD(cxx, c) c
-#endif
+// The outline (OrgDocTimestamp, OrgDocHeadline, OrgDocOutline) and the
+// structs below are plain C structs.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+
 
 typedef ARRAY(int) OrgIntArray;
 
@@ -107,24 +61,21 @@ typedef struct OrgDocTimestamp {
     int hour, min;
     // Full original "<2026-08-25 Tue +1w>"-style token, kept so rewrite
     // helpers can preserve everything after the weekday verbatim.
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) raw;
-#ifdef __cplusplus
-    MEP_ORG_VALUE_MEMBERS(OrgDocTimestamp)
-#endif
+    Str raw;
 } OrgDocTimestamp;
 
 typedef struct OrgDocHeadline {
     int level;              // count of leading '*'
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) todo_keyword;  // "" if the headline has none
+    Str todo_keyword;  // "" if the headline has none
     bool is_done_keyword;   // classified against the parsed TODO/DONE sequence
     char priority;          // 'A'.. from "[#A]", or 0 if absent
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) title;  // after TODO keyword + priority, before tags
-    MEP_ORG_FIELD(mep_cxx::StrListField, StrList) tags;
+    Str title;  // after TODO keyword + priority, before tags
+    StrList tags;
     OrgDocTimestamp scheduled, deadline;
-    MEP_ORG_FIELD(OrgOptStrField, OrgDocOptStr) effort;  // raw "H:MM" from a :EFFORT: property
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) id;             // :ID: property, if any
-    MEP_ORG_FIELD(mep_cxx::StrListField, StrList) blockers;  // :BLOCKER: predecessor IDs
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) assignee;       // :ASSIGNEE: or :TEAM: label
+    OrgDocOptStr effort;  // raw "H:MM" from a :EFFORT: property
+    Str id;             // :ID: property, if any
+    StrList blockers;  // :BLOCKER: predecessor IDs
+    Str assignee;       // :ASSIGNEE: or :TEAM: label
     int progress;           // :PROGRESS: percentage, clamped 0..100
 
     // Inclusive line-index range in the source `lines` this headline's
@@ -134,20 +85,14 @@ typedef struct OrgDocHeadline {
     int line_start, line_end;
     int planning_line;  // index of the SCHEDULED/DEADLINE line, -1 if none
     int parent_index;   // index into OrgDocOutline::headlines, -1 if top-level
-#ifdef __cplusplus
-    MEP_ORG_VALUE_MEMBERS(OrgDocHeadline)
-#endif
 } OrgDocHeadline;
 
 typedef ARRAY(OrgDocHeadline) OrgDocHeadlineArray;
 
 typedef struct OrgDocOutline {
-    MEP_ORG_FIELD(mep_cxx::StrListField, StrList) todo_keywords;  // from the first "#+TODO:" line; default {"TODO"}
-    MEP_ORG_FIELD(mep_cxx::StrListField, StrList) done_keywords;  // default {"DONE"}
-    MEP_ORG_FIELD(mep_cxx::ListField<OrgDocHeadline>, OrgDocHeadlineArray) headlines;  // flattened, document order
-#ifdef __cplusplus
-    MEP_ORG_VALUE_MEMBERS(OrgDocOutline)
-#endif
+    StrList todo_keywords;  // from the first "#+TODO:" line; default {"TODO"}
+    StrList done_keywords;  // default {"DONE"}
+    OrgDocHeadlineArray headlines;  // flattened, document order
 } OrgDocOutline;
 
 void org_timestamp_init(OrgDocTimestamp *ts);
@@ -163,11 +108,11 @@ void org_outline_free(OrgDocOutline *o);
 /** @brief A deep copy of `src` into `dst` (initialised here). */
 void org_outline_copy(OrgDocOutline *dst, const OrgDocOutline *src);
 
-// --- Display-side scans (Editor::OrgLinkScan / DrawPane, main.cpp) ---
+// --- Display-side scans (ed_org_link_scan / DrawPane, ui_pane_3.c) ---
 // These answer "what should this line look like", not "what does this file
 // mean", but they live here for the same reason everything else in this
 // header does: they are pure functions over plain lines, so they can be
-// tested without a GL context (org_doc_test.cpp) -- which matters, because
+// tested without a GL context (org_doc_test.c) -- which matters, because
 // link syntax is exactly the kind of thing that breaks on the edge cases
 // (`[[a]][[b]]` on one line, an empty target, a URL sitting inside a
 // bracket link) rather than on the common path.
@@ -185,13 +130,13 @@ int org_headline_level(StrView line);
 
 // A headline's leading stars are markup like any other: what they say
 // (this row's depth) the render already says with size and colour
-// (kOrgHeadingStyles/OrgHeadlineLevel1..3, editor.h), so concealment
+// (kOrgHeadingStyles/OrgHeadlineLevel1..3, editor_core_types.c), so concealment
 // hides them and indents the title one column per level below the first
 // instead -- real org's own org-indent-mode look, and the reason a
 // rendered outline reads as a document rather than as a run of asterisks.
 //
 // Two numbers, one definition, because two renderers have to agree on
-// them (DrawPane's row loop and its closed-fold summary, main.cpp):
+// them (DrawPane's row loop and its closed-fold summary, ui_pane_3.c):
 // org_headline_star_hide_len is what the render drops from the front of the
 // line -- the stars *and* the single space separating them from the
 // title, so a level-1 headline's title starts at the margin -- and
@@ -252,13 +197,10 @@ bool org_emphasis_border_blank(char c);
 // (half-open, byte offsets, the same convention Decoration uses);
 // `display` is what should be drawn in its place when markup is concealed.
 typedef struct OrgDocLinkSpan {
-#ifdef __cplusplus
-    MEP_ORG_VALUE_MEMBERS(OrgDocLinkSpan)
-#endif
     int col_start;
     int col_end;
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) target;
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) display;
+    Str target;
+    Str display;
     // True for a `[[...]]` link, whose markup is hidden behind `display`.
     // False for a bare URL, which is already its own display text.
     bool bracketed;
@@ -382,7 +324,7 @@ void org_format_headline_line(int level, StrView todo_keyword, char priority, St
                               Str *out);
 
 // Proleptic-Gregorian day-ordinal conversions (day 0 = 1970-01-01),
-// exposed so main.cpp's Gantt renderer can turn a calendar date into an
+// exposed so the Gantt renderer can turn a calendar date into an
 // x-pixel offset (and a drag's pixel delta back into a day count) without
 // duplicating the same civil-calendar arithmetic org_parse_outline/
 // org_shift_timestamp already use internally.
@@ -431,8 +373,8 @@ int org_find_todo_line_index(const StrView *lines, size_t n);
  */
 void org_format_todo_line(const StrList *todo_keywords, const StrList *done_keywords, Str *out);
 
-// Activity-bar Todo panel <-> org file sync (kBuiltinActivityBar, main.cpp;
-// Editor::ActivityTodoLoad/ActivityTodoSave in editor.cpp). The panel is a
+// Activity-bar Todo panel <-> org file sync (kBuiltinActivityBar,
+// builtin_lua.c; mep.activity_todo_load/save, lua_bind_activity.c). The panel is a
 // flat checklist; an org file is an outline. The mapping: every headline
 // carrying a TODO/DONE keyword (any level) is one checklist item, in
 // document order; headlines without a keyword (plain section headers) and
@@ -553,14 +495,14 @@ void org_todo_list_archive(const StrView *lines, size_t n, int line, StrList *ou
 void org_todo_list_move(const StrView *lines, size_t n, int line, int delta, int *new_line, StrList *out);
 
 // --- Clocking (Todo sidebar's Enter = start/stop, kBuiltinActivityBar) ---
-// Same on-disk convention as Editor::OrgClockIn/OrgClockOut (editor.cpp,
-// the in-buffer :MepOrgClockIn/Out commands): an open clock is a
+// Same on-disk convention as the in-buffer :MepOrgClockIn/Out commands:
+// an open clock is a
 // "CLOCK: [YYYY-MM-DD Day HH:MM]" line with nothing after the bracket,
 // inside a :LOGBOOK: drawer under its headline; stopping it appends
 // "--[end] =>  H:MM". These operate on plain lines so the sidebar can
 // clock a headline in a file that isn't the current buffer (or open at
 // all). Timestamp bodies are the "YYYY-MM-DD Day HH:MM" text between the
-// brackets, as editor.cpp's FormatOrgTimestampNow produces -- the weekday
+// brackets, as ed_internal_format_org_timestamp_now produces -- the weekday
 // is ignored when parsing.
 typedef struct OrgDocOpenClock {
     int line;           // 0-based index of the open CLOCK line, -1 if none
@@ -604,7 +546,7 @@ void org_find_open_clock(const StrView *lines, size_t n, OrgDocOpenClock *out);
 // after the headline's planning line and :PROPERTIES: drawer (if any),
 // org's own drawer order. Leaves `lines` unchanged when `headline_line`
 // isn't a headline or a clock is already open anywhere in the file (only
-// one may run at a time, same rule as Editor::OrgClockIn).
+// one may run at a time, same rule as :MepOrgClockIn).
 /**
  * @brief Starts a clock under a headline by inserting an open CLOCK line into its LOGBOOK drawer.
  * @param lines the current full text of the org file
@@ -628,7 +570,7 @@ void org_clock_start_lines(const StrView *lines, size_t n, int headline_line, St
  */
 void org_clock_stop_lines(const StrView *lines, size_t n, StrView now_ts, int *minutes, StrList *out);
 
-// --- Org tables: the rendered display layout (Editor::OrgTableWrapScan) ---
+// --- Org tables: the rendered display layout (ed_org_table_wrap_scan) ---
 // A table is *rendered* narrower than it is stored, for either of two
 // reasons: its aligned width runs past `:set textwidth`, so the columns
 // are re-budgeted to fit the line width and any cell too long for its
@@ -649,8 +591,8 @@ void org_clock_stop_lines(const StrView *lines, size_t n, StrView now_ts, int *m
 // touches a buffer; it hands back strings for the renderer to draw.
 //
 // Pure functions over already-parsed cells (the `|`-splitting itself stays
-// in editor.cpp, which had it first) so the whole width/wrap policy is
-// testable without a GL context -- org_doc_test.cpp.
+// in the editor, which had it first) so the whole width/wrap policy is
+// testable without a GL context -- org_doc_test.c.
 
 // One link inside a table cell, as it lands in the text the cell is
 // *planned* from -- which is the cell as drawn, so a bracket link
@@ -663,7 +605,7 @@ typedef struct OrgDocTableCellLink {
     Str target;  // "" for an emphasis span (below): styled, not followed
     // True when the span is a description standing in for hidden markup,
     // false when it is the link's own raw text (a bare URL, or a bracket
-    // link with concealment off). Editor::OrgLinkScan underlines the
+    // link with concealment off). ed_org_link_scan underlines the
     // second and not the first -- the underline is what tells you an
     // unconcealed run of text is a link -- and the table layout has to
     // make the same distinction or the two renderers disagree about what
@@ -684,7 +626,7 @@ void org_table_cell_links_free(OrgDocTableCellLinkArray *a);
 // How a cell's emphasis (`*bold*`, `/italic/`, `_underline_`, `+strike+`,
 // `=mono=`, `~code~`) is drawn once its markers are stood down: one entry
 // per marker, in the order `*/_+=~`. The editor fills these from its
-// style sheet (Editor::DocSheetStyle); the planner knows nothing of looks.
+// style sheet (ed_doc_sheet_style); the planner knows nothing of looks.
 typedef struct OrgDocCellEmphasisStyle {
     StrView hl;
     bool bold, italic, underline, strike;
@@ -693,7 +635,7 @@ typedef struct OrgDocCellEmphasisStyle {
 // A table cell as it is drawn: every `[[target][description]]` on it
 // stood down to `description` when `conceal` is set, and every bare
 // `http(s)://...` left as its own text either way -- exactly what
-// Editor::OrgLinkScan conceals and leaves alone on an ordinary row.
+// ed_org_link_scan conceals and leaves alone on an ordinary row.
 //
 // This is what the wrap planner below has to be fed, and the reason this
 // exists at all: a cell measured and wrapped as its raw markup is
@@ -707,12 +649,12 @@ typedef struct OrgDocCellEmphasisStyle {
 //
 // `emphasis` (six entries, or NULL for none): with `conceal`, every
 // emphasis span outside a link is stood down to its text too and reported
-// among `links` with its style, as Editor::OrgHighlightEmphasis conceals
+// among `links` with its style, as ed_org_highlight_emphasis conceals
 // the same markup on an ordinary row.
 /**
  * @brief Renders a table cell as drawn, standing each bracket link down to its description.
  * @param cell the cell's stored text, already trimmed
- * @param conceal true when markup concealment is on (Editor::OrgConcealVisible)
+ * @param conceal true when markup concealment is on (ed_org_conceal_visible)
  * @param links optional; replaced with each link's span in the returned text, in column order
  * @param emphasis optional; the six emphasis styles (see above)
  * @param out set to the cell's display text (`cell` itself when it holds no links)
@@ -739,14 +681,11 @@ void org_table_cells_free(OrgDocTableCells *r);
 // something to style and follow. A link whose description wraps onto two
 // lines is reported once per line, over just the part that landed there.
 typedef struct OrgDocTableWrapLink {
-#ifdef __cplusplus
-    MEP_ORG_VALUE_MEMBERS(OrgDocTableWrapLink)
-#endif
     int col_start;  // byte offset into the line's text
     int col_end;
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) target;  // "" for an emphasis span (OrgDocTableCellLink::hl and flags)
+    Str target;  // "" for an emphasis span (OrgDocTableCellLink::hl and flags)
     bool concealed;  // see OrgDocTableCellLink::concealed
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) hl;
+    Str hl;
     bool bold, italic, underline, strike;
 } OrgDocTableWrapLink;
 
@@ -754,14 +693,11 @@ typedef ARRAY(OrgDocTableWrapLink) OrgDocTableWrapLinkArray;
 
 // One line a stored row draws as: its text, plus the links on it. A
 // wrapped row's own text never reaches the screen and its decorations
-// are skipped (see Buffer::org_table_wrap_rows, editor.h), so anything
+// are skipped (see Buffer::org_table_wrap_rows, editor_buffer_core.h), so anything
 // the renderer needs to style has to arrive here.
 typedef struct OrgDocTableWrapLine {
-#ifdef __cplusplus
-    MEP_ORG_VALUE_MEMBERS(OrgDocTableWrapLine)
-#endif
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) text;
-    MEP_ORG_FIELD(mep_cxx::ListField<OrgDocTableWrapLink>, OrgDocTableWrapLinkArray) links;
+    Str text;
+    OrgDocTableWrapLinkArray links;
 } OrgDocTableWrapLine;
 
 typedef ARRAY(OrgDocTableWrapLine) OrgDocTableWrapLineArray;
@@ -780,12 +716,9 @@ void org_table_wrap_lines_free(OrgDocTableWrapLineArray *a);
 // like the stored line's. A `verbatim` run is those bytes themselves, one
 // for one; any other is drawn *instead* of them (a concealed markup's
 // replacement, a formula's render), whole. mepml's tables carry these
-// (Editor::MepmlTableLayout); org's rows, which carry their links on the
+// (the mepml table layout); org's rows, which carry their links on the
 // line itself, have none. (Nothing in org_doc.c lays them out.)
 typedef struct OrgDocTableWrapRun {
-#ifdef __cplusplus
-    MEP_ORG_VALUE_MEMBERS(OrgDocTableWrapRun)
-#endif
     int src_start, src_end;  // bytes of the stored row
     int line;                // index into the row's lines
     int col_start, col_end;  // bytes of that line's text
@@ -793,7 +726,7 @@ typedef struct OrgDocTableWrapRun {
     // A formula's render, drawn over the blank columns reserved for it:
     // its picture, and that picture's height and baseline (pixels from
     // its top, -1 for none) -- OrgLatexInlineSpan's own.
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) math;
+    Str math;
     int math_height;
     float math_baseline;  // default -1
 } OrgDocTableWrapRun;
@@ -819,11 +752,10 @@ typedef struct OrgDocTableWrapPlan {
 void org_table_wrap_plan_free(OrgDocTableWrapPlan *plan);
 
 // Where one byte of a cell's text is drawn in its row's layout: the
-// layout line, and the byte offset into that line's text. (One type for
-// both languages: plain data, MEP_DEFAULT keeps the C++ initializers.)
+// layout line, and the byte offset into that line's text. (Plain data.)
 typedef struct OrgTableWrapPos {
-    int line MEP_DEFAULT(0);
-    int col MEP_DEFAULT(0);
+    int line /* default: 0 */;
+    int col /* default: 0 */;
 } OrgTableWrapPos;
 
 typedef ARRAY(OrgTableWrapPos) OrgDocTableWrapPosList;
@@ -894,8 +826,8 @@ void org_plan_table_wrap(const OrgDocTableCells *rows, size_t nrows, int budget,
 #define ORG_TABLE_MIN_COL_WIDTH 6
 
 // --- Org inline images: the drawn figure's geometry -------------------
-// (Buffer::org_image_rows / Editor::OrgImagesVisible(), DrawPane in
-// main.cpp)
+// (Buffer::org_image_rows / ed_org_images_visible(), DrawPane in
+// ui_pane_3.c)
 //
 // An inline image is laid out against org's own text column -- `:set
 // textwidth`, the same measure a LaTeX export's \linewidth stands for
@@ -912,8 +844,8 @@ void org_plan_table_wrap(const OrgDocTableCells *rows, size_t nrows, int budget,
 // neither leaves empty rows above or below. That makes the slot count
 // per-image data, which the four walkers that must agree on a row's
 // height -- DrawPane's row loop, its block-card slot walk, its cursor-Y
-// lookup (all main.cpp) and Editor::UpdateScrollForPane (editor.cpp) --
-// all read back through Editor::OrgImageLayoutForRow, the same
+// lookup (all src/pure_c/ui_pane*.c) and ed_update_scroll_for_pane --
+// all read back through ed_org_image_layout_for_row, the same
 // agreement org LaTeX fragments' own per-entry `slots` is under.
 
 // The text width assumed when `:set textwidth` is off (0) -- org's own
@@ -934,10 +866,10 @@ void org_plan_table_wrap(const OrgDocTableCells *rows, size_t nrows, int budget,
 // reserves. `offset_x` is measured from the text column's left edge (the
 // same x a plain row's first character starts at).
 typedef struct OrgImageLayout {
-    float width MEP_DEFAULT(0.0f);
-    float height MEP_DEFAULT(0.0f);
-    float offset_x MEP_DEFAULT(0.0f);
-    int slots MEP_DEFAULT(1);
+    float width /* default: 0.0f */;
+    float height /* default: 0.0f */;
+    float offset_x /* default: 0.0f */;
+    int slots /* default: 1 */;
 } OrgImageLayout;
 
 /**
@@ -957,17 +889,17 @@ void org_image_layout_for(int px_w, int px_h, float char_width, float line_heigh
 
 // --- Per-src-block language-server status (<leader>ots) ---
 // One `#+begin_src` block's language-server state, rendered as a line of
-// text along the bottom edge of the block's card (DrawPane, main.cpp),
+// text along the bottom edge of the block's card (DrawPane, ui_pane_3.c),
 // under a rule separating it from the code above.
 //
 // The facts themselves can only come from Lua: the org->LSP bridge
-// (kBuiltinOrgPolyglot, main.cpp) owns the shadow files, the per-block
-// clients and the server registry, none of which C++ has a view of. Lua
+// (kBuiltinOrgPolyglot, builtin_lua.c) owns the shadow files, the per-block
+// clients and the server registry, none of which C has a view of. Lua
 // reports them per block (mep.buf_set_org_lsp_status) and this pure half
 // turns them into the one line actually drawn -- kept here rather than in
 // the Lua chunk or inline in DrawPane so the wording, the pluralization
 // and the severity ranking are testable without a GL context
-// (org_doc_test.cpp).
+// (org_doc_test.c).
 typedef enum OrgDocLspState {
     // The block has no language tag, no org-babel entry, or no LSP server
     // registered for its language -- nothing will ever attach.
@@ -1003,14 +935,11 @@ typedef struct OrgDocLspStatus {
 } OrgDocLspStatus;
 
 // One block's status as a buffer keeps it (Buffer::org_lsp_status_rows):
-// OrgDocLspStatus with its strings owned. C++ names it OrgLspStatus.
+// OrgDocLspStatus with its strings owned.
 typedef struct OrgLspStatus {
-#ifdef __cplusplus
-    MEP_ORG_VALUE_MEMBERS(OrgLspStatus)
-#endif
-    MEP_ORG_ENUM_FIELD(OrgLspState, OrgDocLspState) state;
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) lang;  // see OrgDocLspStatus
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) server;
+    OrgDocLspState state;
+    Str lang;  // see OrgDocLspStatus
+    Str server;
     int errors;
     int warnings;
     int hints;
@@ -1053,7 +982,7 @@ OrgDocLspStatusTone org_lsp_status_tone_of(const OrgDocLspStatus *st);
 OrgDocLspState org_lsp_state_from_name(StrView name);
 
 // The play button a `#+begin_src` card's title bar carries (DrawPane,
-// main.cpp): clicking it runs that block through the same org-babel
+// ui_pane_3.c): clicking it runs that block through the same org-babel
 // machinery C-c C-c / `:MepOrgBabelExecute` already drives.
 //
 // Whether the button is there at all -- and whether it is drawn live or
@@ -1117,8 +1046,8 @@ void org_block_play_hint(const OrgDocBlockPlayInput *in, Str *out);
 // All of it is here rather than in the editor for the usual reason the
 // org stack splits this way: the catalog and the line rewriting are
 // decidable from text alone, so they can be tested without a GL context
-// (org_doc_test.cpp), leaving editor.cpp with the mode's state machine
-// and main.cpp with the drawing.
+// (org_doc_test.c), leaving the editor with the mode's state machine
+// and the UI with the drawing.
 typedef enum OrgDocHeaderArgKind {
     // One of a fixed list of words. The list always starts with "",
     // which means "not written on this block at all" -- clearing an
@@ -1141,16 +1070,16 @@ typedef enum OrgDocHeaderArgKind {
 typedef struct OrgDocHeaderArgSpec {
     // Section heading drawn above this row, "" to continue the previous
     // section. Purely a display grouping -- navigation skips headings.
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) section;
+    Str section;
     // The header-arg key without its colon ("results", "tangle"), or the
     // switch token itself ("-n") for ORG_HEADER_ARG_SWITCH.
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) key;
+    Str key;
     // The row's label, which is not always ":" + key: the four `:results`
     // rows all write the same key and say which part of it they own.
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) label;
-    MEP_ORG_FIELD(OrgHeaderArgKind, OrgDocHeaderArgKind) kind;
+    Str label;
+    OrgDocHeaderArgKind kind;
     // CHOICE/SWITCH: the values offered, in cycle order, "" first.
-    MEP_ORG_FIELD(mep_cxx::StrListField, StrList) choices;
+    StrList choices;
     // NUMBER only. `default_value` is where the first j/k press lands
     // when the option isn't written on the block yet -- the value org (or
     // the language's own plotting defaults) would have used anyway, so
@@ -1163,9 +1092,9 @@ typedef struct OrgDocHeaderArgSpec {
     // space-separated `:results` words this row owns ("collection",
     // "type", "format", "handling"). "" for every other spec, which owns
     // its key's whole value.
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) facet;
+    Str facet;
     // One line under the list explaining what the focused option does.
-    MEP_ORG_FIELD(mep_cxx::StrField, Str) hint;
+    Str hint;
 
     // --- Presentation, used only by mep's own Settings panel ------------
     //
@@ -1184,12 +1113,12 @@ typedef struct OrgDocHeaderArgSpec {
     // What to show for each `choices` entry, parallel to it; an empty
     // entry (or a short list) falls back to the value itself. A model
     // id is what the API wants and not what a person recognises it by.
-    MEP_ORG_FIELD(mep_cxx::StrListField, StrList) choice_labels;
+    StrList choice_labels;
     // Group heading drawn above a choice in the open list, "" to continue
     // the previous group. Deliberately the same shape `section` already
     // has for rows -- a heading carried on the entry it precedes -- so
     // there is one idea here, used twice, rather than two.
-    MEP_ORG_FIELD(mep_cxx::StrListField, StrList) choice_groups;
+    StrList choice_groups;
     // Apply each choice as the highlight moves over it, before anything
     // is committed, and put the original back if the list is cancelled.
     // Only meaningful with list_popup. This is the one place in the popup
@@ -1208,9 +1137,6 @@ typedef struct OrgDocHeaderArgSpec {
     // instead of a one-line field in the value column. A 200-character
     // prompt in a 14-character field is not editable.
     bool wide_text;
-#ifdef __cplusplus
-    MEP_ORG_VALUE_MEMBERS(OrgDocHeaderArgSpec)
-#endif
 } OrgDocHeaderArgSpec;
 
 typedef ARRAY(OrgDocHeaderArgSpec) OrgDocHeaderArgSpecArray;
@@ -1513,12 +1439,12 @@ bool org_noweb_expands_in(StrView noweb, StrView context);
 // --- Block switches: `-n` / `+n` / `-r` / `-k` ---------------------------
 
 // What a block's display switches ask for, read off its `#+begin_` line.
-// (Plain data, one type for both languages.)
+// (Plain data.)
 typedef struct OrgBlockSwitches {
-    bool number MEP_DEFAULT(false);            // `-n` or `+n`
-    bool continue_numbers MEP_DEFAULT(false);  // `+n`: keep counting from the previous block
-    int start MEP_DEFAULT(1);                  // `-n 12` starts the count at 12
-    bool strip_refs MEP_DEFAULT(true);         // `(ref:name)` labels are removed unless `-k` keeps them
+    bool number /* default: false */;            // `-n` or `+n`
+    bool continue_numbers /* default: false */;  // `+n`: keep counting from the previous block
+    int start /* default: 1 */;                  // `-n 12` starts the count at 12
+    bool strip_refs /* default: true */;         // `(ref:name)` labels are removed unless `-k` keeps them
 } OrgBlockSwitches;
 
 void org_block_switches_init(OrgBlockSwitches *sw);
@@ -1639,7 +1565,7 @@ void org_apply_export_gates(const StrView *lines, size_t n, StrList *out);
 // --- LaTeX/math fragments (the in-buffer preview's own scanner) ----------
 //
 // Every LaTeX fragment in an org (or .tex) buffer, for the math preview
-// Editor::OrgLatexScanFragments drives: `#+BEGIN_LATEX`/`#+BEGIN_SRC latex`
+// ed_org_latex_scan_fragments drives: `#+BEGIN_LATEX`/`#+BEGIN_SRC latex`
 // blocks, the display-math environments (`\begin{align}` and friends), and
 // the four delimiter pairs `$..$`, `$$..$$`, `\(..\)`, `\[..\]`.
 //
@@ -1670,11 +1596,11 @@ typedef struct OrgDocLatexBlock {
 
 // One row's worth of an inline fragment's columns. Byte offsets used as
 // columns, the same equivalence every decoration span in mep assumes.
-// (Plain data, one type for both languages.)
+// (Plain data.)
 typedef struct OrgLatexInlinePart {
-    int row MEP_DEFAULT(0);        // 1-based
-    int col_start MEP_DEFAULT(0);  // 1-based, inclusive
-    int col_end MEP_DEFAULT(0);    // 1-based, exclusive
+    int row /* default: 0 */;        // 1-based
+    int col_start /* default: 0 */;  // 1-based, inclusive
+    int col_end /* default: 0 */;    // 1-based, exclusive
 } OrgLatexInlinePart;
 
 typedef struct OrgDocLatexInline {
@@ -1717,11 +1643,11 @@ void org_latex_scan(const StrView *lines, size_t n, OrgDocLatexFragments *out);
 //   - an inline `=verbatim=` or `~code~` span, org's two code objects.
 // Everything else -- including a `#+title:`/`#+caption:` line, which is
 // prose that deserves checking -- is left alone.
-// (Plain data, one type for both languages.)
+// (Plain data.)
 typedef struct OrgLiteralSpan {
-    int row MEP_DEFAULT(0);        // 1-based
-    int col_start MEP_DEFAULT(0);  // 1-based, inclusive
-    int col_end MEP_DEFAULT(0);    // 1-based, exclusive
+    int row /* default: 0 */;        // 1-based
+    int col_start /* default: 0 */;  // 1-based, inclusive
+    int col_end /* default: 0 */;    // 1-based, exclusive
 } OrgLiteralSpan;
 
 typedef ARRAY(OrgLiteralSpan) OrgLiteralSpanArray;
@@ -1733,905 +1659,5 @@ typedef ARRAY(OrgLiteralSpan) OrgLiteralSpanArray;
  * @param out Appended with the spans, in document order; a whole literal row is one span covering it.
  */
 void org_literal_spans(const StrView *lines, size_t n, OrgLiteralSpanArray *out);
-
-#ifdef __cplusplus
-}
-#endif
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The old C++ names and std:: signatures for editor.cpp, main.cpp,
-// lua_env.cpp and the rest, each a thin wrapper over the C above. The
-// value structs keep their C++ shape (std::string/std::vector fields, the
-// same defaults) and are converted at the boundary; the plain-data ones
-// (OrgTableWrapPos, OrgImageLayout, OrgBlockSwitches, OrgLatexInlinePart,
-// OrgLiteralSpan) are the C types themselves. See the C declarations above
-// for what each function does.
-#ifdef __cplusplus
-
-#include <functional>
-#include <map>
-#include <optional>
-#include <string>
-#include <utility>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-// The outline's value types are the C structs themselves (see above).
-using OrgTimestamp = OrgDocTimestamp;
-using OrgHeadline = OrgDocHeadline;
-using OrgOutline = OrgDocOutline;
-
-inline void org_timestamp_copy_init_(OrgDocTimestamp *dst, const OrgDocTimestamp *src) {
-    org_timestamp_init(dst);
-    org_timestamp_copy(dst, src);
-}
-
-// Copying assigns through a temporary, so `o` may live inside *this.
-#define MEP_ORG_VALUE_DEFINE(T, init, copy, free_)                                            \
-    inline T::T() { init(this); }                                                             \
-    inline T::T(const T &o) { copy(this, &o); }                                               \
-    inline T::T(T &&o) noexcept {                                                             \
-        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(T));     \
-        init(&o);                                                                             \
-    }                                                                                         \
-    inline T &T::operator=(const T &o) {                                                      \
-        if (this != &o) {                                                                     \
-            T tmp(o);                                                                         \
-            *this = std::move(tmp);                                                           \
-        }                                                                                     \
-        return *this;                                                                         \
-    }                                                                                         \
-    inline T &T::operator=(T &&o) noexcept {                                                  \
-        if (this != &o) {                                                                     \
-            free_(this);                                                                      \
-            std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(T)); \
-            init(&o);                                                                         \
-        }                                                                                     \
-        return *this;                                                                         \
-    }                                                                                         \
-    inline T::~T() { free_(this); }
-
-MEP_ORG_VALUE_DEFINE(OrgDocTimestamp, org_timestamp_init, org_timestamp_copy_init_, org_timestamp_free)
-MEP_ORG_VALUE_DEFINE(OrgDocHeadline, org_headline_init, org_headline_copy, org_headline_free)
-MEP_ORG_VALUE_DEFINE(OrgDocOutline, org_outline_init, org_outline_copy, org_outline_free)
-MEP_ORG_VALUE_DEFINE(OrgDocHeaderArgSpec, org_header_arg_spec_init, org_header_arg_spec_copy, org_header_arg_spec_free)
-MEP_ORG_VALUE_DEFINE(OrgDocLinkSpan, org_link_span_init, org_link_span_copy, org_link_span_free)
-MEP_ORG_VALUE_DEFINE(OrgDocTableWrapLink, org_table_wrap_link_init, org_table_wrap_link_copy, org_table_wrap_link_free)
-MEP_ORG_VALUE_DEFINE(OrgDocTableWrapLine, org_table_wrap_line_init, org_table_wrap_line_copy, org_table_wrap_line_free)
-MEP_ORG_VALUE_DEFINE(OrgDocTableWrapRun, org_table_wrap_run_init, org_table_wrap_run_copy, org_table_wrap_run_free)
-MEP_ORG_VALUE_DEFINE(OrgLspStatus, org_lsp_status_init, org_lsp_status_copy, org_lsp_status_free)
-static_assert(sizeof(mep_cxx::ListField<OrgDocTableWrapLink>) == sizeof(OrgDocTableWrapLinkArray), "wrap link list layout");
-
-static_assert(sizeof(OrgOptStrField) == sizeof(OrgDocOptStr), "OrgOptStrField must match OrgDocOptStr");
-static_assert(sizeof(mep_cxx::ListField<OrgDocHeadline>) == sizeof(OrgDocHeadlineArray), "ListField must match OrgDocHeadlineArray");
-
-struct OrgLinkSpanInfo {
-    int col_start = 0;
-    int col_end = 0;
-    std::string target;
-    std::string display;
-    bool bracketed = false;  // see OrgDocLinkSpan
-};
-
-struct OrgTodoItem {
-    bool done = false;    // classified against the file's TODO/DONE keyword split
-    std::string text;     // the headline title (keyword, priority and tags stripped)
-    int line = -1;        // 0-based index of the source headline line; -1 = not in the file yet
-    int level = 1;        // headline depth, so the panel can indent subtasks
-    std::string keyword;  // the headline's current keyword ("" for a not-yet-written item)
-};
-
-constexpr const char *kOrgArchiveTag = ORG_ARCHIVE_TAG;
-
-struct OrgOpenClock {
-    int line = -1;           // 0-based index of the open CLOCK line, -1 if none
-    int headline_line = -1;  // 0-based index of the nearest headline above it (-1 if none)
-    std::string start_ts;    // the bracketed start timestamp body
-};
-
-struct OrgTableCellLink {
-    int start = 0;
-    int end = 0;
-    std::string target;      // "" for an emphasis span: styled, not followed
-    bool concealed = false;  // see OrgDocTableCellLink::concealed
-    std::string hl;
-    bool bold = false, italic = false, underline = false, strike = false;
-};
-
-struct OrgCellEmphasisStyle {
-    std::string hl;
-    bool bold = false, italic = false, underline = false, strike = false;
-};
-
-struct OrgTableCells {
-    bool is_sep = false;
-    std::vector<std::string> cells;
-    std::vector<std::vector<OrgTableCellLink>> links;  // see OrgDocTableCells::links
-};
-
-using OrgTableWrapLink = OrgDocTableWrapLink;
-using OrgTableWrapLine = OrgDocTableWrapLine;
-
-struct OrgTableWrapPlan {
-    bool wrapped = false;                             // see OrgDocTableWrapPlan
-    std::vector<int> col_widths;                      // content columns, excluding each cell's ` ` padding
-    std::vector<std::vector<OrgTableWrapLine>> rows;  // per input row, the line(s) it draws as
-};
-
-using OrgTableWrapRun = OrgDocTableWrapRun;  // (the C record above)
-
-constexpr int kOrgTableMinColWidth = ORG_TABLE_MIN_COL_WIDTH;
-constexpr int kOrgImageLineWidthChars = ORG_IMAGE_LINE_WIDTH_CHARS;
-constexpr float kOrgImageWidthFraction = ORG_IMAGE_WIDTH_FRACTION;
-constexpr int kOrgImageMaxSlots = ORG_IMAGE_MAX_SLOTS;
-constexpr int kOrgImageUnknownSlots = ORG_IMAGE_UNKNOWN_SLOTS;
-
-enum class OrgLspState {
-    kUnsupported = ORG_LSP_UNSUPPORTED,
-    kIdle = ORG_LSP_IDLE,
-    kStarting = ORG_LSP_STARTING,
-    kReady = ORG_LSP_READY,
-    kExited = ORG_LSP_EXITED,
-};
-
-// OrgLspStatus is the C record above.
-
-enum class OrgLspStatusTone {
-    kMuted = ORG_LSP_TONE_MUTED,
-    kOk = ORG_LSP_TONE_OK,
-    kWarn = ORG_LSP_TONE_WARN,
-    kError = ORG_LSP_TONE_ERROR
-};
-
-enum class OrgBlockPlay {
-    kHidden = ORG_BLOCK_PLAY_HIDDEN,
-    kDisabled = ORG_BLOCK_PLAY_DISABLED,
-    kReady = ORG_BLOCK_PLAY_READY,
-};
-
-struct OrgBlockPlayInput {
-    bool is_src = false;
-    bool closed = false;   // see OrgDocBlockPlayInput
-    std::string lang;
-    std::string eval_arg;
-};
-
-enum class OrgHeaderArgKind {
-    kChoice = ORG_HEADER_ARG_CHOICE,
-    kNumber = ORG_HEADER_ARG_NUMBER,
-    kText = ORG_HEADER_ARG_TEXT,
-    kSwitch = ORG_HEADER_ARG_SWITCH,
-};
-
-// The C record itself (pattern 2; see OrgDocHeaderArgSpec).
-using OrgHeaderArgSpec = OrgDocHeaderArgSpec;
-
-using OrgShellRunner = std::function<std::string(const std::string &command)>;
-
-struct OrgResultsOptions {
-    std::string collection;  // "value" / "output" / ""
-    std::string type;        // "table" / "list" / "scalar" / "verbatim" / "file" / ""
-    std::string format;      // "raw" / "org" / "html" / "latex" / "code" / "pp" / "drawer" / "link" / "graphics" / ""
-    std::string handling;    // "replace" / "silent" / "append" / "prepend" / "none" / ""
-    std::string wrap;        // see OrgDocResultsOptions
-    std::string lang;
-    std::string sep;
-    bool colnames = true;
-    bool file_link = false;
-};
-
-struct OrgTangleOptions {
-    std::string shebang;    // `:shebang`, written as the file's first line
-    std::string mode;       // `:tangle-mode`, e.g. "o755"
-    bool mkdirp = false;    // `:mkdirp yes`
-    bool padline = true;    // `:padline no` packs blocks with no blank line between them
-    std::string comments;   // `:comments` -- "link"/"yes"/"org"/"both"/"noweb"
-};
-
-struct OrgLatexBlockFragment {
-    int start_row = 0;  // 1-based
-    int end_row = 0;    // 1-based, inclusive
-    std::string body;   // the fragment's source, delimiters included
-};
-
-struct OrgLatexInlineFragment {
-    std::string body;  // the fragment's source, delimiters and any newlines included
-    std::vector<OrgLatexInlinePart> parts;
-};
-
-struct OrgLatexFragments {
-    std::vector<OrgLatexBlockFragment> blocks;
-    std::vector<OrgLatexInlineFragment> inlines;
-};
-
-namespace orgshim {
-
-using mepc::sv;
-
-inline std::string Take(Str &s) { return mepc::take_std(s); }
-inline std::vector<std::string> TakeLines(StrList &l) {
-    std::vector<std::string> out = mepc::to_std(l);
-    strlist_free(&l);
-    return out;
-}
-
-// A StrList copy of a std::vector<std::string> for the length of a call.
-struct CList {
-    StrList l;
-    explicit CList(const std::vector<std::string> &v) : l(mepc::to_strlist(v)) {}
-    ~CList() { strlist_free(&l); }
-    CList(const CList &) = delete;
-    CList &operator=(const CList &) = delete;
-};
-
-inline OrgTimestamp FromC(const OrgDocTimestamp &t) { return t; }
-
-// The C timestamp a call takes (the same struct now).
-struct CTimestamp {
-    const OrgDocTimestamp &t;
-    explicit CTimestamp(const OrgTimestamp &in) : t(in) {}
-};
-
-inline OrgOutline TakeOutline(OrgDocOutline &o) { return std::move(o); }
-
-inline std::vector<OrgTableCellLink> TakeCellLinks(OrgDocTableCellLinkArray &a) {
-    std::vector<OrgTableCellLink> out;
-    out.reserve(a.len);
-    for (size_t i = 0; i < a.len; i++) {
-        const OrgDocTableCellLink &c = a.items[i];
-        OrgTableCellLink l;
-        l.start = c.start;
-        l.end = c.end;
-        l.target = mepc::to_std(c.target);
-        l.concealed = c.concealed;
-        l.hl = mepc::to_std(c.hl);
-        l.bold = c.bold;
-        l.italic = c.italic;
-        l.underline = c.underline;
-        l.strike = c.strike;
-        out.push_back(std::move(l));
-    }
-    org_table_cell_links_free(&a);
-    return out;
-}
-
-// C copies of C++ table rows for the length of a call.
-struct CRows {
-    std::vector<OrgDocTableCells> v;
-    explicit CRows(const std::vector<OrgTableCells> &rows) : v(rows.size()) {
-        for (size_t r = 0; r < rows.size(); r++) {
-            OrgDocTableCells &c = v[r];
-            c = OrgDocTableCells();
-            c.is_sep = rows[r].is_sep;
-            c.cells = mepc::to_strlist(rows[r].cells);
-            const size_t nl = rows[r].links.size();
-            c.links.items = static_cast<OrgDocTableCellLinkArray *>(calloc(nl ? nl : 1, sizeof(OrgDocTableCellLinkArray)));
-            c.links.len = c.links.cap = nl;
-            for (size_t k = 0; k < nl; k++) {
-                const std::vector<OrgTableCellLink> &src = rows[r].links[k];
-                OrgDocTableCellLinkArray &dst = c.links.items[k];
-                dst.items = static_cast<OrgDocTableCellLink *>(calloc(src.empty() ? 1 : src.size(), sizeof(OrgDocTableCellLink)));
-                dst.len = dst.cap = src.size();
-                for (size_t q = 0; q < src.size(); q++) {
-                    OrgDocTableCellLink &d = dst.items[q];
-                    d.start = src[q].start;
-                    d.end = src[q].end;
-                    d.target = str_from(sv(src[q].target));
-                    d.concealed = src[q].concealed;
-                    d.hl = str_from(sv(src[q].hl));
-                    d.bold = src[q].bold;
-                    d.italic = src[q].italic;
-                    d.underline = src[q].underline;
-                    d.strike = src[q].strike;
-                }
-            }
-        }
-    }
-    ~CRows() {
-        for (OrgDocTableCells &c : v) org_table_cells_free(&c);
-    }
-    CRows(const CRows &) = delete;
-    CRows &operator=(const CRows &) = delete;
-};
-
-inline std::vector<OrgTableWrapLine> TakeWrapLines(OrgDocTableWrapLineArray &a) {
-    std::vector<OrgTableWrapLine> out(a.len);
-    // (Moved out: each C line's storage goes to its C++ slot.)
-    for (size_t i = 0; i < a.len; i++) {
-        std::memcpy(static_cast<void *>(&out[i]), static_cast<const void *>(&a.items[i]), sizeof(OrgDocTableWrapLine));
-        org_table_wrap_line_init(&a.items[i]);
-    }
-    org_table_wrap_lines_free(&a);
-    return out;
-}
-
-inline OrgDocLspStatus ToC(const OrgLspStatus &st) { return org_lsp_status_view(&st); }
-
-inline OrgDocBlockPlayInput ToC(const OrgBlockPlayInput &in) {
-    OrgDocBlockPlayInput c;
-    c.is_src = in.is_src;
-    c.closed = in.closed;
-    c.lang = sv(in.lang);
-    c.eval_arg = sv(in.eval_arg);
-    return c;
-}
-
-// A C copy of C++ results options for the length of a call.
-struct CResults {
-    OrgDocResultsOptions o;
-    explicit CResults(const OrgResultsOptions &in) {
-        org_results_options_init(&o);
-        o.collection = str_from(sv(in.collection));
-        o.type = str_from(sv(in.type));
-        o.format = str_from(sv(in.format));
-        o.handling = str_from(sv(in.handling));
-        o.wrap = str_from(sv(in.wrap));
-        o.lang = str_from(sv(in.lang));
-        o.sep = str_from(sv(in.sep));
-        o.colnames = in.colnames;
-        o.file_link = in.file_link;
-    }
-    ~CResults() { org_results_options_free(&o); }
-    CResults(const CResults &) = delete;
-    CResults &operator=(const CResults &) = delete;
-};
-
-/** @brief Trampoline: runs a std::function OrgShellRunner as an OrgShellRunFn. */
-inline void RunShell(void *ctx, StrView command, Str *out) {
-    const OrgShellRunner &run = *static_cast<const OrgShellRunner *>(ctx);
-    const std::string got = run(mepc::to_std(command));
-    str_set(out, sv(got));
-}
-
-}  // namespace orgshim
-
-inline int OrgHeadlineLevel(const std::string &line) { return org_headline_level(mepc::sv(line)); }
-inline int OrgHeadlineStarHideLen(const std::string &line) { return org_headline_star_hide_len(mepc::sv(line)); }
-inline int OrgHeadlineStarIndentCols(const std::string &line) { return org_headline_star_indent_cols(mepc::sv(line)); }
-inline bool OrgEmphasisPreOk(char c) { return org_emphasis_pre_ok(c); }
-inline bool OrgEmphasisPostOk(char c) { return org_emphasis_post_ok(c); }
-inline bool OrgEmphasisBorderBlank(char c) { return org_emphasis_border_blank(c); }
-
-inline std::vector<OrgLinkSpanInfo> ScanOrgLinkSpans(const std::string &line) {
-    OrgDocLinkSpanArray spans = ARRAY_INIT;
-    org_scan_link_spans(mepc::sv(line), &spans);
-    std::vector<OrgLinkSpanInfo> out;
-    out.reserve(spans.len);
-    for (size_t i = 0; i < spans.len; i++) {
-        OrgLinkSpanInfo sp;
-        sp.col_start = spans.items[i].col_start;
-        sp.col_end = spans.items[i].col_end;
-        sp.target = spans.items[i].target.str();
-        sp.display = spans.items[i].display.str();
-        sp.bracketed = spans.items[i].bracketed;
-        out.push_back(std::move(sp));
-    }
-    org_link_spans_free(&spans);
-    return out;
-}
-
-template <class Lines = std::vector<std::string>>
-inline OrgOutline ParseOrgOutline(const Lines &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    OrgDocOutline o;
-    org_outline_init(&o);
-    org_parse_outline(v.data(), v.size(), &o);
-    return orgshim::TakeOutline(o);
-}
-
-inline std::string RewriteHeadlineKeyword(const std::string &headline_line, const std::string &new_keyword,
-                                          const std::vector<std::string> &todo_keywords,
-                                          const std::vector<std::string> &done_keywords) {
-    orgshim::CList todo(todo_keywords), done(done_keywords);
-    Str out = STR_INIT;
-    org_rewrite_headline_keyword(mepc::sv(headline_line), mepc::sv(new_keyword), &todo.l, &done.l, &out);
-    return orgshim::Take(out);
-}
-
-inline std::string RewriteTimestampInLine(const std::string &planning_line, bool is_deadline,
-                                          const OrgTimestamp &new_ts) {
-    orgshim::CTimestamp ts(new_ts);
-    Str out = STR_INIT;
-    org_rewrite_timestamp_in_line(mepc::sv(planning_line), is_deadline, &ts.t, &out);
-    return orgshim::Take(out);
-}
-
-inline OrgTimestamp ShiftTimestamp(const OrgTimestamp &ts, int delta_days) {
-    orgshim::CTimestamp in(ts);
-    OrgDocTimestamp out;
-    org_timestamp_init(&out);
-    org_shift_timestamp(&in.t, delta_days, &out);
-    OrgTimestamp r = orgshim::FromC(out);
-    org_timestamp_free(&out);
-    return r;
-}
-
-inline std::string FormatOrgTimestamp(const OrgTimestamp &ts) {
-    orgshim::CTimestamp in(ts);
-    Str out = STR_INIT;
-    org_format_timestamp(&in.t, &out);
-    return orgshim::Take(out);
-}
-
-inline std::string FormatHeadlineLine(int level, const std::string &todo_keyword, char priority,
-                                      const std::string &title, const std::vector<std::string> &tags) {
-    orgshim::CList t(tags);
-    Str out = STR_INIT;
-    org_format_headline_line(level, mepc::sv(todo_keyword), priority, mepc::sv(title), &t.l, &out);
-    return orgshim::Take(out);
-}
-
-inline long long OrgDayNumber(int year, int month, int day) { return org_day_number(year, month, day); }
-inline void OrgDateFromDayNumber(long long day_number, int &year, int &month, int &day) {
-    org_date_from_day_number(day_number, &year, &month, &day);
-}
-
-template <class Lines = std::vector<std::string>>
-inline int FindOrgTodoLineIndex(const Lines &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    return org_find_todo_line_index(v.data(), v.size());
-}
-
-inline std::string FormatTodoLine(const std::vector<std::string> &todo_keywords,
-                                  const std::vector<std::string> &done_keywords) {
-    orgshim::CList todo(todo_keywords), done(done_keywords);
-    Str out = STR_INIT;
-    org_format_todo_line(&todo.l, &done.l, &out);
-    return orgshim::Take(out);
-}
-
-template <class Lines = std::vector<std::string>>
-inline std::vector<OrgTodoItem> OrgTodoListItems(const Lines &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    OrgDocTodoItemArray items = ARRAY_INIT;
-    org_todo_list_items(v.data(), v.size(), &items);
-    std::vector<OrgTodoItem> out;
-    out.reserve(items.len);
-    for (size_t i = 0; i < items.len; i++) {
-        OrgTodoItem it;
-        it.done = items.items[i].done;
-        it.text = mepc::to_std(items.items[i].text);
-        it.line = items.items[i].line;
-        it.level = items.items[i].level;
-        it.keyword = mepc::to_std(items.items[i].keyword);
-        out.push_back(std::move(it));
-    }
-    org_todo_items_free(&items);
-    return out;
-}
-
-inline std::vector<std::string> OrgTodoListApply(const std::vector<std::string> &lines,
-                                                 const std::vector<OrgTodoItem> &items) {
-    const std::vector<StrView> v = mepc::views(lines);
-    std::vector<OrgDocTodoItem> c(items.size());
-    for (size_t i = 0; i < items.size(); i++) {
-        org_todo_item_init(&c[i]);
-        c[i].done = items[i].done;
-        c[i].text = str_from(mepc::sv(items[i].text));
-        c[i].line = items[i].line;
-        c[i].level = items[i].level;
-        c[i].keyword = str_from(mepc::sv(items[i].keyword));
-    }
-    StrList out = STRLIST_INIT;
-    org_todo_list_apply(v.data(), v.size(), c.data(), c.size(), &out);
-    for (OrgDocTodoItem &it : c) org_todo_item_free(&it);
-    return orgshim::TakeLines(out);
-}
-
-inline std::vector<std::string> OrgTodoListRetitle(const std::vector<std::string> &lines, int line,
-                                                   const std::string &new_title) {
-    const std::vector<StrView> v = mepc::views(lines);
-    StrList out = STRLIST_INIT;
-    org_todo_list_retitle(v.data(), v.size(), line, mepc::sv(new_title), &out);
-    return orgshim::TakeLines(out);
-}
-
-inline std::vector<std::string> OrgTodoListArchive(const std::vector<std::string> &lines, int line) {
-    const std::vector<StrView> v = mepc::views(lines);
-    StrList out = STRLIST_INIT;
-    org_todo_list_archive(v.data(), v.size(), line, &out);
-    return orgshim::TakeLines(out);
-}
-
-inline std::vector<std::string> OrgTodoListMove(const std::vector<std::string> &lines, int line, int delta,
-                                                int *new_line) {
-    const std::vector<StrView> v = mepc::views(lines);
-    StrList out = STRLIST_INIT;
-    org_todo_list_move(v.data(), v.size(), line, delta, new_line, &out);
-    return orgshim::TakeLines(out);
-}
-
-inline bool OrgMatchOpenClockLine(const std::string &line, std::string *start_ts) {
-    mepc::OwnedStr ts;
-    const bool ok = org_match_open_clock_line(mepc::sv(line), start_ts ? ts.get() : nullptr);
-    if (ok && start_ts) *start_ts = ts.str();
-    return ok;
-}
-
-inline bool OrgParseClockTimestamp(const std::string &s, int *y, int *mo, int *d, int *hh, int *mm) {
-    return org_parse_clock_timestamp(mepc::sv(s), y, mo, d, hh, mm);
-}
-
-inline OrgOpenClock OrgFindOpenClock(const std::vector<std::string> &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    OrgDocOpenClock c;
-    org_open_clock_init(&c);
-    org_find_open_clock(v.data(), v.size(), &c);
-    OrgOpenClock out;
-    out.line = c.line;
-    out.headline_line = c.headline_line;
-    out.start_ts = orgshim::Take(c.start_ts);
-    return out;
-}
-
-inline std::string OrgTableCellDisplayText(const std::string &cell, bool conceal,
-                                           std::vector<OrgTableCellLink> *links,
-                                           const OrgCellEmphasisStyle *emphasis = nullptr) {
-    OrgDocCellEmphasisStyle em[6];
-    if (emphasis) {
-        for (int k = 0; k < 6; k++) {
-            em[k].hl = mepc::sv(emphasis[k].hl);
-            em[k].bold = emphasis[k].bold;
-            em[k].italic = emphasis[k].italic;
-            em[k].underline = emphasis[k].underline;
-            em[k].strike = emphasis[k].strike;
-        }
-    }
-    OrgDocTableCellLinkArray cl = ARRAY_INIT;
-    Str out = STR_INIT;
-    org_table_cell_display_text(mepc::sv(cell), conceal, links ? &cl : nullptr, emphasis ? em : nullptr, &out);
-    if (links) *links = orgshim::TakeCellLinks(cl);
-    return orgshim::Take(out);
-}
-
-inline std::vector<OrgTableWrapLine> LayoutOrgTableRow(const OrgTableCells &row, const std::vector<int> &widths,
-                                                       int indent,
-                                                       std::vector<std::vector<OrgTableWrapPos>> *cell_pos = nullptr) {
-    orgshim::CRows r(std::vector<OrgTableCells>{row});
-    OrgDocTableWrapLineArray lines = ARRAY_INIT;
-    OrgDocTableWrapPosLists pos = ARRAY_INIT;
-    org_layout_table_row(&r.v[0], widths.data(), widths.size(), indent, &lines, cell_pos ? &pos : nullptr);
-    if (cell_pos) {
-        cell_pos->assign(pos.len, {});
-        for (size_t c = 0; c < pos.len; c++) {
-            (*cell_pos)[c].assign(pos.items[c].items, pos.items[c].items + pos.items[c].len);
-        }
-        org_table_wrap_pos_lists_free(&pos);
-    }
-    return orgshim::TakeWrapLines(lines);
-}
-
-inline int OrgTableDisplayWidth(const std::string &s) { return org_table_display_width(mepc::sv(s)); }
-
-inline std::vector<std::string> OrgTableWrapCell(const std::string &text, int width) {
-    StrList out = STRLIST_INIT;
-    org_table_wrap_cell(mepc::sv(text), width, &out);
-    return orgshim::TakeLines(out);
-}
-
-inline OrgTableWrapPlan PlanOrgTableWrap(const std::vector<OrgTableCells> &rows, int budget, int indent) {
-    orgshim::CRows r(rows);
-    OrgDocTableWrapPlan p = OrgDocTableWrapPlan();
-    org_plan_table_wrap(r.v.data(), r.v.size(), budget, indent, &p);
-    OrgTableWrapPlan out;
-    out.wrapped = p.wrapped;
-    out.col_widths.assign(p.col_widths.items, p.col_widths.items + p.col_widths.len);
-    out.rows.reserve(p.rows.len);
-    for (size_t i = 0; i < p.rows.len; i++) out.rows.push_back(orgshim::TakeWrapLines(p.rows.items[i]));
-    org_table_wrap_plan_free(&p);
-    return out;
-}
-
-inline std::vector<std::string> OrgClockStartLines(const std::vector<std::string> &lines, int headline_line,
-                                                   const std::string &now_ts) {
-    const std::vector<StrView> v = mepc::views(lines);
-    StrList out = STRLIST_INIT;
-    org_clock_start_lines(v.data(), v.size(), headline_line, mepc::sv(now_ts), &out);
-    return orgshim::TakeLines(out);
-}
-
-inline std::vector<std::string> OrgClockStopLines(const std::vector<std::string> &lines, const std::string &now_ts,
-                                                  int *minutes) {
-    const std::vector<StrView> v = mepc::views(lines);
-    StrList out = STRLIST_INIT;
-    org_clock_stop_lines(v.data(), v.size(), mepc::sv(now_ts), minutes, &out);
-    return orgshim::TakeLines(out);
-}
-
-inline OrgImageLayout OrgImageLayoutFor(int px_w, int px_h, float char_width, float line_height, int avail_cols,
-                                        int text_cols) {
-    OrgImageLayout out;
-    org_image_layout_for(px_w, px_h, char_width, line_height, avail_cols, text_cols, &out);
-    return out;
-}
-
-inline std::string FormatOrgLspStatus(const OrgLspStatus &st) {
-    const OrgDocLspStatus c = orgshim::ToC(st);
-    Str out = STR_INIT;
-    org_format_lsp_status(&c, &out);
-    return orgshim::Take(out);
-}
-
-inline OrgLspStatusTone OrgLspStatusToneOf(const OrgLspStatus &st) {
-    const OrgDocLspStatus c = orgshim::ToC(st);
-    return static_cast<OrgLspStatusTone>(org_lsp_status_tone_of(&c));
-}
-
-inline OrgLspState OrgLspStateFromName(const std::string &name) {
-    return static_cast<OrgLspState>(org_lsp_state_from_name(mepc::sv(name)));
-}
-
-inline OrgBlockPlay OrgBlockPlayFor(const OrgBlockPlayInput &in) {
-    const OrgDocBlockPlayInput c = orgshim::ToC(in);
-    return static_cast<OrgBlockPlay>(org_block_play_for(&c));
-}
-
-inline std::string OrgBlockPlayHint(const OrgBlockPlayInput &in) {
-    const OrgDocBlockPlayInput c = orgshim::ToC(in);
-    Str out = STR_INIT;
-    org_block_play_hint(&c, &out);
-    return orgshim::Take(out);
-}
-
-inline bool OrgBlockHasSettings(const std::string &block_kind) { return org_block_has_settings(mepc::sv(block_kind)); }
-
-inline std::vector<OrgHeaderArgSpec> OrgHeaderArgSpecsFor(const std::string &block_kind, const std::string &lang) {
-    OrgDocHeaderArgSpecArray specs = ARRAY_INIT;
-    org_header_arg_specs_for(mepc::sv(block_kind), mepc::sv(lang), &specs);
-    std::vector<OrgHeaderArgSpec> out(specs.len);
-    for (size_t i = 0; i < specs.len; i++) {  // (moved: each C spec is left empty)
-        out[i] = std::move(specs.items[i]);
-    }
-    org_header_arg_specs_free(&specs);
-    return out;
-}
-
-inline std::string OrgResultsFacetOf(const std::string &word) { return org_results_facet_of(mepc::sv(word)); }
-
-inline std::string OrgResultsFacetValue(const std::string &results, const std::string &facet) {
-    Str out = STR_INIT;
-    org_results_facet_value(mepc::sv(results), mepc::sv(facet), &out);
-    return orgshim::Take(out);
-}
-
-inline std::string OrgResultsWithFacet(const std::string &results, const std::string &facet, const std::string &word) {
-    Str out = STR_INIT;
-    org_results_with_facet(mepc::sv(results), mepc::sv(facet), mepc::sv(word), &out);
-    return orgshim::Take(out);
-}
-
-inline bool OrgSettingsFilterMatch(const std::string &haystack, const std::string &needle) {
-    return org_settings_filter_match(mepc::sv(haystack), mepc::sv(needle));
-}
-
-inline std::string OrgQuoteHeaderArgValue(const std::string &value) {
-    Str out = STR_INIT;
-    org_quote_header_arg_value(mepc::sv(value), &out);
-    return orgshim::Take(out);
-}
-
-inline std::string OrgFormatHeaderArgNumber(double v) {
-    Str out = STR_INIT;
-    org_format_header_arg_number(v, &out);
-    return orgshim::Take(out);
-}
-
-inline std::string OrgStepHeaderArgNumber(const OrgHeaderArgSpec &spec, const std::string &value, int direction) {
-    Str out = STR_INIT;
-    org_step_header_arg_number(&spec, mepc::sv(value), direction, &out);
-    return orgshim::Take(out);
-}
-
-inline std::string OrgSetHeaderArgOnLine(const std::string &line, const std::string &key, const std::string &value) {
-    Str out = STR_INIT;
-    org_set_header_arg_on_line(mepc::sv(line), mepc::sv(key), mepc::sv(value), &out);
-    return orgshim::Take(out);
-}
-
-inline bool OrgBlockLineHasSwitch(const std::string &line, const std::string &sw) {
-    return org_block_line_has_switch(mepc::sv(line), mepc::sv(sw));
-}
-
-inline std::string OrgSetBlockSwitchOnLine(const std::string &line, const std::string &sw, bool on) {
-    Str out = STR_INIT;
-    org_set_block_switch_on_line(mepc::sv(line), mepc::sv(sw), on, &out);
-    return orgshim::Take(out);
-}
-
-inline std::string OrgHeaderArgValue(const std::string &args, const std::string &key) {
-    Str out = STR_INIT;
-    org_header_arg_value(mepc::sv(args), mepc::sv(key), &out);
-    return orgshim::Take(out);
-}
-
-inline bool OrgHeaderArgPresent(const std::string &args, const std::string &key) {
-    return org_header_arg_present(mepc::sv(args), mepc::sv(key));
-}
-
-inline std::vector<std::pair<std::string, std::string>> OrgHeaderArgPairs(const std::string &args) {
-    StrList keys = STRLIST_INIT, values = STRLIST_INIT;
-    org_header_arg_pairs(mepc::sv(args), &keys, &values);
-    std::vector<std::pair<std::string, std::string>> out;
-    out.reserve(keys.len);
-    for (size_t i = 0; i < keys.len; i++) out.emplace_back(mepc::to_std(keys.items[i]), mepc::to_std(values.items[i]));
-    strlist_free(&keys);
-    strlist_free(&values);
-    return out;
-}
-
-inline std::string OrgMergeHeaderArgs(const std::vector<std::string> &layers) {
-    const std::vector<StrView> v = mepc::views(layers);
-    Str out = STR_INIT;
-    org_merge_header_args(v.data(), v.size(), &out);
-    return orgshim::Take(out);
-}
-
-inline bool OrgValueNeedsShellExpansion(const std::string &value) {
-    return org_value_needs_shell_expansion(mepc::sv(value));
-}
-
-inline std::string OrgExpandShellSubstitutions(const std::string &value, const OrgShellRunner &run) {
-    Str out = STR_INIT;
-    org_expand_shell_substitutions(mepc::sv(value), run ? orgshim::RunShell : nullptr,
-                                   const_cast<OrgShellRunner *>(&run), &out);
-    return orgshim::Take(out);
-}
-
-inline OrgResultsOptions OrgResultsOptionsFrom(const std::string &args, const std::string &lang) {
-    OrgDocResultsOptions c;
-    org_results_options_init(&c);
-    org_results_options_from(mepc::sv(args), mepc::sv(lang), &c);
-    OrgResultsOptions o;
-    o.collection = mepc::to_std(c.collection);
-    o.type = mepc::to_std(c.type);
-    o.format = mepc::to_std(c.format);
-    o.handling = mepc::to_std(c.handling);
-    o.wrap = mepc::to_std(c.wrap);
-    o.lang = mepc::to_std(c.lang);
-    o.sep = mepc::to_std(c.sep);
-    o.colnames = c.colnames;
-    o.file_link = c.file_link;
-    org_results_options_free(&c);
-    return o;
-}
-
-inline std::vector<std::string> OrgFormatResultsBody(const std::vector<std::string> &out_lines,
-                                                     const OrgResultsOptions &opts) {
-    const std::vector<StrView> v = mepc::views(out_lines);
-    orgshim::CResults c(opts);
-    StrList out = STRLIST_INIT;
-    org_format_results_body(v.data(), v.size(), &c.o, &out);
-    return orgshim::TakeLines(out);
-}
-
-inline bool OrgResultsBodyIsRaw(const OrgResultsOptions &opts) {
-    orgshim::CResults c(opts);
-    return org_results_body_is_raw(&c.o);
-}
-
-inline std::vector<std::string> OrgFormatResultsTable(const std::vector<std::string> &lines, const std::string &sep,
-                                                      bool colnames) {
-    const std::vector<StrView> v = mepc::views(lines);
-    StrList out = STRLIST_INIT;
-    org_format_results_table(v.data(), v.size(), mepc::sv(sep), colnames, &out);
-    return orgshim::TakeLines(out);
-}
-
-inline std::vector<std::string> OrgNowebExpand(const std::vector<std::string> &body,
-                                               const std::map<std::string, std::string> &blocks,
-                                               const std::string &sep, int depth_limit) {
-    const std::vector<StrView> v = mepc::views(body);
-    StrMap m;
-    strmap_init(&m, sizeof(StrView));
-    for (const auto &kv : blocks) *static_cast<StrView *>(strmap_put(&m, mepc::sv(kv.first), nullptr)) = mepc::sv(kv.second);
-    StrList out = STRLIST_INIT;
-    org_noweb_expand(v.data(), v.size(), &m, mepc::sv(sep), depth_limit, &out);
-    strmap_free(&m);
-    return orgshim::TakeLines(out);
-}
-
-inline bool OrgNowebExpandsIn(const std::string &noweb, const std::string &context) {
-    return org_noweb_expands_in(mepc::sv(noweb), mepc::sv(context));
-}
-
-inline OrgBlockSwitches OrgParseBlockSwitches(const std::string &line) {
-    OrgBlockSwitches sw;
-    org_parse_block_switches(mepc::sv(line), &sw);
-    return sw;
-}
-
-inline std::vector<std::string> OrgApplyBlockSwitches(const std::vector<std::string> &body,
-                                                      const OrgBlockSwitches &sw, int *counter) {
-    const std::vector<StrView> v = mepc::views(body);
-    StrList out = STRLIST_INIT;
-    org_apply_block_switches(v.data(), v.size(), &sw, counter, &out);
-    return orgshim::TakeLines(out);
-}
-
-inline OrgTangleOptions OrgTangleOptionsFrom(const std::string &args) {
-    OrgDocTangleOptions c;
-    org_tangle_options_init(&c);
-    org_tangle_options_from(mepc::sv(args), &c);
-    OrgTangleOptions o;
-    o.shebang = mepc::to_std(c.shebang);
-    o.mode = mepc::to_std(c.mode);
-    o.mkdirp = c.mkdirp;
-    o.padline = c.padline;
-    o.comments = mepc::to_std(c.comments);
-    org_tangle_options_free(&c);
-    return o;
-}
-
-inline int OrgParseTangleMode(const std::string &mode) { return org_parse_tangle_mode(mepc::sv(mode)); }
-
-inline std::vector<std::string> OrgTangleComment(const std::string &comments, const std::string &comment_prefix,
-                                                 const std::string &org_file, const std::string &name, int start_row,
-                                                 bool opening) {
-    StrList out = STRLIST_INIT;
-    org_tangle_comment(mepc::sv(comments), mepc::sv(comment_prefix), mepc::sv(org_file), mepc::sv(name), start_row,
-                       opening, &out);
-    return orgshim::TakeLines(out);
-}
-
-inline bool OrgExportsCode(const std::string &exports) { return org_exports_code(mepc::sv(exports)); }
-inline bool OrgExportsResults(const std::string &exports) { return org_exports_results(mepc::sv(exports)); }
-
-inline bool OrgFindResultsBlock(const std::vector<std::string> &lines, int after_row, int *start, int *end,
-                                bool raw_body = false) {
-    const std::vector<StrView> v = mepc::views(lines);
-    return org_find_results_block(v.data(), v.size(), after_row, start, end, raw_body);
-}
-
-inline std::vector<std::string> OrgSpliceResultsBlock(const std::vector<std::string> &lines, int after_row,
-                                                      const std::vector<std::string> &block,
-                                                      const std::string &handling, bool raw_body = false) {
-    const std::vector<StrView> v = mepc::views(lines);
-    const std::vector<StrView> b = mepc::views(block);
-    StrList out = STRLIST_INIT;
-    org_splice_results_block(v.data(), v.size(), after_row, b.data(), b.size(), mepc::sv(handling), raw_body, &out);
-    return orgshim::TakeLines(out);
-}
-
-inline std::vector<std::string> OrgApplyExportGates(const std::vector<std::string> &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    StrList out = STRLIST_INIT;
-    org_apply_export_gates(v.data(), v.size(), &out);
-    return orgshim::TakeLines(out);
-}
-
-template <class Lines = std::vector<std::string>>
-inline OrgLatexFragments OrgLatexScan(const Lines &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    OrgDocLatexFragments f = OrgDocLatexFragments();
-    org_latex_scan(v.data(), v.size(), &f);
-    OrgLatexFragments out;
-    out.blocks.reserve(f.blocks.len);
-    for (size_t i = 0; i < f.blocks.len; i++) {
-        out.blocks.push_back({f.blocks.items[i].start_row, f.blocks.items[i].end_row,
-                              mepc::to_std(f.blocks.items[i].body)});
-    }
-    out.inlines.reserve(f.inlines.len);
-    for (size_t i = 0; i < f.inlines.len; i++) {
-        OrgLatexInlineFragment frag;
-        frag.body = mepc::to_std(f.inlines.items[i].body);
-        frag.parts.assign(f.inlines.items[i].parts.items, f.inlines.items[i].parts.items + f.inlines.items[i].parts.len);
-        out.inlines.push_back(std::move(frag));
-    }
-    org_latex_fragments_free(&f);
-    return out;
-}
-
-template <class Lines = std::vector<std::string>>
-inline std::vector<OrgLiteralSpan> OrgLiteralSpans(const Lines &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    OrgLiteralSpanArray spans = ARRAY_INIT;
-    org_literal_spans(v.data(), v.size(), &spans);
-    std::vector<OrgLiteralSpan> out(spans.items, spans.items + spans.len);
-    array_free(&spans);
-    return out;
-}
-
-#endif  // __cplusplus
 
 #endif  // MEP_ORG_DOC_H

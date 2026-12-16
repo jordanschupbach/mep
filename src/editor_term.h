@@ -6,28 +6,16 @@
 #include "vterm.h"
 #include "term_run_timer.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct EditorTerminalSession {
     int buffer_id;
     int job_id;
     Vt *vterm;
-#ifdef __cplusplus
-    mep_cxx::StrField title;
-#else
     Str title;
-#endif
     // Codex's prompt background is selected independently of the embedding
     // theme.  When enabled, DrawTerminalGrid leaves its ANSI backgrounds
     // transparent so the pane's theme background remains authoritative.
     bool ignore_ansi_backgrounds;
-    // wasm build only: set by TerminalSpawn right after
+    // wasm build only: set by ed_terminal_spawn right after
     // mep_js_pty_connect_start() returns a slot id, cleared by
     // PollTerminals() once mep_js_pty_connect_status() reports ready or
     // failed. Writes/resizes sent while true are harmless no-ops (the
@@ -43,9 +31,9 @@ typedef struct EditorTerminalSession {
     int last_rows, last_cols;  // last size ResizePty/VTerm::Resize was called with
 
     // Live-grid pixel geometry, refreshed every frame by DrawPane on the
-    // live-grid path. Lets HandleMouseWheel (editor.cpp) translate the
+    // live-grid path. Lets ed_handle_mouse_wheel translate the
     // mouse position into a grid cell for wheel-forwarding without reaching
-    // into main.cpp's per-frame globals; main.cpp's own mouse dispatch uses
+    // into the UI's per-frame globals; the UI's own mouse dispatch uses
     // its g_terminal_grid capture instead. cell_w/cell_h are the character
     // cell size; grid_x/grid_y the top-left pixel of cell (0,0).
     float grid_x, grid_y, cell_w, cell_h;
@@ -62,7 +50,7 @@ typedef struct EditorTerminalSession {
     int sel_head_row, sel_head_col;
 
     // The elapsed-time readout for the last command mep ran here
-    // (Editor::TerminalRunTimerStart): live while it runs, the total after.
+    // (ed_terminal_run_timer_start): live while it runs, the total after.
     RunTimer run_timer;
 } EditorTerminalSession;
 
@@ -165,12 +153,6 @@ void editor_term_encode_mouse(Str *out, int button, int col, int row, bool press
 void editor_term_encode_paste(Str *out, StrView text, bool bracketed);
 void editor_term_copy_selection(Str *out, const Vt *terminal, int start_row, int start_col, int end_row, int end_col);
 
-MEP_BEGIN_C_STRUCT_RETURNS
 ThemeColor editor_term_resolve_color(const struct EditorState *editor, const VTermColor *color, bool foreground);
-MEP_END_C_STRUCT_RETURNS
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

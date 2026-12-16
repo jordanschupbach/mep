@@ -80,7 +80,7 @@ static float contrast_ratio(ThemeColor a, ThemeColor b) {
 // The contrast floor is not just an accessibility nicety here, it is what
 // keeps glyph antialiasing working at all. A glyph is blitted as white RGB
 // + coverage alpha through an ordinary SRC_ALPHA blend (see
-// backend_native_text.cpp / backend_native_renderer2d.cpp), so every
+// backend_native_text.c / backend_native_renderer2d.c), so every
 // antialiased pixel lands somewhere on the 8-bit ramp between `bg` and the
 // text color -- and the number of distinct values that ramp can take is
 // just the channel distance between them. Fade text to within ~20 levels
@@ -112,7 +112,7 @@ static ThemeColor dim_text(ThemeColor fg, ThemeColor bg, float max_t, float min_
     return fg;
 }
 
-// mep's original hardcoded look (main.cpp's pre-Phase-9 literals), kept as
+// mep's original hardcoded look (the pre-Phase-9 literals), kept as
 // the default palette so nothing visually changes for existing users.
 static const EditorPalette kPaletteMepDark = {
     "mep-dark",
@@ -150,7 +150,7 @@ static const EditorPalette kPaletteGruvboxLight = {
 // tone, not a literal border color, matching how the four original
 // palettes above already used that slot, and `accent` is a copy of
 // whichever of the scheme's own role colors it is best known for (see
-// EditorPalette in editor.h).
+// EditorPalette in editor_theme.h).
 static const EditorPalette kPaletteDracula = {
     "dracula",
     {40, 42, 54, 255}, {248, 248, 242, 255}, {255, 85, 85, 255}, {80, 250, 123, 255}, {241, 250, 140, 255},
@@ -525,7 +525,7 @@ static const EditorPalette kPaletteTerafox = {
 
 // Every registered palette, in the order the :colorscheme picker lists them.
 // Single source of truth: both FindEditorPalette (name lookup) and
-// Editor::ThemeNames (the picker's list) read this one table, so adding a
+// ed_theme_names (the picker's list) read this one table, so adding a
 // theme means adding its EditorPalette above and one entry here -- there is no
 // second list to keep in sync.
 static const EditorPalette *const kAllPalettes[] = {
@@ -562,7 +562,7 @@ const EditorPalette *editor_theme_find(StrView name) {
     return NULL;
 }
 
-// Expands a compact 11-color palette into every named highlight group main.cpp's
+// Expands a compact 11-color palette into every named highlight group the UI's
 // chrome rendering and ResolveHlGroup's decoration-color fallback target --
 // mirrors mep.nvim's palette-to-highlight-group renderer, scoped to the
 // groups mep actually has consumers for today (grows as more land).
@@ -641,31 +641,31 @@ static void build_highlight_groups(const EditorPalette *p, StrMap *groups) {
     put_color(groups, SV_LIT("CursorLine"), lighten(p->bg, 8));
     put_color(groups, SV_LIT("Visual"), mix(p->blue, p->bg, 0.35f));
     // The status bar's active-todo chip (kBuiltinActivityBar's Todo
-    // sidebar clock, main.cpp's DrawFrame status line): green while a todo
+    // sidebar clock, the status line in pure_c/ui_layout.c): green while a todo
     // is clocked in, red while none is -- toned toward the background so
     // StatusLineFg stays legible on top of either.
     put_color(groups, SV_LIT("TodoActive"), mix(p->green, p->bg, 0.3f));
     put_color(groups, SV_LIT("TodoInactive"), mix(p->red, p->bg, 0.3f));
-    // Pomodoro chip (main.cpp's DrawFrame status line, docked left of the
+    // Pomodoro chip (the status line, pure_c/ui_layout.c, docked left of the
     // Todo chip): idle/gray, work/orange, break/cyan -- same "toned
     // toward background" treatment as the Todo chip above.
     put_color(groups, SV_LIT("PomodoroIdle"), mix(p->fg, p->bg, 0.5f));
     put_color(groups, SV_LIT("PomodoroWork"), mix(p->orange, p->bg, 0.3f));
     put_color(groups, SV_LIT("PomodoroBreak"), mix(p->cyan, p->bg, 0.3f));
-    // Direnv chip (main.cpp's DrawFrame status line, docked left of
+    // Direnv chip (the status line, pure_c/ui_layout.c, docked left of
     // Pomodoro): green while the active project's .envrc is loaded into
     // this process, gray (PomodoroIdle's own "nothing going on" tone,
     // not red -- direnv being off isn't an error state the way no active
     // todo arguably is) otherwise.
     put_color(groups, SV_LIT("DirenvActive"), mix(p->green, p->bg, 0.3f));
     put_color(groups, SV_LIT("DirenvInactive"), mix(p->fg, p->bg, 0.5f));
-    // YouTube now-playing pill (main.cpp's DrawFrame status line, docked
+    // YouTube now-playing pill (the status line, pure_c/ui_layout.c, docked
     // left of Direnv): red while a track is running -- the same Red the
     // player pane's own progress bar fills with -- and the idle gray
     // above once it is paused or finished.
     put_color(groups, SV_LIT("YoutubePlaying"), mix(p->red, p->bg, 0.3f));
     put_color(groups, SV_LIT("YoutubePaused"), mix(p->fg, p->bg, 0.5f));
-    // The :Mail pane (editor_mail.cpp): unread rows in full foreground
+    // The :Mail pane (pure_c/editor_mail_*.c): unread rows in full foreground
     // (and bold), senders blue, dates and read mail muted, the N/*
     // markers in the theme's attention colours.
     put_color(groups, SV_LIT("MailUnread"), p->fg);
@@ -677,7 +677,7 @@ static void build_highlight_groups(const EditorPalette *p, StrMap *groups) {
     put_color(groups, SV_LIT("MailTitle"), p->purple);
     put_color(groups, SV_LIT("MailHeader"), p->orange);
     put_color(groups, SV_LIT("MailQuote"), mix(p->green, p->bg, 0.25f));
-    // Status bar's mode chip (main.cpp's DrawFrame status line): a filled
+    // Status bar's mode chip (the status line, pure_c/ui_layout.c): a filled
     // badge colored by editing mode, toned toward the background the same
     // way as the Todo chip above so StatusLineFg text stays legible on top.
     put_color(groups, SV_LIT("ModeNormal"), mix(p->blue, p->bg, 0.35f));
@@ -689,7 +689,7 @@ static void build_highlight_groups(const EditorPalette *p, StrMap *groups) {
     put_color(groups, SV_LIT("ModePdfNav"), mix(p->orange, p->bg, 0.35f));
     // incsearch's live match preview (Phase 4 stretch item) -- a span
     // recolor via the plain Decoration/hl_group pipeline (see
-    // Editor::UpdateIncSearch), so it wants to read as "found" against
+    // ed_update_inc_search), so it wants to read as "found" against
     // either theme rather than blend in like Visual's selection tint does.
     put_color(groups, SV_LIT("IncSearch"), mix(p->orange, p->fg, 0.5f));
     // Gutter line numbers are text too, and want the same treatment as

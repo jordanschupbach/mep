@@ -7,10 +7,6 @@
 #include "base/str.h"
 #include "objc_lsp_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ObjcParsedSource {
     Str text;
     StrView *lines;  // views into text, with one trailing CR removed per input line
@@ -36,7 +32,4 @@ TSTree *objc_syntax_parse(StrView source);
 ObjcSyntaxDiagnostics objc_syntax_diagnostics(const TSTree *tree, const StrView *lines, size_t count);
 void objc_syntax_diagnostics_free(ObjcSyntaxDiagnostics *diagnostics);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

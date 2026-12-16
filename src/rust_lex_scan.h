@@ -7,10 +7,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     const char* data;
     size_t size;
@@ -106,9 +102,5 @@ typedef struct {
 RustLexRawToken rust_lex_scan_advance(RustLexScan* scan, bool* frontmatter_allowed);
 RustLexTokenKind rust_lex_scan_token_kind(RustLexRawKind kind);
 size_t rust_lex_scan_strip_shebang(const char* data, size_t size);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

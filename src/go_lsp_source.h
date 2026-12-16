@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "go_parse.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoLspSourceLine {
     size_t offset, length;
 } GoLspSourceLine;
@@ -79,7 +75,4 @@ bool go_lsp_is_universe(StrView name);
 StrView go_lsp_std_package_name(StrView path);
 void go_lsp_guess_import_name(StrView path, bool *certain, Str *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

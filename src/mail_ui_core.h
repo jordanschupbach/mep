@@ -11,20 +11,12 @@
 
 struct EditorState;
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-enum class MailView : int { Folders, List, Message };
-enum class MailRowKind : int { None, Account, Folder, Draft, Message, LoadMore, Attachment };
-#define MAIL_SESSION_TEXT mep_cxx::StrField
-extern "C" {
-#else
 typedef enum MailView { MAIL_VIEW_FOLDERS, MAIL_VIEW_LIST, MAIL_VIEW_MESSAGE } MailView;
 typedef enum MailRowKind {
     MAIL_ROW_NONE, MAIL_ROW_ACCOUNT, MAIL_ROW_FOLDER, MAIL_ROW_DRAFT,
     MAIL_ROW_MESSAGE, MAIL_ROW_LOAD_MORE, MAIL_ROW_ATTACHMENT
 } MailRowKind;
 #define MAIL_SESSION_TEXT Str
-#endif
 
 typedef struct MailPaneRow {
     MailRowKind kind;
@@ -147,9 +139,5 @@ bool editor_mail_session_close(struct EditorState *editor, int buffer_id);
 MailSessionCore *editor_mail_session_at(const struct EditorState *editor, size_t index, int *buffer_id);
 size_t editor_mail_session_count(const struct EditorState *editor);
 void editor_mail_sessions_free(struct EditorState *editor);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

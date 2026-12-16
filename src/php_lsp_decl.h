@@ -4,13 +4,7 @@
 #include "base/map.h"
 #include "php_lsp_scan.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#define PHP_DECL_FIELD(cxx, c) cxx
-extern "C" {
-#else
-#define PHP_DECL_FIELD(cxx, c) c
-#endif
+
 
 typedef enum {
     PHP_DECL_NAMESPACE, PHP_DECL_CLASS, PHP_DECL_INTERFACE, PHP_DECL_TRAIT, PHP_DECL_ENUM,
@@ -18,20 +12,20 @@ typedef enum {
 } PhpDeclKind;
 
 typedef struct {
-    PHP_DECL_FIELD(mep_cxx::StrField, Str) name, type, text;
+    Str name, type, text;
     bool variadic;
 } PhpDeclParam;
 
 typedef struct {
-    PHP_DECL_FIELD(mep_cxx::StrField, Str) ns;
+    Str ns;
     StrMap uses, function_uses;
     int start_line, end_line;
 } PhpDeclRegion;
 
 typedef struct {
-    PHP_DECL_FIELD(mep_cxx::StrField, Str) name, container, qualified, signature, type, doc;
-    PHP_DECL_FIELD(mep_cxx::StrListField, StrList) bases;
-    PHP_DECL_FIELD(mep_cxx::ListField<PhpDeclParam>, ARRAY(PhpDeclParam)) params;
+    Str name, container, qualified, signature, type, doc;
+    StrList bases;
+    ARRAY(PhpDeclParam) params;
     const char *visibility;
     PhpLspRange range, sel;
     PhpDeclKind kind;
@@ -40,8 +34,8 @@ typedef struct {
 } PhpDecl;
 
 typedef struct {
-    PHP_DECL_FIELD(mep_cxx::ListField<PhpDecl>, ARRAY(PhpDecl)) declarations;
-    PHP_DECL_FIELD(mep_cxx::ListField<PhpDeclRegion>, ARRAY(PhpDeclRegion)) regions;
+    ARRAY(PhpDecl) declarations;
+    ARRAY(PhpDeclRegion) regions;
     StrMap by_name, by_container;
 } PhpDecls;
 
@@ -56,8 +50,4 @@ StrView php_lsp_import(const PhpDeclRegion *region, StrView alias, bool function
 int php_lsp_enclosing(const PhpDecls *file, int line, unsigned kinds);
 void php_lsp_decls_free(PhpDecls *file);
 
-#ifdef __cplusplus
-}
-#endif
-#undef PHP_DECL_FIELD
 #endif

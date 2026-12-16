@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "base/array.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct EditorState;
 
 typedef enum OverlayDecision {
@@ -128,9 +124,5 @@ void editor_overlay_settings(struct EditorState *state, Str *pending, Str *filte
                              const OverlaySettingsOps *ops, void *context);
 int editor_overlay_choice_step(int current, int count, int direction);
 int editor_overlay_visible_choice(const int *matches, size_t count, int current, int direction);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

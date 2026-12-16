@@ -7,7 +7,7 @@
 #include "base/mem.h"
 
 // Appends one Unicode codepoint as UTF-8. A local copy of the same
-// four-line encoder editor.cpp exposes: pulling in editor.h for it would
+// four-line encoder the editor exposes: pulling in editor.h for it would
 // drag the whole editor -- pdf/office/sheet/gfx headers included -- into a
 // module whose entire point is being a leaf that a test can link on its
 // own.
@@ -31,8 +31,8 @@ static void MathUtf8(Str *out, int cp) {
 
 // One symbol command's expansion: the Unicode codepoint it draws as, and
 // the TeX atom class that decides how much air goes around it. Every
-// codepoint listed here must also be in main.cpp's kMathCodepoints or
-// kMathSerifCodepoints (the baked glyph sets) or it draws as a
+// codepoint listed here must also be in ui_text.c's ui_math_codepoints or
+// ui_state.h's kMathSerifCodepoints (the baked glyph sets) or it draws as a
 // missing-glyph box.
 typedef struct MathSymbol {
     const char *name;

@@ -3,10 +3,6 @@
 
 #include "fortran_parse_references.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranParsedEntity {
     Str name, spelling, rename;
     FortranSourcePos pos, end;
@@ -21,7 +17,4 @@ void fortran_entities_unique_positions(FortranParsedEntities *entities);
 void fortran_entities_to_refs(FortranParsedEntities *entities, FortranParsedReferences *refs);
 void fortran_entities_free(FortranParsedEntities *entities);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

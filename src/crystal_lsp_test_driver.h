@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     void (*tree)(void* context, StrView dump);
     void (*error)(void* context, StrView message, int line, int column);
@@ -14,10 +10,6 @@ typedef struct {
 } CrystalParserTestOutput;
 
 bool crystal_parser_test_parse(StrView source, const char* path, const CrystalParserTestOutput* ops, void* context);
-int crystal_lsp_test_fixtures(void);
-
-#ifdef __cplusplus
-}
-#endif
+int crystal_parse_files(int argc, char **argv);
 
 #endif

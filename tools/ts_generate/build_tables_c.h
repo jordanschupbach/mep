@@ -4,10 +4,6 @@
 #include "normalize_input.h"
 #include "parse_row_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsFollowingSets {
     const TsTokenSet *last, *first, *reserved;
 } TsFollowingSets;
@@ -29,9 +25,5 @@ typedef struct TsBuildTablesInput {
 // replaces the initialized table outputs.
 void ts_build_tables(const TsBuildTablesInput *input, TsParseRows *rows, TsExtractSymbols *symbols,
                      TsLexTables *lex, TsExternalLexStates *external);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

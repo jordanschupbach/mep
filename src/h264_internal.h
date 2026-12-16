@@ -15,10 +15,6 @@
 #include "base/str.h"
 #include "h264_decoder.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // --- Tables (h264_tables.c; ITU-T H.264 clause numbers alongside) ------------
 
 // CAVLC (9.2): coeff_token by nC class [0..3] (0<=nC<2, 2<=nC<4, 4<=nC<8,
@@ -95,7 +91,6 @@ int32_t h264_br_read_se(H264BitReader *br);
 uint32_t h264_br_peek_bits(const H264BitReader *br, int n);
 void h264_br_skip_bits(H264BitReader *br, int n);
 
-#ifndef __cplusplus
 /** @brief The next `n` (1..32) bits without consuming them. */
 static inline uint32_t h264_br_peek(const H264BitReader *br, int n) {
     uint64_t v = 0;
@@ -144,7 +139,6 @@ static inline int32_t h264_br_se(H264BitReader *br) {
     const uint32_t k = h264_br_ue(br);
     return (k & 1u) ? (int32_t)((k + 1) / 2) : -(int32_t)(k / 2);
 }
-#endif
 
 // A variable-length code decoded by one table lookup on the next
 // `max_len` bits. Entries: value | (length << 8); 0 = invalid code.
@@ -156,7 +150,6 @@ typedef struct H264Vlc {
 /** @brief Builds from parallel length/code arrays; entry i decodes to value i. Returns false if two codes collide. */
 bool h264_vlc_build(H264Vlc *vlc, const uint8_t *lens, const uint8_t *bits, int count);
 
-#ifndef __cplusplus
 /** @brief Decodes one symbol; -1 on an invalid code. */
 static inline int h264_vlc_read(const H264Vlc *vlc, H264BitReader *br) {
     const uint16_t e = vlc->table[h264_br_peek(br, vlc->max_len)];
@@ -167,7 +160,6 @@ static inline int h264_vlc_read(const H264Vlc *vlc, H264BitReader *br) {
     h264_br_skip(br, e >> 8);
     return e & 0xff;
 }
-#endif
 
 // --- Parameter sets (7.3.2.1, 7.3.2.2) ----------------------------------------------
 
@@ -478,7 +470,6 @@ void h264_mb_set_qp(H264MbDecoder *self, H264MbData *d);
 bool h264_mb_allows_8x8_transform(const H264MbDecoder *self, const H264MbData *d);
 void h264_mb_reconstruct(H264MbDecoder *self, H264MbData *d);
 
-#ifndef __cplusplus
 // Neighbouring macroblock at (dx, dy) macroblocks away, when it is
 // available (inside the picture and the current slice).
 static inline const H264MbInfo *h264_mb_neighbor(const H264MbDecoder *self, int dx, int dy) {
@@ -493,57 +484,8 @@ static inline const H264MbInfo *h264_mb_intra_neighbor(const H264MbDecoder *self
     return m && (m->intra || !self->ctx_->pps->constrained_intra_pred) ? m : NULL;
 }
 static inline int h264_sub_part_count(int shape) { return shape == H264_SUB_8X8 ? 1 : (shape == H264_SUB_4X4 ? 4 : 2); }
-#endif
 
 // Deblocking filter over a decoded picture (h264_deblock.c).
 void h264_deblock_picture(H264Frame *f, const H264Pps *pps);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// What h264_decoder_test.cpp reaches into.
-#include <cstddef>
-#include <cstdint>
-#include <cstdlib>
-#include <vector>
-
-namespace h264::detail {
-inline bool CavlcTablesOk() { return h264_cavlc_tables_ok(); }
-inline constexpr const auto &kZigzag4x4 = h264_zigzag4x4;
-inline constexpr const auto &kZigzag8x8 = h264_zigzag8x8;
-inline constexpr const auto &kChromaQp = h264_chroma_qp;
-inline constexpr const auto &kAlpha = h264_alpha;
-inline constexpr const auto &kBeta = h264_beta;
-inline constexpr const auto &kTc0 = h264_tc0;
-inline constexpr const auto &kCbpIntra = h264_cbp_intra;
-inline constexpr const auto &kCbpInter = h264_cbp_inter;
-
-inline void UnescapeRbsp(const uint8_t *data, size_t len, std::vector<uint8_t> *out) {
-    H264Bytes b = {nullptr, 0, 0};
-    h264_unescape_rbsp(data, len, &b);
-    out->assign(b.items, b.items + b.len);
-    std::free(b.items);
-}
-
-class BitReader {
-public:
-    BitReader() { h264_br_init(&br_, nullptr, 0); }
-    BitReader(const uint8_t *data, size_t len) { h264_br_init(&br_, data, len); }
-    uint32_t U(int n) { return h264_br_read_u(&br_, n); }
-    uint32_t U1() { return h264_br_read_u1(&br_); }
-    uint32_t Peek(int n) const { return h264_br_peek_bits(&br_, n); }
-    void Skip(int n) { h264_br_skip_bits(&br_, n); }
-    uint32_t Ue() { return h264_br_read_ue(&br_); }
-    int32_t Se() { return h264_br_read_se(&br_); }
-    bool MoreRbspData() const { return h264_br_more_rbsp_data(&br_); }
-    size_t BitPos() const { return br_.pos; }
-    bool overrun() const { return br_.overrun; }
-
-private:
-    H264BitReader br_;
-};
-}  // namespace h264::detail
-#endif
 
 #endif  // MEP_H264_INTERNAL_H

@@ -3,10 +3,6 @@
 
 #include "parse_grammar.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 
 typedef struct TsGenVersion {
     uint8_t major, minor, patch;
@@ -17,7 +13,4 @@ typedef struct TsGenVersion {
 void tsgen_render_grammar(const TsGrammar *grammar, size_t abi, const TsGenVersion *version,
                           Str *parser, Str *node_types);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranCallSite {
     StrView name, keyword;
     int member_percent;
@@ -51,7 +47,4 @@ typedef struct FortranArgumentDocs {
 
 Str fortran_signature_argument_docs(const FortranArgumentDocs *arguments, StrView skipped, StrView returns);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

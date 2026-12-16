@@ -22,10 +22,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief One submatch: bytes [start, end) of the subject, when `matched`. */
 typedef struct TexRegexGroup {
     int64_t start, end;
@@ -41,9 +37,5 @@ typedef ARRAY(TexRegexGroup) TexRegexGroups;
  * match and each parenthesized group, in order.
  */
 int tex_regex_search(StrView pattern, bool icase, StrView subject, TexRegexGroups *groups);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

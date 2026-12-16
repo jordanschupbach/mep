@@ -17,10 +17,6 @@
 // takes. Kept apart from image_codec so the many small targets that link
 // that one do not pull in the HTML parser and font stack.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Whether `bytes` look like an SVG document (an <svg element near the top,
 // after any XML declaration, doctype or comments).
 bool svg_raster_looks_like_svg(const unsigned char *bytes, size_t len);
@@ -48,45 +44,5 @@ bool svg_raster_rasterize(const unsigned char *bytes, size_t len, unsigned char 
 // nothing to draw.
 bool svg_raster_text(const SvgShape *shape, const unsigned char *font_ttf, size_t font_len, unsigned char **rgba, int *width,
                      int *height, int *left, int *top);
-
-#ifdef __cplusplus
-}
-#endif
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#ifdef __cplusplus
-#include <cstdlib>
-#include <string>
-#include <vector>
-
-namespace svg_raster {
-
-inline bool LooksLikeSvg(const unsigned char *bytes, size_t len) { return svg_raster_looks_like_svg(bytes, len); }
-inline bool Dimensions(const unsigned char *bytes, size_t len, int *width, int *height) {
-    return svg_raster_dimensions(bytes, len, width, height);
-}
-inline bool Rasterize(const unsigned char *bytes, size_t len, std::vector<unsigned char> *rgba, int *width, int *height,
-                      std::string *error, const unsigned char *font_ttf = nullptr, size_t font_len = 0, int max_side = 4096,
-                      int min_side = 0) {
-    unsigned char *px = nullptr;
-    Str err = STR_INIT;
-    const bool ok = svg_raster_rasterize(bytes, len, &px, width, height, &err, font_ttf, font_len, max_side, min_side);
-    if (ok) rgba->assign(px, px + static_cast<size_t>(*width) * static_cast<size_t>(*height) * 4);
-    else if (error) *error = std::string(str_cstr(&err), err.len);
-    std::free(px);
-    str_free(&err);
-    return ok;
-}
-inline bool RasterizeText(const SvgShape &shape, const unsigned char *font_ttf, size_t font_len, std::vector<unsigned char> *rgba,
-                          int *width, int *height, int *left, int *top) {
-    unsigned char *px = nullptr;
-    const bool ok = svg_raster_text(&shape, font_ttf, font_len, &px, width, height, left, top);
-    if (ok) rgba->assign(px, px + static_cast<size_t>(*width) * static_cast<size_t>(*height) * 4);
-    std::free(px);
-    return ok;
-}
-
-}  // namespace svg_raster
-#endif
 
 #endif

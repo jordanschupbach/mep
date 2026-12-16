@@ -12,10 +12,6 @@
 #include "editor_notify.h"
 #include "gfx/types.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief The highlight-group colour a notification level is drawn in ("Normal" for an unknown level). */
 GfxColor ui_notify_level_color(EditorNotifyLevel level);
 /** @brief The Nerd Font glyph (UTF-8, static) for a notification level; "" for an unknown level. */
@@ -46,9 +42,5 @@ void ui_hover_popup_draw(float x, float y, float row_top, bool prefer_above);
 
 /** @brief The command-line completion list, growing upward from `bottom_y`. */
 void ui_cmdline_completion_popup_draw(float x, float bottom_y);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_UI_POPUPS_H

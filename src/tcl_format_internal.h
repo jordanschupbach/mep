@@ -14,18 +14,10 @@
 #include "base/str.h"
 #include "tcl_format.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TclFormatNode TclFormatNode;
 
 typedef struct TclFormatPos {
-#ifdef __cplusplus
-    int line = 1, col = 1;
-#else
     int line, col;
-#endif
 } TclFormatPos;
 
 typedef enum TclFormatTokenKind {
@@ -106,16 +98,6 @@ typedef enum TclFormatKind {
 typedef struct TclFormatChildren {
     TclFormatNode **items;
     size_t len, cap;
-#ifdef __cplusplus
-    size_t size() const { return len; }
-    bool empty() const { return len == 0; }
-    TclFormatNode **begin() { return items; }
-    TclFormatNode **end() { return len ? items + len : items; }
-    TclFormatNode *const *begin() const { return items; }
-    TclFormatNode *const *end() const { return len ? items + len : items; }
-    TclFormatNode *&operator[](size_t i) { return items[i]; }
-    TclFormatNode *operator[](size_t i) const { return items[i]; }
-#endif
 } TclFormatChildren;
 
 struct TclFormatNode {
@@ -247,8 +229,4 @@ bool tcl_format_same_tree(const TclFormatNode *left, const TclFormatNode *right)
 bool tcl_format_depth_enter(int *depth, int limit);
 void tcl_format_depth_leave(int *depth);
 
-#ifdef __cplusplus
-}
-
-#endif  // __cplusplus
 #endif  // MEP_TCL_FORMAT_INTERNAL_H

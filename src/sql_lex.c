@@ -1,5 +1,5 @@
 // SQLite's tokenizer (src/tokenize.c) and keyword table
-// (tool/mkkeywordhash.c), ported: see sql_ast.h.
+// (tool/mkkeywordhash.c), ported: see sql_parse.h.
 #include "sql_lex.h"
 
 typedef struct Keyword {

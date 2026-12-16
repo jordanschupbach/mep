@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "crystal_lsp_stdlib.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 StrView crystal_lsp_base_type(StrView type);
 const CrystalStdType* crystal_std_find_type(StrView name);
 const CrystalStdMethod* crystal_std_owner_methods(StrView owner, size_t* count);
@@ -43,9 +39,5 @@ typedef struct {
 } CrystalMethodQuery;
 void crystal_lsp_methods_for(CrystalMethodQuery query, size_t file_count, size_t project_count,
                              const CrystalMemberSearchOps* ops, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

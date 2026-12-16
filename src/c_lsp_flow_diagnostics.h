@@ -5,10 +5,6 @@
 #include "c_lsp_diagnostics.h"
 #include "c_lsp_types.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(const CNode *) CLspFlowNodes;
 typedef struct CLspLabelFlow {
     CLspFlowNodes labels, jumps;
@@ -39,7 +35,4 @@ void c_lsp_check_returns(CLspDiags *diags, const CNode *function, const CLspType
                          const CLspScopes *scopes, const CLspBindings *bindings);
 void c_lsp_check_discarded_expression(CLspDiags *diags, const CNode *expression, const CLspScopes *scopes);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

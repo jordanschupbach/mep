@@ -34,10 +34,6 @@
 #include "base/str.h"
 #include "kotlin_types.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct KtTree KtTree;
 
 typedef struct KtNode {
@@ -100,9 +96,5 @@ const KtNode *kt_tree_leaf_at(const KtTree *tree, uint32_t offset);
 
 /** @brief Returns owned LF-normalized text and optionally fills original byte offsets. */
 Str kt_normalize_line_ends(StrView in, KtOffsets *map);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

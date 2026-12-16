@@ -4,10 +4,6 @@
 #include "c_ast_parse_expression.h"
 #include "c_ast_typedefs.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CAstDeclarator {
     Str name;
     CPos name_pos;
@@ -24,7 +20,4 @@ void c_ast_parse_declarator(CAstExpressionParser *parser, const CType *base, boo
 void c_ast_declarator_apply(CAstDeclarator *declarator, CNode *node, bool transfer_parameters);
 void c_ast_declarator_clear(CAstDeclarator *declarator);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

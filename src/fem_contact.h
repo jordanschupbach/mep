@@ -32,9 +32,6 @@
 // tangent unsymmetric; and self-contact, which needs the search to
 // consider a body against itself. Each is listed in the plan and none is
 // written.
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // A rigid obstacle: material may not cross to the negative side of the
 // plane through `point` with outward `normal`.
@@ -80,53 +77,5 @@ typedef struct FemTriplets {
 // be NULL. Reads only the model's nodes.
 int fem_add_contact(const FemAnalysisModel *model, const FemContactSet *contact, double penalty,
                     const double *displacement, double *force, FemTriplets *tangent, double *out_worst_penetration);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <vector>
-
-namespace fem {
-
-struct RigidPlane {
-    cad::Vec3d point;
-    cad::Vec3d normal{0, 0, 1};
-};
-static_assert(sizeof(RigidPlane) == sizeof(FemRigidPlane), "fem::RigidPlane must match");
-
-struct ContactSet {
-    std::vector<RigidPlane> planes;
-    std::vector<int> nodes;
-    double penalty_scale = 1e3;
-};
-
-namespace contact_detail {
-// A read-only C view of a contact set, valid while it lives.
-inline FemContactSet View(const ContactSet &c) {
-    return FemContactSet{
-        FemRigidPlanes{reinterpret_cast<FemRigidPlane *>(const_cast<RigidPlane *>(c.planes.data())), c.planes.size(), 0},
-        FemInts{const_cast<int *>(c.nodes.data()), c.nodes.size(), 0}, c.penalty_scale};
-}
-}  // namespace contact_detail
-
-inline int AddContact(const AnalysisModel &model, const ContactSet &contact, double penalty,
-                      const std::vector<double> &displacement, std::vector<double> *force,
-                      std::vector<num::Triplet> *tangent, double *out_worst_penetration) {
-    // Only the nodes are read, so only they are viewed.
-    FemAnalysisModel m;
-    fem_analysis_model_init(&m);
-    m.nodes = CadVec3s{reinterpret_cast<CadVec3 *>(const_cast<cad::Vec3d *>(model.nodes.data())), model.nodes.size(), 0};
-    const FemContactSet c = contact_detail::View(contact);
-    FemTriplets t = {nullptr, 0, 0};
-    const int touching = fem_add_contact(&m, &c, penalty, displacement.data(), force ? force->data() : nullptr,
-                                         tangent ? &t : nullptr, out_worst_penetration);
-    if (tangent) tangent->insert(tangent->end(), t.items, t.items + t.len);
-    std::free(t.items);
-    return touching;
-}
-
-}  // namespace fem
-#endif
 
 #endif

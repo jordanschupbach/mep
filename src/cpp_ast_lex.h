@@ -5,10 +5,6 @@
 #include "base/str.h"
 #include "cpp_ast_fields.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef CppPos CppLexPos;
 
 typedef enum CppLexKind {
@@ -51,7 +47,4 @@ bool cpp_lex_ident_char(unsigned char c);
 bool cpp_lex_keyword(StrView word);
 bool cpp_lex_fundamental_type(StrView word);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

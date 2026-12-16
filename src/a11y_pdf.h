@@ -14,31 +14,9 @@
 #include "a11y_doc.h"
 #include "pdf_document.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // `data`/`len` must be the buffer `document` was loaded from. Reads every
 // page's content once: O(document size). `*out` (a11y_document_init'ed)
 // is replaced.
 void a11y_from_pdf(const unsigned char *data, size_t len, const PdfDocument *document, A11yDocument *out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-namespace a11y {
-
-inline Document FromPdf(const unsigned char *data, size_t len, const pdfdoc::PdfDocument &document) {
-    A11yDocument d;
-    a11y_document_init(&d);
-    a11y_from_pdf(data, len, document.c(), &d);
-    Document out = shim_detail::FromC(d);
-    a11y_document_free(&d);
-    return out;
-}
-
-}  // namespace a11y
-#endif
 
 #endif  // MEP_A11Y_PDF_H

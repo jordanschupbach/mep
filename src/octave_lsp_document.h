@@ -5,10 +5,6 @@
 #include "octave_lsp_outline.h"
 #include "octave_lsp_syntax.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OctaveLspNativeDocument {
     Str path;
     StrList lines;
@@ -24,7 +20,4 @@ void octave_lsp_document_free(OctaveLspNativeDocument *doc);
 const OctaveParseResult *octave_lsp_document_tree(const OctaveLspNativeDocument *doc);
 void octave_lsp_document_outline_input(const OctaveLspNativeDocument *doc, OctaveLspOutlineInput *input);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

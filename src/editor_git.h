@@ -3,10 +3,6 @@
 
 #include "text_diff.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct EditorState;
 struct BufferCore;
 
@@ -55,7 +51,4 @@ void editor_git_hunk_reset_lines(const TextDiffHunk *hunk, const StrList *base, 
 bool editor_git_stage_lines(const char *path, long start, long count, const StrView *added, size_t added_count,
                             Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

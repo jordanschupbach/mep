@@ -3,10 +3,6 @@
 
 #include "fish_parse_check.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FishLspBinding {
     StrView name;
     int function;
@@ -21,7 +17,4 @@ void fish_lsp_scan_variables(FishCheckText word, const FishCheckRange *substitut
                              FishLspVariable emit, void *ctx);
 size_t fish_lsp_variable_name_length(FishCheckText word);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

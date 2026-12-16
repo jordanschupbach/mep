@@ -1,10 +1,6 @@
 #ifndef MEP_LUA_BIND_RUNTIME_H
 #define MEP_LUA_BIND_RUNTIME_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 int l_platform(struct lua_State *lua);
@@ -20,9 +16,5 @@ int l_audio_record_start(struct lua_State *lua);
 int l_audio_record_stop(struct lua_State *lua);
 int l_term_start(struct lua_State *lua);
 int l_term_resize(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

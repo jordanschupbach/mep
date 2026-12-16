@@ -22,10 +22,6 @@
 // Every string of an analysis is a view into its reader result, its lines,
 // or its arena; clj_analysis_free releases them all.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // What an occurrence of a symbol names.
 typedef enum CljTarget {
     CLJ_TARGET_LOCAL,        // a binding in scope (`binding` holds which)
@@ -186,9 +182,5 @@ bool clj_before(CljRange a, CljRange b);
 size_t *clj_sorted(const StrMap *m);
 /** @brief The StrView value of a map entry, or NULL. */
 const StrView *clj_map_view(const StrMap *m, StrView key);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_CLOJURE_LSP_ANALYSIS_H

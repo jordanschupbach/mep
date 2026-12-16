@@ -4,10 +4,6 @@
 #include "crystal_lsp_positions.h"
 #include "crystal_lsp_references.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 const char* crystal_lsp_literal_type(CrystalNodeKind kind, CrystalNumberKind number);
 void crystal_lsp_header_text(Str* output, CrystalAstLocation start, size_t line_count,
                              CrystalPositionLine line_at, const void* context);
@@ -111,9 +107,5 @@ bool crystal_lsp_document_hover(const StrList* lines, int line, int column, cons
                                 CrystalNavigationEmit emit, void* context);
 bool crystal_lsp_document_definition(const StrList* lines, int line, int column, const CrystalProjectDefinitions* project,
                                      CrystalNavigationEmit emit, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

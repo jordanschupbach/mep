@@ -1,13 +1,9 @@
 #ifndef MEP_SYMBOL_FONT_DATA_H
 #define MEP_SYMBOL_FONT_DATA_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Noto Sans Symbols 2, subsetted (fonttools pyftsubset) to the Miscellaneous
-// Symbols/Dingbats/media-control-symbols ranges main.cpp's
-// kSymbolCodepointRanges lists, plus the full Braille Patterns block
+// Symbols/Dingbats/media-control-symbols ranges ui_text.c's
+// ui_symbol_codepoint_ranges lists, plus the full Braille Patterns block
 // (U+2800-28FF, spinner glyphs used by many CLI progress indicators --
 // present in this font, absent from both JetBrains Mono and Symbols Nerd
 // Font Mono) -- a fallback tier below g_terminal_font/g_icon_font (see
@@ -25,7 +21,7 @@ extern "C" {
 // PLAN.md's Phase 1 font inventory found the original build of this file
 // had used the .otf source (CFF/Type2 charstring outlines), which
 // stb_truetype handled transparently but an in-house glyf-only rasterizer
-// (gfx/backend_native_text.cpp, see that plan) can not without a whole
+// (gfx/backend_native_text.c, see that plan) can not without a whole
 // second CFF interpreter. Every other embedded font already ships glyf
 // outlines, so re-subsetting from the .ttf source avoids that entirely
 // with no code-complexity cost -- same glyph coverage (all 537 codepoints
@@ -8458,9 +8454,5 @@ static const unsigned char kSymbolFontTtf[] = {
 };
 
 static const unsigned int kSymbolFontTtfLen = 100956;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_SYMBOL_FONT_DATA_H

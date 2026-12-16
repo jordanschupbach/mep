@@ -2,11 +2,11 @@
 #define MEP_AGENT_TRANSPORT_H
 
 // The agent-control socket's transport and method registry (agent_rpc.h is
-// the C++ face): a per-instance Unix socket, an accept thread, one reader
+// the editor-facing API): a per-instance Unix socket, an accept thread, one reader
 // thread per connection framing Content-Length messages into a queue of
 // parsed requests, a non-blocking outbound queue per connection, and the
 // "ui.*" method registry. What a request *does* is the dispatcher's
-// business (agent_rpc.cpp's editor methods, handed in to
+// business (agent_rpc_*.c's editor methods, handed in to
 // agent_server_poll_once); this file never touches the editor.
 //
 // Threading: the accept and reader threads only ever parse bytes into a
@@ -25,16 +25,7 @@
 #include "editor_layout_state.h"
 #include "json.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-#define MEP_AGENT_FIELD(cxx, c) cxx
-#else
-#define MEP_AGENT_FIELD(cxx, c) c
-#endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // Unsent backlog past which queued notifications are shed, and past which
 // undroppable responses close the connection.
@@ -69,15 +60,15 @@ typedef struct AgentConn {
 
     // --- Participant identity + independent cursor (COLLAB_CURSORS_PLAN.md);
     // main thread only (the dispatcher's).
-    MEP_AGENT_FIELD(mep_cxx::StrField, Str) participant_id;  // "agent-N", assigned at accept
-    MEP_AGENT_FIELD(mep_cxx::StrField, Str) display_name;    // "AI Agent" until session.identify names it
-    // -1 = not yet positioned; seeded on first use (see agent_rpc.cpp's
-    // EnsureConnCursorInitialized), independent of the human's cursor after.
+    Str participant_id;  // "agent-N", assigned at accept
+    Str display_name;    // "AI Agent" until session.identify names it
+    // -1 = not yet positioned; seeded on first use (see agent_rpc_methods.c's
+    // arpc_conn_cursor_init), independent of the human's cursor after.
     int cursor_buffer_id;
     CursorPos cursor;
     // "" (no badge), "writing" (set by buffer edits), or whatever
     // session.setStatus last said.
-    MEP_AGENT_FIELD(mep_cxx::StrField, Str) status;
+    Str status;
     // The terminal buffer this agent runs in (session.identify), or -1.
     int terminal_buffer_id;
 
@@ -146,9 +137,5 @@ typedef struct AgentUiMethod {
 void agent_ui_method_register(StrView name, AgentUiMethod method);
 /** @brief The handler registered for `name`, or NULL. */
 const AgentUiMethod *agent_ui_method_find(StrView name);
-
-#ifdef __cplusplus
-}  // extern "C"
-#endif
 
 #endif  // MEP_AGENT_TRANSPORT_H

@@ -6,10 +6,6 @@
 #include <stdint.h>
 #include <uchar.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef uint16_t CsSyntaxKind;
 enum {
 #define CS_KIND(name, value) CS_SYNTAX_KIND_##name = value,
@@ -116,9 +112,5 @@ void cs_fact_get_contextual_keyword_kinds(CsFactKindSink emit, void* context);
 
 bool cs_fact_is_identifier_var(CsSyntaxKind contextual_kind);
 bool cs_fact_is_identifier_var_or_predefined_type(CsSyntaxKind contextual_kind, CsSyntaxKind kind);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

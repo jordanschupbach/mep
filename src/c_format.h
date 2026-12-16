@@ -34,26 +34,17 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-#define CFMT_DEFAULT(value) = value
-extern "C" {
-#else
-#define CFMT_DEFAULT(value)
-#endif
-
 typedef struct CFmtOptions {
-    unsigned column_limit CFMT_DEFAULT(80);
-    unsigned indent_width CFMT_DEFAULT(2);
-    unsigned continuation_indent_width CFMT_DEFAULT(4);
-    bool use_tabs CFMT_DEFAULT(false);
-    unsigned tab_width CFMT_DEFAULT(8);
-    bool indent_case_labels CFMT_DEFAULT(false);
-    bool verify CFMT_DEFAULT(true);
+    unsigned column_limit;
+    unsigned indent_width;
+    unsigned continuation_indent_width;
+    bool use_tabs;
+    unsigned tab_width;
+    bool indent_case_labels;
+    bool verify;
     // Limit token count times the number of branch combinations, or zero for no limit.
-    size_t max_work CFMT_DEFAULT(60000000);
+    size_t max_work;
 } CFmtOptions;
-
-#undef CFMT_DEFAULT
 
 typedef struct CFmtResult {
     bool ok;
@@ -68,25 +59,3 @@ void cfmt_options_default(CFmtOptions *options);
 bool cfmt_format(StrView source, const CFmtOptions *options, CFmtResult *result);
 void cfmt_result_free(CFmtResult *result);
 
-#ifdef __cplusplus
-}
-
-#include <string>
-#include <string_view>
-
-namespace cfmt {
-
-using Options = CFmtOptions;
-
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
-};
-
-/** @brief Formats C source; on failure `ok` is false and `text` is the input unchanged. */
-Result Format(std::string_view src, const Options &opts = Options());
-
-}  // namespace cfmt
-#endif

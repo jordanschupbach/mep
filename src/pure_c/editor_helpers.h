@@ -1,10 +1,10 @@
 #ifndef MEP_PURE_C_EDITOR_HELPERS_H
 #define MEP_PURE_C_EDITOR_HELPERS_H
 
-// Pure-C core: the free helper functions of src/editor.cpp shared between
-// the translated slices, as `edh_<snake_name>` (plans/pure_c_translation_brief.md).
-// APPEND-ONLY while the translation agents work: each entry says which C++
-// function it translates and where.
+// Pure-C core: the free helper functions of the former src/editor.cpp shared
+// between the translated slices, as `edh_<snake_name>`
+// (plans/pure_c_translation_brief.md). Each entry records which C++ function
+// it was translated from and which file defines it.
 
 #include "editor.h"
 
@@ -17,9 +17,9 @@ Str edh_basename_or_path(StrView root);
 // std::string RelativeToRoot(const std::string &filename, const std::string &root)  [src/editor.cpp:3877] (slice E3, editor_impl_3.c)
 Str edh_relative_to_root(StrView filename, StrView root);
 
-// bool CommandTakesFileArg(const std::string &name)  [src/editor.cpp:8561] (declared by slice E6 as a caller; owner: the slice holding 8561)
+// bool CommandTakesFileArg(const std::string &name)  [src/editor.cpp:8561] (slice E5, editor_impl_5.c)
 bool edh_command_takes_file_arg(StrView name);
-// std::string ExpandCmdlineTilde(const std::string &path)  [src/editor.cpp:8574] (declared by slice E6 as a caller; owner: the slice holding 8574)
+// std::string ExpandCmdlineTilde(const std::string &path)  [src/editor.cpp:8574] (slice E5, editor_impl_5.c)
 Str edh_expand_cmdline_tilde(StrView path);
 // std::string NormalizedAbsolutePath(const std::string &path)  [src/editor.cpp:10851] (slice E6, editor_impl_6.c)
 //   Absolute ('/'-separated), lexically normalized; `path` unchanged when the cwd is unreadable.
@@ -28,11 +28,11 @@ Str edh_normalized_absolute_path(StrView path);
 //   True when `candidate` is `root` or below it; *out (if non-NULL, replaced) gets "" or "/rest".
 bool edh_path_suffix_under(StrView candidate, StrView root, Str *out);
 
-// std::pair<int, size_t> DecodeInsertedCodepoint(std::string_view text, size_t offset)  [src/editor.cpp:5380] (declared by slice E8 as a caller; owner: the slice holding 5380)
+// std::pair<int, size_t> DecodeInsertedCodepoint(std::string_view text, size_t offset)  [src/editor.cpp:5380] (slice E4, editor_impl_4.c)
 //   Returns .first (the codepoint, -1 when malformed); *length gets .second.
 int edh_decode_inserted_codepoint(StrView text, size_t offset, size_t *length);
 // std::string MdTableCellDisplayText(const std::string &cell, bool conceal, std::vector<OrgTableCellLink> *links,
-//                                    const std::map<std::string, OrgCellEmphasisStyle> *styles)  [src/editor.cpp:11988] (declared by slice E8 as a caller; owner: the slice holding 11988)
+//                                    const std::map<std::string, OrgCellEmphasisStyle> *styles)  [src/editor.cpp:11988] (slice E7, editor_impl_7.c)
 //   links: replaced (NULL: not wanted). The styles map is two parallel arrays,
 //   style_names[i] -> styles[i] (style_count entries; style_names NULL = no map).
 Str edh_md_table_cell_display_text(StrView cell, bool conceal, OrgDocTableCellLinkArray *links, const StrView *style_names,

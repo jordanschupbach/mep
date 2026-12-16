@@ -8,10 +8,6 @@
 #include "csharp_text_span.h"
 #include "csharp_source_index.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     Str name;
     Str detail;
@@ -141,7 +137,4 @@ extern const CsLspSymbolOps cs_lsp_symbol_ops;
 extern const CsLspSourceIndexOps cs_lsp_source_index_ops;
 extern const CsLspContextFields cs_lsp_context_fields;
 
-#ifdef __cplusplus
-}
-#endif
 #endif

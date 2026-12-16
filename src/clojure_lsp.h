@@ -38,10 +38,6 @@
 //
 // Positions are 0-based lines and 0-based byte columns.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Every function taking `lines` reads the document as one entry per line
 // (no trailing newlines); `path` may be empty.
 
@@ -258,9 +254,5 @@ const CljCoreName *clj_lsp_core_var(StrView ns, StrView name);
 
 /** @brief Every public var of a shipped namespace (none for one this server does not know): a borrowed array. */
 const CljCoreName *const *clj_lsp_namespace_vars(StrView ns, size_t *count);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_CLOJURE_LSP_H

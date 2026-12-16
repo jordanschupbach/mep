@@ -25,7 +25,7 @@
 // the subtraction did on every supported target).
 static int mepml_bind_row0(lua_Integer v) { return (int)((unsigned)(int)v - 1u); }
 
-// The current buffer's parse (Editor::MepmlParseCurrent).
+// The current buffer's parse (ed_mepml_parse_current).
 static const MepmlDocument *mepml_bind_current(EditorState *ed, bool with_imports) {
     return &editor_mepml_parse_entry(ed, editor_mepml_host_current_buffer(ed), editor_mepml_host_current_core(ed), with_imports)
                 ->doc;
@@ -43,7 +43,7 @@ static void mepml_bind_strings_at(lua_State *L, int idx, StrList *out) {
     }
 }
 
-// --- mepml (src/mepml_doc.h, Editor::Mepml*; driven by kBuiltinMepml) ---
+// --- mepml (src/mepml_doc.h, editor_mepml_*; driven by kBuiltinMepml) ---
 
 /**
  * @brief Implements mep.mepml_scan(ns [, own_diagnostics]): re-parses the current mepml buffer and emits its decorations into `ns`.
@@ -196,7 +196,7 @@ int l_mepml_code_blocks(lua_State *L) {
 }
 
 // mep.mepml_parse_ready() -> whether the current buffer's mepml parse can be
-// had without parsing on this thread (Editor::MepmlParseReady); asking
+// had without parsing on this thread (ed_mepml_parse_ready); asking
 // starts a background parse when a large buffer's is stale. True for any
 // buffer that is not mepml.
 /**
@@ -301,7 +301,7 @@ int l_mepml_splice_results(lua_State *L) {
 
 // mep.mepml_terminal_start(buffer_id, fence_row [, argv [, temp_files]])
 // -> run id | nil: runs the block whose ``` fence is on 1-based `fence_row`
-// in a terminal inside its results (Editor::MepmlTerminalStart). `argv`
+// in a terminal inside its results (editor_mepml_terminal_start). `argv`
 // (results=exec) is the program to run in place of the block's command;
 // `temp_files` are deleted once it is done.
 /**
@@ -329,7 +329,7 @@ int l_mepml_terminal_start(lua_State *L) {
 // mep.mepml_gui_start(buffer_id, fence_row [, argv [, temp_files]]) -> run
 // id | nil: runs the block whose ``` fence is on 1-based `fence_row` as a
 // program whose own window is shown inside its results
-// (Editor::MepmlGuiStart). `argv` (results=exec-gui) is the program
+// (editor_mepml_gui_start). `argv` (results=exec-gui) is the program
 // babel prepared, in place of the block's command line; `temp_files` are
 // deleted once it is done.
 /**
@@ -356,7 +356,7 @@ int l_mepml_gui_start(lua_State *L) {
 
 // mep.mepml_web_start(buffer_id, fence_row, url [, server_argv [, temp_files]])
 // -> run id | nil: shows a results=web block's page in mep's own web view
-// inside its results (Editor::MepmlWebStart): `url` when it is not "",
+// inside its results (editor_mepml_web_start): `url` when it is not "",
 // else the first http(s) address `server_argv` -- the web app babel
 // prepared, stopped with the run -- prints.
 /**
@@ -518,7 +518,7 @@ int l_mepml_view(lua_State *L) {
 }
 
 // mep.mepml_present(mode?) -> true | nil, err: presents the current mepml
-// document's slides (Editor::MepmlPresentStart), `mode` "fill" (the
+// document's slides (editor_mepml_present_start), `mode` "fill" (the
 // default: the pane takes the editor area) or "full" (the window goes full
 // screen). While presenting, switches between the two.
 /**
@@ -600,7 +600,7 @@ int l_mepml_present_info(lua_State *L) {
 }
 
 // mep.mepml_present_warm() -> {{tex=, px=}, ...} | nil: the running
-// presentation's maths to render ahead (Editor::MepmlPresentTakeWarm),
+// presentation's maths to render ahead (editor_mepml_present_take_warm),
 // once per change; nil when there is nothing new.
 /**
  * @brief Implements mep.mepml_present_warm(): the presentation's formulas to render ahead of time, or nil.
@@ -665,7 +665,7 @@ static void mepml_bind_a11y_free(void *p) {
 }
 
 // mep.a11y([buffer_id]) -> doc | nil, err: the buffer's document (default:
-// the current one) as a screen reader meets it -- Editor::Accessibility.
+// the current one) as a screen reader meets it -- editor_mepml_accessibility.
 // doc = {format, title, lang, tagged,
 //        read   = {{text, depth, page, row}...}   how it reads, line by line
 //        tree   = {{text, depth, page, row}...}   its structure
@@ -755,7 +755,7 @@ int l_mepml_diagnostics(lua_State *L) {
 
 // mep.mepml_alt_popup_toggle()/mep.mepml_alt_popup_visible(): the alt
 // text popup over a hovered mepml block (<leader>ota) -- see
-// Editor::MepmlAltPopupVisible, which starts off.
+// ed_mepml_alt_popup_visible, which starts off.
 /**
  * @brief Implements mep.mepml_alt_popup_toggle(): toggles the mepml alt text popup.
  * @param L Lua state.

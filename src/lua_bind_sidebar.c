@@ -1,5 +1,5 @@
 // mep.sidebar_* -- sidebar instances, their docks, tabs, help and popout
-// (editor_sidebar.c; the C++ parts through editor_bridge.h).
+// (editor_sidebar.c; the rest of the editor through editor_bridge.h).
 
 #include "lua_bind_sidebar.h"
 
@@ -25,7 +25,7 @@ static int check_function_ref(lua_State *L, int arg) {
 // need a *double* click to activate when it's hosted in a pane
 // (mep.sidebar_open_pane), a single one only moving the row cursor --
 // the behavior a docked sidebar's rows already have. Opt-in per sidebar;
-// see SidebarInstance::activate_on_double_click (editor.h) for why it
+// see SidebarInstance::activate_on_double_click (old C++ editor.h) for why it
 // isn't simply the default everywhere.
 /**
  * @brief Implements mep.sidebar_set_double_click(id, enabled): requires a double click to activate this sidebar's pane-hosted rows.
@@ -54,7 +54,7 @@ int l_sidebar_open(lua_State *L) {
 // tabbed buffer in the focused pane, the way mep.open/mep.pane_open opens
 // a file -- so a sidebar can be split/moved/tab-cycled/merged with mod1's
 // usual pane chords instead of staying docked to a screen edge. See
-// SidebarInstance::tab_group's own comment (editor.h) and
+// SidebarInstance::tab_group's own comment (old C++ editor.h) and
 // Mode::SidebarPane for the alternative this largely superseded for
 // kBuiltinLanguageUiR's own Plot/Data/Help/Objects/Packages/History. With
 // `id` omitted (or 0), same "whichever sidebar has focus" default as
@@ -221,7 +221,7 @@ int l_sidebar_active_tab(lua_State *L) {
 
 // mep.sidebar_set_on_preview(id, fn): fn(widget_id) is called whenever the
 // row under the cursor changes while sidebar `id` is popped out (mod1+m,
-// Editor::ToggleSidebarPopout) -- "" for a section header. The callback
+// ed_toggle_sidebar_popout) -- "" for a section header. The callback
 // answers via mep.sidebar_set_preview, either right away or later from a
 // job's on_exit (the git status sidebar's `git diff`), so an async source
 // needs no special plumbing.
@@ -239,7 +239,7 @@ int l_sidebar_set_on_preview(lua_State *L) {
 
 // mep.sidebar_popout_toggle([id]): pop the focused sidebar (or `id`, if
 // it is the focused one) out into the large centered float, or collapse
-// it back -- what mod1+m is bound to (kDefaultMod1Bindings, main.cpp).
+// it back -- what mod1+m is bound to (kDefaultMod1Bindings, builtin_lua.c).
 /**
  * @brief Implements mep.sidebar_popout_toggle([id]): toggles the focused sidebar's popout float.
  * @param L Lua state; optional arg 1 is the sidebar id (default: whichever sidebar has focus).
@@ -343,7 +343,7 @@ int l_sidebar_is_focused(lua_State *L) {
 }
 
 // mep.sidebar_focus_row(id, row): focuses sidebar `id` with its cursor on
-// 1-indexed flattened `row` (clamped in range) -- Editor::FocusSidebarRow,
+// 1-indexed flattened `row` (clamped in range) -- ed_focus_sidebar_row,
 // the same call a mouse click on a row makes. A Lua panel uses it to keep
 // the cursor on the same row across a re-render that removed rows.
 /**
@@ -405,7 +405,7 @@ int l_sidebar_set_parent(lua_State *L) {
 }
 
 // mep.sidebar_set_preview(text [, spans [, title [, current_row]]]): the
-// popout's preview-column content -- see Editor::SetSidebarPopoutPreview.
+// popout's preview-column content -- see ed_set_sidebar_popout_preview.
 // `spans` has mep.picker_set_preview's exact shape; `current_row` is the
 // 1-indexed preview line to tint as the row the widget refers to (the
 // definition line of a structure item, a todo's headline).

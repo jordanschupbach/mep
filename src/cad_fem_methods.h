@@ -21,10 +21,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CadFemParameter {
     const char *name;
     // "number", "string", "bool", "array", "object". Named rather than
@@ -70,75 +66,5 @@ void cad_fem_markdown_reference(Str *out);
 
 // The same in Org, for help/cad-fem.org and the docs chapter.
 void cad_fem_org_reference(Str *out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace cadfem {
-
-struct Parameter {
-    const char *name = "";
-    const char *type = "";
-    bool required = false;
-    const char *summary = "";
-};
-
-struct Method {
-    const char *name = "";
-    const char *summary = "";
-    std::vector<Parameter> params;
-    const char *returns = "";
-    bool read_only = false;
-};
-
-inline const std::vector<Method> &Methods() {
-    static const std::vector<Method> methods = [] {
-        std::vector<Method> built;
-        size_t count = 0;
-        const CadFemMethod *table = cad_fem_methods(&count);
-        for (size_t i = 0; i < count; i++) {
-            Method method;
-            method.name = table[i].name;
-            method.summary = table[i].summary;
-            for (size_t p = 0; p < table[i].param_count; p++) {
-                const CadFemParameter &c = table[i].params[p];
-                method.params.push_back(Parameter{c.name, c.type, c.required, c.summary});
-            }
-            method.returns = table[i].returns;
-            method.read_only = table[i].read_only;
-            built.push_back(method);
-        }
-        return built;
-    }();
-    return methods;
-}
-
-inline const Method *FindMethod(const std::string &name) {
-    for (const Method &method : Methods()) {
-        if (name == method.name) return &method;
-    }
-    return nullptr;
-}
-
-inline std::string MarkdownReference() {
-    Str out = STR_INIT;
-    cad_fem_markdown_reference(&out);
-    return mepc::take_std(out);
-}
-
-inline std::string OrgReference() {
-    Str out = STR_INIT;
-    cad_fem_org_reference(&out);
-    return mepc::take_std(out);
-}
-
-}  // namespace cadfem
-#endif
 
 #endif  // MEP_CAD_FEM_METHODS_H

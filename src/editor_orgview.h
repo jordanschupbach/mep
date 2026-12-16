@@ -19,30 +19,14 @@
 // buffer's current view (EditorOrgViewMode) is EditorState::org_view_mode_
 // (absent = Text). editor_orgview.c holds the store, the board/chart edits
 // and the KanbanNormal/Insert and GanttNormal/Insert keys; drawing and
-// mouse interaction are the UI's (ui_orgview.cpp), which writes the
+// mouse interaction are the UI's (ui_orgview.c), which writes the
 // geometry and drag fields back into the session.
-//
-// Shared with C++ as one struct (C_MIGRATION_PLAN.md, pattern 2): C++ sees
-// `edit_buffer` as a std::string-shaped field, the outline through
-// org_doc.h's OrgOutline view, the enums as GanttSession::RulerScale /
-// DragMode and `collapsed_headlines` as a set of ints.
 
 #include <stdbool.h>
 #include <stddef.h>
 
 #include "base/str.h"
 #include "org_doc.h"
-
-#ifdef __cplusplus
-// The C++ spellings of the enums below (same values).
-enum class OrgViewMode { Text, Kanban, Gantt };
-enum class GanttRulerScale { Days, Months, Years };
-enum class GanttDragMode { Move, ResizeStart, ResizeEnd };
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 struct EditorState;
 
@@ -70,31 +54,7 @@ bool editor_org_intset_remove(EditorOrgIntSet *set, int value);
 void editor_org_intset_clear(EditorOrgIntSet *set);
 void editor_org_intset_free(EditorOrgIntSet *set);
 
-#ifdef __cplusplus
-}  // extern "C"
 
-// EditorOrgIntSet read and edited like a std::unordered_set<int>.
-struct EditorOrgIntSetField {
-    int *items;
-    size_t len, cap;
-    size_t count(int v) const { return editor_org_intset_has(c(), v) ? 1 : 0; }
-    void insert(int v) { editor_org_intset_add(c(), v); }
-    size_t erase(int v) { return editor_org_intset_remove(c(), v) ? 1 : 0; }
-    void clear() { editor_org_intset_clear(c()); }
-    size_t size() const { return len; }
-    bool empty() const { return len == 0; }
-    const int *begin() const { return items; }
-    const int *end() const { return items + len; }
-    EditorOrgIntSet *c() { return reinterpret_cast<EditorOrgIntSet *>(this); }
-    const EditorOrgIntSet *c() const { return reinterpret_cast<const EditorOrgIntSet *>(this); }
-};
-static_assert(sizeof(EditorOrgIntSetField) == sizeof(EditorOrgIntSet), "EditorOrgIntSetField must match EditorOrgIntSet");
-#define MEP_ORGVIEW_FIELD(cxx, c) cxx
-
-extern "C" {
-#else
-#define MEP_ORGVIEW_FIELD(cxx, c) c
-#endif
 
 // One Kanban-board pane's state, keyed by buffer id.
 typedef struct KanbanSession {
@@ -105,7 +65,7 @@ typedef struct KanbanSession {
 
     // KanbanInsert live rename state (a card title is plain text).
     bool editing;
-    MEP_ORGVIEW_FIELD(mep_cxx::StrField, Str) edit_buffer;
+    Str edit_buffer;
     int edit_cursor;
     int editing_headline_index;  // -1 when none
 
@@ -146,10 +106,10 @@ typedef struct GanttSession {
     // day-accurate at every scale.
     float pixels_per_day;  // 24 at first
     long long anchor_day;
-    MEP_ORGVIEW_FIELD(GanttRulerScale, EditorGanttRulerScale) ruler_scale;
+    EditorGanttRulerScale ruler_scale;
     int focused_row;
     // Summary tasks fold without touching the org hierarchy.
-    MEP_ORGVIEW_FIELD(EditorOrgIntSetField, EditorOrgIntSet) collapsed_headlines;
+    EditorOrgIntSet collapsed_headlines;
     bool pending_fold_command;  // a leading `z` for Vim-style folds
 
     // Label column width, user-resizable by dragging the divider at
@@ -159,7 +119,7 @@ typedef struct GanttSession {
 
     bool dragging;
     int drag_headline_index;  // -1 when none
-    MEP_ORGVIEW_FIELD(GanttDragMode, EditorGanttDragMode) drag_mode;
+    EditorGanttDragMode drag_mode;
     float drag_start_x;
     // Pre-drag timestamps the live mouse position is diffed against, and
     // fallen back to if the drag ends before the threshold.
@@ -170,20 +130,16 @@ typedef struct GanttSession {
 
     // GanttInsert live rename state, as KanbanSession's.
     bool editing;
-    MEP_ORGVIEW_FIELD(mep_cxx::StrField, Str) edit_buffer;
+    Str edit_buffer;
     int edit_cursor;
     int editing_headline_index;  // -1 when none
 
     // As KanbanSession's: refreshed when drawn, read by mouse handling.
     float content_x, content_y, content_w, content_h;
-#ifdef __cplusplus
-    using RulerScale = GanttRulerScale;
-    using DragMode = GanttDragMode;
-#endif
 } GanttSession;
 
-// What the board/chart edits need from the editor, filled in by the C++
-// Editor for each call (the buffer is the current pane's).
+// What the board/chart edits need from the editor, filled in by the
+// editor for each call (the buffer is the current pane's).
 typedef struct EditorOrgHost {
     void *ctx;
     int buffer_id;        // the current pane's buffer
@@ -250,9 +206,5 @@ void editor_kanban_normal_input(struct EditorState *editor, const EditorOrgHost 
 void editor_kanban_insert_input(struct EditorState *editor, const EditorOrgHost *host);
 void editor_gantt_normal_input(struct EditorState *editor, const EditorOrgHost *host);
 void editor_gantt_insert_input(struct EditorState *editor, const EditorOrgHost *host);
-
-#ifdef __cplusplus
-}  // extern "C"
-#endif
 
 #endif  // MEP_EDITOR_ORGVIEW_H

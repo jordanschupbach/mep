@@ -4,10 +4,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Four 32-bit words, least significant first.
 typedef struct MepU128 {
     uint32_t words[4];
@@ -24,9 +20,5 @@ bool mep_u128_is_zero(MepU128 value);
 
 // Divides value by a nonzero divisor and returns the remainder.
 uint32_t mep_u128_divide(MepU128 *value, uint32_t divisor);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

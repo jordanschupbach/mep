@@ -4,16 +4,14 @@
 // Myers diff (NVIM_PARITY_PLAN.md Part IV Phase 17): the equivalent of
 // Neovim's built-in vim.diff(), needed so git-gutter hunks don't have to
 // shell `git diff` per keystroke. A small, dependency-free module (not
-// editor.h/editor.cpp, where this originated) specifically so it can be
-// shared by things that don't want editor.cpp's own large dependency
+// part of the editor, where this originated) specifically so it can be
+// shared by things that don't want the editor's own large dependency
 // footprint -- CRDT_PERFORMANCE_PLAN.md Phase 3 reuses it from
-// collab_session.cpp for a multi-hunk local-edit diff, which needs to
-// stay linkable without pulling in the whole Editor (mep-collab-session-
-// test, in particular, builds collab_session.cpp with no editor.cpp at
-// all). editor.h/editor.cpp still declare/use DiffHunk/MyersDiffHunks by
-// name via `using` aliases into this namespace, so every existing call
-// site (Editor::GitGutterRefresh/GitStageHunk, mep.diff_lines) is
-// unchanged.
+// collab_session.c for a multi-hunk local-edit diff, which needs to
+// stay linkable without pulling in the whole editor (mep-collab-session-
+// test, in particular, builds collab_session.c with no editor at
+// all). Its other callers are ed_git_gutter_refresh/ed_git_stage_hunk and
+// mep.diff_lines.
 //
 // (It was briefly a C++20 module; C_MIGRATION_PLAN.md Stage 0 made it a
 // header again.)
@@ -21,10 +19,6 @@
 #include <stddef.h>
 
 #include "base/str.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef struct TextDiffHunk {
     int old_start, old_count, new_start, new_count;
@@ -48,7 +42,7 @@ typedef struct TextDiffHunks {
 // nothing in common is quadratic in the size of the input itself. That
 // is not hypothetical: a 15MB PDF handed to this against an empty
 // buffer wanted ~35GB of trace and took half a minute (see
-// Editor::BufferHasFileText, which is the other half of that fix).
+// ed_buffer_has_file_text, which is the other half of that fix).
 // TEXT_DIFF_MAX_EDIT_DISTANCE bounds it: a diff that needs more edits than that is
 // not something a reader -- or a sign column -- gets anything out of, so
 // it degrades to the one honest answer available cheaply, "all of `a`
@@ -62,33 +56,5 @@ typedef struct TextDiffHunks {
  * if the edit distance exceeds TEXT_DIFF_MAX_EDIT_DISTANCE.
  */
 void text_diff_myers(const StrView *a, size_t n, const StrView *b, size_t m, TextDiffHunks *out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstdlib>
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace mep::diff {
-
-using DiffHunk = ::TextDiffHunk;
-inline constexpr int kMaxEditDistance = TEXT_DIFF_MAX_EDIT_DISTANCE;
-
-template <class Before = std::vector<std::string>, class After = std::vector<std::string>>
-inline std::vector<DiffHunk> MyersDiffHunks(const Before &a, const After &b) {
-    const std::vector<StrView> va = mepc::views(a), vb = mepc::views(b);
-    TextDiffHunks h = {nullptr, 0, 0};
-    text_diff_myers(va.data(), va.size(), vb.data(), vb.size(), &h);
-    std::vector<DiffHunk> out(h.items, h.items + h.len);
-    std::free(h.items);
-    return out;
-}
-
-}  // namespace mep::diff
-#endif
 
 #endif  // MEP_TEXT_DIFF_H

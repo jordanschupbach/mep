@@ -5,10 +5,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef uint8_t CrystalKeyword;
 enum {
     CRYSTAL_KW_None,
@@ -208,9 +204,5 @@ bool crystal_token_is_unary(CrystalTokenKind t);
 bool crystal_token_is_magic(CrystalTokenKind t);
 const char *crystal_number_kind_name(CrystalNumberKind k);
 CrystalKeyword crystal_keyword_lookup(const char* text, size_t length);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

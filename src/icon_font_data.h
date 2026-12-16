@@ -1,16 +1,12 @@
 #ifndef MEP_ICON_FONT_DATA_H
 #define MEP_ICON_FONT_DATA_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Symbols Nerd Font Mono, subsetted (fonttools pyftsubset) down to the
-// Private-Use-Area glyph ranges main.cpp's kIconCodepointRanges lists (a
+// Private-Use-Area glyph ranges ui_text.c's ui_icon_codepoint_ranges lists (a
 // broad set covering Devicons, Font Awesome (+ Extension), Octicons,
 // Powerline (+ Extra), Seti-UI + Custom, Weather Icons, Pomicons, Codicons,
 // and a handful of individual Material Design Icons mep's file-type icons
-// already used before this set grew -- see kIconCodepointRanges's own
+// already used before this set grew -- see ui_icon_codepoint_ranges's own
 // comment for why the (enormous, ~6900-glyph) rest of Material Design Icons
 // is deliberately excluded. The full font is ~10,000 glyphs/2.5MB; this is
 // ~2,600 glyphs/~1.1MB. Regenerate with:
@@ -90550,9 +90546,5 @@ static const unsigned char kIconFontTtf[] = {
 };
 
 static const unsigned int kIconFontTtfLen = 1086292;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_ICON_FONT_DATA_H

@@ -19,77 +19,32 @@
 // path: "i32", "str", "char", "bool", and "slice" ([T]), "array" ([T; N]),
 // "pointer" (*const T / *mut T), "reference" (&T), "tuple", "unit",
 // "never", "fn" (fn pointers); "std::primitive::i32" resolves to "i32".
+//
+// The queries themselves are rust_lsp_vocab_query.h (canonical paths,
+// find / find_all / find_member, module and type members, impls, Deref
+// targets, supertraits, macros); this header adds the keyword and
+// attribute tables and the prelude lookup by name. Returned arrays own
+// their storage (array_free); their elements borrow the static tables.
 
-#include <cstddef>
-#include <string>
-#include <string_view>
-#include <vector>
+#include "rust_lsp_vocab_query.h"
 
-#include "rust_lsp_vocab_data.h"
-
-/** @brief The canonical path for any public path (alias, core::/alloc::, std::primitive::X), or "" if unknown.
- *  A path naming a re-exported variant resolves to "Owner::Variant". */
-std::string RustVocabCanonicalPath(std::string_view path);
-/** @brief The item named by any public path, or a member when the path ends in one
- *  ("std::vec::Vec::push", "core::option::Option::Some", "i32::MAX"), or nullptr.
- *  Where a path names both a type/module and a macro (std::vec), the non-macro wins. */
-const RustVocabEntry *RustVocabFind(std::string_view path);
-/** @brief Every entry a path names (the Clone trait and the Clone derive). */
-std::vector<const RustVocabEntry *> RustVocabFindAll(std::string_view path);
-/** @brief A member a type, trait or primitive declares itself (fields, variants, inherent or trait items). */
-const RustVocabEntry *RustVocabFindMember(std::string_view owner_path, std::string_view name);
-
-struct RustVocabModuleMember {
-    std::string_view name;          // the name in the module (differs from the entry's for `pub use x as y`)
-    const RustVocabEntry *entry;
-};
-/** @brief A module's public members, own items and re-exports, sorted by name. */
-std::vector<RustVocabModuleMember> RustVocabModuleMembers(std::string_view module_path);
-/** @brief The members a type/trait/primitive declares itself, sorted by name. */
-std::vector<const RustVocabEntry *> RustVocabOwnMembers(std::string_view owner_path);
-
-struct RustVocabMemberRef {
-    const RustVocabEntry *entry;
-    const RustVocabImpl *via;  // nullptr: declared by the type itself; else the trait impl that provides it
-};
-/** @brief A type's own members plus the items of every trait std implements for it
- *  (each trait once; blanket impls such as ToString/Into only when asked). Deref is not followed:
- *  see RustVocabDerefTarget. */
-std::vector<RustVocabMemberRef> RustVocabTypeMembers(std::string_view type_path, bool include_blanket = false);
-/** @brief The trait impls std declares for a type, sorted by trait. */
-std::vector<const RustVocabImpl *> RustVocabImpls(std::string_view type_path);
-/** @brief The types std implements a trait for (linear scan). */
-std::vector<const RustVocabImpl *> RustVocabImplementors(std::string_view trait_path);
-/** @brief Whether std implements `trait` for `type` (blanket impls count). */
-bool RustVocabImplements(std::string_view type_path, std::string_view trait_path);
-/** @brief Deref::Target of a type as a canonical path ("slice" for Vec, "str" for String), or "". */
-std::string_view RustVocabDerefTarget(std::string_view type_path);
-/** @brief A trait's direct supertraits (canonical paths). */
-std::vector<std::string_view> RustVocabSupertraits(std::string_view trait_path);
-
+/** @brief The prelude entries named `name` in an edition (a trait and its derive can share one); none for "". */
+RustPrelude rust_vocab_prelude_find(StrView name, int edition);
 /** @brief The prelude names of an edition (2015, 2018, 2021 or 2024), sorted by name. */
-std::vector<const RustVocabPreludeName *> RustVocabPrelude(int edition);
-/** @brief The prelude entries named `name` in an edition (a trait and its derive can share one). */
-std::vector<const RustVocabPreludeName *> RustVocabPreludeFind(std::string_view name, int edition);
+RustPrelude rust_vocab_prelude_all(int edition);
 
-/** @brief Keyword by spelling ("match", "Self", "'static", reserved ones like "yield"), or nullptr. */
-const RustVocabEntry *RustVocabKeyword(std::string_view name);
+/** @brief Keyword by spelling ("match", "Self", "'static", reserved ones like "yield"), or NULL. */
+const RustVocabEntry *rust_vocab_keyword(StrView name);
 /** @brief All keywords, sorted. */
-std::vector<const RustVocabEntry *> RustVocabKeywords();
-/** @brief Built-in attribute by name ("derive", "cfg", "inline", "diagnostic::on_unimplemented"), or nullptr. */
-const RustVocabEntry *RustVocabAttribute(std::string_view name);
+RustEntries rust_vocab_keywords(void);
+/** @brief Built-in attribute by name ("derive", "cfg", "inline", "diagnostic::on_unimplemented"), or NULL. */
+const RustVocabEntry *rust_vocab_attribute(StrView name);
 /** @brief All built-in attributes, sorted. */
-std::vector<const RustVocabEntry *> RustVocabAttributes();
-/** @brief A macro by bare name ("println", "vec", "matches"), preferring the std root one, or nullptr. */
-const RustVocabEntry *RustVocabMacro(std::string_view name);
-/** @brief Every macro entry, sorted by path. */
-std::vector<const RustVocabEntry *> RustVocabMacros();
+RustEntries rust_vocab_attributes(void);
 
-/** @brief "struct", "method", "macro", ... for a kind. */
-const char *RustVocabKindName(RustVocabKind kind);
 /** @brief Number of entries in the main table. */
-size_t RustVocabSize();
+size_t rust_vocab_size(void);
 /** @brief Entry i of the main table (sorted by path, name, kind). */
-const RustVocabEntry &RustVocabAt(size_t i);
+const RustVocabEntry *rust_vocab_at(size_t i);
 
 #endif

@@ -8,10 +8,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JsLspApi {
     const char *origin;     // "es", "dom", "node"
     const char *name;       // "parseInt", "Math.max", "Array.prototype.map", "HTMLElement"
@@ -21,9 +17,5 @@ typedef struct JsLspApi {
 } JsLspApi;
 
 const JsLspApi *JsLspApiTable(size_t *count);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_JS_LSP_VOCAB_H

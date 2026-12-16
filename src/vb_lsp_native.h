@@ -3,10 +3,6 @@
 
 #include "vb_lsp_lookup.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct VbNativeDocument {
     VbLspSource *source;
     VbLookupFile file;
@@ -23,7 +19,4 @@ size_t vb_lsp_index_size(void);
 /* The array is owned by the caller. Files remain valid until the document or index changes. */
 VbNativeFiles vb_lsp_files(const VbNativeDocument *doc);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

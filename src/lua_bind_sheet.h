@@ -6,10 +6,6 @@
 struct EditorState;
 struct lua_State;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 int lua_sheet_current_buffer(const struct EditorState *editor);
 bool lua_sheet_resize_step(struct EditorState *editor, const char *direction);
 void lua_sheet_toggle_text(struct EditorState *editor, int buffer_id);
@@ -37,7 +33,4 @@ int l_sheet_apply(struct lua_State *lua);
 int l_sheet_info(struct lua_State *lua);
 int l_sheet_cell(struct lua_State *lua);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CFmtPrecedence {
     CFMT_PREC_UNKNOWN = 0,
     CFMT_PREC_COMMA = 1,
@@ -37,9 +33,5 @@ bool cfmt_token_is_label_string(uint16_t kind, StrView text);
 bool cfmt_token_opens_block_or_list(uint16_t kind, uint8_t type, bool block);
 bool cfmt_token_starts_parameter(uint16_t previous_kind, bool trailing_comment);
 bool cfmt_token_is_line_comment(uint16_t kind, StrView text);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

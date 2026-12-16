@@ -6,10 +6,6 @@
 #include "regex_hir.h"
 #include "rule_view.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsNfaBuild {
     TsNfa *nfa;
     bool separator;
@@ -36,7 +32,4 @@ typedef struct TsLexToken {
 bool ts_nfa_expand_token(TsNfa *nfa, TsRuleRead read, TsRuleView rule, TsRuleView separator, size_t variable,
                          StrView name, TsLexToken *token, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

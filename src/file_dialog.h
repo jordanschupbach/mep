@@ -11,10 +11,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief Whether this platform has a native dialog file_dialog_open can show. */
 bool file_dialog_available(void);
 /**
@@ -23,23 +19,5 @@ bool file_dialog_available(void);
  * dialog), leaving `*out` empty.
  */
 bool file_dialog_open(StrView start_dir, Str *out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-
-#include "base/cxx_shim.h"
-
-namespace mep::file_dialog {
-inline bool Available() { return file_dialog_available(); }
-inline std::string Open(const std::string &start_dir) {
-    Str out = STR_INIT;
-    file_dialog_open(mepc::sv(start_dir), &out);
-    return mepc::take_std(out);
-}
-}  // namespace mep::file_dialog
-#endif
 
 #endif  // MEP_FILE_DIALOG_H

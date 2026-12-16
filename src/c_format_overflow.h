@@ -4,10 +4,6 @@
 #include "c_format_indent_break.h"
 #include "c_format_line_comment.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtOverflow {
     void *context;
     CFmtIndentDescribe describe;
@@ -40,9 +36,5 @@ typedef struct CFmtOverflowTrial {
 
 unsigned cfmt_choose_overflow(const CFmtOverflowTrial *trial);
 unsigned cfmt_excess_penalty(unsigned column, unsigned limit, unsigned penalty_per_column);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

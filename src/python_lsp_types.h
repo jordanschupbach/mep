@@ -4,10 +4,6 @@
 #include "python_ast_native.h"
 #include "python_lsp_analysis.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct PythonType PythonType;
 typedef ARRAY(PythonType) PythonTypes;
 
@@ -26,7 +22,4 @@ Str python_lsp_qualified_name_at(const PythonLspAnalysis *analysis, const Python
 void python_type_free(PythonType *type);
 PythonType *python_type_append_element(PythonType *type);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

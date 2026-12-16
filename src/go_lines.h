@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(int) GoLineOffsets;
 
 typedef struct GoSourcePosition {
@@ -34,9 +30,5 @@ GoSourcePosition go_line_position(const int *starts, size_t count, int pos);
 GoSourcePosition go_line_position_bounded(const int *starts, size_t count, int size, int pos);
 /** @brief Removes the start of the line after line, returning the remaining count. */
 size_t go_line_merge(int *starts, size_t count, int line);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

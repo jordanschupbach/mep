@@ -5,10 +5,6 @@
 #include "fish_lsp_source.h"
 #include "fish_lsp_vocab.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(StrView) FishLspLineWords;
 typedef struct FishLspNativeHover {
     bool found;
@@ -33,7 +29,4 @@ FishLspNativeHover fish_lsp_hover(const FishLspIndex *index, FishLspSourceView s
 FishLspNativeSignature fish_lsp_signature(const FishLspIndex *index, StrView line, size_t col);
 void fish_lsp_signature_free(FishLspNativeSignature *signature);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

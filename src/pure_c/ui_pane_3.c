@@ -330,6 +330,10 @@ void DrawPane(const Pane *pane, float x, float y, float w, float h, bool is_acti
         DrawSheetContent(&frame, content_y, content_h);
         goto done;
     }
+    if (html_sess) {
+        DrawHtmlPaneContent(&frame, content_y, content_h);
+        goto done;
+    }
     draw_text_pane(&frame, content_y, content_h);
 done:
     g_wrap_cull_top = -1e30f;

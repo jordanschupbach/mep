@@ -3,10 +3,6 @@
 
 #include "fish_parse_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum FishTokenType {
     FISH_TOKEN_String,
     FISH_TOKEN_Pipe,
@@ -64,7 +60,4 @@ const char *fish_token_error_message(FishTokenError error);
 FishTokenizer fish_tokenizer(const char32_t *text, size_t len, unsigned flags);
 bool fish_tokenizer_next(FishTokenizer *state, const FishTokenizerOps *ops, FishToken *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

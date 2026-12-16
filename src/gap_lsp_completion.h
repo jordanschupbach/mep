@@ -4,10 +4,6 @@
 #include "gap_lsp_bindings.h"
 #include "gap_lsp_vocab.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(const GapVocabEntry *) GapVocabForms;
 
 typedef struct GapNativeCompletion {
@@ -23,7 +19,4 @@ void gap_lsp_complete(const GapNativeParse *parse, const GapBindings *bindings, 
                       GapDefinedFunction defined, const void *document,
                       void (*emit)(void *ctx, GapNativeCompletion item), void *ctx);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

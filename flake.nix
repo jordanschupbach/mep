@@ -19,21 +19,10 @@
       let
         pkgs = nixpkgs.legacyPackages.${system};
         creplPkg = crepl.packages.${system}.default;
-        # BUILD_PERFORMANCE_PLAN.md Round 2 Phase D: the project's default
-        # compiler, switched from the implicit default (GCC) to Clang --
-        # required for real C++20 modules (GCC 15's own module support was
-        # verified broken in this environment: it corrupts unrelated
-        # <iostream> parsing even in non-module translation units, where
-        # Clang's modules work correctly end to end). clangStdenv (not a
-        # bare `pkgs.clang` package inside the default GCC-based shell) so
-        # every wrapper script/env var (NIX_CFLAGS_COMPILE and friends)
-        # that make header discovery "just work" -- for both ordinary
-        # compilation *and* clang-scan-deps' own P1689 module-dependency
-        # scanning, which does NOT reuse the same implicit search paths a
-        # bare `pkgs.clang` inside a GCC-default shell gets -- are set up
-        # consistently by nixpkgs itself, not hand-reconstructed the way
-        # justfile's lint-iwyu recipe has to for its own separate,
-        # intentionally-pinned clang toolchain.
+        # The project's compiler is Clang (mep is C; C_MIGRATION_PLAN.md).
+        # clangStdenv (not a bare `pkgs.clang` inside the default GCC-based
+        # shell) so every wrapper script/env var (NIX_CFLAGS_COMPILE and
+        # friends) is set up consistently by nixpkgs itself.
         mepStdenv = pkgs.clangStdenv;
 
         # webview_deno downloads a prebuilt libwebview.so with no RPATH of
@@ -153,24 +142,11 @@
             pkgs.ninja
             pkgs.pkg-config
           ]
-          # Linux-only: CMakeLists.txt's gcc header probe and its mold/lld
-          # linker selection are both `NOT APPLE`-gated, so on Darwin these
-          # would only add a GCC toolchain to the closure for nothing.
+          # Linux-only: CMakeLists.txt's mold/lld linker selection asks a
+          # bare `gcc -print-file-name` where libgcc_s and libc live, to
+          # put them on the rpath (-fuse-ld bypasses the Nix ld wrapper).
+          # It is `NOT APPLE`-gated, so Darwin does not need it.
           ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
-            # CMakeLists.txt's own Clang-modules workaround (top of that
-            # file) shells out to a bare `gcc` at configure time to learn
-            # libstdc++'s header search paths, which it then passes to
-            # clang-scan-deps explicitly (that tool, unlike ordinary
-            # clang++ compiles, doesn't inherit the wrapper's own
-            # NIX_CFLAGS_COMPILE-injected -isystem paths). In the `nix
-            # develop` devShell this `gcc` happened to already be on PATH
-            # as a side effect of the gfortran babel toolchain below, which
-            # masked that mepPackage's own nativeBuildInputs never actually
-            # provided one -- so a plain sandboxed `nix build` had no real
-            # `gcc`, execute_process() silently found nothing, no -isystem
-            # flags got added, and every clang-scan-deps invocation failed
-            # with "'cstdio' file not found" (or similar) once it reached a
-            # target CMake schedules C++20 module dependency scanning for.
             pkgs.gcc
             # NOT pkgs.ccache here (unlike devShell below): CMakeLists.txt's
             # find_program(ccache) auto-detects and wires it in unconditionally
@@ -185,7 +161,7 @@
             #
             # BUILD_PERFORMANCE_PLAN.md Round 2 -- CMakeLists.txt
             # auto-detects both and prefers mold; only need to be on
-            # PATH for that find_program()/check_cxx_compiler_flag()
+            # PATH for that find_program()/check_c_compiler_flag()
             # logic to pick them up.
             pkgs.mold
             pkgs.lld
@@ -239,24 +215,6 @@
               "-DCMAKE_OSX_SYSROOT=$SDKROOT"
               "-DCMAKE_OSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET"
             )
-            # clang-scan-deps (C++20 module scanning) runs the unwrapped
-            # clang, so it never sees the -isystem paths the cc-wrapper
-            # injects (libc++, openssl, ...), and CMake drops those from
-            # the command line as "implicit". Linux recovers them via
-            # CMakeLists.txt's `gcc -E -v` probe, which is NOT APPLE-gated;
-            # here, ask the wrapper itself and hand the scanner a shim that
-            # appends them.
-            scanFlags=$($CXX -E -v -xc++ /dev/null 2>&1 >/dev/null \
-              | sed -n '/^#include <...> search starts here:/,/^End of search list/{//!p;}' \
-              | grep -v '(framework directory)$' | sed 's/^ *//' \
-              | while read -r d; do printf ' -isystem %q' "$d"; done)
-            mkdir -p "$NIX_BUILD_TOP/scan-deps"
-            cat > "$NIX_BUILD_TOP/scan-deps/clang-scan-deps" <<EOF
-            #!${pkgs.runtimeShell}
-            exec ${mepStdenv.cc.cc}/bin/clang-scan-deps "\$@"$scanFlags
-            EOF
-            chmod +x "$NIX_BUILD_TOP/scan-deps/clang-scan-deps"
-            cmakeFlagsArray+=("-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS=$NIX_BUILD_TOP/scan-deps/clang-scan-deps")
           '';
 
           # BUILD_PERFORMANCE_PLAN.md -- explicit -GNinja rather than
@@ -264,7 +222,7 @@
           # because pkgs.ninja is present in nativeBuildInputs; explicit
           # here is one line and doesn't depend on that behavior holding
           # across a nixpkgs bump.
-          cmakeFlags = [ "-DCMAKE_BUILD_TYPE=Release" "-DMEP_CXX=ON" "-GNinja" ]
+          cmakeFlags = [ "-DCMAKE_BUILD_TYPE=Release" "-GNinja" ]
           ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
             # mep-webview's GIO TLS module (the devShell exports the same
             # path as MEP_GIO_MODULES).
@@ -364,12 +322,11 @@
             # hit-rate stats; `ccache -C` clears the cache.
             pkgs.ccache
             # BUILD_PERFORMANCE_PLAN.md Round 2 Phase B -- clang (for a
-            # one-off -ftime-trace profiling build; the project's own
-            # default compiler stays gcc, see CMakeLists.txt) and
-            # ClangBuildAnalyzer, which aggregates those per-TU traces into
-            # a report of the most expensive headers/templates to compile.
+            # one-off -ftime-trace profiling build) and ClangBuildAnalyzer,
+            # which aggregates those per-TU traces into a report of the
+            # most expensive headers to compile.
             # Not used by any `just` recipe by default -- an opt-in
-            # `-DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS=-ftime-trace`
+            # `-DCMAKE_C_FLAGS=-ftime-trace`
             # build in a separate build dir, per this phase's own notes.
             pkgs.clang
             pkgs.clangbuildanalyzer
@@ -570,7 +527,7 @@
             # since both are the same C/C++ toolchain family.
             pkgs.lldb
 
-            # Static analysis for mep's own C++ (justfile's `lint` recipes):
+            # Static analysis for mep's own C (justfile's `lint` recipes):
             # clang-tidy/clangd come from pkgs.clang-tools above already.
             pkgs.cppcheck
             # include-what-you-use pulls in its own pinned clang (currently

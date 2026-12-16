@@ -27,16 +27,11 @@
 #include <stddef.h>
 #include <time.h>
 
-#include "base/defaults.h"
 #include "base/str.h"
 #include "pdf_annots.h"
 #include "pdf_document.h"
 #include "pdf_object.h"
 #include "pdf_xref.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // Every function below appends to `out`.
 
@@ -81,8 +76,8 @@ void pdfwrite_date_string(time_t t, Str *out);
 // note in its own /Contents.
 // (Also pdfwrite::AnnotDelete, used straight from C++.)
 typedef struct PdfAnnotDelete {
-    int page MEP_DEFAULT(0);     // 0-based page index the annotation is on
-    int obj_num MEP_DEFAULT(0);  // the annotation's object number (PdfMarkupAnnot.src_obj)
+    int page /* default: 0 */;     // 0-based page index the annotation is on
+    int obj_num /* default: 0 */;  // the annotation's object number (PdfMarkupAnnot.src_obj)
 } PdfAnnotDelete;
 
 // Builds the full new file into *out (replaced) (original `data`/`len` verbatim + one appended
@@ -100,78 +95,5 @@ bool pdfwrite_build_incremental_update(const unsigned char *data, size_t len, co
                                        const PdfDocument *document, const PdfMarkupAnnot *adds, size_t nadds,
                                        const PdfMarkupAnnot *edits, size_t nedits, const PdfAnnotDelete *deletes,
                                        size_t ndeletes, time_t now, Str *out, Str *err);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <ctime>
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace pdfwrite {
-
-using AnnotDelete = PdfAnnotDelete;
-
-inline void SerializeValue(const pdfobj::Object &v, std::string *out) {
-    pdfobj::CObj c(v);
-    Str s = STR_INIT;
-    pdfwrite_serialize_value(c.get(), &s);
-    *out += mepc::view(s);
-    str_free(&s);
-}
-inline std::string SerializeValue(const pdfobj::Object &v) {
-    std::string out;
-    SerializeValue(v, &out);
-    return out;
-}
-inline std::string SerializeIndirectObject(int num, int gen, const pdfobj::Object &dict,
-                                           const std::string *stream_body = nullptr, bool compress = false) {
-    pdfobj::CObj c(dict);
-    StrView body = stream_body ? mepc::sv(*stream_body) : sv_make(nullptr, 0);
-    Str s = STR_INIT;
-    pdfwrite_serialize_indirect_object(num, gen, c.get(), stream_body ? &body : nullptr, compress, &s);
-    return mepc::take_std(s);
-}
-inline std::string FormatReal(double x) {
-    Str s = STR_INIT;
-    pdfwrite_format_real(x, &s);
-    return mepc::take_std(s);
-}
-inline std::string EncodeName(const std::string &name) {
-    Str s = STR_INIT;
-    pdfwrite_encode_name(mepc::sv(name), &s);
-    return mepc::take_std(s);
-}
-inline std::string EncodeLiteralString(const std::string &bytes) {
-    Str s = STR_INIT;
-    pdfwrite_encode_literal_string(mepc::sv(bytes), &s);
-    return mepc::take_std(s);
-}
-inline std::string PdfDateString(std::time_t t) {
-    Str s = STR_INIT;
-    pdfwrite_date_string(t, &s);
-    return mepc::take_std(s);
-}
-
-inline std::string BuildIncrementalUpdate(const unsigned char *data, size_t len, const pdfxref::XrefTable &table,
-                                          const pdfdoc::PdfDocument &document,
-                                          const std::vector<pdfannots::PdfAnnot> &adds,
-                                          const std::vector<pdfannots::PdfAnnot> &edits,
-                                          const std::vector<AnnotDelete> &deletes, std::time_t now, std::string *err) {
-    pdfannots::CAnnotList a(adds), e(edits);
-    Str out = STR_INIT, er = STR_INIT;
-    const bool ok = pdfwrite_build_incremental_update(data, len, table.c(), document.c(), a.items(), a.len(), e.items(),
-                                                      e.len(), deletes.data(), deletes.size(), now, &out,
-                                                      err ? &er : nullptr);
-    if (!ok && err) *err = mepc::to_std(er);
-    str_free(&er);
-    return mepc::take_std(out);
-}
-
-}  // namespace pdfwrite
-#endif
 
 #endif  // MEP_PDF_WRITER_H

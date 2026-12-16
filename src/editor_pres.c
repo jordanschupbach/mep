@@ -1,6 +1,6 @@
 // The presentation editor's model side: a PresSession (editor_pres.h) per
 // open .pptx/.odp, its keyboard handling in PresNormal and PresInsert, and
-// the edits the toolbar, the mouse (ui_pres.cpp's DrawPresPane) and Lua
+// the edits the toolbar, the mouse (ui_pres.c's DrawPresPane) and Lua
 // make.
 //
 // PresNormal works on objects:

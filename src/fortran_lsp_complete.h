@@ -5,10 +5,6 @@
 #include "fortran_lsp_members.h"
 #include "fortran_lsp_name_index.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum FortranCompletionGroup {
     FORTRAN_COMPLETE_MEMBER, FORTRAN_COMPLETE_EXPORT, FORTRAN_COMPLETE_MODULE,
     FORTRAN_COMPLETE_SCOPE, FORTRAN_COMPLETE_GLOBAL, FORTRAN_COMPLETE_LOCAL_USE
@@ -54,7 +50,4 @@ void fortran_completion_lookup_run(StrView line, int col, int scope, const Fortr
 bool fortran_completion_accept(FortranCompletionFilter *filter, StrView name);
 void fortran_completion_run(StrView line, int col, const FortranCompletionSource *source);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -5,10 +5,6 @@
 #include "base/str.h"
 #include "base/thread.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef void (*BenchFn)(void *context);
 
 typedef struct BenchResult {
@@ -45,15 +41,7 @@ void bench_record(const BenchSession *s, const char *binary, const char *path, B
 void bench_measure(const BenchSession *s, const char *scenario, long long n, BenchFn run, void *context);
 
 static inline double bench_elapsed_ms(int64_t start) {
-#ifdef __cplusplus
-    return static_cast<double>(time_monotonic_ns() - start) / 1000000.0;
-#else
     return (double)(time_monotonic_ns() - start) / 1000000.0;
-#endif
 }
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

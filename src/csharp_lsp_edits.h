@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "csharp_parse_driver.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     int start_line;
     int end_line;
@@ -34,7 +30,4 @@ typedef struct {
 bool cs_lsp_occurrences(const CsParsedTree* tree, const CsPositionedNode* target, CsLspOccurrences* result);
 void cs_lsp_occurrences_free(CsLspOccurrences* result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -3,10 +3,6 @@
 
 #include "java_gjf_output.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum JavaGjfDocKind {
     JAVA_GJF_LEVEL, JAVA_GJF_TOKEN, JAVA_GJF_SPACE, JAVA_GJF_BREAK, JAVA_GJF_TRIVIA,
 } JavaGjfDocKind;
@@ -59,7 +55,4 @@ JavaGjfLayoutState java_gjf_break_at(JavaGjfDoc *doc,
                                     JavaGjfLayoutState state, int last_indent, bool broken);
 void java_gjf_doc_write(JavaGjfDoc *doc, JavaGjfOutput *out, const JavaGjfInput *input);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

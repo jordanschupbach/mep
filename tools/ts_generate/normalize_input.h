@@ -10,10 +10,6 @@
 #include "flatten_grammar.h"
 #include "nfa_build.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsNormalizedRule {
     TsRuleView view;
     StrView flags;
@@ -72,9 +68,5 @@ bool ts_finalize_input_productions(TsFlatGrammar *flat, const TsExtractResult *e
 bool ts_build_input_node_types(const TsFlatGrammar *flat, const TsExtractResult *extracted,
                                const TsExpandedVariables *expanded, const TsDefaultAliases *aliases,
                                Arena *arena, TsNodeSummaries *summaries, Str *rendered, Str *error);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

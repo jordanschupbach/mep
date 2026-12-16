@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "mepml_import_text.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void mepml_import_group_escape(StrView text, Str *out);
 void mepml_import_citation_entry(StrView key, StrView fields, Str *out);
 
@@ -99,9 +95,5 @@ void mepml_import_run_table(MepmlOfficeAssembly *state, MepmlImportOutput *out, 
 bool mepml_office_bookmarks(MepmlOfficeAssembly *state, MepmlImportOutput *out, const StrMap *props,
                             const StrList *bookmarks);
 void mepml_office_footnote(MepmlImportRun *runs, size_t count, Str *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

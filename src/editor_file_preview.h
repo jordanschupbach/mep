@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct EditorState;
 
 typedef struct FilePreviewImage {
@@ -21,9 +17,5 @@ const char *editor_file_preview_kind(const char *path, FilePreviewReadPrefix rea
 /* Writes pixels and information into a zero-initialized result. */
 void editor_file_preview_decode(const struct EditorState *editor, const char *path, FilePreviewImage *result);
 void editor_file_preview_image_free(FilePreviewImage *result);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

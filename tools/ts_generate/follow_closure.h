@@ -3,10 +3,6 @@
 
 #include "first_last.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsFollowEdge {
     size_t target;
     const TsTokenSet *lookaheads; // NULL inherits the incoming lookaheads.
@@ -30,9 +26,5 @@ void ts_follow_merge(TsTokenSet *out, size_t *reserved, const TsTokenSet *tokens
 // contains the word token. A null inherited set disables propagation.
 void ts_follow_apply(TsTokenSet *out, size_t *reserved, const TsTokenSet *local, size_t local_reserved,
                      const TsTokenSet *inherited, size_t inherited_reserved, const TsRuleSymbol *word);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -22,10 +22,6 @@
 #include "base/mem.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum LfTT {
     LF_TT_WHITESPACE,
     LF_TT_SINGLE_LINE_COMMENT,
@@ -348,9 +344,5 @@ LfNodeKind lf_list_elem_kind(LfNodeKind list_kind);
 void lf_print(Str *out, LfNodeKind kind, const void *node);
 /** @brief Appends the whole tree's text. */
 void lf_print_ast(Str *out, const LfAst *ast);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_LUA_FORMAT_CST_H

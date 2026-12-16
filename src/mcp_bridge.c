@@ -1,7 +1,7 @@
 // mep's MCP server (built as `mep-mcp`): speaks the Model Context
 // Protocol directly over stdio (newline-delimited JSON-RPC 2.0, per the
 // MCP spec's stdio transport) and relays every tool call onto mep's own
-// agent-control Unix socket (src/agent_rpc.h/.cpp, Content-Length-framed
+// agent-control Unix socket (src/agent_rpc.h, Content-Length-framed
 // JSON-RPC 2.0, via rpc_framing.h). Dependency-free on purpose: using
 // mep's MCP integration needs nothing beyond a C toolchain -- no
 // Deno/Node/npm runtime, no @modelcontextprotocol/sdk, no zod. (It
@@ -60,7 +60,7 @@ static int json_number_to_int(double d) {
 
 // An explicit MEP_AGENT_SOCKET always wins; otherwise exactly one `*.sock` under
 // persist_agent_socket_dir() (persist.h -- the same helper mep's own
-// src/agent_rpc.cpp binds its listening socket under, so this can never
+// src/agent_transport.c binds its listening socket under, so this can never
 // drift out of sync with where mep actually puts it) is used
 // automatically. Zero or several are both errors: guessing which of several running mep
 // windows to drive would be worse than asking.
@@ -372,8 +372,8 @@ static void mep_socket_drain_events(MepSocket *s, JsonValue *out) {
 // One entry per hand-written MCP tool (the CAD/FEM tools are generated
 // separately, below). `input_schema` is a literal JSON Schema object (as
 // literal text, parsed into JSON when tools/list is answered); every default value (button="left",
-// clicks=1, steps=12, ...) is applied by the mep-side C++ handler itself
-// (main.cpp's RegisterUiAutomationMethods, agent_rpc.cpp's Dispatch), not
+// clicks=1, steps=12, ...) is applied by the mep-side handler itself
+// (ui_agent.c's RegisterUiAutomationMethods, agent_rpc_methods.c's dispatch), not
 // here, so omitting an optional argument is always safe. `rpc_method`
 // empty means "handled locally, never reaches mep's socket" -- only
 // mep_poll_events does this (see handle_tools_call).
@@ -1217,8 +1217,8 @@ static void tool_call_error_result(JsonValue *out, const Str *err) {
 // The status this bridge last reported: auto-nudges the tab-bar status
 // badge to "thinking" the moment any non-read-only tool runs right after
 // a stale "done"/unset status, and tracks buffer.insertText/setLine/
-// replaceLines as an implicit "writing" the same way agent_rpc.cpp's own
-// Connection::status auto-transition does. Why it exists (a reported
+// replaceLines as an implicit "writing" the same way mep's agent RPC
+// server's own per-connection status auto-transition does. Why it exists (a reported
 // bug): after "done", the badge never moved again on the next question
 // in the same conversation, because nothing forces the model to remember
 // calling mep_set_status("thinking") itself first. Read-only tools

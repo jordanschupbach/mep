@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct { int line, col; } PythonPosition;
 
 typedef enum {
@@ -55,7 +51,4 @@ bool python_is_keyword(StrView name);
 bool python_is_ident_start(unsigned char c);
 bool python_is_ident_char(unsigned char c);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

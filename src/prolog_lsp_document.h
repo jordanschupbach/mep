@@ -4,10 +4,6 @@
 #include "prolog_lsp_files.h"
 #include "prolog_lsp_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct PrologLspDocument {
     PrologSource source;
     PrologFile *decls;
@@ -19,7 +15,4 @@ PrologFolds prolog_lsp_document_folds(const PrologLspDocument *doc);
 void prolog_lsp_document_free(PrologLspDocument *doc);
 TSNode prolog_lsp_document_node(const PrologLspDocument *doc, int line, int col);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

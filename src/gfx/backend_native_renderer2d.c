@@ -3,8 +3,8 @@
 // solid fills (a 1x1 white texture stands in for "no texture", the same
 // trick raylib's own rlgl uses internally), real image/photo textures,
 // and font glyphs. Glyphs work through this same shader/path because
-// main.cpp's DrawLineFast (ported mechanically in Stage A) draws glyphs
-// via a plain gfx::DrawTexturePro call, with no separate glyph-drawing
+// ui_text.c's DrawLineFast (ported mechanically in Stage A) draws glyphs
+// via a plain gfx_draw_texture_pro call, with no separate glyph-drawing
 // entry point of its own -- so backend_native_text.c's font atlas is
 // baked as white RGB + coverage alpha (see its own comment) specifically
 // so sampling it through this ordinary "texture.rgba * tint" shader
@@ -899,8 +899,8 @@ static GfxImage n2_load_image_from_texture(GfxRenderer2DBackend *self, GfxTextur
 // have -- raylib's own rlReadScreenPixels flips to top-down and forces
 // opaque alpha before handing pixels back (see its own NOTE 1/2
 // comments), and every caller on both sides of the gfx bridge (this
-// backend's ReadScreenPixels/LoadImageFromScreen, main.cpp's
-// UiScreenshot/render-to-image RPCs) relies on that exact contract
+// backend's ReadScreenPixels/LoadImageFromScreen, pure_c/ui_agent.c's
+// ui.screenshot/render-to-image RPCs) relies on that exact contract
 // without flipping/opaquing again themselves.
 static unsigned char *read_pixels_flipped(int width, int height) {
     const size_t n = (size_t)width * (size_t)height * 4;

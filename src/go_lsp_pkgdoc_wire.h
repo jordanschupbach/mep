@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoLspDocSource {
     StrView path, text;
 } GoLspDocSource;
@@ -16,7 +12,4 @@ void go_lsp_package_member_doc(Str *out, StrView receiver, StrView member, StrVi
                                GoLspDocSource file, StrView before);
 bool go_lsp_package_exports(Str *out, StrView pkg, StrView dir, bool all);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

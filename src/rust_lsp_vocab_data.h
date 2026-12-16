@@ -4,31 +4,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#ifdef __cplusplus
-enum class RustVocabKind : char {
-    Module = 'M',
-    Struct = 's',
-    Enum = 'e',
-    Variant = 'v',
-    Union = 'u',
-    Trait = 't',
-    Fn = 'f',          // free function
-    Method = 'm',      // associated function with a self receiver (inherent or trait)
-    AssocFn = 'a',     // associated function without self (Vec::new, String::from_utf8)
-    AssocConst = 'C',  // i32::MAX
-    AssocType = 'T',   // Iterator::Item
-    Const = 'c',
-    Static = 'S',
-    TypeAlias = 'y',
-    Macro = '!',       // println!, vec!, matches! (signature: the macro_rules arms)
-    Derive = 'd',      // built-in derive macro: #[derive(Clone)]
-    Primitive = 'p',
-    Keyword = 'k',
-    Attribute = '#',   // built-in attribute: #[derive], #[cfg], #[inline], #[test], ...
-    Field = 'F',
-};
-extern "C" {
-#else
 typedef char RustVocabKind;
 enum {
     RUST_VOCAB_MODULE = 'M',
@@ -52,7 +27,6 @@ enum {
     RUST_VOCAB_ATTRIBUTE = '#',
     RUST_VOCAB_FIELD = 'F',
 };
-#endif
 
 typedef struct RustVocabEntry {
     const char *path;       // canonical path of the item; for a member, of its owner type/trait/primitive
@@ -112,7 +86,4 @@ extern const size_t kRustVocabKeywordCount;
 extern const RustVocabEntry kRustVocabAttributes[];
 extern const size_t kRustVocabAttributeCount;
 
-#ifdef __cplusplus
-}
-#endif
 #endif

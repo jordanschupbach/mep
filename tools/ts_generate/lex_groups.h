@@ -5,10 +5,6 @@
 #include "rule_view.h"
 #include "token_conflicts.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsLexGroup {
     TsTokenSet tokens;
     ARRAY(size_t) parse_states;
@@ -21,9 +17,5 @@ void ts_lex_groups_free(TsLexGroups *groups);
 void ts_lex_groups_add(TsLexGroups *groups, size_t state, const TsTokenSet *valid, const TsTokenSet *reserved,
                        const TsTokenSet *keywords, const TsRuleSymbol *word, const TsCoincidentTokens *coincident,
                        const TsTokenConflictStatus *conflicts);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

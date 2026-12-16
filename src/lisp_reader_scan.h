@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief Checks whether parentheses balance outside literals, escapes, and comments. */
 bool lisp_reader_parens_balance(StrView text);
 /** @brief Scans from the body of a block comment and returns the next byte. */
@@ -18,7 +14,4 @@ size_t lisp_reader_skip_raw_form(StrView text, size_t offset);
 /** @brief Returns the index of the last line start at or before offset. */
 size_t lisp_reader_line_at(const size_t *starts, size_t count, size_t offset);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

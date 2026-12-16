@@ -3,10 +3,6 @@
 
 #include "fish_parse_tree.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FishLintArgument {
     StrView text;
     FishCheckRange range;
@@ -23,7 +19,4 @@ void fish_lsp_lint_statement(StrView command, FishCheckRange range, const FishLi
                              size_t count, FishLintEmit emit, void *ctx);
 void fish_lsp_lint_reachability(const FishParseTree *tree, FishCheckText source, FishLintEmit emit, void *ctx);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -1,5 +1,5 @@
 // mep.buffer_* and friends: buffers, their per-buffer hooks and flags,
-// decoration namespaces and the edit/save epochs (the C++ editor through
+// decoration namespaces and the edit/save epochs (the editor through
 // editor_bridge.h).
 
 #include "lua_bind_buffer.h"
@@ -24,7 +24,7 @@ int l_buffer_on_screen(lua_State *L) {
 
 // mep.buffer_set_on_enter(buffer_id, fn): fn() replaces whatever bare
 // Enter/KP_Enter already does in Normal mode (nothing, by default -- see
-// SetBufferOnEnter's own comment, editor.h) while `buffer_id` is the
+// ed_set_buffer_on_enter) while `buffer_id` is the
 // active pane's buffer. One callback per buffer; re-registering replaces it.
 /**
  * @brief Implements mep.buffer_set_on_enter(buffer_id, fn): registers a callback that replaces bare Enter/KP_Enter's default Normal-mode behavior for a buffer.
@@ -42,7 +42,7 @@ int l_buffer_set_on_enter(lua_State *L) {
 
 // mep.buffer_set_on_write(buffer_id, fn): fn() replaces `:w`/`:wq`/`ZZ`'s
 // real disk write for `buffer_id`. Returning false rejects the write.
-// See Editor::SetBufferOnWrite (editor.h).
+// See ed_set_buffer_on_write.
 /**
  * @brief Implements mep.buffer_set_on_write(buffer_id, fn): registers a callback that replaces a buffer's real disk write.
  * @param L Lua state; arg 1 is the buffer id, arg 2 the callback function.
@@ -58,8 +58,8 @@ int l_buffer_set_on_write(lua_State *L) {
 }
 
 // mep.buffer_set_on_image_toggle(buffer_id, fn): fn() replaces the builtin
-// Shift+I (insert at first non-blank) for `buffer_id` (Editor::
-// SetBufferOnImageToggle's own comment, editor.h) while it's the active
+// Shift+I (insert at first non-blank) for `buffer_id` (see
+// ed_set_buffer_on_image_toggle) while it's the active
 // pane's buffer. One callback per buffer; re-registering replaces it.
 /**
  * @brief Implements mep.buffer_set_on_image_toggle(buffer_id, fn): registers a callback that
@@ -113,7 +113,7 @@ int l_buffer_set_unlisted(lua_State *L) {
 }
 
 // mep.buffer_delete(id, force?): drops buffer `id` (:bdelete's
-// Editor::BufferDeleteById -- panes showing it fall back to another
+// ed_buffer_delete_by_id -- panes showing it fall back to another
 // buffer). `force` (default false) discards unsaved changes. Used by the
 // git panel to drop the COMMIT_EDITMSG buffer once its float has closed.
 /**
@@ -164,7 +164,7 @@ int l_pane_focus_buffer(lua_State *L) {
 }
 
 // mep.jump_to_buffer(id) -> bool: mep.pane_focus_buffer's cross-workspace,
-// cross-tab big sibling (Editor::JumpToBuffer) -- switches to the buffer's
+// cross-tab big sibling (ed_jump_to_buffer) -- switches to the buffer's
 // workspace, then the tab and pane holding it (activating a hidden buffer
 // tab if that's where it is), showing it in the current pane as a last
 // resort. False only for an invalid id / an unswitchable workspace.
@@ -214,7 +214,7 @@ int l_buffer_save(lua_State *L) {
 // mep.buffer_changed_on_disk(id) -> bool: whether `id`'s file was rewritten
 // under it since it was read or last written (a `git pull`, a rebase,
 // another editor). False whenever that can't be known -- see
-// Editor::BufferChangedOnDisk.
+// ed_buffer_changed_on_disk.
 int l_buffer_changed_on_disk(lua_State *L) {
     int id = (int)luaL_checkinteger(L, 1);
     lua_pushboolean(L, editor_buffer_changed_on_disk(lua_env_editor(L), id) ? 1 : 0);
@@ -234,7 +234,7 @@ int l_buffer_reload(lua_State *L) {
 
 // mep.buffer_set_drag_resolver(buffer_id, fn): registers `fn(row) -> path
 // or nil` as this buffer's "drag a row out onto a pane" hook (see
-// Editor::SetBufferDragResolver's own comment, editor.h) -- e.g. the file
+// ed_set_buffer_drag_resolver) -- e.g. the file
 // tree buffer's row-to-path parser, or the Buffers sidebar's row-to-
 // filename lookup, restoring/extending the drag-and-drop-to-open gesture
 // for buffers that aren't a docked SidebarInstance (which gets it for
@@ -389,7 +389,7 @@ int l_buffer_count(lua_State *L) {
 }
 
 // mep.reveal_buffer(id[, to_top]) -> bool: mep.jump_to_buffer's
-// "show it, don't go there" sibling (Editor::RevealBuffer) -- brings the
+// "show it, don't go there" sibling (ed_reveal_buffer) -- brings the
 // buffer to the front of whichever pane in the active tab holds it, hidden
 // buffer tabs included, and leaves focus/cursor/mode exactly where they
 // were. False when no pane in the active tab holds it (no current-pane
@@ -469,7 +469,7 @@ int l_buffer_save_epoch(lua_State *L) {
     return 1;
 }
 
-// mep.now(): wall-clock seconds since program start (see Editor::Now()
+// mep.now(): wall-clock seconds since program start (see ed_now()
 // for why this exists instead of relying on Lua's os.clock(), which is
 // CPU time).
 int l_now(lua_State *L) {

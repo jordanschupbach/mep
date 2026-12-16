@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "regex_class.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TsRegexHirKind {
     TS_HIR_EMPTY,
     TS_HIR_LITERAL,
@@ -53,7 +49,4 @@ TsRegexHir ts_regex_hir_capture(uint32_t index, StrView name, TsRegexHir sub);
 TsRegexHir ts_regex_hir_concat(TsRegexHirs subs);
 TsRegexHir ts_regex_hir_alternation(TsRegexHirs subs);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

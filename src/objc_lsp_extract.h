@@ -4,10 +4,6 @@
 #include "objc_lsp_completion.h"
 #include "objc_lsp_index.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ObjcExtractParam {
     Str keyword, type, name;
 } ObjcExtractParam;
@@ -35,7 +31,4 @@ ObjcExtraction objc_extract(StrView source, const ObjcLex *lex, bool collect_loc
 ObjcExtraction objc_extract_file_text(StrView source);
 void objc_extraction_free(ObjcExtraction *extraction);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

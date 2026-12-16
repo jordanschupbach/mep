@@ -815,7 +815,7 @@ static bool parse_css_length(StrView raw, CssLength *out, bool allow_auto, bool 
     }
     // calc() with only px/rem terms constant-folds to a px length right here:
     // in this engine 1rem is always 16 CSS px (layout scales the whole px
-    // space by the real root font later, ResolveCssLength in main.cpp), so
+    // space by the real root font later, ResolveCssLength in pure_c/ui_html_*.c), so
     // `calc(220px - 2.3rem)` is 183.2px at parse time. Terms in other units
     // (%/em/vw) would need layout context, so such a calc stays unparsed.
     if (sv_starts_with(v, SV_LIT("calc(")) && v.ptr[v.len - 1] == ')') {
@@ -1222,7 +1222,7 @@ static void apply_declarations(ComputedStyle *s, const UMap *decls) {
     }
     // `list-style` (shorthand) / `list-style-type`: only the none-vs-marker
     // distinction matters here (the exact bullet glyph is always drawn as
-    // "* " -- see main.cpp), so any value naming "none" suppresses the
+    // "* " -- see the layout pass, pure_c/ui_html_*.c), so any value naming "none" suppresses the
     // marker and any other explicit type restores it. The shorthand can
     // also carry position/image tokens; a bare "none" in it means the type.
     static const char *const kListStyle[] = {"list-style-type", "list-style"};
@@ -1519,7 +1519,7 @@ static void apply_declarations(ComputedStyle *s, const UMap *decls) {
         }
         strlist_free(&vals);
     }
-    // `gap` doubles as the flex-row inter-item gap (main.cpp inserts a
+    // `gap` doubles as the flex-row inter-item gap (the layout pass inserts a
     // spacer between inline-approximated flex items). Single-value gap sets
     // both axes; a two-value gap's SECOND value is the column (inline) gap.
     static const char *const kGap[] = {"gap", "column-gap"};
@@ -1557,7 +1557,7 @@ static void apply_declarations(ComputedStyle *s, const UMap *decls) {
 // ---- @media -----------------------------------------------------------------------
 
 // The viewport/features `@media` queries are evaluated against. Set by
-// html_set_css_media_context before html_compute_styles runs (main.cpp re-styles a browser
+// html_set_css_media_context before html_compute_styles runs (editor_html.c re-styles a browser
 // pane whenever its width or theme changes). Defaults to a desktop width so a
 // page styled before any pane size is known doesn't briefly get its mobile
 // layout. `viewport_h` is tracked too for `min-height`/`max-height`.
@@ -2080,9 +2080,9 @@ static void tag_defaults(StrView tag, ComputedStyle *s) {
         // hardcoded per-depth step in the layout pass -- so it accumulates
         // linearly through nesting AND a page that sets `padding:0`/`margin:0`
         // on its lists (the standard nav-menu reset) gets no indent at all.
-        // main.cpp's HtmlLayoutBlock adds no list indent of its own; the
+        // HtmlLayoutBlock adds no list indent of its own; the
         // cascade here is the single source of truth. 24px matches the step
-        // main.cpp used before.
+        // the layout pass used before.
         s->padding.left.set = true;
         s->padding.left.value = 24.0f;
         s->padding.left.unit = CSS_UNIT_PX;
@@ -2120,7 +2120,7 @@ static void tag_defaults(StrView tag, ComputedStyle *s) {
         }
     }
     // <li> stays block (the default set above) -- it needs its own line
-    // and left margin for HtmlLayoutBlock's (main.cpp) marker/indent logic
+    // and left margin for HtmlLayoutBlock's (pure_c/ui_html_block.c) marker/indent logic
     // to ever run at all, unlike the genuinely-inline tags just above.
     // Everything else (div, section, article, header, footer, main, nav,
     // table/tr/thead/tbody, and any tag this parser has never heard of)

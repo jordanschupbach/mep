@@ -4,10 +4,6 @@
 #include "fish_lsp_index.h"
 #include "fish_lsp_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FishLspNativeSymbol {
     StrView name, detail;
     FishCheckRange range, selection;
@@ -21,7 +17,4 @@ void fish_lsp_symbols(const FishLspIndex *index, FishLspEmitSymbol emit, void *c
 void fish_lsp_folds(const FishLspIndex *index, const FishParseTree *tree, FishLspSourceView source,
                    FishLspEmitFold emit, void *ctx);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

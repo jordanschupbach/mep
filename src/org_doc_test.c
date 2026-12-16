@@ -1,7 +1,7 @@
 // Windowless test for org_doc.c's Todo-panel sync helpers
 // (org_todo_list_items / org_todo_list_apply) -- the org side of the
-// activity-bar Todo panel's TODO.org backing (editor.cpp's
-// ActivityTodoLoad/ActivityTodoSave, kBuiltinActivityBar in main.cpp).
+// activity-bar Todo panel's TODO.org backing (mep.activity_todo_load/save,
+// kBuiltinActivityBar in builtin_lua.c).
 // CHECK(), never assert(): the Release build strips assert() entirely.
 #define _POSIX_C_SOURCE 200809L  // setenv/unsetenv
 
@@ -383,7 +383,7 @@ static StrView expand_c(const char *value, OrgShellRunFn run, void *ctx) {
 
 static bool needs_expansion(const char *value) { return org_value_needs_shell_expansion(sv_from_cstr(value)); }
 
-// The fake runners: lua_env.cpp supplies the real one.
+// The fake runners: lua_bind_org_babel.c supplies the real one.
 static void run_fake(void *ctx, StrView cmd, Str *out) {
     StrList *ran = ctx;
     strlist_push(ran, cmd);
@@ -1779,7 +1779,7 @@ int main(void) {
     {
         // --- Shell expansion inside a header argument's value: what makes
         // `:flags $(pkg-config --cflags foo)` reach the compiler as real
-        // flags. The runner is faked here (run_fake above); lua_env.cpp
+        // flags. The runner is faked here (run_fake above); lua_bind_org_babel.c
         // supplies the real one (a `/bin/sh -c` capture).
         StrList ran = STRLIST_INIT;
         CHECK(is(expand_c("$(pkg-config --cflags foo)", run_fake, &ran), "-I/opt/foo/include"));

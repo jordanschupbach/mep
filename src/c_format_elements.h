@@ -5,10 +5,6 @@
 #include "c_format_blocks.h"
 #include "c_format_statements.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtElementToken {
     StrView text;
     uint8_t type;
@@ -27,9 +23,5 @@ typedef struct CFmtElementParser {
 } CFmtElementParser;
 
 void cfmt_parse_element(const CFmtElementParser *parser, const void *opening, bool *do_while, bool *label);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

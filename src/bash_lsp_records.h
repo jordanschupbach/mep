@@ -9,18 +9,10 @@
 struct BashCommand;
 struct BashList;
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-enum class BashOccKind : int { Read, Write, Declare };
-#define BASH_INDEX_NAME mep_cxx::StrField
-extern "C" {
-#else
 typedef enum BashOccKind { BASH_OCC_READ, BASH_OCC_WRITE, BASH_OCC_DECLARE } BashOccKind;
-#define BASH_INDEX_NAME Str
-#endif
 
 typedef struct BashOccurrence {
-    BASH_INDEX_NAME name;
+    Str name;
     BashRange range;
     BashOccKind kind;
     const struct BashCommand *fn;
@@ -30,7 +22,7 @@ typedef struct BashOccurrence {
 } BashOccurrence;
 
 typedef struct BashFunctionDef {
-    BASH_INDEX_NAME name;
+    Str name;
     BashRange name_range;
     const struct BashCommand *cmd;
     const struct BashCommand *parent;
@@ -155,11 +147,5 @@ BashOccurrence *bash_index_record_name_operand(BashIndexRecords *records, const 
 const BashOccurrence *bash_index_occurrence_at(const BashOccurrences *list, int line, int col);
 bool bash_index_defines_function(const BashIndexRecords *records, StrView name);
 void bash_index_records_free(BashIndexRecords *records);
-
-#ifdef __cplusplus
-}
-#endif
-
-#undef BASH_INDEX_NAME
 
 #endif

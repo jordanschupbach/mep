@@ -3,10 +3,6 @@
 
 #include "c_format_blocks.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtBreakToken {
     const void *previous, *next, *matching;
     uint16_t kind;
@@ -25,9 +21,5 @@ typedef struct CFmtBreakRules {
 
 bool cfmt_must_break_before(const CFmtBreakRules *rules, const void *right);
 bool cfmt_can_break_before(const CFmtBreakRules *rules, const void *right);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -3,10 +3,6 @@
 
 #include "julia_parse_buffer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JuliaStringState {
     bool triplestr, raw;
     uint32_t delim;
@@ -28,7 +24,4 @@ void julia_lexer_init(JuliaLexer *lexer, StrView text, size_t start);
 void julia_lexer_free(JuliaLexer *lexer);
 JuliaRawToken julia_lexer_next(JuliaLexer *lexer, bool start);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

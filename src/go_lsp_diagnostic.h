@@ -3,10 +3,6 @@
 
 #include "go_lsp_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum GoLspDiagSeverity {
     GO_LSP_DIAG_ERROR = 1,
     GO_LSP_DIAG_WARNING = 2,
@@ -33,7 +29,4 @@ void go_lsp_diag_format(Str *out, StrView path, GoLspSourceRange range, int seve
                         StrView code, StrView message);
 bool go_lsp_diag_fails(int severity);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

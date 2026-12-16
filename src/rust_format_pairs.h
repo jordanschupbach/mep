@@ -5,10 +5,6 @@
 #include "base/str.h"
 #include "rust_format_shape.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     const void* lhs;
     const void* rhs;
@@ -48,9 +44,5 @@ typedef struct {
 bool rust_format_rewrite_chain(size_t count, StrView separator, RustFormatShape shape,
                                size_t max_width, size_t tab_spaces, bool allow_horizontal,
                                const RustFormatChainOps* ops, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

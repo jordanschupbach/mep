@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "rule_view.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void ts_render_identifier(StrView name, Str *out);
 void ts_render_string_contents(StrView name, Str *out);
 
@@ -52,9 +48,5 @@ void ts_render_resolve_aliases(const TsRenderSymbolInput *symbols, size_t count,
                                size_t alias_count, TsRenderResolvedAliases *out);
 void ts_render_resolved_aliases_free(TsRenderResolvedAliases *aliases);
 size_t ts_render_collect_field_names(StrView *fields, size_t count);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

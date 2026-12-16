@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtCostToken {
     void *previous;
     const void *next, *next_operator;
@@ -29,9 +25,5 @@ typedef struct CFmtSplitCosts {
 
 unsigned cfmt_split_penalty(const CFmtSplitCosts *costs, const void *right, bool in_function);
 void cfmt_unbreakable_tail_lengths(void *last, CFmtCostDescribe describe, void (*set_length)(void *, unsigned));
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

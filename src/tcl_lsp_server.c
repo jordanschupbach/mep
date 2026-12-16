@@ -59,20 +59,6 @@ static int int_value(const JsonValue *value) {
     return (int)value->number;
 }
 
-void tcl_lsp_wire_split_lines(StrView source, StrList *lines) {
-    size_t start = 0;
-    for (size_t i = 0; i < source.len; ++i) {
-        if (source.ptr[i] != '\n') continue;
-        size_t end = i;
-        if (end > start && source.ptr[end - 1] == '\r') --end;
-        strlist_push(lines, sv_make(source.ptr + start, end - start));
-        start = i + 1;
-    }
-    size_t end = source.len;
-    if (end > start && source.ptr[end - 1] == '\r') --end;
-    strlist_push(lines, end > start ? sv_make(source.ptr + start, end - start) : (StrView){0});
-}
-
 static JsonValue capabilities(void) {
     static const char text[] =
         "{\"capabilities\":{\"positionEncoding\":\"utf-8\","

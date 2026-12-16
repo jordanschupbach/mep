@@ -3,10 +3,6 @@
 
 #include "c_ast_directive.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CAstPpToken {
     int line;
     int directive;
@@ -33,7 +29,4 @@ void c_ast_check_directive(const CAstPpDirective *directive, StrView header, CAs
 void c_ast_select_arms(CAstPpToken *tokens, size_t token_count, CAstPpDirective *directives,
                        size_t directive_count, CAstPpError error, void *context);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

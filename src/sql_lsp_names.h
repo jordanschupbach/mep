@@ -3,10 +3,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct SqlLspFunction {
     const char *name;        // lower case
     const char *kind;        // scalar, aggregate, window, math, date, json, extension
@@ -25,9 +21,5 @@ typedef struct SqlLspPragma {
 
 const SqlLspFunction *SqlLspFunctionTable(size_t *count);
 const SqlLspPragma *SqlLspPragmaTable(size_t *count);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct BashLspVocabEntry {
     const char *name;
     const char *synopsis;
@@ -37,7 +33,4 @@ BashLspVocabulary bash_lsp_shopt_vocab(void);
 BashLspOptionsTable bash_lsp_builtin_options(void);
 const BashLspVocabEntry *bash_lsp_vocab_find(BashLspVocabulary vocab, StrView name);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

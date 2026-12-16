@@ -13,30 +13,23 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "base/defaults.h"
 #include "base/str.h"
 #include "editor_image.h"
 #include "editor_imgedit.h"
 #include "editor_pdf.h"
 #include "gfx/types.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /**
  * @brief Lazily uploads an ImageSession's decoded RGBA8 pixels as a GPU texture -- recolored
  * through the themed-PDF ramp first when sess->theme_colors is set, same as a themed PDF page or
  * HTML <img> -- caching the result per buffer id (and decode_generation/theme_colors/theme
- * epoch). `sess->doc` is decoded once by Editor::OpenImageInPlace for most buffers, so most never
+ * epoch). `sess->doc` is decoded once by ed_open_image_in_place for most buffers, so most never
  * re-upload once cached; the generation check is for the same-path-reopen exception.
  * @param buffer_id Id of the buffer the image session belongs to, used as the cache key.
  * @param sess The image session whose decoded pixels should be uploaded.
  * @return The cached or newly-uploaded GPU texture.
  */
-MEP_BEGIN_C_STRUCT_RETURNS
 GfxTexture2D ui_textures_image(int buffer_id, const ImageSession *sess);
-MEP_END_C_STRUCT_RETURNS
 
 /**
  * @brief Lazily uploads (and keeps up to date) an ImageEditorSession's flattened composite as a
@@ -45,9 +38,7 @@ MEP_END_C_STRUCT_RETURNS
  * @param sess The image-editor session to composite and upload.
  * @return The cached (or freshly re-uploaded) GPU texture.
  */
-MEP_BEGIN_C_STRUCT_RETURNS
 GfxTexture2D ui_textures_image_editor(int buffer_id, ImageEditorSession *sess);
-MEP_END_C_STRUCT_RETURNS
 
 /** @brief Unloads and drops the image-editor textures whose buffer no longer has a session. */
 void ui_textures_prune_image_editor(void);
@@ -115,15 +106,9 @@ GfxTexture2D *ui_textures_org_latex(StrView path);
  * @brief The GPU texture of one rasterized PDF page of a pane, re-uploaded (in place when the
  * size is unchanged) when the raster's generation, the theme colors or the theme changes.
  */
-MEP_BEGIN_C_STRUCT_RETURNS
 GfxTexture2D ui_textures_pdf_page(int pane_id, int page_index, const PdfPageRaster *raster, bool theme_colors);
-MEP_END_C_STRUCT_RETURNS
 
 /** @brief Unloads the pane's page textures whose page is no longer in `sess`'s raster window. */
 void ui_textures_prune_pdf_pages(int pane_id, const PdfSession *sess);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

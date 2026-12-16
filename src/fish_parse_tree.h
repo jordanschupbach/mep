@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "fish_parse_check.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FishParseNode {
     FishCheckKind kind;
     FishCheckRole role;
@@ -50,7 +46,4 @@ void fish_parse_add_range(FishParseRanges *ranges, size_t start, size_t len);
 void fish_parse_add_error(FishParseTree *tree, size_t start, size_t len, StrView text);
 void fish_parse_tree_free(FishParseTree *tree);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

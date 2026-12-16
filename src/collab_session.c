@@ -119,9 +119,9 @@ typedef struct Offsets {
 /**
  * @brief Splits `text` into lines on '\n' (the delimiter is dropped; a text with no trailing newline still ends
  * in one final line), recording each line's starting byte offset so a Myers-diff hunk's line range can be
- * translated back into a byte range. editor.cpp/main.cpp each keep their own similarly-shaped splitter rather
- * than share one (see editor.cpp's SplitIntoLines comment) since collab_session.c links neither -- this one
- * follows that same precedent, kept file-local since only collab_diff_into_crdt below needs it.
+ * translated back into a byte range. The editor keeps its own similarly-shaped splitter
+ * (ed_internal_split_into_lines) rather than share one since collab_session.c does not link it -- this one
+ * is kept file-local since only collab_diff_into_crdt below needs it.
  * @param text The text to split.
  * @param offsets Out parameter set to each line's starting byte offset, plus a trailing sentinel equal to
  * `text.size()`.

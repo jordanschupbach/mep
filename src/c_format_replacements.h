@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtReplacement {
     size_t offset, length;
     Str text;
@@ -26,7 +22,4 @@ bool cfmt_replacements_merge(CFmtReplacements *merged, const CFmtReplacementView
 Str cfmt_replacements_apply(const CFmtReplacements *merged, StrView source);
 void cfmt_replacements_free(CFmtReplacements *merged);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

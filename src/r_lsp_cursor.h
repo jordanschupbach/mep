@@ -3,10 +3,6 @@
 
 #include "r_lsp_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     Str callee, callee_package;
     StrView word, dollar_object, namespace_package;
@@ -20,7 +16,4 @@ void r_lsp_cursor_context_free(RCursorContext *cursor);
 StrList r_lsp_split_params(StrView params);
 int r_lsp_active_param(size_t count, StrView last, int argument);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

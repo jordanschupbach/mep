@@ -3,10 +3,6 @@
 
 #include "apl_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum AplDefinitionKind {
     APL_DEF_TRADFN, APL_DEF_TRADOP, APL_DEF_DFN, APL_DEF_DOP,
     APL_DEF_NAMESPACE, APL_DEF_CLASS, APL_DEF_VARIABLE, APL_DEF_LABEL,
@@ -29,7 +25,4 @@ typedef void (*AplCommentFoldVisit)(size_t first, size_t last, void *context);
 /** @brief Visits comment blocks of two or more lines, with inclusive endpoints. */
 void apl_lsp_visit_comment_folds(const AplTokens *lines, size_t count, AplCommentFoldVisit visit, void *context);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

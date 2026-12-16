@@ -19,51 +19,15 @@
 // Lengths are EMU (English Metric Units: 914400 to the inch, 12700 to the
 // point), PowerPoint's own unit; .odp's centimetres convert on the way.
 //
-// The model is C (Pres* structs), and C++ callers use these very structs
-// (C_MIGRATION_PLAN.md, pattern 2): only a field's type is spelled
-// differently per language. C sees Str, a {items,len,cap} list, a C enum
-// and a PresBlob *; C++ sees mep_cxx::StrField / ListField, the old
-// pres:: enum classes and pres::ImageField (shared_ptr-shaped), so
-// `shape.paras[0].runs[1].text` reads as it did. Every struct gets C++
-// special members that call its C init/copy/free, so the C side owns
-// every allocation; pres::TextRun, Paragraph, Shape, Slide and
-// Presentation are aliases of the C structs.
+// The model is C (Pres* structs): fields are Str, {items,len,cap} lists,
+// C enums or a PresBlob *.
 
 #include <stdbool.h>
 #include <stddef.h>
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
 
-struct PresBlob;
-namespace pres {
-enum class Align : int { Left, Center, Right, Justify };
-enum class ShapeKind : int { Text, Rect, RoundRect, Ellipse, Line, Image };
-enum class VAlign : int { Top, Middle, Bottom };
-// A shape's picture: a counted reference to a PresBlob, used like the
-// std::shared_ptr<const std::string> it was (bool, ->size(), ->data(),
-// get() for identity). Assignment shares (or, from a shared_ptr, copies
-// the bytes into a new blob).
-struct ImageField;
-}  // namespace pres
-#define MEP_PRES_FIELD(cxx, c) cxx
-// C++ special members over the C init/copy/free of a value type.
-#define MEP_PRES_VALUE_MEMBERS(T) \
-    T();                          \
-    T(const T &o);                \
-    T(T &&o) noexcept;            \
-    T &operator=(const T &o);     \
-    T &operator=(T &&o) noexcept; \
-    ~T();
-#else
-#define MEP_PRES_FIELD(cxx, c) c
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 #define PRES_EMU_PER_INCH 914400L
 #define PRES_EMU_PER_PT 12700L
@@ -83,23 +47,19 @@ typedef enum PresShapeKind {
 typedef enum PresVAlign { PRES_VALIGN_TOP, PRES_VALIGN_MIDDLE, PRES_VALIGN_BOTTOM } PresVAlign;
 
 typedef struct PresRun {
-    MEP_PRES_FIELD(mep_cxx::StrField, Str) text;
+    Str text;
     bool bold, italic, underline, strike;
     double size_pt;  // 0: the shape's default (PresShape::font_pt)
-    MEP_PRES_FIELD(mep_cxx::StrField, Str) color;  // RRGGBB, "" for the shape's default text colour
-    MEP_PRES_FIELD(mep_cxx::StrField, Str) font;   // "" for the deck's default face
-    MEP_PRES_FIELD(mep_cxx::StrField, Str) link;   // a hyperlink's target, "" for none
+    Str color;  // RRGGBB, "" for the shape's default text colour
+    Str font;   // "" for the deck's default face
+    Str link;   // a hyperlink's target, "" for none
     int baseline;    // +1 superscript, -1 subscript
     // Maths: its TeX, typeset in place of `text` -- which is then the one
     // object character PRES_MATH_CHAR, so the caret and Backspace treat an
     // equation as one character. `display` sets it as an equation of its
     // own (big fractions, limits over sums) rather than inline.
-    MEP_PRES_FIELD(mep_cxx::StrField, Str) tex;
+    Str tex;
     bool display;
-#ifdef __cplusplus
-    MEP_PRES_VALUE_MEMBERS(PresRun)
-    bool IsMath() const { return !tex.empty(); }
-#endif
 } PresRun;
 
 typedef struct PresRunList {
@@ -108,15 +68,11 @@ typedef struct PresRunList {
 } PresRunList;
 
 typedef struct PresPara {
-    MEP_PRES_FIELD(mep_cxx::ListField<PresRun>, PresRunList) runs;
-    MEP_PRES_FIELD(pres::Align, PresAlign) align;
+    PresRunList runs;
+    PresAlign align;
     int level;    // list depth (0 = top)
     bool bullet;  // a bulleted list item
     bool numbered;
-#ifdef __cplusplus
-    MEP_PRES_VALUE_MEMBERS(PresPara)
-    std::string PlainText() const;
-#endif
 } PresPara;
 
 typedef struct PresParaList {
@@ -129,52 +85,26 @@ typedef struct PresParaList {
 typedef struct PresBlob {
     size_t refs;
     Str bytes;
-#ifdef __cplusplus
-    size_t size() const { return bytes.len; }
-    const char *data() const { return bytes.ptr ? bytes.ptr : ""; }
-#endif
 } PresBlob;
 
-#ifdef __cplusplus
-namespace pres {
-struct ImageField {
-    PresBlob *p;
-    ImageField() = default;
-    ImageField(const ImageField &) = delete;
-    ImageField &operator=(const ImageField &o);
-    ImageField &operator=(const std::shared_ptr<const std::string> &bytes);
-    ImageField &operator=(std::nullptr_t);
-    explicit operator bool() const { return p != nullptr; }
-    const PresBlob *get() const { return p; }
-    const PresBlob *operator->() const { return p; }
-    const PresBlob &operator*() const { return *p; }
-};
-}  // namespace pres
-#endif
-
 typedef struct PresShape {
-    MEP_PRES_FIELD(pres::ShapeKind, PresShapeKind) kind;
+    PresShapeKind kind;
     long x, y, w, h;
-    MEP_PRES_FIELD(mep_cxx::StrField, Str) name;
-    MEP_PRES_FIELD(mep_cxx::StrField, Str) fill;  // RRGGBB, "" for none
-    MEP_PRES_FIELD(mep_cxx::StrField, Str) line;  // RRGGBB, "" for none
+    Str name;
+    Str fill;  // RRGGBB, "" for none
+    Str line;  // RRGGBB, "" for none
     double line_pt;  // outline width
     // Text: in any kind but Image and Line.
-    MEP_PRES_FIELD(mep_cxx::ListField<PresPara>, PresParaList) paras;
+    PresParaList paras;
     double font_pt;   // the default size of its runs
-    MEP_PRES_FIELD(mep_cxx::StrField, Str) text_color;  // RRGGBB, "" for black
-    MEP_PRES_FIELD(pres::VAlign, PresVAlign) valign;
+    Str text_color;  // RRGGBB, "" for black
+    PresVAlign valign;
     bool is_title;    // the slide's title (a title placeholder when written)
     bool autofit;     // shrink text to fit (normAutofit / shrink-to-fit)
     // Image: the encoded picture (PNG, JPEG, ...), NULL for none.
-    MEP_PRES_FIELD(pres::ImageField, PresBlob *) image;
-    MEP_PRES_FIELD(mep_cxx::StrField, Str) image_ext;  // "png", "jpeg", "gif", ...
-    MEP_PRES_FIELD(mep_cxx::StrField, Str) alt;        // an image's description
-#ifdef __cplusplus
-    MEP_PRES_VALUE_MEMBERS(PresShape)
-    bool HasText() const;
-    std::string PlainText() const;  // paragraphs joined by '\n'
-#endif
+    PresBlob * image;
+    Str image_ext;  // "png", "jpeg", "gif", ...
+    Str alt;        // an image's description
 } PresShape;
 
 typedef struct PresShapeList {
@@ -183,12 +113,9 @@ typedef struct PresShapeList {
 } PresShapeList;
 
 typedef struct PresSlide {
-    MEP_PRES_FIELD(mep_cxx::ListField<PresShape>, PresShapeList) shapes;  // back to front
-    MEP_PRES_FIELD(mep_cxx::StrField, Str) background;  // RRGGBB, "" for white
-    MEP_PRES_FIELD(mep_cxx::StrField, Str) notes;       // speaker notes, plain text
-#ifdef __cplusplus
-    MEP_PRES_VALUE_MEMBERS(PresSlide)
-#endif
+    PresShapeList shapes;  // back to front
+    Str background;  // RRGGBB, "" for white
+    Str notes;       // speaker notes, plain text
 } PresSlide;
 
 typedef struct PresSlideList {
@@ -198,14 +125,11 @@ typedef struct PresSlideList {
 
 typedef struct PresDeck {
     long width, height;  // 16:9 by default: 12192000 x 6858000, 13.333 x 7.5 in
-    MEP_PRES_FIELD(mep_cxx::ListField<PresSlide>, PresSlideList) slides;
-    MEP_PRES_FIELD(mep_cxx::StrField, Str) title, author;
-#ifdef __cplusplus
-    MEP_PRES_VALUE_MEMBERS(PresDeck)
-#endif
+    PresSlideList slides;
+    Str title, author;
 } PresDeck;
 
-// -- Lifetimes (every init gives the C++ model's defaults) --
+// -- Lifetimes (every init gives the old C++ model's defaults) --
 void pres_run_init(PresRun *r);
 void pres_run_free(PresRun *r);
 void pres_run_copy(PresRun *dst, const PresRun *src);
@@ -292,224 +216,5 @@ Str pres_normalize_color(StrView c);
 // An ODF length ("2.54cm", "1in", "72pt", "25.4mm") in EMU.
 long pres_odf_length_to_emu(const char *len);
 Str pres_emu_to_cm(long emu);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The structs above are the model for both languages; what is left here is
-// the C++ special members, the old pres:: names as aliases, and the old
-// free functions as wrappers taking std::string.
-#include <cstring>
-#include <functional>
-#include <string>
-#include <utility>
-
-#include "base/cxx_shim.h"
-
-static_assert(sizeof(pres::Align) == sizeof(PresAlign), "Align must match PresAlign");
-static_assert(sizeof(pres::ShapeKind) == sizeof(PresShapeKind), "ShapeKind must match PresShapeKind");
-static_assert(sizeof(pres::VAlign) == sizeof(PresVAlign), "VAlign must match PresVAlign");
-static_assert(static_cast<int>(pres::ShapeKind::Image) == PRES_SHAPE_IMAGE, "ShapeKind must match PresShapeKind");
-static_assert(static_cast<int>(pres::Align::Justify) == PRES_ALIGN_JUSTIFY, "Align must match PresAlign");
-static_assert(static_cast<int>(pres::VAlign::Bottom) == PRES_VALIGN_BOTTOM, "VAlign must match PresVAlign");
-static_assert(sizeof(pres::ImageField) == sizeof(PresBlob *), "ImageField must match PresBlob *");
-static_assert(sizeof(mep_cxx::ListField<PresRun>) == sizeof(PresRunList), "ListField must match PresRunList");
-static_assert(sizeof(mep_cxx::ListField<PresPara>) == sizeof(PresParaList), "ListField must match PresParaList");
-static_assert(sizeof(mep_cxx::ListField<PresShape>) == sizeof(PresShapeList), "ListField must match PresShapeList");
-static_assert(sizeof(mep_cxx::ListField<PresSlide>) == sizeof(PresSlideList), "ListField must match PresSlideList");
-
-// Copying assigns through a temporary, so `o` may live inside *this.
-#define MEP_PRES_VALUE_DEFINE(T, init, copy, free_)                                                   \
-    inline T::T() { init(this); }                                                                     \
-    inline T::T(const T &o) { copy(this, &o); }                                                       \
-    inline T::T(T &&o) noexcept {                                                                     \
-        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(T));             \
-        init(&o);                                                                                     \
-    }                                                                                                 \
-    inline T &T::operator=(const T &o) {                                                              \
-        if (this != &o) {                                                                             \
-            T tmp(o);                                                                                 \
-            *this = std::move(tmp);                                                                   \
-        }                                                                                             \
-        return *this;                                                                                 \
-    }                                                                                                 \
-    inline T &T::operator=(T &&o) noexcept {                                                          \
-        if (this != &o) {                                                                             \
-            free_(this);                                                                              \
-            std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(T));         \
-            init(&o);                                                                                 \
-        }                                                                                             \
-        return *this;                                                                                 \
-    }                                                                                                 \
-    inline T::~T() { free_(this); }
-
-MEP_PRES_VALUE_DEFINE(PresRun, pres_run_init, pres_run_copy, pres_run_free)
-MEP_PRES_VALUE_DEFINE(PresPara, pres_para_init, pres_para_copy, pres_para_free)
-MEP_PRES_VALUE_DEFINE(PresShape, pres_shape_init, pres_shape_copy, pres_shape_free)
-MEP_PRES_VALUE_DEFINE(PresSlide, pres_slide_init, pres_slide_copy, pres_slide_free)
-MEP_PRES_VALUE_DEFINE(PresDeck, pres_deck_init, pres_deck_copy, pres_deck_free)
-#undef MEP_PRES_VALUE_DEFINE
-#undef MEP_PRES_VALUE_MEMBERS
-
-inline pres::ImageField &pres::ImageField::operator=(const ImageField &o) {
-    PresBlob *keep = pres_blob_ref(o.p);
-    pres_blob_unref(p);
-    p = keep;
-    return *this;
-}
-inline pres::ImageField &pres::ImageField::operator=(const std::shared_ptr<const std::string> &bytes) {
-    PresBlob *b = bytes ? pres_blob_new(mepc::sv(*bytes)) : nullptr;
-    pres_blob_unref(p);
-    p = b;
-    return *this;
-}
-inline pres::ImageField &pres::ImageField::operator=(std::nullptr_t) {
-    pres_blob_unref(p);
-    p = nullptr;
-    return *this;
-}
-
-inline std::string PresPara::PlainText() const {
-    Str s = STR_INIT;
-    pres_para_plain_text(this, &s);
-    return mepc::take_std(s);
-}
-inline bool PresShape::HasText() const { return pres_shape_has_text(this); }
-inline std::string PresShape::PlainText() const {
-    Str s = STR_INIT;
-    pres_shape_plain_text(this, &s);
-    return mepc::take_std(s);
-}
-
-namespace pres {
-
-constexpr long kEmuPerInch = PRES_EMU_PER_INCH;
-constexpr long kEmuPerPt = PRES_EMU_PER_PT;
-
-// U+FFFC OBJECT REPLACEMENT CHARACTER: a maths run's text.
-inline constexpr const char *kMathChar = PRES_MATH_CHAR;
-
-using TextRun = ::PresRun;
-using Paragraph = ::PresPara;
-using Shape = ::PresShape;
-using Slide = ::PresSlide;
-using Presentation = ::PresDeck;
-
-inline TextRun MathRun(const std::string &tex, bool display) {
-    TextRun r;
-    pres_run_free(&r);
-    pres_math_run(&r, mepc::sv(tex), display);
-    return r;
-}
-// A shape that is one displayed equation (and nothing else).
-inline bool IsEquationShape(const Shape &s) { return pres_is_equation_shape(&s); }
-
-inline Presentation NewPresentation() {
-    Presentation p;
-    pres_deck_free(&p);
-    pres_new_presentation(&p);
-    return p;
-}
-inline Slide NewSlide(const Presentation &p, bool with_boxes = true) {
-    Slide s;
-    pres_slide_free(&s);
-    pres_new_slide(&p, with_boxes, &s);
-    return s;
-}
-inline Shape NewTextBox(const Presentation &p, const std::string &text) {
-    Shape s;
-    pres_shape_free(&s);
-    pres_new_text_box(&p, mepc::sv(text), &s);
-    return s;
-}
-inline Shape NewShape(const Presentation &p, ShapeKind kind) {
-    Shape s;
-    pres_shape_free(&s);
-    pres_new_shape(&p, static_cast<PresShapeKind>(kind), &s);
-    return s;
-}
-inline Shape NewEquation(const Presentation &p, const std::string &tex, double pt = 32) {
-    Shape s;
-    pres_shape_free(&s);
-    pres_new_equation(&p, mepc::sv(tex), pt, &s);
-    return s;
-}
-inline void InsertMath(Shape &s, int *para, int *off, const std::string &tex) { pres_insert_math(&s, para, off, mepc::sv(tex)); }
-inline void InsertText(Shape &s, int *para, int *off, const std::string &text) { pres_insert_text(&s, para, off, mepc::sv(text)); }
-inline bool DeleteChar(Shape &s, int *para, int *off, bool forward) { return pres_delete_char(&s, para, off, forward); }
-inline void SplitParagraph(Shape &s, int *para, int *off) { pres_split_paragraph(&s, para, off); }
-
-namespace shim {
-inline std::function<bool(const std::string &, double, std::string *, double *, double *)> &MathPicture() {
-    static std::function<bool(const std::string &, double, std::string *, double *, double *)> fn;
-    return fn;
-}
-inline bool MathPictureTrampoline(void *, StrView tex, double pt, Str *png, double *w_pt, double *h_pt) {
-    std::string out = mepc::to_std(*png);
-    const bool ok = MathPicture()(mepc::to_std(tex), pt, &out, w_pt, h_pt);
-    str_set(png, mepc::sv(out));
-    return ok;
-}
-template <class Load> inline bool LoadInto(Presentation *out, std::string *error, Load load) {
-    Presentation d;
-    Str err = STR_INIT;
-    if (error) str_set(&err, mepc::sv(*error));
-    const bool ok = load(&d, error ? &err : nullptr);
-    if (ok) *out = std::move(d);
-    if (error) *error = mepc::to_std(err);
-    str_free(&err);
-    return ok;
-}
-}  // namespace shim
-
-using MathPictureFn = std::function<bool(const std::string &tex, double pt, std::string *png, double *w_pt, double *h_pt)>;
-inline void SetMathPictureRenderer(MathPictureFn fn) {
-    shim::MathPicture() = std::move(fn);
-    pres_set_math_picture_renderer(shim::MathPicture() ? shim::MathPictureTrampoline : nullptr, nullptr);
-}
-
-inline bool Load(const std::string &path, Presentation *out, std::string *error) {
-    return shim::LoadInto(out, error, [&](PresDeck *d, Str *err) { return pres_load(mepc::sv(path), d, err); });
-}
-inline bool Save(const Presentation &p, const std::string &path, std::string *error) {
-    Str err = STR_INIT;
-    if (error) str_set(&err, mepc::sv(*error));
-    const bool ok = pres_save(&p, mepc::sv(path), error ? &err : nullptr);
-    if (error) *error = mepc::to_std(err);
-    str_free(&err);
-    return ok;
-}
-inline bool IsPresentationPath(const std::string &path) { return pres_is_presentation_path(mepc::sv(path)); }
-
-inline bool LoadPptx(const std::string &bytes, Presentation *out, std::string *error) {
-    return shim::LoadInto(out, error, [&](PresDeck *d, Str *err) { return pres_load_pptx(mepc::sv(bytes), d, err); });
-}
-inline std::string SavePptx(const Presentation &p) {
-    Str out = STR_INIT;
-    pres_save_pptx(&p, &out);
-    return mepc::take_std(out);
-}
-inline bool LoadOdp(const std::string &bytes, Presentation *out, std::string *error) {
-    return shim::LoadInto(out, error, [&](PresDeck *d, Str *err) { return pres_load_odp(mepc::sv(bytes), d, err); });
-}
-inline std::string SaveOdp(const Presentation &p) {
-    Str out = STR_INIT;
-    pres_save_odp(&p, &out);
-    return mepc::take_std(out);
-}
-
-inline std::string NormalizeColor(const std::string &c) {
-    Str s = pres_normalize_color(mepc::sv(c));
-    return mepc::take_std(s);
-}
-inline long OdfLengthToEmu(const std::string &len) { return pres_odf_length_to_emu(len.c_str()); }
-inline std::string EmuToCm(long emu) {
-    Str s = pres_emu_to_cm(emu);
-    return mepc::take_std(s);
-}
-
-}  // namespace pres
-#endif
 
 #endif  // MEP_PRES_DOC_H

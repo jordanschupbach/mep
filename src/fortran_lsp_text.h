@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool fortran_lsp_name_char(char c);
 StrView fortran_lsp_word_at(StrView line, int column, int *start, int *end);
 bool fortran_lsp_in_comment(StrView line, int column);
@@ -18,7 +14,4 @@ StrView fortran_lsp_doc_trim(StrView text);
 Str fortran_lsp_doc_inline_tags(StrView text);
 Str fortran_lsp_doc_summary(StrView text);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

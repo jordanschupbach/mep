@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtTextSplit {
     size_t offset;
     unsigned whitespace;
@@ -18,9 +14,5 @@ CFmtTextSplit cfmt_string_split(StrView text, unsigned column, unsigned limit, u
 StrView cfmt_comment_indent_prefix(StrView text);
 bool cfmt_comment_may_reflow(StrView text);
 bool cfmt_comment_pragma(StrView text);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

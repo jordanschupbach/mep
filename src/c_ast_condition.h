@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CAstTruth { C_AST_FALSE, C_AST_TRUE, C_AST_UNKNOWN } CAstTruth;
 
 typedef struct CAstMacroValue {
@@ -19,7 +15,4 @@ typedef struct CAstMacroValue {
 typedef bool (*CAstMacroLookup)(void *context, StrView name, CAstMacroValue *value);
 CAstTruth c_ast_condition(StrView expression, CAstMacroLookup lookup, void *context);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

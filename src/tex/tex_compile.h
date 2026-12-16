@@ -16,10 +16,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TexCompileOptions {
     Str tex;                  // the document
     Str outdir;               // where the PDF, log and aux files go ("" = the document's directory)
@@ -67,9 +63,5 @@ Str tex_ensure_format(StrView format, const StrList *trees, StrView cache_dir, b
  * was before TeX ran).
  */
 int tex_compile_document(const TexCompileOptions *opt, Str *err);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

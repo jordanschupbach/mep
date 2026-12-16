@@ -109,7 +109,7 @@ void DrawAgentStatusBadge(GfxVector2 center, float radius, StrView status) {
     } else if (sv_eq_cstr(status, "writing")) {
         // A solid dot with a diagonal pencil-stroke through it -- actively
         // producing edits right now (set automatically by any
-        // buffer.insertText/setLine/replaceLines call, see agent_rpc.cpp).
+        // buffer.insertText/setLine/replaceLines call, see agent_rpc_methods.c).
         GfxColor c = (GfxColor){76, 175, 80, 255};
         gfx_draw_circle(cx, cy, radius, c);
         const float r = radius * 0.6f;
@@ -325,10 +325,10 @@ void DrawMepmlGui(int run_id, float x, float y, float w, float h, const GfxRecta
 }
 
 /**
- * @brief Draws an :exec pane (Editor::OpenExecInPlace): the program's own window over its text area, or what is
+ * @brief Draws an :exec pane (ed_open_exec_in_place): the program's own window over its text area, or what is
  * happening while there is none.
  * @param pane The pane.
- * @param view What the editor says about it (Editor::ExecAppViewOf).
+ * @param view What the editor says about it (ed_exec_app_view_of).
  * @param x The content area's left edge.
  * @param y The content area's top.
  * @param w The content area's width.

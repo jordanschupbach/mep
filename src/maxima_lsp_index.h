@@ -3,10 +3,6 @@
 
 #include "maxima_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum MxLspBindKind {
     MX_BIND_GLOBAL, MX_BIND_FUNCTION, MX_BIND_ARRAY_FUN, MX_BIND_MACRO,
     MX_BIND_PARAM, MX_BIND_LOCAL, MX_BIND_LOOP_VAR, MX_BIND_OPERATOR,
@@ -71,7 +67,4 @@ int mx_lsp_occurrence_at(const MxLspIndex *index, int line, int col);
 int mx_lsp_binding_at(const MxLspIndex *index, int line, int col);
 int mx_lsp_resolved_binding_at(const MxLspIndex *index, int line, int col);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

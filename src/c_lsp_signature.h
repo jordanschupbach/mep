@@ -4,10 +4,6 @@
 #include "c_ast_fields.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CLspCallSite {
     StrView name;
     int active_parameter;
@@ -35,7 +31,4 @@ typedef struct CLspSignatureResult {
 void c_lsp_signature_help(const StrView *lines, size_t count, CPos cursor, CLspSignatureResult *out);
 void c_lsp_signature_result_free(CLspSignatureResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -10,10 +10,6 @@
 #include "sql_ast_types.h"
 #include "sql_lsp_schema.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct SqlServerState {
     bool running, shutting_down;
     int exit_code;
@@ -104,6 +100,7 @@ void sql_server_workspace_visit(const SqlServerWorkspace *workspace, StrView exc
 typedef struct SqlServerContext {
     LspDocuments documents;
     SqlServerWorkspace workspace;
+    SqlServerDatabaseCache cache;
 } SqlServerContext;
 
 typedef struct SqlServerAnalysis {
@@ -159,13 +156,9 @@ bool sql_server_write_diagnostic(StrView path, SqlByteRange range, int severity,
 void sql_server_write_chunks(const SqlChunks *chunks, const SqlServerChunkError *errors, size_t count);
 
 /* Analysis adapters used by the C executable entry point. */
-bool sql_server_lint_file(StrView input, const char *path);
+bool sql_server_lint_file(SqlServerDatabaseCache *cache, StrView input, const char *path);
 void sql_server_print_chunks(StrView input);
 void sql_server_describe(const char *name, const char *database, Str *output);
 extern const SqlServerAnalysis sql_server_analysis;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

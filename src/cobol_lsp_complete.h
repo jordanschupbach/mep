@@ -3,10 +3,6 @@
 
 #include "cobol_lsp_document.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CobolLspCompletionKind {
     COBOL_LSP_COMPLETE_FUNCTION = 3, COBOL_LSP_COMPLETE_FIELD = 5, COBOL_LSP_COMPLETE_VARIABLE = 6,
     COBOL_LSP_COMPLETE_KEYWORD = 14, COBOL_LSP_COMPLETE_FILE = 17, COBOL_LSP_COMPLETE_CONSTANT = 21,
@@ -23,7 +19,4 @@ typedef ARRAY(CobolLspCompletion) CobolLspCompletionList;
 CobolLspCompletionList cobol_lsp_completions(const CobolLspSourceDocument *doc, int line, int col);
 void cobol_lsp_completions_free(CobolLspCompletionList *items);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

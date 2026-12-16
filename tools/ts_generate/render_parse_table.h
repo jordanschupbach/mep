@@ -4,10 +4,6 @@
 #include "render_table.h"
 #include "minimize_parse.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsRenderParseRow {
     const void *terminals, *gotos;
     size_t terminal_count, goto_count;
@@ -39,9 +35,5 @@ void ts_render_parse_table(const TsRenderParseInput *input, Str *out);
 void ts_render_parse_rows(const TsParseRows *rows, size_t dense_count, const void *context,
                           size_t (*symbol_order)(const void *, TsRuleSymbol),
                           StrView (*symbol_id)(const void *, TsRuleSymbol), Str *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

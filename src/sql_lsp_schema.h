@@ -3,10 +3,6 @@
 
 #include "sql_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum SqlSchemaObjectKind {
     SQL_SCHEMA_TABLE, SQL_SCHEMA_VIEW, SQL_SCHEMA_INDEX, SQL_SCHEMA_TRIGGER, SQL_SCHEMA_VIRTUAL_TABLE,
     SQL_SCHEMA_NO_OBJECT,
@@ -50,9 +46,5 @@ SqlSchemaObject *sql_schema_object_append(SqlSchemaObjects *objects, SqlSchemaOb
 void sql_schema_column_append(SqlSchemaColumns *columns, SqlSchemaColumnFields fields,
                               StrView name, StrView type, StrView uri);
 void sql_schema_objects_free(SqlSchemaObjects *objects);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -4,10 +4,6 @@
 #include "lisp_lsp_library_asd.h"
 #include "lisp_lsp_library_discover.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LispLibSelectedFile {
     void *value;
     StrList packages;  // Package names and nicknames introduced by the file.
@@ -28,7 +24,4 @@ LispLibSelectedFiles lisp_lib_select_files(StrView document, const StrView *pack
                                           const LispLibSelectionOps *ops);
 void lisp_lib_selected_files_free(LispLibSelectedFiles *files, const LispLibSelectionOps *ops);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

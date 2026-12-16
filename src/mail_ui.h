@@ -1,7 +1,7 @@
 #ifndef MEP_MAIL_UI_H
 #define MEP_MAIL_UI_H
 
-// State behind the :Mail pane (editor_mail.cpp). The pane is an ordinary,
+// State behind the :Mail pane (src/pure_c/editor_mail_*.c). The pane is an ordinary,
 // read-only text buffer whose lines are regenerated from this state, so
 // every Vim motion, search, count and mark works on it unchanged; the
 // mail commands are single keys layered on top (MailUi::HandleKey).
@@ -16,14 +16,6 @@
 
 #include "mail_ui_core.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef MailSessionCore MailSession;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_MAIL_UI_H

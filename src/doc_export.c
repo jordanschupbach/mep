@@ -39,7 +39,7 @@ static StrView attr_or_empty(const DomNode *n, const char *name) { return attr_o
 
 static void append_int(Str *out, int v) { str_appendf(out, "%d", v); }
 
-// Same resolution rule as main.cpp's own ResolveHtmlImagePath (the
+// Same resolution rule as ui_html_inline.c's own ResolveHtmlImagePath (the
 // in-pane browser's <img> loader). An empty result means "not a readable
 // local reference" (an http(s) URL or no src at all).
 static void resolve_local_path(StrView src, StrView base_dir, Str *out) {

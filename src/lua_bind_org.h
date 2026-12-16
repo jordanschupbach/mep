@@ -6,10 +6,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 // The string array at `idx`: every element checked (luaL_optstring at -1),
@@ -131,9 +127,5 @@ int l_org_resolve_path_global(struct lua_State *L);
 int l_org_doc_dir_global(struct lua_State *L);
 int l_org_doc_base_global(struct lua_State *L);
 int l_org_image_scan(struct lua_State *L);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

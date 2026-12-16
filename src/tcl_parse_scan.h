@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "base/array.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum TclParseCharType {
     TCL_PARSE_TYPE_NORMAL = 0,
     TCL_PARSE_TYPE_SPACE = 0x1,
@@ -84,26 +80,6 @@ bool tcl_parse_is_bareword(char c);
 unsigned char tcl_parse_precedence(unsigned char lexeme);
 int tcl_parse_lexeme(StrView text, int text_end, int start, int count, unsigned char *lexeme, bool *is_double);
 
-#ifdef __cplusplus
-enum class TclParseTokenType {
-    Word,        // a word with substitutions; num_components tokens follow
-    SimpleWord,  // a word that is one Text token (which follows)
-    ExpandWord,  // {*}word
-    Text,
-    Bs,          // a backslash sequence
-    Command,     // [script], brackets included
-    Variable,    // $name, ${name}, $name(index): a Text token (the name) then the index tokens
-    SubExpr,     // expression tokens, unused by the script parser
-    Operator,
-};
-
-struct TclParseToken {
-    TclParseTokenType type = TclParseTokenType::Text;
-    int start = 0;
-    int size = 0;
-    int num_components = 0;
-};
-#else
 typedef enum TclParseTokenType {
     TCL_TOKEN_WORD,
     TCL_TOKEN_SIMPLEWORD,
@@ -120,7 +96,6 @@ typedef struct TclParseToken {
     TclParseTokenType type;
     int start, size, num_components;
 } TclParseToken;
-#endif
 
 typedef ARRAY(TclParseToken) TclParseTokens;
 
@@ -183,22 +158,13 @@ int tcl_parse_number(StrView text, int start, int end, bool *is_double);
 bool tcl_parse_boolean(StrView text);
 
 typedef struct TclParseListElement {
-#ifdef __cplusplus
-    int start = 0, size = 0;
-    bool braced = false, quoted = false, literal = true;
-#else
     int start, size;
     bool braced, quoted, literal;
-#endif
 } TclParseListElement;
 
 typedef ARRAY(TclParseListElement) TclParseListElements;
 
 bool tcl_parse_split_list(StrView text, int start, int end, TclParseListElements *out, Str *error, int *error_pos);
 void tcl_parse_element_value(StrView text, const TclParseListElement *element, Str *output);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

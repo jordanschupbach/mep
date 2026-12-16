@@ -36,10 +36,6 @@
 #include "base/mem.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LuaNode LuaNode;
 typedef struct LuaVar LuaVar;
 typedef struct LuaFuncBody LuaFuncBody;
@@ -181,9 +177,5 @@ void lua_parse_result_free(LuaParseResult *r);
 void lua_parse_format_error(Str *out, StrView chunkname, const LuaParseError *e);
 
 bool lua_parse_is_reserved(StrView s);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_LUA_PARSE_H

@@ -5,10 +5,6 @@
 #include "base/str.h"
 #include "fortran_lsp_members.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranDocParam {
     Str name, text;
 } FortranDocParam;
@@ -46,7 +42,4 @@ typedef struct FortranTargetDocOps {
 
 Str fortran_target_docs(const FortranTargetDocOps *ops, FortranLookupTarget target, bool list_specifics);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

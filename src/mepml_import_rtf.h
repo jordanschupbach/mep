@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "mepml_import_text.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum MepmlRtfDestination {
     RTF_NORMAL, RTF_SKIP, RTF_FONT_TABLE, RTF_COLOR_TABLE, RTF_STYLES,
     RTF_TITLE, RTF_FOOTNOTE, RTF_FIELD_INSTRUCTION, RTF_LIST_TEXT, RTF_PICTURE,
@@ -187,9 +183,5 @@ void mepml_rtf_scan(StrView source, const MepmlRtfReader *reader);
 void mepml_rtf_decode_picture(StrView hex, Str *out);
 
 void mepml_rtf_import(StrView source, StrView media_dir, StrView relative_media_dir, Str *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

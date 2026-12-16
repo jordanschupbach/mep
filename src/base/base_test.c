@@ -18,6 +18,7 @@
 #include "base/fs.h"
 #include "base/map.h"
 #include "base/mem.h"
+#include "base/sort_typed.h"
 #include "base/sort.h"
 #include "base/str.h"
 #include "base/thread.h"
@@ -389,6 +390,40 @@ static void test_sort(void) {
     CHECK(sort_lower_bound(v, 6, sizeof(int), &k, cmp_int_key, NULL) == 6);
 }
 
+#define PAIR_LESS(a, b) ((a)->key < (b)->key)
+SORT_LIKE_STD_DEFINE(sort_pairs_typed, Pair, PAIR_LESS)
+
+// SORT_LIKE_STD_DEFINE leaves equal keys exactly where sort_like_std does.
+static void test_sort_typed(void) {
+    unsigned seed = 777;
+    for (int trial = 0; trial < 3000; trial++) {
+        seed = seed * 1103515245u + 12345u;
+        const size_t n = (size_t)((seed >> 16) % (trial < 2000 ? 64u : 3000u));
+        seed = seed * 1103515245u + 12345u;
+        const unsigned distinct = 1u + (seed >> 16) % 40u;
+        const int pattern = trial % 5;  // random, ascending, descending, organ pipe, sawtooth
+        Pair *a = (Pair *)xmalloc(xmul(n ? n : 1, sizeof *a));
+        Pair *b = (Pair *)xmalloc(xmul(n ? n : 1, sizeof *b));
+        for (size_t i = 0; i < n; i++) {
+            seed = seed * 1103515245u + 12345u;
+            int key = (int)((seed >> 16) % distinct);
+            if (pattern == 1) key = (int)i / 3;
+            if (pattern == 2) key = (int)(n - i) / 3;
+            if (pattern == 3) key = (int)(i < n / 2 ? i : n - i);
+            if (pattern == 4) key = (int)(i % 7);
+            a[i].key = b[i].key = key;
+            a[i].seq = b[i].seq = (int)i;
+        }
+        sort_like_std(a, n, sizeof *a, cmp_pair, NULL);
+        sort_pairs_typed(b, n);
+        bool same = true;
+        for (size_t i = 0; i < n; i++) same = same && a[i].key == b[i].key && a[i].seq == b[i].seq;
+        CHECK(same);
+        free(a);
+        free(b);
+    }
+}
+
 // --- fs ---------------------------------------------------------------------------
 
 static void test_paths(void) {
@@ -575,6 +610,7 @@ int main(void) {
     test_strmap();
     test_intmap();
     test_sort();
+    test_sort_typed();
     test_paths();
     test_fs();
     test_threads();

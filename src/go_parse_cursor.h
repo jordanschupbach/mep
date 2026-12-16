@@ -5,10 +5,6 @@
 #include "go_parse_state.h"
 #include "go_scan.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoParseCursor {
     GoParseState *state;
     GoScanner scanner;
@@ -43,7 +39,4 @@ GoAstBasicLit *go_parse_basic_lit(GoParseCursor *cursor);
 GoAstImportSpec *go_parse_import_spec(GoParseCursor *cursor, GoAstCommentGroup *doc,
                                      const uint64_t stmt_start[2], const uint64_t expr_end[2]);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

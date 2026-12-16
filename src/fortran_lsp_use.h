@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "fortran_lsp_decl.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranUseEntry {
     Str module;
     StrMap renamed;
@@ -37,7 +33,4 @@ void fortran_uses_add(FortranUses *uses, StrView module, bool only, size_t count
                       FortranUseEntity (*entity)(void *ctx, size_t index),
                       void (*alias)(void *ctx, const FortranSpecialEntity *entity, StrView from));
 
-#ifdef __cplusplus
-}
-#endif
 #endif

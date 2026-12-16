@@ -9,10 +9,6 @@
 #include "cpp_lsp_symbol_kind.h"
 #include "cpp_lsp_text.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(int) CppScopeIds;
 typedef struct CppScopeLists {
     CppScopeIds symbols, children;
@@ -201,19 +197,12 @@ void cpp_index_header_cache_free(CppIndexHeaderCache *cache);
 const void *cpp_index_header_cache_load(CppIndexHeaderCache *cache, StrView path, void *context,
                                         CppIndexParseHeader parse);
 
-typedef void (*CppIndexEmitMacro)(void *context, StrView name, const CppPpMacro *macro);
-typedef void (*CppIndexVisitMacros)(const CppPpMacros *macros, void *context, CppIndexEmitMacro emit);
-
-// Keeps the completion order of the former C++ symbol table.
-void cpp_index_visit_macros_compat(const CppPpMacros *macros, void *context, CppIndexEmitMacro emit);
-
 typedef struct CppIndexOptions {
     CppFrontendOptions frontend;
     StrView file_name;
     bool check_files;
     CppIndexHeaderCache *header_cache;
     Str (*parent_path)(StrView path);
-    CppIndexVisitMacros visit_macros;
 } CppIndexOptions;
 
 // Builds into a zero-initialized index. Free it before reuse.
@@ -292,7 +281,4 @@ int cpp_index_completion_owner(const CppIndexData *index, int scope, StrView qua
 int cpp_index_constructor(const CppIndexData *index, int type_id);
 int cpp_index_qualifier_scope(const CppIndexData *index, int symbol);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

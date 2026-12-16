@@ -50,7 +50,7 @@ int l_notify(lua_State *L) {
 // kBuiltinActivityBar's own mep.notify_open_pane (Lua, <leader>nn) calls
 // these then positions/inserts the pane itself via mep.right_sidebar_
 // position_pane + mep.sidebar_open_pane(id), since this panel is owned
-// entirely in C++ (Editor::RefreshNotifyPane/NotifySidebarId) unlike the
+// entirely in C (ed_refresh_notify_pane/ed_notify_sidebar_id) unlike the
 // Lua-owned Todo/Tests sidebars.
 /**
  * @brief Implements mep.notify_sidebar_id(): returns the Notifications SidebarInstance id, creating it if needed.

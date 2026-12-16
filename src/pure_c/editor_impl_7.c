@@ -268,7 +268,7 @@ static Str media_source(StrView media) {
 // What a sheet's computed style says about a run of text, on one
 // decoration: its colour (a theme group's name or "#rrggbb"), weight,
 // slant and lines. The Org and Markdown scans draw from the same default
-// sheet mepml does (Editor::DocSheetStyle), so a `*bold*` in any of the
+// sheet mepml does (ed_doc_sheet_style), so a `*bold*` in any of the
 // three looks the same.
 static void style_decoration(Decoration *d, const MepmlComputed *st) {
     if (st->has_color) {
@@ -302,7 +302,7 @@ static void add_styled_overlay(EditorState *e, int ns, int row, int col_start, i
 }
 
 // A span shown as its source: its text styled in place (one decoration per
-// style, as Editor::MepmlScan emits them -- a decoration carrying
+// style, as ed_mepml_scan emits them -- a decoration carrying
 // `underline` recolours only the line, not the text), and its markers
 // coloured as `::markup`.
 typedef enum StyledSourceFlag { SSF_NONE, SSF_BOLD, SSF_ITALIC, SSF_UNDERLINE, SSF_STRIKE } StyledSourceFlag;
@@ -521,7 +521,7 @@ void ed_doc_rule_decorations(EditorState *e, int ns, int row, int col_start, int
 
 // A heading's size, weight, slant, alignment, lines and colour, as the
 // sheet gives `heading[level=N]`: recorded for the walkers and DrawPane the
-// way Editor::MepmlScan records a mepml heading's (Buffer::mepml_heading_scale,
+// way ed_mepml_scan records a mepml heading's (Buffer::mepml_heading_scale,
 // mepml_heading_look), so an Org or Markdown heading is drawn alike.
 void ed_doc_heading_style(EditorState *e, BufferCore *buf, int row, int level, StrView media) {
     char level_text[16];
@@ -613,7 +613,7 @@ static void org_emphasis_process_row(OrgEmphasisCtx *c, int row, bool in_box) {
     }
     // A headline's own leading stars are its structure, not emphasis
     // -- and DrawPane may be drawing this whole row at a scaled size
-    // (Editor::HeadingStyleForRow), where a column-anchored overlay
+    // (ed_heading_style_for_row), where a column-anchored overlay
     // would land in the wrong place anyway. The marker rules below
     // already reject the stars themselves (a space always follows
     // them); this skips concealing a headline's *title* markup too,
@@ -694,7 +694,7 @@ static void org_emphasis_process_row(OrgEmphasisCtx *c, int row, bool in_box) {
         if (conceal_row) {
             // Hide the two markers by drawing the text *between* them
             // over the whole `*bold*` span (the virt_overlay
-            // primitive, same as Editor::MdConceal), styled as the
+            // primitive, same as ed_md_conceal), styled as the
             // sheet says.
             add_styled_overlay(e, ns, row, c0, c1 + 1, sv_sub(line, (size_t)i + 1, (size_t)(found_end - i - 1)), st);
         } else {
@@ -726,7 +726,7 @@ bool ed_org_highlight_emphasis(EditorState *e, int ns, EdIntList *only_rows) {
     }
     BufferCore *buf = ed_buf(e);
     // The cursor's own row keeps its markers visible even while
-    // concealment is on -- the same reveal-to-edit rule Editor::MdConceal
+    // concealment is on -- the same reveal-to-edit rule ed_md_conceal
     // and OrgLinkScan follow, so `*bold*` is always editable as the six
     // characters it really is by putting the cursor on its line. In view
     // mode (Buffer::mepml_view, :OrgViewToggle) no row is the cursor's:
@@ -778,7 +778,7 @@ bool ed_org_highlight_emphasis(EditorState *e, int ns, EdIntList *only_rows) {
         return true;
     }
     // Headings: their size and look are the sheet's (Buffer::mepml_heading_scale,
-    // mepml_heading_look, read back through Editor::HeadingStyleForRow and
+    // mepml_heading_look, read back through ed_heading_style_for_row and
     // DrawPane). Rebuilt here, with the rest of the document's rendering.
     editor_org_row_map_clear(&buf->mepml_heading_scale, mepml_row_plain_entry_free);
     editor_org_row_map_clear(&buf->mepml_heading_look, mepml_heading_look_entry_free);
@@ -1382,7 +1382,7 @@ static int md_cell_out_pos(const EdIntPairList *removed, int byte) {
 }
 
 // A Markdown table cell as it is drawn (the Markdown counterpart of
-// OrgTableCellDisplayText, for Editor::OrgTableWrapScan): with `conceal`,
+// OrgTableCellDisplayText, for ed_org_table_wrap_scan): with `conceal`,
 // its inline markup stood down to its text -- a link to its text, a code
 // span or emphasis to what is inside, an HTML tag pair to what it wraps
 // -- each span reported with the look `styles` gives its element.
@@ -1470,7 +1470,7 @@ void ed_md_conceal(EditorState *e, int ns) {
     const StrView media = SV_LIT("md");
     MepmlElement paragraph;
     mepml_element_make(&paragraph, SV_LIT("paragraph"));
-    // Headings: which rows are one (Editor::HeadingLevelForRow), and
+    // Headings: which rows are one (ed_heading_level_for_row), and
     // their size and look from the sheet (DocHeadingStyle).
     editor_org_row_map_clear(&buf->mepml_heading_rows, mepml_row_plain_entry_free);
     editor_org_row_map_clear(&buf->mepml_heading_scale, mepml_row_plain_entry_free);
@@ -1584,9 +1584,9 @@ static void doc_conceal_add_run(BufferCore *buf, const Decoration *d) {
 
 // What each row of an Org or Markdown buffer conceals (Buffer::mepml_row_conceal),
 // from the overlays the document scans emitted (their namespaces are
-// remembered as they run): what Editor::WrapLenForRow soft-wraps a row by,
+// remembered as they run): what ed_wrap_len_for_row soft-wraps a row by,
 // so a line whose markup collapsed wraps where it is drawn, not where its
-// source would -- as a mepml row does (Editor::MepmlScan).
+// source would -- as a mepml row does (ed_mepml_scan).
 void ed_doc_conceal_runs_rebuild(EditorState *e) {
     BufferCore *buf = ed_buf(e);
     {

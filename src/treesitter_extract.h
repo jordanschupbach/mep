@@ -8,10 +8,6 @@
 
 #include <tree_sitter/api.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef void TsCodeBlockReportFn(void *context, StrView language, int first_row, int last_row);
 
 /** @brief Reports mepml code block bodies in document order. Language borrows the source. */
@@ -111,7 +107,4 @@ void mep_ts_code_blocks_free(MepTsCodeBlocks *blocks);
 void mep_ts_fold_ranges_free(MepTsFoldRanges *ranges);
 void mep_ts_outline_free(MepTsOutline *outline);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

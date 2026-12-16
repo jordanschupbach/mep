@@ -3,10 +3,6 @@
 
 #include "nix_format_syntax.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct NixFmtParseResult {
     NixFmtWhole file;
     StrView error;
@@ -17,7 +13,4 @@ typedef struct NixFmtParseResult {
 // must outlive use of the result. An empty error indicates success.
 NixFmtParseResult nixfmt_read_file(Arena *arena, StrView source, bool strict);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

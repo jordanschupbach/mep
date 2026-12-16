@@ -11,10 +11,6 @@
 // against a page's DOM (a getElementById + textContent mutation is the
 // typical use case), not real-world JS-heavy sites or frameworks.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct HtmlDoc;
 struct DomNode;
 
@@ -94,7 +90,7 @@ bool js_scripts_have_listeners(JsRuntime *runtime);
 // Set true whenever script code mutates something that can change the CSS
 // cascade -- a class (classList/className), id, style, or any other attribute --
 // so the host can re-run html_compute_styles. Coarse and coalesced: the host
-// reads and clears it once per frame (see Editor::RestyleHtmlForViewport), so
+// reads and clears it once per frame (see ed_restyle_html_for_viewport), so
 // e.g. a `body.classList.toggle('nav-open')` click reactively re-styles the page
 // (a CSS rule keyed on `.nav-open` only takes effect after a re-cascade).
 // Module-global because the mutation sites (js_set_prop / classList) have no
@@ -103,56 +99,5 @@ bool js_scripts_have_listeners(JsRuntime *runtime);
 void js_mark_html_style_dirty(void);
 /** @brief Returns whether a style-affecting mutation happened since the last call, clearing the flag. */
 bool js_take_html_style_dirty(void);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <functional>
-#include <memory>
-#include <string>
-
-namespace js_engine_shim {
-using LineCallback = std::function<void(const std::string &)>;
-inline void Line(void *ctx, StrView line) { (*static_cast<const LineCallback *>(ctx))(std::string(line.ptr ? line.ptr : "", line.len)); }
-struct Callbacks {
-    LineCallback log, error;
-};
-inline StrView Sv(const std::string &s) { return sv_make(s.data(), s.size()); }
-}  // namespace js_engine_shim
-
-inline void RunScripts(HtmlDoc &doc, const std::function<void(const std::string &)> &on_console_log,
-                       const std::function<void(const std::string &)> &on_error) {
-    js_run_scripts(&doc, js_engine_shim::Line, const_cast<void *>(static_cast<const void *>(&on_console_log)), js_engine_shim::Line,
-                   const_cast<void *>(static_cast<const void *>(&on_error)));
-}
-inline std::shared_ptr<JsRuntime> StartScripts(HtmlDoc &doc, std::function<void(const std::string &)> on_console_log,
-                                               std::function<void(const std::string &)> on_error) {
-    auto *callbacks = new js_engine_shim::Callbacks{std::move(on_console_log), std::move(on_error)};
-    JsRuntime *runtime = js_start_scripts(&doc, js_engine_shim::Line, &callbacks->log, js_engine_shim::Line, &callbacks->error);
-    return std::shared_ptr<JsRuntime>(runtime, [callbacks](JsRuntime *r) {
-        js_runtime_free(r);
-        delete callbacks;
-    });
-}
-inline bool PumpScripts(JsRuntime &runtime) { return js_pump_scripts(&runtime); }
-inline double ScriptsNextWakeMs(const JsRuntime &runtime) { return js_scripts_next_wake_ms(&runtime); }
-inline bool ScriptsClick(JsRuntime &runtime, DomNode *node) { return js_scripts_click(&runtime, node); }
-inline bool ScriptsDispatchEvent(JsRuntime &runtime, DomNode *node, const std::string &type, bool bubbles) {
-    return js_scripts_dispatch_event(&runtime, node, js_engine_shim::Sv(type), bubbles);
-}
-inline bool ScriptsDispatchKey(JsRuntime &runtime, DomNode *node, const std::string &type, const std::string &key, const std::string &code, bool shift,
-                               bool ctrl, bool alt) {
-    return js_scripts_dispatch_key(&runtime, node, js_engine_shim::Sv(type), js_engine_shim::Sv(key), js_engine_shim::Sv(code), shift, ctrl, alt);
-}
-inline bool ScriptsDispatchKeyEvent(JsRuntime &runtime, DomNode *node, const std::string &type, const std::string &key, bool ctrl, bool shift, bool alt,
-                                    bool meta) {
-    return js_scripts_dispatch_key_event(&runtime, node, js_engine_shim::Sv(type), js_engine_shim::Sv(key), ctrl, shift, alt, meta);
-}
-inline void ScriptsDispatchWindowEvent(JsRuntime &runtime, const std::string &type) { js_scripts_dispatch_window_event(&runtime, js_engine_shim::Sv(type)); }
-inline bool ScriptsHaveListeners(JsRuntime &runtime) { return js_scripts_have_listeners(&runtime); }
-inline void MarkHtmlStyleDirty() { js_mark_html_style_dirty(); }
-inline bool TakeHtmlStyleDirty() { return js_take_html_style_dirty(); }
-#endif
 
 #endif

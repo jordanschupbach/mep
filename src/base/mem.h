@@ -11,10 +11,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief malloc that aborts on failure; xmalloc(0) returns a unique non-NULL pointer. */
 void *xmalloc(size_t size);
 /** @brief calloc that aborts on failure (including count * size overflowing). */
@@ -45,9 +41,5 @@ void *arena_alloc(Arena *arena, size_t size);
 void *arena_calloc(Arena *arena, size_t count, size_t size);
 /** @brief A NUL-terminated copy of the first `n` bytes of `s` in the arena. */
 char *arena_strndup(Arena *arena, const char *s, size_t n);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_BASE_MEM_H

@@ -45,10 +45,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CobolFormatOptions {
     int indent;       // columns per scope level and per data level
     bool align_pic;   // line PICTURE clauses up
@@ -66,31 +62,3 @@ typedef struct CobolFormatResult {
 /** @brief Formats fixed or free COBOL. On failure, text is a copy of the input. */
 CobolFormatResult cobol_format(StrView source, CobolFormatOptions options);
 
-#ifdef __cplusplus
-}
-
-#include "base/cxx_shim.h"
-
-namespace cobolfmt {
-
-struct Options {
-    int indent = 4;
-    bool align_pic = true;
-};
-
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;
-};
-
-inline Result Format(std::string_view source, const Options &options = {}) {
-    auto result = cobol_format(mepc::sv(source), {options.indent, options.align_pic});
-    mepc::OwnedStr text;
-    *text.get() = result.text;
-    return {result.ok, text.str(), result.error ? result.error : "", result.error_line};
-}
-
-}  // namespace cobolfmt
-#endif

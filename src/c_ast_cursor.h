@@ -3,10 +3,6 @@
 
 #include "c_ast_frontend.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CAstParserCursor {
     const CAstFrontendToken *tokens;
     ARRAY(size_t) indices;
@@ -20,7 +16,4 @@ void c_ast_cursor_free(CAstParserCursor *cursor);
 void c_ast_cursor_peek(void *context, size_t ahead, CAstLexToken *token);
 void c_ast_cursor_previous_end(const CAstParserCursor *cursor, CPos *position);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -3,10 +3,6 @@
 
 #include "octave_lsp_outline.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OctaveLspClassMethod {
     Str name, signature;
     int line;
@@ -54,7 +50,4 @@ void octave_lsp_class_hit_free(OctaveLspClassHit *hit);
 void octave_lsp_class_members(const OctaveLspClassLookup *lookup, StrView class_name, OctaveLspClassItems *items);
 void octave_lsp_class_items_free(OctaveLspClassItems *items);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

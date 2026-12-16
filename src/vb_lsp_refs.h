@@ -3,10 +3,6 @@
 
 #include "vb_lsp_resolve.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct VbNativeReference {
     VbDeclRange range;
     bool is_definition, escaped;
@@ -27,7 +23,4 @@ VbNativeRenameTarget vb_lsp_prepare_rename(VbLspSource *source, int line, int co
 bool vb_lsp_validate_rename(StrView name, Str *error);
 Str vb_lsp_rename_text(StrView name, bool escaped);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

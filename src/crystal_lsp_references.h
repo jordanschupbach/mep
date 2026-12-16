@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "crystal_lsp_diagnostics.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
     CRYSTAL_NAME_CALL, CRYSTAL_NAME_DEFINITION, CRYSTAL_NAME_PATH,
     CRYSTAL_NAME_INSTANCE_VAR, CRYSTAL_NAME_CLASS_VAR
@@ -64,9 +60,5 @@ StrView crystal_lsp_ivar_type(const CrystalNameOccurrences* names, size_t defini
 typedef void (*CrystalMemberCompletion)(void* context, StrView label);
 void crystal_lsp_member_completions(const CrystalNameOccurrences* names, StrView owner, StrView prefix,
                                     CrystalMemberCompletion emit, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

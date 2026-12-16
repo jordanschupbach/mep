@@ -4,10 +4,6 @@
 #include "rust_format_text.h"
 #include "rust_format_shape.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     RustAstExprKind kind;
     const void* lhs;
@@ -248,9 +244,5 @@ bool rust_format_expr_block(bool statement, bool unsafe_block, const RustFormatB
 
 void rust_format_expr_jump_prefix(RustAstExprKind kind, StrView label, bool has_operand,
                                   RustFormatTextSink emit, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -1,7 +1,7 @@
 // Notebook panes' session store, kernel table, run queue and the
 // per-frame cell/slot cache (editor_notebook.h). Kernel processes, cell
-// runs and the cell-structure edits are still the editor's
-// (editor_notebook.cpp).
+// runs and the cell-structure edits are the editor's
+// (src/pure_c/editor_notebook_impl.c).
 
 #include "editor_notebook.h"
 

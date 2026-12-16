@@ -23,10 +23,6 @@
 #include "tex/tex_pdf_state.h"
 #include "tex/tex_runtime.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // --- The system (tex_system.c) --------------------------------------------------------
 /** @brief Sets the capacities (mem_top, pool_size, ...) from `opt`, before alloc_arrays. */
 void tex_set_capacities(TexEngine *E);
@@ -227,9 +223,5 @@ int32_t tex_char_shrink(TexEngine *E, int32_t fnt, int32_t chr);
 int32_t tex_expansion_shortfall(TexEngine *E, int32_t shortfall, int32_t fstretch, int32_t fshrink);
 void tex_print_font_expansion(TexEngine *E, int32_t fnt);
 void tex_expand_line(TexEngine *E, int32_t q, int32_t w);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

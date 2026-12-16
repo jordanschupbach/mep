@@ -4,10 +4,6 @@
 #include "maxima_ast_reader.h"
 #include "maxima_operators.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum { MX_MAX_NESTING = 400 };
 
 typedef struct MxAstArg {
@@ -43,9 +39,5 @@ typedef struct MxDocument {
 // Replaces an initialized document. Source lines exclude their newlines.
 void mx_parse_document(const StrView *lines, size_t count, MxDocument *out);
 void mx_document_free(MxDocument *doc);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

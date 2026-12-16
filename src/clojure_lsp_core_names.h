@@ -4,10 +4,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // The vocabulary of mep's own Clojure language server: the vars of
 // clojure.core and the namespaces that ship with Clojure, and the special
 // forms -- generated from Clojure itself by tools/gen_clojure_vocab.clj
@@ -25,9 +21,5 @@ typedef struct CljCoreName {
 
 /** @brief The whole table and its size. */
 const CljCoreName *CljCoreNames(size_t *count);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_CLOJURE_LSP_CORE_NAMES_H

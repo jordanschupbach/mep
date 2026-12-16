@@ -3,10 +3,6 @@
 
 #include "csharp_lsp_document.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CsLspProject CsLspProject;
 
 typedef struct {
@@ -21,7 +17,4 @@ size_t cs_lsp_project_store_count(const CsLspProject* project);
 size_t cs_lsp_project_store_version(const CsLspProject* project);
 CsLspProjectFile cs_lsp_project_store_file(const CsLspProject* project, size_t index);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

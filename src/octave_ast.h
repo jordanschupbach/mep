@@ -6,14 +6,9 @@
 
 #include "base/array.h"
 
-#ifdef __cplusplus
-enum class OctaveNodeKind : uint8_t {
-#define OCTAVE_NODE(name) name
-#else
 typedef uint8_t OctaveNodeKind;
 enum {
 #define OCTAVE_NODE(name) OCTAVE_NODE_##name
-#endif
     // statements
     OCTAVE_NODE(StatementList),  // kids: statements
     OCTAVE_NODE(ExprStmt),       // kids[0] expression; `sep` is the terminator token (-1 if none)
@@ -75,15 +70,6 @@ enum {
 typedef struct OctaveAstChildren {
     int *items;
     size_t len, cap;
-#ifdef __cplusplus
-    bool empty() const { return len == 0; }
-    size_t size() const { return len; }
-    const int *begin() const { return items; }
-    const int *end() const { return len ? items + len : items; }
-    const int *data() const { return items; }
-    int back() const { return items[len - 1]; }
-    int operator[](size_t i) const { return items[i]; }
-#endif
 } OctaveAstChildren;
 
 typedef struct OctaveAstNode {
@@ -96,19 +82,11 @@ typedef struct OctaveAstNode {
 
 typedef ARRAY(OctaveAstNode) OctaveAst;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 int octave_ast_add(OctaveAst *ast, OctaveNodeKind kind, int first);
 void octave_ast_add_child(OctaveAst *ast, int parent, int child);
 void octave_ast_remove_first_child(OctaveAst *ast, int parent);
 void octave_ast_free(OctaveAst *ast);
 /** Copies the tree into an empty destination. */
 void octave_ast_clone(OctaveAst *destination, const OctaveAst *source);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

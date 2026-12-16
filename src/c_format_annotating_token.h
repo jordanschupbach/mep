@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CFmtAnnotatingContextKind {
     CFMT_CONTEXT_UNKNOWN,
     CFMT_CONTEXT_CTOR_INITIALIZER,
@@ -54,9 +50,5 @@ uint8_t cfmt_annotating_star_amp(const CFmtAnnotatingOps *ops, const void *token
                                 bool template_argument, bool saw_caret, bool class_scope);
 uint8_t cfmt_annotating_plus_minus_caret(const CFmtAnnotatingOps *ops, const void *token);
 uint8_t cfmt_annotating_increment(const CFmtAnnotatingOps *ops, const void *token);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

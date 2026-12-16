@@ -18,7 +18,7 @@
 //
 // Like dotnet format, a file with syntax errors is still formatted (the
 // engine leaves the space next to a missing token alone); a byte-order mark
-// is kept; new lines the formatter inserts are Options::new_line ("\n", as
+// is kept; new lines the formatter inserts are CsFormatOptions.new_line ("\n", as
 // dotnet format on Linux; mep passes the buffer's own line ending).
 //
 // It never returns text it has not proof-read: the result is parsed again
@@ -30,27 +30,4 @@
 // (https://github.com/dotnet/roslyn/blob/main/License.txt). This formatter is
 // a derived work.
 
-#include <string>
-#include <string_view>
-
-namespace csfmt {
-
-struct Options {
-    int indent_size = 4;       // indent_size
-    int tab_size = 4;          // tab_width
-    bool use_tabs = false;     // indent_style = tab
-    std::string new_line = "\n";
-    bool verify = true;        // proof-read the result (leave on)
-};
-
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
-};
-
-/** @brief Formats C# source; on failure `ok` is false and `text` is the input unchanged. */
-Result Format(std::string_view src, const Options &opts = Options());
-
-}  // namespace csfmt
+#include "csharp_format_driver.h"

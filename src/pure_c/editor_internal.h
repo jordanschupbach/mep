@@ -1,17 +1,12 @@
 #ifndef MEP_PURE_C_EDITOR_INTERNAL_H
 #define MEP_PURE_C_EDITOR_INTERNAL_H
 
-// Pure-C replacement of src/editor_internal.h (`namespace editor_internal`,
-// helpers shared by the editor*.cpp files) for the .c files in src/pure_c/
+// Pure-C replacement of the former C++ src/editor_internal.h (`namespace
+// editor_internal`, helpers shared by the editor*.cpp files)
 // (plans/PURE_C_SPRINT_PLAN.md S3). Each helper is `ed_internal_<snake>`,
-// preceded by its C++ declaration and where its body lives. Most were
-// `static inline` in the C++ header; their C bodies go in one .c file
-// (pure_c/editor_internal.c, written by whoever translates the first
-// caller) rather than inline here. The constants are macros.
-
-#ifdef __cplusplus
-#error "pure_c/editor_internal.h is C only"
-#endif
+// preceded by its C++ declaration and where its body lived. Most were
+// `static inline` in the C++ header; their C bodies are in one .c file
+// (pure_c/editor_internal.c) rather than inline here. The constants are macros.
 
 #include <stdbool.h>
 #include <stddef.h>

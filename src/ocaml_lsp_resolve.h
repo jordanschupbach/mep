@@ -5,10 +5,6 @@
 #include "base/str.h"
 #include "ocaml_lsp_bindings.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef const void *OcamlModuleRef;
 typedef const void *OcamlItemRef;
 
@@ -62,7 +58,4 @@ OcamlFoundItem ocaml_resolve_visible_module(const OcamlResolveScope *scope, StrV
 OcamlFoundItem ocaml_resolve_unqualified(const OcamlResolveScope *scope, StrView name, uint32_t kinds,
                                         uint32_t byte, bool include_local);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

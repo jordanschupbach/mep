@@ -35,7 +35,7 @@
 #include <string.h>
 
 #if defined(__EMSCRIPTEN__)
-// Declared by the C++ editor_internal.h (the Deno bridge's file reader).
+// The Deno bridge's file reader (also declared in editor_helpers.h).
 char *mep_js_read_file(const char *path_ptr);
 #endif
 
@@ -470,6 +470,7 @@ static int find_or_create_store(EditorState *e, BufferCore *buf, int reuse) {
         BufferCore *stored = xmalloc(sizeof *stored);
         editor_buffer_core_init(stored);
         editor_buffer_core_move(stored, buf);
+        stored->workspace_id = ed_active_workspace(e)->id;
         id = editor_buffer_table_append(e, stored);
     }
     // The session's saved folds for this path, if it has any. Every
@@ -650,7 +651,7 @@ void ed_sync_mode_to_active_pane_buffer(EditorState *e) {
         // Focus landing on a terminal pane always re-enters live keystroke
         // forwarding, never a stale Ctrl-\ Ctrl-N snapshot (EnterTerminal-
         // NormalMode) left over from a previous visit -- matches DrawPane's
-        // (main.cpp) own comment that the live grid resumes "the instant
+        // (ui_pane_3.c) own comment that the live grid resumes "the instant
         // ... focus moves to a different pane [and back]". Without this,
         // switching focus here while mode_ was already Mode::Normal (e.g.
         // arriving from an ordinary buffer pane) left mode_ untouched, so
@@ -757,13 +758,13 @@ void ed_sync_mode_to_active_pane_buffer(EditorState *e) {
         // doesn't match any branch above, so mode_ was silently left at
         // Mode::Sidebar even though the real pane it just switched to is
         // now showing plain text. Every keypress still routed to
-        // HandleSidebarInput() (main.cpp's mode_ dispatch switches purely
+        // HandleSidebarInput() (the editor's mode_ dispatch switches purely
         // on mode_, independent of which pane/buffer is "active"), so
         // typing did nothing and even hjkl was reinterpreted as sidebar
         // navigation -- reported as "stuck in sidebar mode after opening
         // a file, only a mouse click in the pane recovers it." A newly
         // stale focused_sidebar_id_ is fine left as-is here, same as the
-        // mod1+hjkl pane-blur case (main.cpp's own DrawSidebars comment)
+        // mod1+hjkl pane-blur case (DrawSidebars' own comment)
         // -- every reader of it already gates on mode_ == Mode::Sidebar
         // first, not on focused_sidebar_id_ alone.
         e->mode_ = EDITOR_MODE_NORMAL;
@@ -883,7 +884,7 @@ void ed_close_pane(EditorState *e) {
     ed_sync_mode_to_active_pane_buffer(e);
 }
 
-// --- Floating editable pane (see editor.h) ---------------------------------
+// --- Floating editable pane (see the old C++ editor.h) ---------------------------------
 
 bool ed_open_float_pane(EditorState *e, StrView path, int row, bool save_on_close, int on_close_ref, bool escape_dismiss) {
     if (path.len == 0) {
@@ -1205,6 +1206,7 @@ void ed_buffer_delete_by_id(EditorState *e, int target, bool force) {
     ed_exec_app_close(e, target);
     // A mail pane: its IMAP jobs are cancelled and its state dropped.
     ed_mail_teardown(e, target);
+    editor_html_session_remove(e, target);
     // Likewise a YouTube pane: kill its decoder/search jobs and close its
     // audio stream so :bd actually stops the video.
     YoutubeSession *yt = editor_youtube_remove(e, target);

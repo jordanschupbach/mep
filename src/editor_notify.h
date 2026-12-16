@@ -3,15 +3,9 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-enum class EditorNotifyLevel : int { Debug, Info, Warn, Error };
-extern "C" {
-#else
 typedef enum EditorNotifyLevel {
     EDITOR_NOTIFY_DEBUG, EDITOR_NOTIFY_INFO, EDITOR_NOTIFY_WARN, EDITOR_NOTIFY_ERROR
 } EditorNotifyLevel;
-#endif
 
 typedef struct EditorNotifyPreview {
     const unsigned char *rgba;
@@ -22,11 +16,7 @@ typedef struct EditorNotifyPreview {
 
 typedef struct EditorNotifyEntry {
     int id;
-#ifdef __cplusplus
-    mep_cxx::StrField message, subtitle;
-#else
     Str message, subtitle;
-#endif
     const EditorNotifyPreview *preview;
     EditorNotifyLevel level;
     double created_at, expires_at;
@@ -69,9 +59,5 @@ void editor_notify_clear_history(struct EditorState *editor);
 void editor_notify_mark_read(struct EditorState *editor);
 int editor_notify_unread_count(const struct EditorState *editor);
 EditorNotifyLevel editor_notify_unread_max_level(const struct EditorState *editor);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

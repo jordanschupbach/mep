@@ -4,10 +4,6 @@
 #include "fortran_parse_assembly.h"
 #include "fortran_parse_tokens.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranExprToken {
     FortranTokenKind kind;
     StrView text, lower;
@@ -48,9 +44,5 @@ size_t fortran_expr_keyword_pair(FortranExprTokens tokens, size_t start, const c
 size_t fortran_expr_type_spec(FortranExprTokens tokens, size_t start);
 bool fortran_expr_scan(FortranExprTokens tokens, size_t start, size_t end, FortranRefContext first,
                        size_t max_depth, const FortranExprSink *sink);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

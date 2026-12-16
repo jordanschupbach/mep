@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "crystal_ast_storage.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     CrystalNodeKind kind;
     bool ternary;
@@ -25,9 +21,5 @@ typedef struct {
 
 void crystal_lsp_document_folds(const StrList* lines, CrystalFoldEmit emit, void* context);
 void crystal_lsp_folds(const void* root, int line_count, const CrystalFoldOps* ops, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

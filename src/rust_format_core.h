@@ -3,10 +3,6 @@
 
 #include "rust_format_text.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Normalizes the source in place and returns its new length. */
 size_t rust_format_normalize_source(char* source, size_t length);
 
@@ -50,9 +46,5 @@ typedef bool (*RustFormatPathExists)(const char* path);
 int rust_format_detect_edition(StrView path, StrView head, RustFormatReadFile read_file);
 void rust_format_find_config(StrView path, RustFormatReadFile read_file, RustFormatPathExists exists,
                              RustFormatConfigValues* values);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

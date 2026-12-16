@@ -281,7 +281,7 @@ void ui_cad_draw_viewer_pane(int buffer_id, ViewerSession *sess, float x, float 
         const float wheel = gfx_get_mouse_wheel_move_v().y;
         if (wheel != 0.0f && ed->mode_ != EDITOR_MODE_VIEWER) {
             // Only when the pane is not the focused one: a focused viewer's
-            // wheel already goes through Editor::WheelScroll, and two
+            // wheel already goes through ed_handle_mouse_wheel, and two
             // handlers would zoom twice per notch.
             editor_cad_viewer_zoom(ed, buffer_id, powf(1.15f, wheel));
         }
@@ -464,7 +464,7 @@ void ui_cad_draw_part_pane(int buffer_id, CadSession *sess, float x, float y, fl
     // Left-drag orbits, middle-drag or shift-left-drag pans; every branch is
     // an editor_cad_* call. The delta is taken against the previous frame's
     // pointer, so the gesture is a sum of incremental Orbit/Pan moves. The
-    // wheel is NOT handled here: Editor::WheelScroll already zooms a
+    // wheel is NOT handled here: ed_handle_mouse_wheel already zooms a
     // focused CAD pane, and a second handler would zoom twice per notch.
     {
         const GfxVector2 mouse = gfx_get_mouse_position();

@@ -6,10 +6,6 @@
 
 #include <uchar.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     CsSyntaxKind kind;
     CsSyntaxKind parent_kind;
@@ -37,7 +33,4 @@ unsigned long long cs_format_scramble_path_hash(const char* path);
 bool cs_format_scramble_try(StrView source, const StrList* signature, unsigned long long* seed,
                             int level, Str* result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

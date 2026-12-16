@@ -3,9 +3,6 @@
 #include "ruby_lsp_target.h"
 #include "ruby_lsp_outline.h"
 #include "ruby_lsp_suggest.h"
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef struct RubyNativeDocument RubyNativeDocument;
 
@@ -20,7 +17,4 @@ RubySourceDiagnostics ruby_document_diagnostics(const RubyNativeDocument *doc);
 RubyOutline ruby_document_outline(const RubyNativeDocument *doc);
 RubySuggestions ruby_document_completions(const RubyNativeDocument *doc, int line, int col);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "base/array.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TclLspWorkspace TclLspWorkspace;
 typedef void *(*TclLspWorkspaceLoad)(StrView path, const StrList *lines);
 typedef void (*TclLspWorkspaceDrop)(void *payload);
@@ -54,9 +50,5 @@ void tcl_workspace_find_methods(TclLspWorkspace *workspace, TclLspWorkspaceLoad 
                                 const StrView *files, size_t count, StrView method, TclWorkspaceMethods *out);
 void tcl_workspace_class_methods(TclLspWorkspace *workspace, TclLspWorkspaceLoad load,
                                  const StrView *files, size_t count, StrView klass, StrList *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -25,10 +25,6 @@
 #include "base/map.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct BlendField {
     Str type;  // SDNA type name: "float", "Object", "ListBase", ...
     Str name;  // bare identifier: "loc", "mat", "parentinv"
@@ -174,116 +170,5 @@ BlendView blend_view_at_address(const BlendFile *f, uint64_t ptr, size_t group, 
 
 // View of the first struct in block `index` (typed by its SDNA index).
 BlendView blend_view_of_block(const BlendFile *f, size_t index);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// Only blend_import_test.cpp still reads the SDNA layer from C++: a File
-// that parses through the C reader and copies its struct catalogue out.
-#include <string>
-#include <string_view>
-#include <unordered_map>
-#include <utility>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace blend {
-
-struct Field {
-    std::string type;
-    std::string name;
-    std::string decl;
-    size_t offset = 0;
-    size_t size = 0;
-    size_t elem_size = 0;
-    size_t count = 1;
-    int pointer_depth = 0;
-    bool is_float = false;
-    int struct_index = -1;
-};
-
-struct Struct {
-    std::string name;
-    size_t size = 0;
-    std::vector<Field> fields;
-    std::unordered_map<std::string, size_t> index;
-    bool is_id = false;
-
-    const Field *Find(std::string_view field) const {
-        auto it = index.find(std::string(field));
-        return it == index.end() ? nullptr : &fields[it->second];
-    }
-};
-
-class File {
-public:
-    File() { blend_file_init(&f_); }
-    ~File() { blend_file_free(&f_); }
-    File(const File &) = delete;
-    File &operator=(const File &) = delete;
-
-    bool Load(const std::string &path, std::string *error) {
-        Str e = STR_INIT;
-        const bool ok = blend_file_load(&f_, path.c_str(), error ? &e : nullptr);
-        return Finish(ok, &e, error);
-    }
-    bool Parse(std::string bytes, std::string *error) {
-        Str e = STR_INIT;
-        const bool ok = blend_file_parse(&f_, mepc::sv(bytes), error ? &e : nullptr);
-        return Finish(ok, &e, error);
-    }
-
-    int version() const { return f_.version; }
-    int format_version() const { return f_.format; }
-    size_t pointer_size() const { return f_.ptr_size; }
-    bool big_endian() const { return f_.big_endian; }
-    std::string compression() const { return f_.compression; }
-
-    const std::vector<Struct> &structs() const { return structs_; }
-    const Struct *FindStruct(std::string_view name) const {
-        const BlendStruct *s = blend_file_find_struct(&f_, mepc::sv(name));
-        return s ? &structs_[static_cast<size_t>(s - f_.structs)] : nullptr;
-    }
-
-private:
-    bool Finish(bool ok, Str *e, std::string *error) {
-        if (!ok && error) *error = mepc::to_std(*e);
-        str_free(e);
-        structs_.clear();
-        for (size_t i = 0; i < f_.nstructs; i++) {
-            const BlendStruct &cs = f_.structs[i];
-            Struct st;
-            st.name = mepc::to_std(cs.name);
-            st.size = cs.size;
-            st.is_id = cs.is_id;
-            for (size_t k = 0; k < cs.nfields; k++) {
-                const BlendField &cf = cs.fields[k];
-                Field fd;
-                fd.type = mepc::to_std(cf.type);
-                fd.name = mepc::to_std(cf.name);
-                fd.decl = mepc::to_std(cf.decl);
-                fd.offset = cf.offset;
-                fd.size = cf.size;
-                fd.elem_size = cf.elem_size;
-                fd.count = cf.count;
-                fd.pointer_depth = cf.pointer_depth;
-                fd.is_float = cf.is_float;
-                fd.struct_index = cf.struct_index;
-                st.index.emplace(fd.name, st.fields.size());
-                st.fields.push_back(std::move(fd));
-            }
-            structs_.push_back(std::move(st));
-        }
-        return ok;
-    }
-
-    BlendFile f_;
-    std::vector<Struct> structs_;
-};
-
-}  // namespace blend
-#endif
 
 #endif  // MEP_BLEND_FILE_H

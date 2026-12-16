@@ -8,7 +8,7 @@
 
 #include "base/array.h"
 #include "base/mem.h"
-#include "base/sort.h"
+#include "base/sort_typed.h"
 
 void raster_add_line(RasterEdges *edges, float x0, float y0, float x1, float y1) {
     if (y0 == y1) return;  // horizontal edges never cross a scanline
@@ -95,22 +95,19 @@ unsigned char *raster_fill(RasterEdge *edges, size_t nedges, int width, int heig
     return raster_fill_region(edges, nedges, 0, 0, width, height, rule);
 }
 
-static int edge_cmp(const void *a, const void *b, void *ctx) {
-    (void)ctx;
-    const float x = ((const RasterEdge *)a)->ymin, y = ((const RasterEdge *)b)->ymin;
-    return x < y ? -1 : y < x ? 1 : 0;
-}
+// std::sort with the comparison inlined (base/sort_typed.h): the crossing
+// sort runs once per sub-scanline, and through sort_like_std's indirect
+// comparator it was most of a glyph's rasterization time.
+#define EDGE_LESS(a, b) ((a)->ymin < (b)->ymin)
+SORT_LIKE_STD_DEFINE(sort_edges, RasterEdge, EDGE_LESS)
 
 typedef struct Crossing {
     float x;
     int winding;
 } Crossing;
 
-static int crossing_cmp(const void *a, const void *b, void *ctx) {
-    (void)ctx;
-    const float x = ((const Crossing *)a)->x, y = ((const Crossing *)b)->x;
-    return x < y ? -1 : y < x ? 1 : 0;
-}
+#define CROSSING_LESS(a, b) ((a)->x < (b)->x)
+SORT_LIKE_STD_DEFINE(sort_crossings, Crossing, CROSSING_LESS)
 
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : hi < v ? hi : v; }
 
@@ -133,7 +130,7 @@ unsigned char *raster_fill_region(RasterEdge *edges, size_t nedges, int x0, int 
     unsigned char *out = (unsigned char *)xcalloc(total ? total : 1, 1);
     if (nedges == 0 || width <= 0 || height <= 0) return out;
     // (std::sort's own algorithm: equal ymins keep the order it gave them.)
-    sort_like_std(edges, nedges, sizeof *edges, edge_cmp, NULL);
+    sort_edges(edges, nedges);
     float edge_ymax = edges[0].ymax;
     for (size_t i = 0; i < nedges; i++) edge_ymax = edge_ymax < edges[i].ymax ? edges[i].ymax : edge_ymax;
     // (Clamped: a non-finite or huge coordinate converted straight to int
@@ -171,7 +168,7 @@ unsigned char *raster_fill_region(RasterEdge *edges, size_t nedges, int x0, int 
                 array_push(&crossings, c);
             }
             if (crossings.len == 0) continue;
-            sort_like_std(crossings.items, crossings.len, sizeof *crossings.items, crossing_cmp, NULL);
+            sort_crossings(crossings.items, crossings.len);
             // Walk spans between consecutive crossings where the
             // "inside" test (nonzero accumulated winding, or even-odd
             // crossing parity) holds, adding exact fractional horizontal

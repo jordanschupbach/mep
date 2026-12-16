@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppOutlineSymbol {
     Str name, detail;
     int kind, line_start, line_end;
@@ -22,7 +18,4 @@ typedef ARRAY(CppOutlineSymbol) CppOutlineSymbols;
 void cpp_lsp_collect_symbols(const StrView *lines, size_t count, CppOutlineSymbols *out);
 void cpp_lsp_outline_free(CppOutlineSymbols *symbols);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

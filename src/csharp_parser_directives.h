@@ -4,10 +4,6 @@
 #include "csharp_syntax.h"
 #include "csharp_syntax_kind_facts.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CsUsingParserOps {
     CsGreenNode* (*peek)(void* parser, int offset);
     CsGreenNode* (*eat)(void* parser, CsSyntaxKind kind);
@@ -217,9 +213,5 @@ bool cs_parser_flush_namespace_pending(CsSyntaxBuilder* pending, CsSyntaxBuilder
                                         void (*skip)(void* context, CsGreenNode* node));
 CsGreenNode* cs_parser_empty_compilation_unit(CsSyntaxArena* arena);
 CsGreenNode* cs_parser_stack_skipped_text(CsSyntaxArena* arena, CsGreenText text);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -832,7 +832,7 @@ bool rg_parse_args(const StrView *argv, size_t argc, RgOptions *out) {
         for (size_t i = first_path; i < positional.len; i++) strlist_push(&o.paths, str_view(&positional.items[i]));
     // rg reads stdin when given a pattern but no path and stdin is not a
     // tty; that has never been useful through mep.job_start (see live
-    // grep's own comment in main.cpp), so search the cwd instead.
+    // grep's own comment in builtin_lua.c), so search the cwd instead.
         *out = o;
     } else {
         rg_options_free(&o);

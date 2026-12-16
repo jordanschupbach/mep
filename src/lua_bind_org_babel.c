@@ -907,7 +907,7 @@ int l_org_apply_export_gates(lua_State *L) {
 // restart). Stored at $XDG_DATA_HOME/mep/babel_cache.json as
 // {"entries": {cache_key: [line, ...]}}, same MepDataDir()/ReadJsonFile/
 // WriteJsonFile convention as the persisted project list
-// (Editor::ListProjects/AddProject above) and the same generic
+// (ed_list_projects/ed_add_project above) and the same generic
 // PushJson/LuaToJson marshaling LSP already uses -- the cache is just an
 // arbitrary Lua table (string key -> array of strings) from this side of
 // the boundary, so no bespoke per-field (de)serialization is needed.

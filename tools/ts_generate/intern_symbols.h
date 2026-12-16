@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "rule_view.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TsInternSymbolKind { TS_INTERN_NONTERMINAL, TS_INTERN_EXTERNAL } TsInternSymbolKind;
 
 typedef struct TsInternSymbol {
@@ -51,7 +47,4 @@ void tsgen_intern_output_free(TsInternOutput *output);
 // caller discards those collections. The previous output is replaced only on success.
 bool tsgen_intern_symbols(const TsInternInput *input, TsInternRuleOps ops, TsInternOutput *out, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

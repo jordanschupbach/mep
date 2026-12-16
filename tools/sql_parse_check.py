@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure mep's SQL parser (src/sql_parse.cpp, `mep-sql-lsp --chunks`)
+"""Measure mep's SQL parser (src/sql_parse.c, `mep-sql-lsp --chunks`)
 against SQLite itself.
 
 The oracle is libsqlite3 through ctypes: the script is cut into statements

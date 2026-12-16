@@ -24,10 +24,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct UMapNode {
     struct UMapNode *next;
     Str key;
@@ -77,9 +73,5 @@ UMapNode *umap_erase_node(UMap *m, UMapNode *node);
 
 /** @brief The first node in iteration order (NULL when empty); continue with node->next. */
 static inline UMapNode *umap_first(const UMap *m) { return m->before_begin ? m->before_begin->next : NULL; }
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_BASE_UMAP_H

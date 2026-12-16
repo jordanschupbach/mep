@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "json.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 int fortran_lsp_run_stdio(void);
 bool fortran_lsp_lint_text(StrView text, StrView filename);
 Str fortran_lsp_check_text(StrView text, StrView filename);
@@ -38,8 +34,5 @@ typedef struct FortranLspWireOps {
 int fortran_lsp_wire_run(const FortranLspWireOps *ops, void *context);
 Str fortran_lsp_path_of_uri(StrView uri);
 Str fortran_lsp_uri_of_path(StrView path);
-#ifdef __cplusplus
-}
-#endif
 
 #endif

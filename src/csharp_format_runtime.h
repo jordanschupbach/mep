@@ -74,10 +74,6 @@ typedef struct {
     int spaces;
 } CsFormatTriviaDecision;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 CsFormatLineDelta cs_format_combine_line_delta(CsFormatLineDelta before, CsFormatLineDelta after);
 CsFormatLineColumn cs_format_apply_line_delta(CsFormatLineColumn column, CsFormatLineDelta delta);
 
@@ -160,9 +156,5 @@ int cs_format_trivia_route(CsFormatTokenData left, CsFormatTokenData right,
                             CsFormatToken stream_first, CsFormatToken stream_last,
                             bool original);
 int cs_format_original_column(const char16_t* text, int position, int tab_size);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

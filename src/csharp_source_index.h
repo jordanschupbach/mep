@@ -5,10 +5,6 @@
 #include <stddef.h>
 #include <uchar.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     int* utf8_offsets;
     int* line_starts;
@@ -31,9 +27,5 @@ int cs_source_utf16_offset(const CsSourceIndex* index, int utf8);
 void cs_source_line_col(const CsSourceIndex* index, int utf16, int* line, int* column);
 CsSourceRange cs_source_range(const CsSourceIndex* index, int start, int end);
 int cs_source_offset_of(const CsSourceIndex* index, int line, int column);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

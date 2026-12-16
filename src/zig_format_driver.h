@@ -3,10 +3,6 @@
 
 #include "zig_parse_state.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum ZigFormatMode {
     ZIG_FORMAT_AUTO, ZIG_FORMAT_ZIG, ZIG_FORMAT_ZON
 } ZigFormatMode;
@@ -24,7 +20,4 @@ void zig_format_result_free(ZigFormatResult *result);
 /* The renderer borrows the parsed state and returns an owned output string. */
 bool zig_format_render(const ZigParseState *parser, bool zon, Str *output);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

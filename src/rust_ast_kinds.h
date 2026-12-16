@@ -4,10 +4,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef uint8_t RustAstExprKind;
 enum {
     RUST_AST_EXPR_Array,
@@ -161,9 +157,5 @@ const char* rust_ast_ty_kind_name(RustAstTyKind k);
 const char* rust_ast_item_kind_name(RustAstItemKind k);
 bool rust_ast_expr_is_complete(RustAstExprKind kind);
 bool rust_ast_expr_requires_semi(RustAstExprKind kind, bool braced_macro);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

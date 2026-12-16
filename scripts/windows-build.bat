@@ -36,7 +36,7 @@ REM Ninja ships inside the VS install; prefer a system one if there is it.
 where ninja >nul 2>&1
 if errorlevel 1 set "PATH=%VSPATH%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;%PATH%"
 
-cmake -S . -B "%BUILD_DIR%" -G Ninja -DMEP_CXX=ON -DCMAKE_BUILD_TYPE=%BUILD_TYPE% || exit /b 1
+cmake -S . -B "%BUILD_DIR%" -G Ninja -DCMAKE_BUILD_TYPE=%BUILD_TYPE% || exit /b 1
 cmake --build "%BUILD_DIR%" || exit /b 1
 
 echo.

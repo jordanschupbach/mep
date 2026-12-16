@@ -14,10 +14,6 @@
 #include "base/str.h"
 #include "pdf_object.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 
 // Inflates zlib-wrapped `raw` (via deflate_inflate_zlib) and, if
 // `decode_parms` is non-NULL and specifies `/Predictor` > 1, reverses a
@@ -129,67 +125,5 @@ bool pdffilter_ccitt_fax_decode(StrView raw, const PdfObj *decode_parms, int row
 // of calling pdffilter_decode_stream on an image XObject's stream.
 bool pdffilter_decode_stream(StrView raw, const PdfObj *stream_dict, Str *out);
 
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-
-#include "base/cxx_shim.h"
-
-namespace pdffilter {
-
-// Seeds a Str with `*out` so a decoder that leaves it untouched leaves the std::string untouched too.
-inline bool CallFilter(bool (*fn)(StrView, const PdfObj *, Str *), const std::string &raw,
-                       const pdfobj::Object *parms, std::string *out) {
-    pdfobj::CObj p(parms);
-    Str s = str_from(mepc::sv(*out));
-    const bool ok = fn(mepc::sv(raw), p.get(), &s);
-    *out = mepc::take_std(s);
-    return ok;
-}
-inline bool CallFilter(bool (*fn)(StrView, Str *), const std::string &raw, std::string *out) {
-    Str s = str_from(mepc::sv(*out));
-    const bool ok = fn(mepc::sv(raw), &s);
-    *out = mepc::take_std(s);
-    return ok;
-}
-
-inline bool FlateDecode(const std::string &raw, const pdfobj::Object *decode_parms, std::string *out) {
-    return CallFilter(pdffilter_flate_decode, raw, decode_parms, out);
-}
-inline bool ASCIIHexDecode(const std::string &raw, std::string *out) {
-    return CallFilter(pdffilter_ascii_hex_decode, raw, out);
-}
-inline bool ASCII85Decode(const std::string &raw, std::string *out) {
-    return CallFilter(pdffilter_ascii85_decode, raw, out);
-}
-inline bool RunLengthDecode(const std::string &raw, std::string *out) {
-    return CallFilter(pdffilter_run_length_decode, raw, out);
-}
-inline bool LZWDecode(const std::string &raw, const pdfobj::Object *decode_parms, std::string *out) {
-    return CallFilter(pdffilter_lzw_decode, raw, decode_parms, out);
-}
-inline bool DCTDecode(const std::string &raw, std::string *out_rgba, int *out_width, int *out_height) {
-    Str s = str_from(mepc::sv(*out_rgba));
-    const bool ok = pdffilter_dct_decode(mepc::sv(raw), &s, out_width, out_height);
-    *out_rgba = mepc::take_std(s);
-    return ok;
-}
-inline bool CCITTFaxDecode(const std::string &raw, const pdfobj::Object *decode_parms, int rows_fallback,
-                           std::string *out) {
-    pdfobj::CObj p(decode_parms);
-    Str s = str_from(mepc::sv(*out));
-    const bool ok = pdffilter_ccitt_fax_decode(mepc::sv(raw), p.get(), rows_fallback, &s);
-    *out = mepc::take_std(s);
-    return ok;
-}
-inline bool DecodeStream(const std::string &raw, const pdfobj::Object *stream_dict, std::string *out) {
-    return CallFilter(pdffilter_decode_stream, raw, stream_dict, out);
-}
-
-}  // namespace pdffilter
-#endif
 
 #endif  // MEP_PDF_FILTERS_H

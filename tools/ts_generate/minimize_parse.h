@@ -3,10 +3,6 @@
 
 #include "parse_rows.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsParseMinimizeInput {
     const TsTokenSet *keywords, *external_partners;
     const TsTokenConflictStatus *conflicts;
@@ -18,9 +14,5 @@ typedef struct TsParseMinimizeInput {
 
 // Takes ownership of rows' storage and replaces it with the minimized table.
 void ts_minimize_parse(TsParseRows *rows, const TsParseMinimizeInput *input);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct { int start_line, start_col, end_line, end_col; } CrystalDiagRange;
 typedef enum {
     CRYSTAL_DIAG_ERROR = 1,
@@ -51,9 +47,5 @@ void crystal_lsp_document_diagnostics(const StrList* lines, StrView path, Crysta
 void crystal_lsp_diagnostics(CrystalDiagInput input, StrView path, const CrystalDiagOps* ops, void* context);
 void crystal_lsp_format_diagnostic(Str* out, StrView path, CrystalDiagnostic diagnostic);
 bool crystal_lsp_diagnostic_fails(CrystalDiagSeverity severity);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

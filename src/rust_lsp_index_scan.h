@@ -6,10 +6,6 @@
 #include "base/map.h"
 #include "base/array.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {
     RUST_INDEX_Module, RUST_INDEX_Struct, RUST_INDEX_Enum, RUST_INDEX_Union, RUST_INDEX_Trait,
     RUST_INDEX_Impl, RUST_INDEX_Fn, RUST_INDEX_Method, RUST_INDEX_AssocFn, RUST_INDEX_Const,
@@ -110,9 +106,5 @@ typedef struct {
 
 bool rust_index_extract_file(StrView text, StrView path, StrView crate, StrView module, RustIndexedFile* file);
 void rust_index_file_free(RustIndexedFile* file);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GoLspFormatRange {
     int line;
     int col;
@@ -19,9 +15,5 @@ GoLspFormatRange go_lsp_format_edit(const StrView *original, size_t count, StrVi
 
 /** @brief Formats the source. Returns true with a replacement if it changes, or false with error on failure. */
 bool go_lsp_format_lines(const StrView *lines, size_t count, GoLspFormatRange *range, Str *replacement, Str *error);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

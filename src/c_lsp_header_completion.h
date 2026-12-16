@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CLspHeaderCandidate {
     Str label;
     const char *detail;
@@ -23,7 +19,4 @@ bool c_lsp_matches_prefix(StrView candidate, StrView prefix);
 CLspHeaderCompletions c_lsp_complete_header(StrView text, int col, bool angled, StrView directory);
 void c_lsp_header_completions_free(CLspHeaderCompletions *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

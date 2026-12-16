@@ -3,10 +3,6 @@
 
 #include "haskell_lsp_extract.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct HaskellOutlineEntry {
     const HaskellDecl *decl;
     const char *kind;
@@ -34,9 +30,5 @@ HaskellOutline haskell_outline(const HaskellDeclTable *table, bool has_module);
 void haskell_outline_free(HaskellOutline *outline);
 HaskellSymbols haskell_symbols(const HaskellDeclTable *table, const StrView *lines, size_t count);
 void haskell_symbols_free(HaskellSymbols *symbols);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

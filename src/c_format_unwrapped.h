@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include <stdbool.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtUnwrappedLine CFmtUnwrappedLine;
 typedef ARRAY(CFmtUnwrappedLine) CFmtUnwrappedLines;
 
@@ -42,9 +38,5 @@ bool cfmt_unwrapped_flush(CFmtUnwrappedBuilder *builder);
 void cfmt_unwrapped_enter(CFmtUnwrappedBuilder *builder, CFmtUnwrappedScope *scope, bool directive);
 // Returns true if leaving the scope emitted a nonempty line.
 bool cfmt_unwrapped_leave(CFmtUnwrappedBuilder *builder, CFmtUnwrappedScope *scope);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

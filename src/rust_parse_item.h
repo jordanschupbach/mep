@@ -3,10 +3,6 @@
 
 #include "rust_lex_token.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef RustLexTokenKind (*RustParseItemTokenAt)(const void* parser, uint32_t index);
 
 bool rust_parse_tree_lookahead(RustParseItemTokenAt token_at, const void* parser,
@@ -27,9 +23,5 @@ typedef struct {
 } RustParseItemListOps;
 
 void rust_parse_associated_items(const RustParseItemListOps* ops, void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

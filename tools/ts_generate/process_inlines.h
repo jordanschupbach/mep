@@ -3,10 +3,6 @@
 
 #include "flatten_grammar.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsInlineSymbol {
     TsRuleSymbol symbol;
     StrView name;
@@ -32,7 +28,4 @@ void tsgen_inline_result_free(TsInlineResult *result);
 bool tsgen_process_inlines(const TsFlatGrammar *grammar, const TsInlineSymbol *symbols, size_t count,
                            TsInlineResult *out, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

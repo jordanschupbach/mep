@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum MepmlConvertFormat {
     MEPML_CONVERT_MEPML,
     MEPML_CONVERT_HTML,
@@ -42,9 +38,5 @@ void mepml_convert_append_notice(MepmlConvertFormat format, const struct MepmlDo
                                  StrView source, StrView text, Str *out);
 bool mepml_convert_is_notice(StrView line);
 void mepml_convert_strip_notice(StrView text, Str *out);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

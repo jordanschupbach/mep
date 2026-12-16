@@ -12,10 +12,6 @@
 #include "base/str.h"
 #include "collab_crdt.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /**
  * @brief Diffs `new_text` against `old_text` line-by-line (via Myers diff) to localize every changed region,
  * narrows each region to its exact changed characters, and applies each as its own minimal Erase/Insert splice
@@ -77,78 +73,6 @@ void collab_session_collaborators(CollabSess *s, CollabPeers *out);
 void mep_collab_web_message(int handle, char *text);
 /** @brief Connection state for `handle`'s session: 1 open, 0 closed, negative an error. */
 void mep_collab_web_event(int handle, int state);
-#endif
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace mep::collab {
-
-inline std::vector<CrdtOperation> DiffIntoCrdt(TextCrdt &document, const std::string &old_text,
-                                               const std::string &new_text) {
-    CrdtOps ops = {nullptr, 0, 0};
-    collab_diff_into_crdt(document.c(), mepc::sv(old_text), mepc::sv(new_text), &ops);
-    return crdt_shim::Take(ops);
-}
-
-struct Collaborator {
-    std::string id;
-    std::string name;
-    int row = 0;
-    int col = 0;
-    bool has_location = false;
-};
-
-class CollabSession {
-public:
-    CollabSession(const std::string &url, const std::string &name, const std::string &initial_text)
-        : s_(collab_session_new(url.c_str(), name.c_str(), mepc::sv(initial_text))), url_(url) {}
-    ~CollabSession() { collab_session_free(s_); }
-    CollabSession(const CollabSession &) = delete;
-    CollabSession &operator=(const CollabSession &) = delete;
-    CollabSession(CollabSession &&) = delete;
-    CollabSession &operator=(CollabSession &&) = delete;
-    void Start() { collab_session_start(s_); }
-    void Stop() { collab_session_stop(s_); }
-    bool connected() const { return collab_session_connected(s_); }
-    std::string error() const {
-        Str e = STR_INIT;
-        collab_session_error(s_, &e);
-        return mepc::take_std(e);
-    }
-    const std::string &url() const { return url_; }
-    bool Synchronize(const std::string &local_text, std::string *merged_text) {
-        Str merged = STR_INIT;
-        const bool changed = collab_session_synchronize(s_, mepc::sv(local_text), &merged);
-        if (changed && merged_text) *merged_text = mepc::to_std(merged);
-        str_free(&merged);
-        return changed;
-    }
-    void SetPresence(int row, int col) { collab_session_set_presence(s_, row, col); }
-    std::vector<Collaborator> Collaborators() const {
-        CollabPeers peers = {nullptr, 0, 0};
-        collab_session_collaborators(s_, &peers);
-        std::vector<Collaborator> out;
-        for (size_t i = 0; i < peers.len; i++) {
-            const CollabPeer &p = peers.items[i];
-            out.push_back({mepc::to_std(p.id), mepc::to_std(p.name), p.row, p.col, p.has_location});
-        }
-        collab_peers_free(&peers);
-        return out;
-    }
-
-private:
-    CollabSess *s_;
-    std::string url_;
-};
-
-}  // namespace mep::collab
 #endif
 
 #endif  // MEP_COLLAB_SESSION_H

@@ -8,10 +8,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct HaskellStdEntry {
     const char *module;     // Prelude, Data.Map.Strict, ...
     const char *kind;       // function method class data type constructor
@@ -23,9 +19,5 @@ typedef struct HaskellStdEntry {
 
 extern const HaskellStdEntry kHaskellStd[];
 extern const size_t kHaskellStdCount;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_HASKELL_LSP_STDLIB_H

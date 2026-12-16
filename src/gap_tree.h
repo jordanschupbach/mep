@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include <stdbool.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum GapNodeKind {
 #define GAP_NODE(name) GAP_NODE_##name,
 #include "gap_node_kinds.def"
@@ -35,7 +31,4 @@ void gap_tree_append(GapTree *tree, int parent, int child);
 void gap_tree_mark_expression(GapTree *tree, int node);
 void gap_tree_truncate(GapTree *tree, size_t count);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -3,10 +3,6 @@
 
 #include "tcl_parse_scan.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TclLspWord {
     size_t token, next;
     int start, end, content_start, content_end;
@@ -82,9 +78,5 @@ void tcl_lsp_walk_declaration(StrView command, const TclLspArgument *args, size_
                               int class_context, TclLspDeclaration *out);
 bool tcl_lsp_walk_lambda(StrView source, int start, int end, TclParseListElement *params,
                          TclParseListElement *body);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

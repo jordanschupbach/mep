@@ -6,10 +6,6 @@
 struct EditorState;
 struct lua_State;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct EditorState *lua_binding_editor(struct lua_State *lua);
 void lua_terminal_open_shell(struct EditorState *editor, const char *command);
 void lua_terminal_open_argv(struct EditorState *editor, const char *const *argv, size_t argc, StrView program,
@@ -23,9 +19,5 @@ int l_terminal_write(struct lua_State *lua);
 int l_terminal_run_timer(struct lua_State *lua);
 int l_terminal_paste(struct lua_State *lua);
 int l_terminal_info(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

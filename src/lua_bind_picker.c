@@ -1,5 +1,5 @@
-// mep.picker_* -- the fuzzy picker overlay (editor_picker.c; the C++ parts
-// through editor_bridge.h).
+// mep.picker_* -- the fuzzy picker overlay (editor_picker.c; the rest of
+// the editor through editor_bridge.h).
 
 #include "lua_bind_picker.h"
 
@@ -54,7 +54,7 @@ int l_picker_is_open(lua_State *L) {
 
 // mep.picker_set_tabs(names, active): shows a tab strip above the open
 // picker's prompt (names = array of labels, active = 1-indexed) -- see
-// Editor::SetPickerTabs. The caller swaps items itself (typically from
+// ed_set_picker_tabs. The caller swaps items itself (typically from
 // on_key's "<Tab>"/"<S-Tab>"); pass {} to hide the strip.
 /**
  * @brief Implements mep.picker_set_tabs(names, active): sets the open picker's tab-strip labels and 1-indexed active tab.
@@ -102,7 +102,7 @@ int l_picker_set_hint(lua_State *L) {
     return 0;
 }
 
-// mep.picker_preview_file(path, max_lines, visual?): see Editor::PreviewFile.
+// mep.picker_preview_file(path, max_lines, visual?): see ed_preview_file.
 /**
  * @brief Implements mep.picker_preview_file(path, max_lines): loads a file's leading lines into the picker's preview column.
  * @param L Lua state; arg 1 is the file path, optional arg 2 the maximum line count (default 40).
@@ -283,7 +283,7 @@ int l_picker_open(lua_State *L) {
         lua_pushvalue(L, 6);
         on_select_change = luaL_ref(L, LUA_REGISTRYINDEX);
     }
-    // 7th arg (optional bool): raw_results -- see Editor::OpenPicker's own
+    // 7th arg (optional bool): raw_results -- see ed_open_picker's own
     // comment. Only mep.live_grep (kBuiltinPickerSources) passes true.
     bool raw_results = top >= 7 && lua_toboolean(L, 7);
     editor_picker_open(lua_env_editor(L), title, items, on_select, on_query_change == LUA_NOREF ? 0 : on_query_change,
@@ -309,7 +309,7 @@ int l_picker_set_items(lua_State *L) {
 
 // mep.picker_set_preview(text [, spans]): sets the text shown in the
 // picker's preview column (NVIM_PARITY_PLAN.md Phase 8 gap, closed) --
-// see Editor::SetPickerPreview's own comment. Pass "" to hide the column
+// see ed_set_picker_preview's own comment. Pass "" to hide the column
 // again (e.g. a source whose highlighted item has nothing previewable).
 // `spans` (optional) is an array of {row=, col_start=, col_end=, hl=}
 // (1-indexed row/col_start, col_end exclusive -- same convention as
@@ -317,7 +317,7 @@ int l_picker_set_items(lua_State *L) {
 // span's `row` indexes 1-based into `text` split on '\n'. A span with
 // `bg = true` tints the background in its colour instead, leaving the text
 // the colour the other spans give it. First consumer
-// is kBuiltinPickerSources' mep.buffer_search (main.cpp).
+// is kBuiltinPickerSources' mep.buffer_search (builtin_lua.c).
 /**
  * @brief Implements mep.picker_set_preview(text, spans): sets (or clears) the picker's preview-column text and optional per-span syntax highlighting.
  * @param L Lua state; arg 1 is preview text, optional arg 2 highlight spans, optional arg 3 a glyph to draw large.

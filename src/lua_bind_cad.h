@@ -1,10 +1,6 @@
 #ifndef MEP_LUA_BIND_CAD_H
 #define MEP_LUA_BIND_CAD_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 int l_sketch_new(struct lua_State *lua);
@@ -63,9 +59,5 @@ int l_view_add_line(struct lua_State *lua);
 int l_view_add_point(struct lua_State *lua);
 int l_view_add_label(struct lua_State *lua);
 int l_view_info(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include <uchar.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {FISH_ENCODE_DIRECT_BASE = 0xF600};
 
 enum {
@@ -29,7 +25,4 @@ bool fish_validate_argument_variables(const char32_t *text, size_t len, size_t o
 bool fish_validate_command_variables(const char32_t *text, size_t len, size_t offset,
                                      FishNameChar valid, FishValidationError emit, void *ctx, bool *any);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

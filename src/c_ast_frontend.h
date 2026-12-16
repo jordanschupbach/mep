@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "c_ast_preprocessor.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CAstFrontendToken {
     CAstLexToken token;
     bool active;
@@ -46,7 +42,4 @@ typedef struct CAstFrontend {
 void c_ast_frontend_read(CAstFrontend *out, const StrView *lines, size_t line_count);
 void c_ast_frontend_free(CAstFrontend *out);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

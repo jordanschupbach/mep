@@ -5,10 +5,6 @@
 #include "lisp_lsp_library.h"
 #include "lisp_reader_tree.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LispPackageContext {
     bool names_known, cl_user, custom_readtable;
     StrMap extra_known;
@@ -26,7 +22,4 @@ void lisp_lsp_library_refs_free(LispLibraryRefs *refs);
 /** @brief Acquires the library for these references, processing names in bytewise order. */
 LispLibCachedIndex *lisp_lsp_library_for_refs(StrView path, const LispLibraryRefs *refs);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

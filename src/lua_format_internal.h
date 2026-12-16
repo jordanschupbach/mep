@@ -17,10 +17,6 @@
 #include "lua_format_cst.h"
 #include "lua_format_walk.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LfConfig {
     size_t column_width;
     size_t indent_width;
@@ -236,9 +232,5 @@ bool is_block_empty(const LfBlock *b);
 bool should_format_node_skip(const LfCtx *ctx, LfTokens leading);
 LfCtx check_toggle_formatting(const LfCtx *ctx, LfTokens leading);
 LfTokens indented_comments(const LfCtx *ctx, LfTokens comments, LfShape shape);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_LUA_FORMAT_INTERNAL_H

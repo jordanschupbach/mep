@@ -4,10 +4,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct { size_t block, alignment; } RustFormatIndent;
 typedef struct { size_t width; RustFormatIndent indent; size_t offset; } RustFormatShape;
 
@@ -18,9 +14,5 @@ RustFormatShape rust_format_block_shape(RustFormatShape shape, size_t delta);
 RustFormatShape rust_format_comment_shape(RustFormatShape shape, size_t comment_width);
 bool rust_format_sub_shape(RustFormatShape* shape, size_t delta, bool shrink_left);
 size_t rust_format_indent_text(RustFormatIndent indent, bool newline, char* output);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

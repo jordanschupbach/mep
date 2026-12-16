@@ -2,20 +2,15 @@
 #define MEP_PERL_LSP_SYNTAX_H
 
 #include "base/array.h"
-#include "base/defaults.h"
 #include "base/str.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef struct TSTree TSTree;
 
 typedef struct PerlLspRange {
-    int line MEP_DEFAULT(0);
-    int col MEP_DEFAULT(0);
-    int end_line MEP_DEFAULT(0);
-    int end_col MEP_DEFAULT(0);
+    int line /* default: 0 */;
+    int col /* default: 0 */;
+    int end_line /* default: 0 */;
+    int end_col /* default: 0 */;
 } PerlLspRange;
 
 typedef struct PerlSyntaxDiagnostic {
@@ -47,7 +42,4 @@ PerlSyntaxFolds perl_lsp_syntax_folds(const TSTree *tree);
 PerlFormatEdits perl_lsp_format_edits(const StrView *lines, size_t count, int indent, int first, int last, Str *error);
 void perl_lsp_format_edits_free(PerlFormatEdits *edits);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

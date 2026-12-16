@@ -3,10 +3,6 @@
 
 #include "java_gjf_layout.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum JavaGjfOpKind {
     JAVA_GJF_OP_DOC, JAVA_GJF_OP_TOKEN, JAVA_GJF_OP_SPACE, JAVA_GJF_OP_BREAK,
     JAVA_GJF_OP_TRIVIA, JAVA_GJF_OP_OPEN, JAVA_GJF_OP_CLOSE,
@@ -72,7 +68,4 @@ void java_gjf_ops_free(JavaGjfOps *ops);
 /** @brief Builds a tree from a balanced operation stream. The builder owns the nodes. */
 JavaGjfDoc *java_gjf_ops_tree(JavaGjfOpsBuilder *builder, const JavaGjfOps *ops);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

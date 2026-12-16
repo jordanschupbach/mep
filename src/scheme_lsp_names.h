@@ -8,10 +8,6 @@
 // running Guile by tools/gen_scheme_vocab.scm into scheme_lsp_names.c;
 // sorted by name, then module.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum SchemeVocabKind {
     SCHEME_VOCAB_SYNTAX,
     SCHEME_VOCAB_PROCEDURE,
@@ -31,9 +27,5 @@ typedef struct SchemeVocabEntry {
 const SchemeVocabEntry *SchemeVocabBegin(void);
 /** @brief One past the last entry of the generated table. */
 const SchemeVocabEntry *SchemeVocabEnd(void);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_SCHEME_LSP_NAMES_H

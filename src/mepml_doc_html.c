@@ -156,7 +156,7 @@ typedef struct HtmlWriter {
 
     // What the document's style sheets change for a run of text, for the
     // export that reads this HTML's markup rather than its CSS -- LaTeX
-    // (doc_export.cpp): a `mep-style` span round the run says its colour,
+    // (doc_export.c): a `mep-style` span round the run says its colour,
     // weight and slant where they differ from mep's built-in look. An
     // HTML page needs none of it (mepml_export_sheet_css).
     MepmlExportTextStyler *cascades;
@@ -1161,7 +1161,7 @@ static void BoxCss(Str *css) {
 // reads like paper) with a dark one only on request (<html
 // data-theme="dark">), and print rules. Colours are custom properties so a
 // user stylesheet can retheme it by overriding :root.
-// Never name the results-html class here: mepml_import.cpp finds code
+// Never name the results-html class here: mepml_import_html.c finds code
 // results by that text in the page (HtmlResultSources).
 static const char *const kCss = kEmbed_web_mepml_css;
 

@@ -3,10 +3,6 @@
 
 #include <stdbool.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 // mep.opt.search_system_rg: route `rg` to the binary on PATH instead of
@@ -19,9 +15,5 @@ int l_job_close_stdin(struct lua_State *lua);
 int l_job_kill(struct lua_State *lua);
 int l_job_is_running(struct lua_State *lua);
 int l_defer(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

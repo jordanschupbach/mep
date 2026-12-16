@@ -5,10 +5,6 @@
 #include "base/mem.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum JavaGjfDocKind {
     GJF_DOC_BEGIN_JAVADOC,
     GJF_DOC_END_JAVADOC,
@@ -59,7 +55,4 @@ void java_gjf_doc_lex_free(JavaGjfDocLex *result);
 
 int java_gjf_doc_utf16_length(StrView value);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

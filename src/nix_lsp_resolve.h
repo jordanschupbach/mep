@@ -6,10 +6,6 @@
 #include "nix_lsp_builtins.h"
 #include "nix_parse_ast.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum NixScopeKind {
     NIX_SCOPE_LET, NIX_SCOPE_REC, NIX_SCOPE_LAMBDA, NIX_SCOPE_WITH, NIX_SCOPE_GLOBAL,
 } NixScopeKind;
@@ -77,7 +73,4 @@ NixScope *nix_lsp_scope_of(const NixLspIndex *index, const NixAstNode *node);
 const NixUse *nix_lsp_use_of(const NixLspIndex *index, const NixAstNode *node);
 NixDef *nix_lsp_scope_find(const NixScope *scope, StrView name);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

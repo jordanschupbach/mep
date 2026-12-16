@@ -5,10 +5,6 @@
 
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {
     NIX_PARSE_TOKEN_COUNT = 61,
     NIX_PARSE_NONTERM_COUNT = 25,
@@ -191,9 +187,5 @@ extern const int16_t nix_parse_action[NIX_PARSE_STATE_COUNT][NIX_PARSE_TOKEN_COU
 extern const int16_t nix_parse_default_reduce[NIX_PARSE_STATE_COUNT];
 extern const int16_t nix_parse_goto[NIX_PARSE_STATE_COUNT][NIX_PARSE_NONTERM_COUNT];
 extern const uint8_t nix_parse_has_explicit[NIX_PARSE_STATE_COUNT];
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

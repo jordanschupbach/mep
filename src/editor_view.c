@@ -778,7 +778,7 @@ EditorMode editor_view_wheel_mode(const EditorState *editor, int buffer_id) {
     return EDITOR_MODE_NORMAL;
 }
 
-// Every mode's handler; those still C++ (or needing C++ hosts) go
+// Every mode's handler; those that live in the editor core go
 // through editor_view_host_mode_input.
 static void view_mode_input(EditorState *editor) {
     switch (editor->mode_) {

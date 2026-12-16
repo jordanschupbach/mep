@@ -4,10 +4,6 @@
 #include "rust_lex_keyword.h"
 #include "rust_lex_token.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool rust_parse_mistyped_const(const char* name, size_t size);
 bool rust_parse_generics_over_qpath(RustLexTokenKind first, RustLexTokenKind second, RustLexTokenKind third,
                                     RustLexKeyword keyword, bool raw);
@@ -36,9 +32,5 @@ typedef enum {
 } RustParseGenericStep;
 
 void rust_parse_generic_list(RustParseGenericStep (*parse_one)(void* context), void* context);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

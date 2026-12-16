@@ -12,10 +12,6 @@
 #include "pres_doc.h"
 #include "xml_doc.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // A list of (borrowed) nodes; free with pres_nodes_free.
 typedef struct PresNodes {
     XmlNode **items;
@@ -55,9 +51,5 @@ Str pres_resolve_part(StrView owner_part, StrView target);
 
 Str pres_ext_of(StrView path);  // "png", lower case
 const char *pres_mime_for_ext(StrView ext);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_PRES_INTERNAL_H

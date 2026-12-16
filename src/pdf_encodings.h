@@ -18,10 +18,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum PdfEncBase { PDF_ENC_STANDARD, PDF_ENC_WIN_ANSI, PDF_ENC_MAC_ROMAN } PdfEncBase;
 
 // Glyph name for `code` (0-255) under encoding `base`, or NULL if
@@ -90,28 +86,5 @@ const char *pdfenc_cff_standard_string(int sid);
 
 // Number of predefined standard strings this table actually holds.
 int pdfenc_cff_standard_string_count(void);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string>
-
-#include "base/cxx_shim.h"
-
-namespace pdfenc {
-enum class Base { kStandard, kWinAnsi, kMacRoman };
-inline const char *EncodingName(Base base, int code) {
-    return pdfenc_encoding_name(static_cast<PdfEncBase>(static_cast<int>(base)), code);
-}
-inline int GlyphNameToUnicode(const std::string &name) { return pdfenc_glyph_name_to_unicode(mepc::sv(name)); }
-inline bool GlyphNameEncodesCode(const std::string &name, int code) {
-    return pdfenc_glyph_name_encodes_code(mepc::sv(name), code);
-}
-inline int ComposeAccented(int base, int accent) { return pdfenc_compose_accented(base, accent); }
-inline const char *CffStandardString(int sid) { return pdfenc_cff_standard_string(sid); }
-inline int CffStandardStringCount() { return pdfenc_cff_standard_string_count(); }
-}  // namespace pdfenc
-#endif
 
 #endif  // MEP_PDF_ENCODINGS_H

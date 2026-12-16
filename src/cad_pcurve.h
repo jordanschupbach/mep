@@ -38,10 +38,6 @@
 //     to the same point, so projection returns an arbitrary one. The
 //     value has to come from the neighbouring samples instead.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CadPCurveOptions {
     // Samples taken along the edge before fitting. More costs time and
     // buys accuracy on a curve whose image in parameter space is not one
@@ -98,69 +94,5 @@ CadVec2 cad_pcurve_tangent(const CadCurve3 *pcurve, double t);
 // no edge because they collapse to a point. Bridging them is what makes
 // the area come out as the rectangle it actually is.
 double cad_loop_signed_area(const CadModel *model, CadEntityId loop, int samples_per_coedge);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The builders run on the Model itself (it is the C CadModel), appending
-// its p-curves and pointing its coedges at them.
-#include <cstdlib>
-#include <cstring>
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace cad {
-
-struct PCurveOptions {
-    int sample_count = 64;
-    int fit_degree = 3;
-    double fit_tolerance = 1e-7;
-    Tolerance tolerance;
-};
-
-namespace pcurve_detail {
-inline CadPCurveOptions ToC(const PCurveOptions &o) {
-    return CadPCurveOptions{o.sample_count, o.fit_degree, o.fit_tolerance, cad::ToC(o.tolerance)};
-}
-template <class F>
-bool Build(Model *model, std::string *error, F build) {
-    Str e = STR_INIT;
-    const bool ok = build(model, &e);
-    if (!ok) *error = mepc::to_std(e);
-    str_free(&e);
-    return ok;
-}
-}  // namespace pcurve_detail
-
-inline bool BuildLoopPCurves(Model *model, EntityId loop, const PCurveOptions &options, std::string *error) {
-    const CadPCurveOptions o = pcurve_detail::ToC(options);
-    return pcurve_detail::Build(model, error,
-                                [&](CadModel *m, Str *e) { return cad_build_loop_pcurves(m, loop, &o, e); });
-}
-
-inline bool BuildAllPCurves(Model *model, const PCurveOptions &options, std::string *error) {
-    const CadPCurveOptions o = pcurve_detail::ToC(options);
-    return pcurve_detail::Build(model, error, [&](CadModel *m, Str *e) { return cad_build_all_pcurves(m, &o, e); });
-}
-
-inline Vec2d PCurvePoint(const Curve3 &pcurve, double t) {
-    const CadCurve3 v = pcurve.View();
-    return FromC(cad_pcurve_point(&v, t));
-}
-inline Vec2d PCurveTangent(const Curve3 &pcurve, double t) {
-    const CadCurve3 v = pcurve.View();
-    return FromC(cad_pcurve_tangent(&v, t));
-}
-
-inline double LoopSignedArea(const Model &model, EntityId loop, int samples_per_coedge = 16) {
-    const ModelCView view(model, ModelCView::kLoops);
-    return cad_loop_signed_area(view.get(), loop, samples_per_coedge);
-}
-
-}  // namespace cad
-#endif
 
 #endif  // MEP_CAD_PCURVE_H

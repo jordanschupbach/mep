@@ -73,19 +73,11 @@ struct CFmtTokenFields {
 
 };
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 CFmtTokenFields cfmt_token_fields(const CFmtLexToken *record);
 CFmtCursorToken cfmt_describe_cursor_token(const void *token);
 void cfmt_token_add_fake_paren(CFmtTokenFields *token, CFmtPrecedence precedence);
 void cfmt_token_role_comma(CFmtTokenFields *token, const void *comma);
 void cfmt_token_role_clear(CFmtTokenFields *token);
 void cfmt_token_fields_free(CFmtTokenFields *token);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

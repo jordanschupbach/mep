@@ -14,10 +14,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @brief Replaces `*out` with the whole file. False if it cannot be opened or read. */
 bool fs_read_file(const char *path, Str *out);
 /** @brief Read at most limit bytes into out. An oversized file fails with EFBIG. */
@@ -98,9 +94,5 @@ StrView path_extension(StrView path);
 Str path_extension_lower(StrView path);
 /** @brief `a` and `b` joined by one '/', unless `b` is absolute (then just `b`). */
 Str path_join(StrView a, StrView b);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_BASE_FS_H

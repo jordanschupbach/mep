@@ -1,7 +1,7 @@
 // Pure-C core, slice E6b: src/editor.cpp lines 14433-end -- file I/O (the
 // :set pyindent realign, save/write of every buffer kind, directory and
 // project lists, :wa/:q/:qa, reload, LoadFile's per-format routing) and the
-// menu-facing API. Translated from the C++ (the behavioural oracle); see
+// menu-facing API. Translated from the former C++; see
 // plans/pure_c_translation_brief.md.
 //
 // Not translated: the __EMSCRIPTEN__ branches (mep_js_* file bridge, the
@@ -69,7 +69,7 @@ static bool write_whole_file(const char *path, const char *data, size_t len) {
 
 // --- File I/O ------------------------------------------------------------
 
-// `:set pyindent` -- see the declaration in editor.h for the contract.
+// `:set pyindent` -- see the declaration in the old C++ editor.h for the contract.
 bool ed_realign_python_indent(EditorState *e, int buffer_id) {
     if (!e->py_indent_) return false;
     if (buffer_id < 0 || buffer_id >= (int)e->buffers_.len) return false;
@@ -230,6 +230,10 @@ static void mark_written(EditorState *e, BufferCore *buf, StrView path) {
 
 static bool write_buffer_to_path_impl(EditorState *e, int buffer_id, StrView path) {
     BufferCore *buf = ed_buffer_at(e, (size_t)buffer_id);
+    if (ed_is_html_buffer(e, buffer_id)) {
+        set_status_cstr(e, "Switch to HTML source before saving");
+        return false;
+    }
     // A write-hook buffer (mep.buffer_set_on_write) has no real file to
     // write regardless of `path` -- checked ahead of the "no file name"
     // guard below since it doesn't need a filename at all (kBuiltinFileTree's
@@ -931,7 +935,27 @@ static void load_file_impl(EditorState *e, StrView path, bool force_text) {
         ed_sync_mode_to_active_pane_buffer(e);
         return;
     }
-    // HTML files open as editable source while the browser pane is unavailable.
+    // Reuse the same buffer for the page and its editable source. A literal
+    // :edit opens the source, while normal opens render the page.
+    if (html_is_path(path)) {
+        int id = editor_html_host_find_buffer(e, path);
+        if (id >= 0) {
+            if (force_text) editor_html_convert_to_text(e, id);
+            else editor_html_convert_to_html(e, id);
+            editor_html_host_show_buffer(e, id);
+            str_clear(&e->status_message_);
+            ed_sync_mode_to_active_pane_buffer(e);
+            return;
+        }
+        if (!force_text) {
+            Str bytes = STR_INIT;
+            if (read_whole_file(e, path, &bytes))
+                editor_html_open_in_place(e, path, path, (const unsigned char *)bytes.ptr, bytes.len);
+            str_free(&bytes);
+            ed_sync_mode_to_active_pane_buffer(e);
+            return;
+        }
+    }
     if (nb_is_ipynb_path(path) && !force_text) {
         // Same shape as the sheet branch below; the notebook's JSON text
         // is handed over whole and converted to percent-format cell text
@@ -942,7 +966,7 @@ static void load_file_impl(EditorState *e, StrView path, bool force_text) {
         ed_sync_mode_to_active_pane_buffer(e);
         return;
     }
-    // A slide deck: the presentation editor (src/editor_pres.cpp). A path
+    // A slide deck: the presentation editor (editor_pres_impl.c). A path
     // that does not exist yet starts a new deck to be saved there.
     if (pres_is_presentation_path(path)) {
         ed_open_pres_in_place(e, path);

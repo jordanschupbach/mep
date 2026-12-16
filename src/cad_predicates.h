@@ -47,10 +47,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Sign of the orientation determinant of three 2D points, each given as
 // two doubles. Returns +1 if a, b, c occur in counter-clockwise order,
 // -1 if clockwise, 0 if exactly collinear.
@@ -129,77 +125,5 @@ int cad_expansion_sign(const CadExpansion *e);
 // The nearest double to the represented value -- for display and for
 // assertions, never for a comparison that has to be right.
 double cad_expansion_estimate(const CadExpansion *e);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstddef>
-#include <cstdlib>
-#include <vector>
-
-namespace cad {
-
-inline int Orient2D(const double *pa, const double *pb, const double *pc) { return cad_orient2d(pa, pb, pc); }
-inline int Orient3D(const double *pa, const double *pb, const double *pc, const double *pd) {
-    return cad_orient3d(pa, pb, pc, pd);
-}
-inline int InCircle(const double *pa, const double *pb, const double *pc, const double *pd) {
-    return cad_incircle(pa, pb, pc, pd);
-}
-inline int InSphere(const double *pa, const double *pb, const double *pc, const double *pd, const double *pe) {
-    return cad_insphere(pa, pb, pc, pd, pe);
-}
-inline bool PredicatesSelfTest() { return cad_predicates_self_test(); }
-
-class Expansion {
-public:
-    Expansion() = default;
-    explicit Expansion(double v) {
-        if (v != 0.0) c_.push_back(v);
-    }
-
-    Expansion operator+(const Expansion &o) const { return Op(cad_expansion_add, o); }
-    Expansion operator-(const Expansion &o) const { return Op(cad_expansion_sub, o); }
-    Expansion operator*(const Expansion &o) const { return Op(cad_expansion_mul, o); }
-    Expansion operator-() const {
-        Expansion r;
-        r.c_.reserve(c_.size());
-        for (double v : c_) r.c_.push_back(-v);
-        return r;
-    }
-
-    int Sign() const {
-        const CadExpansion v = View();
-        return cad_expansion_sign(&v);
-    }
-    double Estimate() const {
-        const CadExpansion v = View();
-        return cad_expansion_estimate(&v);
-    }
-    // Number of components; a rough measure of how much work the exact
-    // path did, used by the test to confirm the fast path is actually
-    // being taken where it should be.
-    std::size_t ComponentCount() const { return c_.size(); }
-
-private:
-    CadExpansion View() const {
-        return CadExpansion{c_.empty() ? nullptr : const_cast<double *>(c_.data()), c_.size(), c_.size()};
-    }
-    Expansion Op(void (*fn)(const CadExpansion *, const CadExpansion *, CadExpansion *), const Expansion &o) const {
-        const CadExpansion a = View(), b = o.View();
-        CadExpansion out = CAD_EXPANSION_INIT;
-        fn(&a, &b, &out);
-        Expansion r;
-        r.c_.assign(out.items, out.items + out.len);
-        cad_expansion_free(&out);
-        return r;
-    }
-
-    std::vector<double> c_;
-};
-
-}  // namespace cad
-#endif
 
 #endif  // MEP_CAD_PREDICATES_H

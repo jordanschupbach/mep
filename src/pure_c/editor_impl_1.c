@@ -1,4 +1,4 @@
-// Pure-C core, slice E1: the definitions of src/editor.cpp lines 1-1749 --
+// Pure-C core, slice E1: the definitions from the former src/editor.cpp lines 1-1749 --
 // the wasm launcher bridges, the file-level helpers (StatDiskStamp,
 // LspFiletype, the org export/macro helpers, ...), the org block settings
 // popup, the scroll/mouse-wheel forwards, the spell fixes, and
@@ -97,7 +97,7 @@ static StrView *lines_views(const StrList *lines) {
 // These use a *synchronous* XMLHttpRequest rather than fetch()+await, so
 // they're plain EM_JS, not EM_ASYNC_JS -- deliberately, not just style.
 // Emscripten's Asyncify (needed to make an `await` inside EM_ASYNC_JS look
-// like an ordinary blocking call to the C++ caller) instruments the
+// like an ordinary blocking call to the C caller) instruments the
 // *entire* reachable call graph, not just these functions -- and with the
 // Lua interpreter loop reachable from here (mep.read_file() and friends
 // are Lua-callable), that meant every mep.on_frame Lua callback, called
@@ -109,7 +109,7 @@ static StrView *lines_views(const StrList *lines) {
 // -- see main.cpp's now-removed frame-hook throttle comment (git history)
 // for the isolating measurements. A synchronous XHR blocks the JS main
 // thread for the (sub-millisecond, loopback-only) duration of the
-// request, which looks identical to the C++ caller as a plain blocking
+// request, which looks identical to the C caller as a plain blocking
 // call, but needs none of Asyncify's stack-rewinding machinery -- so
 // Asyncify is no longer linked at all (CMakeLists.txt), and this whole
 // class of leak doesn't exist to begin with. All still return a malloc'd C
@@ -148,7 +148,7 @@ EM_JS(char *, mep_js_read_file, (const char *path_ptr), {
 // "ERR\n<message>" contract as mep_js_read_file above (see the comment
 // above it for why this is plain EM_JS, not EM_ASYNC_JS) -- the payload
 // here is base64 text, not raw file content, decoded back to bytes by
-// Base64Decode (image_doc.cpp) on the C++ side.
+// image_base64_decode (image_doc.c) on the C side.
 /**
  * @brief Reads a binary file (e.g. an image) via the launcher bridge's base64-safe endpoint (wasm build only).
  * @param path_ptr UTF-8 path to read, as seen by the Deno-hosted launcher process.
@@ -202,7 +202,7 @@ EM_JS(char *, mep_js_write_file, (const char *path_ptr, const char *content_ptr)
 
 // Same bridge, for listing a directory (command-line path completion --
 // see UpdateCmdlineCompletion below). Result on success is "OK\n" followed
-// by a JSON array of {name, is_dir} objects (parsed with json.h on the C++
+// by a JSON array of {name, is_dir} objects (parsed with json.h on the C
 // side) rather than a plain listing, since filenames can contain the
 // newlines/tabs a hand-rolled text format would need to escape.
 /**
@@ -287,8 +287,8 @@ EM_JS(char *, mep_js_project_mutate, (const char *action_ptr, const char *path_p
     return ptr;
 });
 
-// System clipboard bridge for the wasm build (Editor::SystemClipboardRead/
-// Write). The underlying backend's web-platform GetClipboardText() is a stub, and
+// System clipboard bridge for the wasm build (ed_system_clipboard_read/
+// write). The underlying backend's web-platform GetClipboardText() is a stub, and
 // navigator.clipboard.readText() is async (and permission-gated) -- so,
 // same as the file bridge above, nothing here awaits (no Asyncify).
 // Instead the JS side keeps a cache, window.__mepClipboardText, fed by:
@@ -305,7 +305,7 @@ EM_JS(char *, mep_js_project_mutate, (const char *action_ptr, const char *path_p
 // Writes try navigator.clipboard.writeText() first (needs a recent user
 // activation -- a keypress within the last few seconds counts, which a
 // yank always is) and fall back to the hidden-textarea execCommand("copy")
-// trick the org HTML export's copy button (main.cpp) already uses.
+// trick the org HTML export's copy button already uses.
 /**
  * @brief Writes text to the system clipboard and the JS-side cache (wasm build only).
  * @param text_ptr UTF-8 text to copy.
@@ -363,11 +363,11 @@ EM_JS(char *, mep_js_clipboard_read, (), {
 });
 #endif
 
-// See DiskStamp in editor.h for why this is kept at all. Deliberately
+// See DiskStamp in editor_buffer_core.h for why this is kept at all. Deliberately
 // outside the anonymous namespace below: the three readers are spread
 // across this translation unit (FindOrCreateBuffer stamps on read,
 // SaveBuffer guards and re-stamps on write, ReloadChangedBuffersUnder
-// compares), and it is declared in editor.h so the reload regression test
+// compares), and it is declared in editor_types.h so the reload regression test
 // can stat a file the same way mep does.
 // (C: the mtime is fs_mtime_ns's nanoseconds since the Unix epoch, where
 // the C++ stored libstdc++'s file_clock ticks, whose epoch differs; only
@@ -767,9 +767,9 @@ StrList OrgParseResults(StrView args_str) {
 // --- Org block settings popup (a card's gear button, <leader>os) ----------
 //
 // The state machine behind Mode::OrgBlockSettings. The catalog of
-// options, and every rewrite of a header line, live in org_doc.cpp (pure
+// options, and every rewrite of a header line, live in org_doc.c (pure
 // and tested); the drawing lives in DrawOrgBlockSettingsOverlay
-// (main.cpp). What's here is the part that needs a buffer: which block
+// (ui_overlays.c). What's here is the part that needs a buffer: which block
 // is being edited, what it currently says, and writing a committed value
 // back into it.
 
@@ -1171,7 +1171,7 @@ EdhOrgTableRow edh_parse_org_table_row_impl(StrView line) {
 // A cell's width in display columns (org_doc.h's measure).
 int edh_org_table_cell_width(StrView cell) { return org_table_display_width(cell); }
 
-// The cursor's row of a wrapped org table (Editor::OrgTableWrapScan):
+// The cursor's row of a wrapped org table (ed_org_table_wrap_scan):
 // editor_org_table_cursor_row_layout, converted.
 OrgDocTableWrapPosList edh_org_table_cursor_row_layout(StrView line, const EdIntList *widths, int indent,
                                                        OrgDocTableWrapLineArray *lines) {
@@ -1181,7 +1181,7 @@ OrgDocTableWrapPosList edh_org_table_cursor_row_layout(StrView line, const EdInt
     return c_map;
 }
 
-// ~EditorState's body (src/editor.cpp:1163), the last step of ed_free.
+// ~EditorState's body (formerly src/editor.cpp:1163), the last step of ed_free.
 static void buffer_delete(BufferCore *buffer) {
     editor_buffer_core_free(buffer);
     free(buffer);
@@ -1372,7 +1372,7 @@ void ed_handle_input(EditorState *e) { editor_view_handle_input(e); }
 // rule the scroll-follow pass does -- there is no second definition of a
 // row's drawn height for them to drift apart on.
 //
-// The branch order is DrawPane's row loop's own (main.cpp), which is what
+// The branch order is DrawPane's row loop's own (ui_pane_3.c), which is what
 // makes this agree with the render: a closed fold's start row is drawn as
 // a single summary line no matter what else that row is or how many rows
 // it hides, so it comes first and short-circuits everything; an org
@@ -1474,11 +1474,11 @@ void ed_wheel_scroll_sidebar_pane(EditorState *e, float dy) {
 }
 
 // Answers "is the window under the pointer allowed to take this wheel
-// gesture instead of the focused one" -- see the declaration (editor.h).
+// gesture instead of the focused one" -- see the declaration (old C++ editor.h).
 bool ed_wheel_hover_retarget_allowed(EditorState *e) { return editor_view_wheel_retarget_allowed(e); }
 
 // Side-effect-free sibling of SyncModeToActivePaneBuffer -- see the
-// declaration (editor.h) for why this isn't just a call to that.
+// declaration (old C++ editor.h) for why this isn't just a call to that.
 EditorMode ed_wheel_mode_for_buffer(EditorState *e, int buffer_id) { return editor_view_wheel_mode(e, buffer_id); }
 
 // Scroll follows the mouse: the wheel acts on whichever window the
@@ -1507,13 +1507,13 @@ void ed_handle_mouse_wheel(EditorState *e, float dx, float dy) { editor_view_han
 
 // Dispatched once per frame from HandleInput() (via HandleMouseWheel
 // above), before the mode-specific handler -- see HandleMouseWheel's own
-// declaration (editor.h) for why. Modal overlays
+// declaration (old C++ editor.h) for why. Modal overlays
 // (Picker/Sidebar/Prompt/Command/etc.) and the Insert-family modes
 // (Insert/OfficeInsert/SheetInsert) fall through to `default:` and are
 // deliberately excluded: an overlay has its own separate input focus the
 // wheel isn't wired into yet, and every content type's scroll position
 // here is cursor-derived (see UpdateScrollForPane/the Office and Sheet
-// scroll-follow passes in main.cpp) -- silently relocating the actual
+// scroll-follow passes in the UI) -- silently relocating the actual
 // text-insertion point out from under an actively-typing user via a
 // passive scroll gesture would be far more surprising than the wheel
 // simply doing nothing while typing. Note that the Insert-family half of

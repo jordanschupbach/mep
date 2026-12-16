@@ -1,7 +1,7 @@
 #ifndef MEP_MEPML_EXPORT_H
 #define MEP_MEPML_EXPORT_H
 
-// mepml's exports, in C (mepml_convert.h is their C++ face): the writers
+// mepml's exports, in C: the writers
 // for Markdown, Org, plain text and RTF (each appends the whole export to
 // `out`, initialized by the caller), the Word and Writer packages, the
 // LaTeX/Beamer and HTML glue over mepml_doc.h and doc_export.h, the build
@@ -13,10 +13,6 @@
 #include "mepml_convert_format.h"
 #include "mepml_doc.h"
 #include "mepml_element.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 
 void mepml_to_markdown(const MepmlDocument *doc, Str *out);
@@ -71,9 +67,5 @@ void mepml_post_environment(const MepmlDocument *doc, StrView source, const StrL
 void mepml_post_shell_script(const MepmlDocument *doc, StrView source, const StrList *outs, Str *out);
 // Runs it in the document's directory; true without one.
 bool mepml_run_post_command(const MepmlDocument *doc, StrView source, const StrList *outs, Str *error);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

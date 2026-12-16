@@ -3,10 +3,6 @@
 
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Generated JDK signatures. A long type spans consecutive rows with the
 // same name. Concatenate their data before reading the header and members.
 typedef struct JavaVocabRow {
@@ -17,7 +13,4 @@ typedef struct JavaVocabRow {
 extern const JavaVocabRow kJavaVocab[];
 extern const size_t kJavaVocabCount;
 
-#ifdef __cplusplus
-}
-#endif
 #endif

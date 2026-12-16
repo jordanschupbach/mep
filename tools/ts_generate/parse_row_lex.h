@@ -5,10 +5,6 @@
 #include "lex_tables.h"
 #include "minimize_parse.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsParseRowLexInput {
     const TsNfa *nfa;
     const TsConflictToken *tokens;
@@ -25,9 +21,5 @@ typedef struct TsParseRowLexInput {
 // starts and flags to the minimized parse rows.
 void ts_parse_rows_build_lex(TsParseRows *rows, const TsParseRowLexInput *input, TsLexTables *lex,
                              TsExternalLexStates *external);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

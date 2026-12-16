@@ -4,10 +4,6 @@
 #include "prolog_lsp_decl.h"
 #include "prolog_lsp_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     const char *kind;
     Str name, signature, summary;
@@ -27,7 +23,4 @@ void prolog_lsp_outline_free(PrologOutline *outline);
 PrologSymbols prolog_lsp_symbols(const PrologDeclarations *file, const PrologSource *source);
 void prolog_lsp_symbols_free(PrologSymbols *symbols);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

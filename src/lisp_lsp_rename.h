@@ -3,10 +3,6 @@
 
 #include "lisp_lsp_scope.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LispRenameTarget {
     bool found;
     LispReaderRange range;
@@ -26,7 +22,4 @@ LispRenameTarget lisp_lsp_prepare_rename(const StrView *lines, size_t count, int
 LispRenameResult lisp_lsp_rename(const StrView *lines, size_t count, int line, int col, StrView new_name);
 void lisp_lsp_rename_result_free(LispRenameResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

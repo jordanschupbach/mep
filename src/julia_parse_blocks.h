@@ -3,10 +3,6 @@
 
 #include "julia_parse_stream.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef void (*JuliaBlockRule)(void *context);
 
 typedef struct JuliaBlockParser {
@@ -29,7 +25,4 @@ void julia_parse_iteration_specs(const JuliaBlockParser *parser);
 void julia_parse_generator(const JuliaBlockParser *parser, JuliaStreamPosition mark);
 void julia_parse_close(const JuliaBlockParser *parser, JuliaKind closing, const char *hint);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

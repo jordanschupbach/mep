@@ -5,7 +5,7 @@
 // connecting to the Unix socket, one Content-Length-framed JSON-RPC round
 // trip, and a CHECK that survives a Release build.
 //
-// Extracted from agent_rpc_test.cpp when the sketcher (plans/
+// Extracted from agent_rpc_test.c when the sketcher (plans/
 // CAD_FEM_PLAN.md Part D.5) needed the same harness. Kept as one unit
 // rather than copied, so that the NDEBUG trap documented below is fixed
 // in one place if it is ever got wrong again: plain assert() compiles to
@@ -15,7 +15,7 @@
 // C (C_MIGRATION_PLAN.md Stage 10): the bodies live in
 // agent_rpc_test_harness.c, which each live-test executable compiles in.
 // Besides the transport, it carries the few JSON helpers the tests share
-// (tjson_*): lenient getters with the C++ Json's fallbacks (a missing key
+// (tjson_*): lenient getters with fallbacks (a missing key
 // or a wrong type reads as the fallback, never as an error) and builders
 // for request parameters.
 
@@ -26,12 +26,7 @@
 #include "base/str.h"
 #include "json.h"
 
-#ifdef __cplusplus
-#define MEP_AGENT_TEST_NORETURN [[noreturn]]
-extern "C" {
-#else
 #define MEP_AGENT_TEST_NORETURN _Noreturn
-#endif
 
 /**
  * @brief Prints "CHECK FAILED: <expr> at <file>:<line>" (and, when the
@@ -58,7 +53,7 @@ void agent_test_call(int fd, int id, const char *method, const JsonValue *params
 
 /**
  * @brief Collects every notification that arrives within `timeout_ms` of
- * the previous one into the `events_out` array (see agent_rpc_test.cpp for
+ * the previous one into the `events_out` array (see agent_rpc_test.c for
  * why responses and their events need not share a read). A message with an
  * "id" here fails a CHECK.
  */
@@ -122,87 +117,9 @@ void tjson_push(JsonValue *arr, JsonValue value);
 void tjson_push_int(JsonValue *arr, int n);
 void tjson_push_str(JsonValue *arr, const char *s);
 
-#ifdef __cplusplus
-}
-#endif
-
-#ifndef __cplusplus
 // The context is a printf format plus its arguments, evaluated only when the
 // check fails.
 #define CHECK(cond) ((cond) ? (void)0 : agent_test_check_failed(#cond, __FILE__, __LINE__, "%s", ""))
 #define CHECK_CTX(cond, ...) ((cond) ? (void)0 : agent_test_check_failed(#cond, __FILE__, __LINE__, __VA_ARGS__))
-#endif
-
-#ifdef __cplusplus
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller
-// (agent_rpc_test.cpp) does. The old names and std::string/Json
-// signatures over the C bodies above. The standard headers are the ones
-// the C++ header pulled in, which agent_rpc_test.cpp relies on.
-#include <poll.h>
-#include <sys/socket.h>
-#include <sys/types.h>
-#include <sys/un.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
-#include <algorithm>
-#include <cctype>
-#include <chrono>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <filesystem>
-#include <functional>
-#include <string>
-#include <thread>
-#include <vector>
-
-#include "base/cxx_shim.h"
-#include "persist.h"
-#include "rpc_framing.h"
-
-namespace {
-
-[[noreturn]] inline void CheckFailed(const char *expr, const char *file, int line, const std::string &context) {
-    agent_test_check_failed(expr, file, line, "%s", context.c_str());
-}
-#define CHECK(cond) ((cond) ? (void)0 : CheckFailed(#cond, __FILE__, __LINE__, ""))
-#define CHECK_CTX(cond, context) ((cond) ? (void)0 : CheckFailed(#cond, __FILE__, __LINE__, (context)))
-
-inline int ConnectOnce(const std::string &path) { return agent_test_connect_once(path.c_str()); }
-
-inline Json Call(int fd, int id, const std::string &method, const Json &params, std::string *read_buf,
-                 std::vector<Json> *events_out = nullptr) {
-    JsonValue c_params = params.ToC();
-    JsonValue events;
-    json_init(&events);
-    json_set_array(&events);
-    JsonValue response;
-    json_init(&response);
-    Str buf = str_from(mepc::sv(*read_buf));
-    agent_test_call(fd, id, method.c_str(), &c_params, &buf, events_out ? &events : nullptr, &response);
-    *read_buf = mepc::take_std(buf);
-    if (events_out)
-        for (size_t i = 0; i < events.len; i++) events_out->push_back(Json::FromC(events.items[i]));
-    Json out = Json::FromC(response);
-    json_free(&response);
-    json_free(&events);
-    json_free(&c_params);
-    return out;
-}
-
-inline void DrainEvents(int fd, std::string *read_buf, std::vector<Json> *events_out, int timeout_ms = 500) {
-    JsonValue events;
-    json_init(&events);
-    json_set_array(&events);
-    Str buf = str_from(mepc::sv(*read_buf));
-    agent_test_drain_events(fd, &buf, &events, timeout_ms);
-    *read_buf = mepc::take_std(buf);
-    for (size_t i = 0; i < events.len; i++) events_out->push_back(Json::FromC(events.items[i]));
-    json_free(&events);
-}
-
-}  // namespace
-#endif
 
 #endif  // MEP_AGENT_RPC_TEST_HARNESS_H

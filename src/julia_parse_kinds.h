@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JuliaSourceIndex {
     StrView text;
     ARRAY(int64_t) starts;
@@ -25,7 +21,4 @@ void julia_source_init(JuliaSourceIndex *index, StrView text);
 JuliaLineCol julia_source_location(const JuliaSourceIndex *index, int64_t byte);
 void julia_source_free(JuliaSourceIndex *index);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

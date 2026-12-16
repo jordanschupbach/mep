@@ -4,10 +4,6 @@
 #include "vb_format_lex.h"
 #include <tree_sitter/api.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct VbLspSource VbLspSource;
 
 /* Copies the lines, removes trailing CR bytes, and parses the joined source. */
@@ -20,9 +16,5 @@ StrView vb_lsp_source_line(const VbLspSource *source, size_t line);
 const TSTree *vb_lsp_source_tree(const VbLspSource *source);
 /* Returns cached tokens borrowing the document lines, without newline tokens. */
 const VbLexTokens *vb_lsp_source_tokens(VbLspSource *source, size_t line);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

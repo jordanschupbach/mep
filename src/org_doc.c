@@ -1311,7 +1311,7 @@ void org_clock_start_lines(const StrView *lines, size_t n, int headline_line, St
     str_append(&entry, now_ts);
     str_push(&entry, ']');
     // An existing :LOGBOOK: drawer in that body: newest entry
-    // first, org's own convention (and Editor::OrgClockIn's).
+    // first, org's own convention (and :MepOrgClockIn's).
     for (int i = headline_line + 1; i <= subtree_end; i++) {
         if (IsDrawerLine(lines[i], ":LOGBOOK:")) {
             lines_push_range(out, lines, 0, (size_t)i + 1);
@@ -1996,7 +1996,7 @@ static void StandDownCellEmphasis(StrView text, const OrgDocCellEmphasisStyle *e
             ++i;
             continue;
         }
-        // Org's own rules (the ones Editor::OrgHighlightEmphasis applies).
+        // Org's own rules (the ones ed_org_highlight_emphasis applies).
         const char pre = char_at(text, i - 1), nxt = char_at(text, i + 1);
         int close = -1;
         if (org_emphasis_pre_ok(pre) && nxt != '\0' && !org_emphasis_border_blank(nxt) && nxt != c) {
@@ -2494,7 +2494,7 @@ OrgDocLspState org_lsp_state_from_name(StrView name) {
 
 OrgDocBlockPlay org_block_play_for(const OrgDocBlockPlayInput *in) {
     // Only src blocks run, and only once their closer exists: a block
-    // still being typed has no body for Editor::OrgSrcBlockAt to find, so
+    // still being typed has no body for ed_org_src_block_at to find, so
     // a button on it could only ever produce "Not in a src block".
     if (!in->is_src || !in->closed) return ORG_BLOCK_PLAY_HIDDEN;
     if (in->lang.len == 0) return ORG_BLOCK_PLAY_DISABLED;
@@ -2606,7 +2606,7 @@ static size_t ArgValueEnd(StrView s, size_t j) {
     return j;
 }
 
-// The value-scanning rule is ParseOrgHeaderArgs' own (editor.cpp): a
+// The value-scanning rule is editor_org_parse_header_args' own (editor_org_cards.c): a
 // value runs to the next colon that starts a token outside quotes, so
 // neither a `https://` inside a value nor a `:` inside `"a: b"` ends it
 // early.
@@ -3077,7 +3077,7 @@ static const char *LanguageFamily(StrView lang) {
 // decides if `:flags` and `:libs` reach anything -- they are passed to
 // the compiler, and a language mep runs in one step (`zig run`, `nim r`)
 // has none. Deliberately the same list the babel language table marks
-// `compiled = true` (kBuiltinOrgBabel, main.cpp); offering these two
+// `compiled = true` (kBuiltinOrgBabel, builtin_lua.c); offering these two
 // arguments any wider would put back the inert rows this list exists to
 // remove.
 /**
@@ -3233,7 +3233,7 @@ void org_header_arg_specs_for(StrView block_kind, StrView lang, OrgDocHeaderArgS
         // GAP clamps a width to 20..4096 itself rather than rejecting it,
         // so the slider's range is GAP's own; the default shown is the
         // widest, which is what the backend runs `gap -x` with when the
-        // argument is absent (see kBuiltinOrgBabelGap, main.cpp) -- GAP's
+        // argument is absent (see kBuiltinOrgBabelGap, builtin_lua.c) -- GAP's
         // own 80 is what a block asks for when it *wants* wrapped output.
         AddNumber(out, "Language: GAP", "screen-width", 20.0, 4096.0, 16.0, 4096.0,
                   "Width GAP displays values at before wrapping them, in columns.");
@@ -3273,7 +3273,7 @@ static StrView Unquote(StrView v) {
     return v;
 }
 
-// The same value grammar ParseOrgHeaderArgs (editor.cpp) and
+// The same value grammar editor_org_parse_header_args (editor_org_cards.c) and
 // FindHeaderArg (above) use, run over a bare arguments string rather than
 // a whole line: a `:key` starts at the string's start or after
 // whitespace, and its value runs to the next such colon outside quotes.

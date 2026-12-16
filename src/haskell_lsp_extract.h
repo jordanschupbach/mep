@@ -4,10 +4,6 @@
 #include "haskell_lsp_layout.h"
 #include "base/map.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct HaskellExtractInput {
     const HaskellTokens *tokens;
     const HaskellCodeTokens *code;
@@ -76,7 +72,4 @@ const HaskellDeclIndices *haskell_file_find_decls(const HaskellDeclTable *table,
 void haskell_decl_table_free(HaskellDeclTable *table);
 void haskell_file_decls_free(HaskellFileDecls *file);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

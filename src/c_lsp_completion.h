@@ -5,10 +5,6 @@
 #include "base/map.h"
 #include "c_ast_fields.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CLspCandidate {
     Str label, detail, documentation;
     int kind;
@@ -22,7 +18,4 @@ typedef struct CLspCandidates {
 void c_lsp_complete(const StrView *lines, size_t count, CPos cursor, StrView directory, CLspCandidates *out);
 void c_lsp_candidates_free(CLspCandidates *candidates);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

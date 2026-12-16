@@ -3,10 +3,6 @@
 
 #include "prolog_lsp_tree.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     Str text;
     size_t *line_starts;
@@ -60,7 +56,4 @@ bool prolog_lsp_completion_context(const PrologSource *source, int line, int col
 bool prolog_lsp_completion_matches(StrView name, StrView prefix);
 StrList prolog_lsp_completion_variables(const PrologSource *source, int line, const PrologCompletionContext *context);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

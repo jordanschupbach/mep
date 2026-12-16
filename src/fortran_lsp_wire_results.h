@@ -4,10 +4,6 @@
 #include "fortran_lsp_server_bridge.h"
 #include "fortran_lsp_document.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranWireRange {
     int line, col, end_line, end_col;
 } FortranWireRange;
@@ -27,9 +23,5 @@ void fortran_wire_fold(JsonValue *array, int first, int last, StrView kind);
 void fortran_wire_location(JsonValue *array, StrView uri, FortranWireRange range);
 void fortran_wire_highlight(JsonValue *array, FortranWireRange range, bool definition);
 JsonValue fortran_wire_document_signature(const FortranLspDocument *doc, int line, int col);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

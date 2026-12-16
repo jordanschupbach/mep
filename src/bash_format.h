@@ -48,14 +48,10 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct BashFormatOptions {
-    StrView indent, default_indent;
-    int case_indent;
-    bool unchecked;
+    StrView indent, default_indent; // Empty indent detects the file convention.
+    int case_indent;                // -1 detects, 0 aligns with case, 1 indents.
+    bool unchecked;                 // For debugging only. Keep a rejected layout with ok=false.
 } BashFormatOptions;
 
 typedef struct BashFormatResult {
@@ -66,38 +62,3 @@ typedef struct BashFormatResult {
 
 BashFormatResult bash_format_script(StrView input, const BashFormatOptions *options);
 void bash_format_result_free(BashFormatResult *result);
-
-#ifdef __cplusplus
-}
-
-#include <string>
-#include <string_view>
-
-namespace bashfmt {
-
-struct Options {
-    // The indent unit: "\t", or a run of spaces. Empty: the file's own.
-    std::string indent;
-    // The unit for a file with no indented code to read one from.
-    std::string default_indent = "\t";
-    // Case patterns a level inside `case`: 1 yes, 0 no, -1 as the file does
-    // (no, when it has no case statements).
-    int case_indent = -1;
-    // Return the layout even when the check fails (for debugging the
-    // formatter itself; `ok` still reports the failure).
-    bool unchecked = false;
-};
-
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
-};
-
-/** @brief Formats a Bash script; on failure `ok` is false and `text` is the input unchanged. */
-Result Format(std::string_view src, const Options &opt = Options());
-
-}  // namespace bashfmt
-
-#endif  // __cplusplus

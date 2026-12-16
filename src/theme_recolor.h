@@ -6,9 +6,9 @@
 // PdfSession::theme_colors is set, which it is by default.
 //
 // Lives in its own header because it is pure arithmetic with two
-// properties worth asserting, and main.cpp (where it is used, and where
-// it used to live) has no test of its own and is the one translation
-// unit `just lint-tidy` cannot analyse at all:
+// properties worth asserting, and the C++ main.cpp it used to live in
+// had no test of its own and was the one translation
+// unit `just lint-tidy` could not analyse at all:
 //
 //   1. A light theme must be a no-op. Black text on white paper has to
 //      map to itself exactly, or every light-theme reader sees the
@@ -31,10 +31,6 @@
 // to sRGB.
 
 #include <stddef.h>
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // Ramp resolution, deliberately far finer than the 8 bits of the pixels
 // it maps: the quantization happens in *linear* light while the output
@@ -94,40 +90,5 @@ void theme_ramp_apply_rgba(const ThemeRamp *ramp, const unsigned char *src, unsi
  * exposed for the tests, which measure "how heavy does this look".
  */
 float theme_relative_luminance(unsigned char r, unsigned char g, unsigned char b);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <algorithm>
-#include <array>
-
-namespace theme {
-constexpr int kRampSize = THEME_RAMP_SIZE;
-inline const std::array<float, 256> &SrgbToLinearTable() {
-    static const std::array<float, 256> table = [] {
-        std::array<float, 256> t{};
-        const float *c = theme_srgb_to_linear_table();
-        std::copy(c, c + 256, t.begin());
-        return t;
-    }();
-    return table;
-}
-inline unsigned char LinearToSrgbByte(float lin) { return theme_linear_to_srgb_byte(lin); }
-inline int CoverageIndex(unsigned char r, unsigned char g, unsigned char b) { return theme_coverage_index(r, g, b); }
-struct Ramp : ThemeRamp {
-    static Ramp Make(unsigned char fr, unsigned char fg, unsigned char fb, unsigned char br, unsigned char bg,
-                     unsigned char bb) {
-        Ramp ramp;
-        theme_ramp_make(&ramp, fr, fg, fb, br, bg, bb);
-        return ramp;
-    }
-    void Apply(const unsigned char *src, unsigned char *dst) const { theme_ramp_apply(this, src, dst); }
-};
-inline float RelativeLuminance(unsigned char r, unsigned char g, unsigned char b) {
-    return theme_relative_luminance(r, g, b);
-}
-}  // namespace theme
-#endif
 
 #endif  // MEP_THEME_RECOLOR_H

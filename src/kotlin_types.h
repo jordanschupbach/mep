@@ -285,10 +285,6 @@
     X(PACKAGE_DIRECTIVE, "PACKAGE_DIRECTIVE")                                        \
     X(SCRIPT, "SCRIPT")
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef uint16_t KtTypeId;
 enum {
     KT_TYPE_NONE = 0,
@@ -308,37 +304,5 @@ bool kt_type_is_comment(KtTypeId type);
 bool kt_type_is_keyword(KtTypeId type);
 bool kt_type_is_soft_keyword(KtTypeId type);
 bool kt_type_is_modifier(KtTypeId type);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim
-namespace kt {
-
-enum class KtType : uint16_t {
-    NONE = KT_TYPE_NONE,  // "no token": PsiBuilder's null (end of input)
-#define KT_X_TOKEN(e, s, k) e = KT_TYPE_##e,
-    KT_TOKEN_TYPES(KT_X_TOKEN)
-#undef KT_X_TOKEN
-#define KT_X_ELEMENT(e, s) e = KT_TYPE_##e,
-    KT_ELEMENT_TYPES(KT_X_ELEMENT)
-#undef KT_X_ELEMENT
-    kCount = KT_TYPE_COUNT
-};
-
-constexpr size_t kKtTypeCount = static_cast<size_t>(KtType::kCount);
-
-
-inline const char *KtTypeName(KtType type) { return kt_type_name(static_cast<KtTypeId>(type)); }
-inline bool KtIsToken(KtType type) { return kt_type_is_token(static_cast<KtTypeId>(type)); }
-inline bool KtIsElement(KtType type) { return type >= KtType::KT_FILE && type < KtType::kCount; }
-inline bool KtIsWhitespaceOrComment(KtType type) { return kt_type_is_trivia(static_cast<KtTypeId>(type)); }
-inline bool KtIsComment(KtType type) { return kt_type_is_comment(static_cast<KtTypeId>(type)); }
-inline bool KtIsKeyword(KtType type) { return kt_type_is_keyword(static_cast<KtTypeId>(type)); }
-inline bool KtIsSoftKeyword(KtType type) { return kt_type_is_soft_keyword(static_cast<KtTypeId>(type)); }
-inline bool KtIsModifierKeyword(KtType type) { return kt_type_is_modifier(static_cast<KtTypeId>(type)); }
-
-}  // namespace kt
-#endif
 
 #endif

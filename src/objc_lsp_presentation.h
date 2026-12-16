@@ -3,10 +3,6 @@
 
 #include "objc_lsp_navigation.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ObjcPresentationDecl {
     ObjcCompletionDeclKind kind;
     StrView name, container, category, super_name, type, signature, doc, path;
@@ -51,7 +47,4 @@ void objc_symbols_init(ObjcSymbols *symbols);
 void objc_symbols_add(ObjcSymbols *symbols, ObjcPresentationDecl decl);
 void objc_symbols_free(ObjcSymbols *symbols);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

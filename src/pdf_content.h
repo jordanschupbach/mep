@@ -19,27 +19,21 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "base/defaults.h"
 #include "base/str.h"
 #include "pdf_document.h"
 #include "pdf_font.h"
 #include "pdf_object.h"
 #include "pdf_xref.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // A 2D affine transform, PDF's own [a b c d e f] convention:
 //   [x' y' 1] = [x y 1] * [a b 0; c d 0; e f 1]
 // (Also pdfrender::Mat2D, used straight from C++; identity by default there.)
 typedef struct PdfMat {
-    double a MEP_DEFAULT(1), b MEP_DEFAULT(0), c MEP_DEFAULT(0), d MEP_DEFAULT(1), e MEP_DEFAULT(0), f MEP_DEFAULT(0);
+    double a /* default: 1 */, b /* default: 0 */, c /* default: 0 */, d /* default: 1 */, e /* default: 0 */, f /* default: 0 */;
 } PdfMat;
 
 #define PDF_MAT_IDENTITY {1, 0, 0, 1, 0, 0}
 
-MEP_BEGIN_C_STRUCT_RETURNS
 // Returns the matrix equivalent to applying `first`, then `second`
 // (matches PDF's own `cm` operator semantics: `cm`'s operand matrix is
 // applied first, then the prior CTM).
@@ -54,7 +48,6 @@ PdfMat pdf_mat_multiply(const PdfMat *first, const PdfMat *second);
 // dimensions separately from rotation -- see PDFIUM_REMOVAL_PLAN.md
 // Phase 5's own note on this distinction.
 PdfMat pdf_page_to_device_matrix(double llx, double lly, double urx, double ury, int rotate, double px_per_pt);
-MEP_END_C_STRUCT_RETURNS
 
 void pdf_mat_transform(const PdfMat *m, double x, double y, double *out_x, double *out_y);
 
@@ -141,8 +134,8 @@ void pdf_text_glyph_list_free(PdfTextGlyphList *list);
 // space as PdfTextGlyph's. A figure's place on the page.
 // (Also pdfrender::MarkedBox, used straight from C++.)
 typedef struct PdfMarkedBox {
-    int mcid MEP_DEFAULT(-1);
-    double left MEP_DEFAULT(0), bottom MEP_DEFAULT(0), right MEP_DEFAULT(0), top MEP_DEFAULT(0);
+    int mcid /* default: -1 */;
+    double left /* default: 0 */, bottom /* default: 0 */, right /* default: 0 */, top /* default: 0 */;
 } PdfMarkedBox;
 
 typedef struct PdfMarkedBoxList {
@@ -158,8 +151,8 @@ typedef struct PdfMarkedBoxList {
 // "this page is missing content" signal RenderPage surfaces to the user.
 // (Also pdfrender::PageContentStatus, used straight from C++.)
 typedef struct PdfPageContentStatus {
-    int streams_total MEP_DEFAULT(0);   // stream references /Contents pointed at
-    int streams_failed MEP_DEFAULT(0);  // of those, how many failed to resolve or filter-decode
+    int streams_total /* default: 0 */;   // stream references /Contents pointed at
+    int streams_failed /* default: 0 */;  // of those, how many failed to resolve or filter-decode
 } PdfPageContentStatus;
 
 // Reads and fully filter-decodes a page's /Contents (a single stream
@@ -203,107 +196,5 @@ void pdf_extract_content_stream_text(StrView content, PdfCanvas *canvas, const P
                                      const PdfObj *resources, const unsigned char *doc_data, size_t doc_len,
                                      const PdfXref *table, PdfTextGlyphList *out_glyphs, PdfMarkedBoxList *out_marked,
                                      PdfRenderCache *cache);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstddef>
-#include <cstdlib>
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace pdfrender {
-
-using Mat2D = PdfMat;
-using MarkedBox = PdfMarkedBox;
-using PageContentStatus = PdfPageContentStatus;
-
-inline Mat2D Multiply(const Mat2D &first, const Mat2D &second) { return pdf_mat_multiply(&first, &second); }
-inline void Transform(const Mat2D &m, double x, double y, double *out_x, double *out_y) {
-    pdf_mat_transform(&m, x, y, out_x, out_y);
-}
-inline Mat2D PageToDeviceMatrix(double llx, double lly, double urx, double ury, int rotate, double px_per_pt) {
-    return pdf_page_to_device_matrix(llx, lly, urx, ury, rotate, px_per_pt);
-}
-
-class RenderCache {
-public:
-    RenderCache() : c_(pdf_render_cache_new()) {}
-    ~RenderCache() { pdf_render_cache_free(c_); }
-    RenderCache(const RenderCache &) = delete;
-    RenderCache &operator=(const RenderCache &) = delete;
-    void Clear() { pdf_render_cache_clear(c_); }
-    size_t GlyphBytes() const { return pdf_render_cache_glyph_bytes(c_); }
-    PdfRenderCache *c() { return c_; }
-
-private:
-    PdfRenderCache *c_;
-};
-
-struct Canvas {
-    int width = 0, height = 0;
-    std::vector<unsigned char> rgba;
-
-    static Canvas MakeWhite(int width, int height) {
-        Canvas c;
-        c.width = width > 1 ? width : 1;
-        c.height = height > 1 ? height : 1;
-        c.rgba.assign(static_cast<size_t>(c.width) * static_cast<size_t>(c.height) * 4, 255);
-        return c;
-    }
-    PdfCanvas c() { return PdfCanvas{width, height, rgba.data()}; }
-};
-
-struct TextGlyph {
-    double left = 0, bottom = 0, right = 0, top = 0;
-    std::string utf8_text;
-    int mcid = -1;
-    bool artifact = false;
-    std::string actual_text;
-};
-
-inline std::string GetPageContent(const unsigned char *data, size_t len, const pdfxref::XrefTable &table,
-                                  const pdfdoc::Page &page, PageContentStatus *out_status = nullptr) {
-    pdfdoc::CPage p(page);
-    Str s = STR_INIT;
-    pdf_page_content(data, len, table.c(), p.get(), &s, out_status);
-    return mepc::take_std(s);
-}
-
-inline void RenderContentStream(const std::string &content, Canvas &canvas, const Mat2D &initial_ctm,
-                                const pdfobj::Object &resources, const unsigned char *doc_data, size_t doc_len,
-                                const pdfxref::XrefTable &table, RenderCache *cache = nullptr) {
-    pdfobj::CObj res(resources);
-    PdfCanvas cv = canvas.c();
-    pdf_render_content_stream(mepc::sv(content), &cv, &initial_ctm, res.get(), doc_data, doc_len, table.c(),
-                              cache ? cache->c() : nullptr);
-}
-
-inline void ExtractContentStreamText(const std::string &content, Canvas &canvas, const Mat2D &initial_ctm,
-                                     const pdfobj::Object &resources, const unsigned char *doc_data, size_t doc_len,
-                                     const pdfxref::XrefTable &table, std::vector<TextGlyph> *out_glyphs,
-                                     std::vector<MarkedBox> *out_marked = nullptr, RenderCache *cache = nullptr) {
-    pdfobj::CObj res(resources);
-    PdfCanvas cv = canvas.c();
-    PdfTextGlyphList glyphs = {nullptr, 0, 0};
-    PdfMarkedBoxList marked = {nullptr, 0, 0};
-    pdf_extract_content_stream_text(mepc::sv(content), &cv, &initial_ctm, res.get(), doc_data, doc_len, table.c(),
-                                    out_glyphs ? &glyphs : nullptr, out_marked ? &marked : nullptr,
-                                    cache ? cache->c() : nullptr);
-    for (size_t i = 0; i < glyphs.len; ++i) {
-        const PdfTextGlyph &g = glyphs.items[i];
-        out_glyphs->push_back({g.left, g.bottom, g.right, g.top, mepc::to_std(g.utf8_text), g.mcid, g.artifact,
-                               mepc::to_std(g.actual_text)});
-    }
-    pdf_text_glyph_list_free(&glyphs);
-    if (out_marked) out_marked->insert(out_marked->end(), marked.items, marked.items + marked.len);
-    std::free(marked.items);
-}
-
-}  // namespace pdfrender
-#endif
 
 #endif  // MEP_PDF_CONTENT_H

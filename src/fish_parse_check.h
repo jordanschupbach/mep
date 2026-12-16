@@ -3,10 +3,6 @@
 
 #include "fish_parse_validation.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum FishCheckKind {
     FISH_KIND_JobList,
     FISH_KIND_JobConjunction,
@@ -134,9 +130,6 @@ typedef struct FishCheckText {
 
 typedef struct FishCheckRange {
     size_t start, len;
-#ifdef __cplusplus
-    size_t End() const { return start + len; }
-#endif
 } FishCheckRange;
 
 typedef struct FishCheckNode {
@@ -179,7 +172,4 @@ bool fish_check_expand_command(const FishExpandOps *ops, void *ctx, FishCheckTex
 
 void fish_check_tree(const FishCheckOps *ops, void *ctx);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

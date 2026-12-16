@@ -3,17 +3,13 @@
 
 // Spreadsheet panes: the visible row/column slots, the column-header
 // menu and the mouse (cell clicks, drag selection, edge resizes). The
-// drawing itself is DrawSheetContent (ui_pane.cpp).
+// drawing itself is DrawSheetContent (ui_pane_sheet.c).
 
 #include <stdbool.h>
 
 #include "base/array.h"
 #include "editor_sheet.h"
 #include "sheet_view.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // ---- Spreadsheet grid slots ------------------------------------------
 //
@@ -23,7 +19,7 @@ extern "C" {
 // DrawPane and again by ui_sheet_update_mouse, from the same function, so
 // where a cell is *drawn* and where a click *lands* cannot disagree --
 // the failure that two independent copies of this arithmetic produced
-// before (see editor.h's geometry note).
+// before (see the old C++ editor.h's geometry note).
 typedef struct SheetRowSlot {
     int disp;  // index into the view's display order
     int row;   // the sheet row shown there
@@ -78,9 +74,5 @@ void ui_sheet_build_slots(const SheetSession *sess, const SheetView *view, const
 
 /** @brief The current sheet pane's mouse: resizes, header menus, cell clicks and drag selection. */
 void ui_sheet_update_mouse(void);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

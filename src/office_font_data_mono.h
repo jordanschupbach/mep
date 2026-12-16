@@ -1,13 +1,9 @@
 #ifndef MEP_OFFICE_FONT_DATA_MONO_H
 #define MEP_OFFICE_FONT_DATA_MONO_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Liberation Mono (Regular/Bold/Italic/BoldItalic) -- one of the WYSIWYG
-// office-document pane's selectable font families (src/office_doc.cpp,
-// Editor::SetOfficeFontFamily), embedded the same way office_font_data.h's
+// office-document pane's selectable font families (src/office_doc.c,
+// ed_set_office_font_family), embedded the same way office_font_data.h's
 // Liberation Sans is.
 // SPDX-License-Identifier: OFL-1.1
 // https://github.com/liberationfonts/liberation-fonts
@@ -97859,9 +97855,5 @@ static const unsigned char kLiberationMonoBoldItalicTtf[] = {
   0x00, 0x00, 0x00, 0x00,
 };
 static const unsigned int kLiberationMonoBoldItalicTtfLen = 279304;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

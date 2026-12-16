@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "csharp_lsp_symbols.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CsLspScopes CsLspScopes;
 
 CsLspScopes* cs_lsp_scopes_create(void);
@@ -96,7 +92,4 @@ typedef struct {
 void cs_lsp_bind(const CsLspBindingSyntax* syntax, CsLspBindings* bindings, const void* root);
 extern const CsLspBindingSyntax cs_lsp_binding_syntax;
 
-#ifdef __cplusplus
-}
-#endif
 #endif

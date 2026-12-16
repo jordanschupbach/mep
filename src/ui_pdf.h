@@ -11,10 +11,6 @@
 #include "gfx/types.h"
 #include "theme_recolor.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct UiPdfPickerPreview {
     PdfDocCore *doc;  // what `tex` shows a page of (a reference of its own)
     int page;
@@ -52,9 +48,5 @@ void ui_pdf_release_picker_preview(void);
  * @param index The highlighted match.
  */
 void ui_pdf_draw_picker_preview(int buffer_id, int pane_id, int index, float px, float py, float pw, float ph);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

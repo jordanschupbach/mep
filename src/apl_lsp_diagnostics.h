@@ -4,10 +4,6 @@
 #include "apl_control.h"
 #include "apl_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum AplDiagnosticSeverity {
     APL_DIAGNOSTIC_ERROR = 1,
     APL_DIAGNOSTIC_WARNING = 2,
@@ -51,7 +47,4 @@ AplTokenIssues apl_lsp_token_issues(const AplToken *token, const AplToken *next,
                                   bool first_on_line, bool at_statement_start, bool in_dfn);
 void apl_lsp_token_issues_free(AplTokenIssues *issues);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

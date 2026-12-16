@@ -23,13 +23,9 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Extension-based sniff (".mov", case-insensitive), matching every other
 // format's own is-path convention -- used to route a `.mov` open to
-// Editor::OpenVideoInPlace.
+// ed_open_video_in_place.
 bool mov_is_path(StrView path);
 
 // Muxes `frames[0..nframes)` (each already a complete JPEG bitstream, see
@@ -76,72 +72,5 @@ bool mov_read_range(const char *path, uint64_t offset, uint32_t size, Str *out);
 // other frame's bytes. False (and `*out` empty) if `frame_index` is out
 // of range or the read fails.
 bool mov_read_frame_jpeg(const char *path, const MovInfo *mov, int frame_index, Str *out);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <cstdint>
-#include <string>
-#include <utility>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-inline bool IsMovPath(const std::string &path) { return mov_is_path(mepc::sv(path)); }
-
-namespace mov {
-inline bool WriteMovFile(const std::string &path, int width, int height, int fps_num, int fps_den,
-                         const std::vector<std::string> &jpeg_frames, std::string *out_error) {
-    std::vector<StrView> frames;
-    frames.reserve(jpeg_frames.size());
-    for (const std::string &f : jpeg_frames) frames.push_back(mepc::sv(f));
-    Str e = STR_INIT;
-    const bool ok = mov_write_file(path.c_str(), width, height, fps_num, fps_den, frames.data(), frames.size(), &e);
-    if (!ok && out_error) *out_error = mepc::to_std(e);
-    str_free(&e);
-    return ok;
-}
-
-struct MovFile {
-    int width = 0;
-    int height = 0;
-    double fps = 0.0;
-    // frame_index[i] = {absolute file byte offset, size in bytes} of
-    // frame i's raw JPEG bytes.
-    std::vector<std::pair<uint64_t, uint32_t>> frame_index;
-};
-
-inline bool OpenMovFile(const std::string &path, MovFile *out, std::string *out_error) {
-    MovInfo info = {0, 0, 0.0, nullptr, 0};
-    Str e = STR_INIT;
-    const bool ok = mov_open_file(path.c_str(), &info, &e);
-    if (ok) {
-        out->width = info.width;
-        out->height = info.height;
-        out->fps = info.fps;
-        out->frame_index.resize(info.nframes);
-        for (size_t i = 0; i < info.nframes; i++) out->frame_index[i] = {info.frames[i].offset, info.frames[i].size};
-    } else if (out_error) {
-        *out_error = mepc::to_std(e);
-    }
-    str_free(&e);
-    mov_info_free(&info);
-    return ok;
-}
-
-inline std::vector<unsigned char> ReadMovFrameJpeg(const std::string &path, const MovFile &mov, int frame_index) {
-    if (frame_index < 0 || frame_index >= static_cast<int>(mov.frame_index.size())) return {};
-    const auto &[offset, size] = mov.frame_index[static_cast<size_t>(frame_index)];
-    Str s = STR_INIT;
-    std::vector<unsigned char> buf;
-    if (mov_read_range(path.c_str(), offset, size, &s))
-        buf.assign(reinterpret_cast<const unsigned char *>(str_cstr(&s)),
-                   reinterpret_cast<const unsigned char *>(str_cstr(&s)) + s.len);
-    str_free(&s);
-    return buf;
-}
-}  // namespace mov
-#endif
 
 #endif  // MEP_MOV_CONTAINER_H

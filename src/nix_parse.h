@@ -7,10 +7,6 @@
 #include "nix_parse_ast.h"
 #include "nix_parse_lexer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct NixParseDiagnostic {
     int start, end;
     int nix_offset;
@@ -47,7 +43,4 @@ void nix_parse_result_free(NixParseResult *result);
 // Lines and columns are one-based. CRLF, CR and LF all end a line.
 void nix_parse_line_col(StrView source, int offset, int *line, int *col);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

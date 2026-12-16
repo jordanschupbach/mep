@@ -1,6 +1,6 @@
 // Small mep.* bindings with no area of their own: confirmation prompt,
 // terminal send targets, environment and direnv, projects, quick jump,
-// the window title bar and a few toggles (the C++ editor through
+// the window title bar and a few toggles (the editor through
 // editor_bridge.h).
 
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
@@ -24,7 +24,7 @@
 
 // mep.stt_set_recording(bool): sets the tab bar's speech-to-text
 // recording indicator on/off -- purely a display flag, see
-// Editor::stt_recording_'s own comment; the recording process itself is
+// EditorState::stt_recording_'s own comment; the recording process itself is
 // entirely Lua/job-driven (mep.stt_toggle).
 /**
  * @brief Implements mep.stt_set_recording(bool): sets the tab bar's speech-to-text recording indicator.
@@ -52,7 +52,7 @@ int l_ui_confirm(lua_State *L) {
     return 0;
 }
 
-// mep.dap_toggle_breakpoint(): see Editor::DapToggleBreakpoint.
+// mep.dap_toggle_breakpoint(): see ed_dap_toggle_breakpoint.
 /**
  * @brief Implements mep.dap_toggle_breakpoint(): toggles a debugger breakpoint at the cursor's current line.
  * @param L Lua state.
@@ -63,7 +63,7 @@ int l_dap_toggle_breakpoint(lua_State *L) {
     return 0;
 }
 
-// mep.termsend_register(source, target) -> bool: see Editor::TermsendRegister
+// mep.termsend_register(source, target) -> bool: see ed_termsend_register
 // (notifies + returns false itself if `target` isn't a live terminal buffer).
 /**
  * @brief Implements mep.termsend_register(source, target): registers a source buffer's default termsend target.
@@ -109,7 +109,7 @@ int l_termsend_unregister(lua_State *L) {
 // mep.setenv(name, value)/mep.unsetenv(name): set or clear a variable in
 // mep's own process environment -- kBuiltinDirenv's way of actually
 // applying (or reverting) a project's `direnv export json` output. A job
-// or terminal spawned afterward (Job's fork()+execvp(), job.cpp) inherits
+// or terminal spawned afterward (Job's fork()+execvp(), job.c) inherits
 // the ambient process environment automatically, so nothing else needs to
 // plumb this through explicitly; anything already running when this is
 // called keeps its own already-inherited copy, same as a real shell.
@@ -137,7 +137,7 @@ int l_unsetenv(lua_State *L) {
 }
 
 // mep.direnv_set_active(active): what the status bar's direnv chip shows
-// -- see Editor::SetDirenvActive.
+// -- see ed_set_direnv_active.
 /**
  * @brief Implements mep.direnv_set_active(active): sets the status bar's direnv chip state.
  * @param L Lua state; arg 1 whether direnv's environment is currently applied.
@@ -149,7 +149,7 @@ int l_direnv_set_active(lua_State *L) {
 }
 
 // mep.direnv_set_pending(pending) / mep.direnv_pending(): whether a
-// `direnv export` is in flight -- see Editor::SetDirenvPending.
+// `direnv export` is in flight -- see ed_set_direnv_pending.
 /**
  * @brief Implements mep.direnv_set_pending(pending): marks a direnv export as in flight (notebook runs wait).
  * @param L Lua state; arg 1 whether an export is running.
@@ -251,7 +251,7 @@ int l_workspace_change_epoch(lua_State *L) {
     return 1;
 }
 
-// mep.colorize(): see Editor::Colorize. Bound directly, no wrapper.
+// mep.colorize(): see ed_colorize. Bound directly, no wrapper.
 /**
  * @brief Implements mep.colorize(): re-runs syntax highlighting for the current buffer.
  * @param L Lua state.
@@ -268,7 +268,7 @@ int l_hint_jump(lua_State *L) {
     return 0;
 }
 
-// mep.quick_jump(query?): Editor::BeginQuickJump (TODO.org "quickjump
+// mep.quick_jump(query?): ed_begin_quick_jump (TODO.org "quickjump
 // capability") -- the typed-query jump kBuiltinQuickJump binds to `s`. An
 // optional query is fed exactly as if typed (so a unique match jumps at
 // once), which together with mep.quick_jump_matches()/quick_jump_pick()
@@ -320,7 +320,7 @@ int l_titlebar_set_visible(lua_State *L) {
 
 // mep.file_preview_text(buffer_id, title, text [, spans]): show `text` in
 // the file preview float beside the pane showing buffer_id (see
-// Editor::FilePreview). `spans` has mep.picker_set_preview's shape.
+// FilePreview). `spans` has mep.picker_set_preview's shape.
 /**
  * @brief Implements mep.file_preview_text(buffer_id, title, text, spans): shows text in the file preview float.
  * @param L Lua state; arg 1 the anchor buffer id, arg 2 the caption, arg 3 the text, optional arg 4 highlight spans.

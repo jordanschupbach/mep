@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct NixLspText {
     StrView source;
     const int *line_starts;  // Starts after LF, with zero as the first entry.
@@ -31,7 +27,4 @@ NixLspLines nix_lsp_split_lines(StrView source);
 // Joins the document's lines without inserting a final newline.
 Str nix_lsp_join_lines(const StrView *lines, size_t count);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

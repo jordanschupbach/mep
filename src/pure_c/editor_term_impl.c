@@ -54,8 +54,8 @@ void ed_terminal_spawn(EditorState *e, EditorTerminalSession *sess, const char *
 #if defined(__EMSCRIPTEN__)
     editor_term_spawn_remote(e, sess, argv, argc);
 #else
-    // mep::agent::SocketPath(): "" where the agent socket is not built
-    // (agent_rpc.h's C++ shim: wasm and Windows).
+    // agent_rpc_socket_path(): "" where the agent socket is not built
+    // (wasm and Windows).
     Str agent_socket = STR_INIT;
 #if !defined(_WIN32)
     agent_rpc_socket_path(&agent_socket);
@@ -159,7 +159,7 @@ ThemeColor ed_resolve_v_term_color(EditorState *e, const VTermColor *c, bool is_
 // rotates out from under it (VTerm caps scrollback at 5000 lines --
 // vterm.h's kMaxScrollback) -- real surgery for comparatively little
 // payoff here, and out of step with this codebase's explicit "does not
-// attempt full Vim parity" scope (editor.h's own class comment). Ctrl-\ Ctrl-N
+// attempt full Vim parity" scope (old C++ editor.h's own class comment). Ctrl-\ Ctrl-N
 // again always re-snapshots, so "stale" is at most one chord away
 // from "current".
 //
@@ -168,7 +168,7 @@ ThemeColor ed_resolve_v_term_color(EditorState *e, const VTermColor *c, bool is_
 // search, marks, macros, `:` commands) work here for free: they all
 // operate on Buffer::lines already, and after this call, CurPane()'s
 // buffer genuinely contains the terminal's text as ordinary lines. See
-// DrawPane (main.cpp) for the other half -- it renders this buffer
+// DrawPane (ui_pane_3.c) for the other half -- it renders this buffer
 // normally instead of the live VTerm grid exactly while this state
 // applies, and switches back to the live grid the instant it doesn't
 // (mode_ != Mode::Normal, or focus moves to a different pane).

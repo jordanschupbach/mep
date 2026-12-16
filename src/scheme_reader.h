@@ -1,9 +1,8 @@
 #ifndef MEP_SCHEME_READER_H
 #define MEP_SCHEME_READER_H
 
-#include <string>
-#include <string_view>
-#include <vector>
+#include "base/arena_array.h"
+#include "base/str.h"
 
 // The Scheme reader behind mep's own Scheme language server (scheme_lsp.h)
 // and formatter (scheme_format.h): a hand-written reader that makes the
@@ -33,85 +32,67 @@
 //
 // Positions are 0-based lines and 0-based *byte* columns.
 
-struct SchemeRange {
-    int line = 0;      // 0-based start line
-    int col = 0;       // 0-based start byte column
-    int end_line = 0;  // 0-based end line
-    int end_col = 0;   // 0-based end byte column, exclusive
-};
-
-/** @brief Reports whether a (line, col) position lies inside a range, end-inclusive (a cursor just after a token is on it). */
-bool SchemeRangeContains(const SchemeRange &r, int line, int col);
-
-enum class SchemeNodeKind {
-    Error,      // a token the reader could not make sense of
-    Symbol,     // `name` is the symbol's name (folded under #!fold-case, `#{...}#` decoded)
-    Number,     // `text` as written
-    String,     // `text` as written, quotes included
-    Character,  // `text` as written: #\a, #\space, #\(
-    Boolean,    // #t #f #true #false
-    Keyword,    // #:name -- `name` is the name
-    Nil,        // #nil
-    BitVector,  // #*0101
-    List,       // ( ... ) [ ... ] { ... }: kids are the elements; when `dotted`, the last kid is the cdr
-    Vector,     // #( ... )
-    Bytevector, // #vu8( ... ) #u8( ... ), and SRFI 4 / array literals: `text` is the prefix ("#u8(", "#f64(", "#2(")
-    Prefix,     // ' ` , ,@ #' #` #, #,@ #~ #$ #$@ #+ #+@: `text` is the prefix, kids = {operand}
-};
-
-struct SchemeNode {
-    SchemeNodeKind kind = SchemeNodeKind::Error;
+typedef struct {
+    int line, col, end_line, end_col;
+} SchemeRange;
+typedef enum {
+    SCM_ERROR,
+    SCM_SYMBOL,
+    SCM_NUMBER,
+    SCM_STRING,
+    SCM_CHARACTER,
+    SCM_BOOLEAN,
+    SCM_KEYWORD,
+    SCM_NIL,
+    SCM_BIT_VECTOR,
+    SCM_LIST,
+    SCM_VECTOR,
+    SCM_BYTEVECTOR,
+    SCM_PREFIX
+} SchemeNodeKind;
+typedef ARRAY(int) SchemeIndices;
+typedef struct {
+    SchemeNodeKind kind;
     SchemeRange range;
-    std::string text;  // the spelling (atoms) or the prefix (Prefix, Bytevector)
-    std::string name;  // Symbol/Keyword: the name read
-    char open = '(';   // List: '(' '[' or '{'
-    bool dotted = false;
-    bool closed = true;  // List/Vector: false when the file ended inside it
-    int parent = -1;
-    std::vector<int> kids;
-};
-
-enum class SchemeCommentKind { Line, Block, Datum, Shebang, Directive };
-
-struct SchemeComment {
-    SchemeCommentKind kind = SchemeCommentKind::Line;
+    StrView text, name;
+    char open;
+    bool dotted, closed;
+    int parent;
+    SchemeIndices kids;
+} SchemeNode;
+typedef enum {
+    SCM_COMMENT_LINE,
+    SCM_COMMENT_BLOCK,
+    SCM_COMMENT_DATUM,
+    SCM_COMMENT_SHEBANG,
+    SCM_COMMENT_DIRECTIVE
+} SchemeCommentKind;
+typedef struct {
+    SchemeCommentKind kind;
     SchemeRange range;
-    int datum = -1;  // Datum: the node `#;` comments out (not in any kids list)
-};
-
-struct SchemeReadError {
-    SchemeRange range;  // where the editor underlines it
-    // Guile's report: 1-based line and column as `read` prints them (its
-    // column counts characters, a tab to the next multiple of 8), or 0
-    // when Guile's message carries no position.
-    int guile_line = 0, guile_col = 0;
-    std::string message;  // Guile's wording
-    std::string code;     // stable id: unbalanced-paren, unexpected-close, bad-escape, ...
-};
-
-// How deeply forms may nest before the reader stops building tree nodes
-// (it is recursive); far beyond anything written by hand.
-constexpr int kSchemeMaxNesting = 1000;
-
-struct SchemeReadResult {
-    std::vector<SchemeNode> nodes;  // the arena
-    std::vector<int> top;           // top-level data, in source order
-    std::vector<SchemeComment> comments;
-    std::vector<SchemeReadError> errors;  // errors[0] is Guile's error when there is one
-    bool fold_case = false;               // a #!fold-case is in effect at the end
-    bool r6rs = false;                    // the file has a #!r6rs
-
-    bool ok() const { return errors.empty(); }
-    const SchemeNode &at(int index) const;
-};
-
-/** @brief Reads Scheme source the way Guile's `read` does, recovering from every error. */
-SchemeReadResult SchemeRead(std::string_view text);
-
-/** @brief Guile's string->number as a predicate: whether a token reads as a number (radix 10 by default). */
-bool SchemeIsNumber(std::string_view token);
-
-/** @brief Whether string->number would throw on a number token (an exponent a double cannot hold), and the exponent. */
-bool SchemeNumberOutOfRange(std::string_view token, long *exponent);
-
-#endif  // MEP_SCHEME_READER_H
+    int datum;
+} SchemeComment;
+typedef struct {
+    SchemeRange range;
+    // Guile uses one-based character columns with eight-column tab stops.
+    int guile_line, guile_col;
+    StrView message, code;
+} SchemeReadError;
+enum { SCHEME_MAX_NESTING = 1000 };
+// The result owns its source and nodes. References between nodes are
+// indices so growing the node array does not invalidate child links.
+typedef struct {
+    Arena arena;
+    ARRAY(SchemeNode) nodes;
+    SchemeIndices top;
+    ARRAY(SchemeComment) comments;
+    ARRAY(SchemeReadError) errors;
+    bool fold_case, r6rs;
+} SchemeReadResult;
+bool scheme_range_contains(SchemeRange r, int line, int col);
+SchemeReadResult scheme_read(StrView text);
+void scheme_read_free(SchemeReadResult *result);
+const SchemeNode *scheme_at(const SchemeReadResult *result, int index);
+bool scheme_is_number(StrView token);
+bool scheme_number_out_of_range(StrView token, long *exponent);
+#endif

@@ -4,10 +4,6 @@
 #include "haskell_lsp_extract.h"
 #include "haskell_lsp_stdlib.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(const HaskellStdEntry *) HaskellStdEntries;
 typedef struct HaskellStdIndex {
     StrMap by_module, by_name;
@@ -83,7 +79,4 @@ HaskellMatches haskell_lookup_qualified(HaskellLookup lookup, StrView qualifier,
 HaskellMatches haskell_module_names(HaskellLookup lookup, StrView module, StrMap *seen);
 void haskell_matches_free(HaskellMatches *matches);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

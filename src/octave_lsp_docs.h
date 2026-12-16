@@ -3,10 +3,6 @@
 
 #include "octave_lsp_class.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OctaveLspNativeDoc {
     Str path, signature, help, qualified, note;
     const char *kind;
@@ -30,7 +26,4 @@ void octave_lsp_doc_markdown(StrView signature, StrView help, StrView note, StrV
                              StrView qualified, StrView path, Str *out);
 void octave_lsp_doc_free(OctaveLspNativeDoc *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

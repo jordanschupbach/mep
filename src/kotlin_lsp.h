@@ -6,10 +6,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct KtLspDocument KtLspDocument;
 
 typedef struct KtLspRange {
@@ -162,9 +158,5 @@ void kt_lsp_folds_free(KtLspFoldList *list);
 void kt_lsp_hover_free(KtLspHoverInfo *value);
 void kt_lsp_signature_free(KtLspSignatureHelp *value);
 void kt_lsp_rename_target_free(KtLspRenameTarget *value);
-
-#ifdef __cplusplus
-}
-#endif  // __cplusplus
 
 #endif  // MEP_KOTLIN_LSP_H

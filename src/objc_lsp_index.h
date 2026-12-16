@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/map.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(int) ObjcDeclIndices;
 
 typedef struct ObjcDeclIndex {
@@ -42,7 +38,4 @@ typedef struct ObjcMemberLookup {
 
 void objc_walk_members(StrView container, ObjcMemberLookup lookup);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

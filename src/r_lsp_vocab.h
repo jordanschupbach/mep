@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     const char *name, *package, *params, *doc;
 } RLspFunctionEntry;
@@ -26,7 +22,4 @@ bool r_lsp_is_base_package(StrView name);
 bool r_lsp_is_base_name(StrView name);
 const char *const *r_lsp_base_names(size_t *count);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

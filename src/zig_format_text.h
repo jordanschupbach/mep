@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "zig_ast_layout.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ZigFormatWriter {
     Str text;
     bool no_newline;
@@ -33,7 +29,4 @@ bool zig_format_has_blank_line(StrView text);
 bool zig_format_whitespace_has_blank_line(StrView text);
 Str zig_format_canonical_comment(StrView comment);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

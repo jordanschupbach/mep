@@ -5,10 +5,6 @@
 
 #include <setjmp.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JuliaParseStream {
     JuliaLexer lexer;
     JuliaParseBuffer buffer;
@@ -47,7 +43,4 @@ void julia_stream_note_remap(JuliaParseStream *stream, size_t token);
 bool julia_parse_grammar(JuliaParseStream *stream);
 void julia_stream_parser_stuck(JuliaParseStream *stream);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

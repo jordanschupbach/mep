@@ -11,7 +11,7 @@ typedef struct SyntaxFixture {
 } SyntaxFixture;
 
 static const SyntaxFixture fixtures[] = {
-    {"syntax/cpp", "cpp", "src/clojure_lsp_analysis.cpp", 40000},
+    {"syntax/cpp", "cpp", "examples/language/cpp_example.cpp", 40000},
     {"syntax/py", "py", "tools/mepml_editor_bench.py", 20000},
     {"syntax/lua", "lua", "tools/mepml_editor_bench.lua", 20000},
     {"syntax/md", "md", "plans/CAD_FEM_PLAN.md", 20000},

@@ -3,10 +3,6 @@
 
 #include "apl_lsp_analysis.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct AplAnalysisHover {
     bool found;
     AplAnalysisRange range;
@@ -24,7 +20,4 @@ AplAnalysisHover apl_lsp_hover(const AplAnalysis *doc, const AplResolveDocument 
 Str apl_lsp_doc_for(StrView query, const AplAnalysis *doc, const AplResolveDocument *const *workspace, size_t count);
 Str apl_lsp_analysis_definition_markdown(const AplAnalysis *doc, size_t index);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

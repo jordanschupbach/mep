@@ -1,17 +1,11 @@
 #ifndef MEP_OCTAVE_FORMAT_LEX_H
 #define MEP_OCTAVE_FORMAT_LEX_H
 
-#include "base/defaults.h"
 #include "octave_parser.h"
 
-#ifdef __cplusplus
-enum class OctaveLayoutKind {
-#define OCTAVE_LAYOUT_KIND(name) name
-#else
 typedef int OctaveLayoutKind;
 enum {
 #define OCTAVE_LAYOUT_KIND(name) OCTAVE_LAYOUT_##name
-#endif
     OCTAVE_LAYOUT_KIND(Newline),
     OCTAVE_LAYOUT_KIND(Comment),
     OCTAVE_LAYOUT_KIND(Continuation),
@@ -40,13 +34,13 @@ enum {
 #undef OCTAVE_LAYOUT_KIND
 
 typedef struct OctaveLayoutFix {
-    bool del MEP_DEFAULT(false);
-    bool ws_before MEP_DEFAULT(false), ws_after MEP_DEFAULT(false), trim_before MEP_DEFAULT(false), trim_after MEP_DEFAULT(false);
-    bool maxgap_before MEP_DEFAULT(false), maxgap_after MEP_DEFAULT(false);
-    bool add_newline MEP_DEFAULT(false), add_semicolon_after MEP_DEFAULT(false), change_to_semicolon MEP_DEFAULT(false), replace_with_newline MEP_DEFAULT(false);
-    bool spurious MEP_DEFAULT(false), statement_terminator MEP_DEFAULT(false), flag_continuations MEP_DEFAULT(false);
-    bool unary MEP_DEFAULT(false), binary MEP_DEFAULT(false), postfix MEP_DEFAULT(false);
-    int correct_indent MEP_DEFAULT(-1);
+    bool del /* default: false */;
+    bool ws_before /* default: false */, ws_after /* default: false */, trim_before /* default: false */, trim_after /* default: false */;
+    bool maxgap_before /* default: false */, maxgap_after /* default: false */;
+    bool add_newline /* default: false */, add_semicolon_after /* default: false */, change_to_semicolon /* default: false */, replace_with_newline /* default: false */;
+    bool spurious /* default: false */, statement_terminator /* default: false */, flag_continuations /* default: false */;
+    bool unary /* default: false */, binary /* default: false */, postfix /* default: false */;
+    int correct_indent /* default: -1 */;
 } OctaveLayoutFix;
 
 typedef struct OctaveLayoutLexToken {
@@ -64,14 +58,7 @@ typedef struct OctaveLayoutLexToken {
 
 typedef ARRAY(OctaveLayoutLexToken) OctaveLayoutLexTokens;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** Appends layout tokens whose text borrows source. Free the array after use. */
 bool octave_layout_lex(StrView source, const OctaveParseResult *parsed, OctaveLayoutLexTokens *out, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

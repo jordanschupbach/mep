@@ -6,10 +6,6 @@
 #include "csharp_tree_positions.h"
 #include "csharp_syntax_kind_facts.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     unsigned expression;
     unsigned operand;
@@ -140,7 +136,4 @@ void cs_lsp_unused_hint_message(StrView name, bool parameter, Str* output);
 void cs_lsp_render_diagnostic(StrView path, int line, int column, int severity, StrView message, StrView code, Str* output);
 bool cs_lsp_diagnostic_fails(int severity);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

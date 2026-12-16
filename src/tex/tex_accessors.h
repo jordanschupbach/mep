@@ -15,10 +15,6 @@
 
 #include "tex/gen/tex_gen.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define TEX_MEM(p) TEX_AT(E, mem, p)
 #define TEX_EQTB(p) TEX_AT(E, eqtb, p)
 
@@ -88,9 +84,5 @@ extern "C" {
 // \S141, mep-etex.ch: marks
 #define mark_ptr(p) (TEX_MEM((p) + 1).hh.rh)
 #define mark_class(p) (TEX_MEM((p) + 1).hh.lh)
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

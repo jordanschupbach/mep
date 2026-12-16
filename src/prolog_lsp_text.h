@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "base/array.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     StrList modes;
     Str body, title;
@@ -58,7 +54,4 @@ Str prolog_lsp_rename_spelling(StrView name, bool variable, Str *error);
 Str prolog_lsp_indicator(StrView name, int arity, bool dcg);
 bool prolog_lsp_parse_mode(StrView mode, Str *name, int *arity, bool *dcg);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

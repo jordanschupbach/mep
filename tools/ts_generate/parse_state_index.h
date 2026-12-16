@@ -5,10 +5,6 @@
 #include "parse_item.h"
 #include "token_set.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsParseItemSetView {
     const void *entries;
     size_t count;
@@ -44,9 +40,5 @@ void ts_parse_state_index_free(TsParseStateIndex *index);
 // unchanged until the index is freed. State and core IDs are assigned
 // independently in first-seen order.
 size_t ts_parse_state_intern(TsParseStateIndex *index, TsParseItemSetView set, size_t *core, bool *added);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

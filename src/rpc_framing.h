@@ -26,11 +26,11 @@
 // still waiting for more bytes" -- that's normal, not an error.
 //
 // New consumers of a Content-Length-framed JSON-RPC stream (src/
-// agent_rpc.cpp's agent-control socket, which -- unlike the LSP client
+// agent_transport.c's agent-control socket, which -- unlike the LSP client
 // below -- talks to an arbitrary external process rather than one of a
 // handful of vetted language-server binaries, so it can't assume a
 // well-behaved peer) should use this rather than hand-rolling the header-
-// parsing loop a second time. lua_env.cpp's own LSP-client copy
+// parsing loop a second time. lua_bind_lsp.c's own LSP-client copy
 // (PumpLspBuffer/LspClientState) predates this extraction and is left
 // as-is rather than migrated, to avoid touching a working, recently-
 // stabilized code path without its own test coverage.
@@ -39,10 +39,6 @@
 #include <stddef.h>
 
 #include "base/str.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef enum RpcFrameStatus {
     RPC_FRAME_NEED_MORE = 0,  // no complete message yet: wait for more bytes
@@ -70,35 +66,5 @@ bool rpc_pump_frames(Str *buffer, RpcMessageFn on_message, void *ctx);
 
 /** @brief Appends `body` framed with its "Content-Length: N\r\n\r\n" header to `out`. */
 void rpc_frame_message(Str *out, StrView body);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <functional>
-#include <string>
-
-#include "base/cxx_shim.h"
-
-/** @brief rpc_pump_frames over a std::string buffer, erasing each message before its callback runs. */
-inline bool PumpRpcFrames(std::string &buffer, const std::function<void(const std::string &)> &on_message) {
-    for (;;) {
-        size_t consumed = 0;
-        StrView body;
-        const RpcFrameStatus status = rpc_next_frame(mepc::sv(buffer), &consumed, &body);
-        if (status == RPC_FRAME_ERROR) return false;
-        if (status == RPC_FRAME_NEED_MORE) return true;
-        std::string message = mepc::to_std(body);
-        buffer.erase(0, consumed);
-        on_message(message);
-    }
-}
-
-inline std::string FrameRpcMessage(const std::string &body) {
-    Str out = STR_INIT;
-    rpc_frame_message(&out, mepc::sv(body));
-    return mepc::take_std(out);
-}
-#endif
 
 #endif  // MEP_RPC_FRAMING_H

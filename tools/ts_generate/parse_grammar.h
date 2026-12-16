@@ -4,10 +4,6 @@
 #include "base/mem.h"
 #include "json_c.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TsRuleKind {
     TS_RULE_BLANK, TS_RULE_STRING, TS_RULE_PATTERN, TS_RULE_SYMBOL,
     TS_RULE_CHOICE, TS_RULE_SEQ, TS_RULE_REPEAT, TS_RULE_REPEAT1,
@@ -75,7 +71,4 @@ typedef struct TsGrammar {
 // borrow from json. Neither must be released until the grammar is consumed.
 bool tsgen_parse_grammar(const TsJson *json, Arena *arena, TsGrammar *grammar, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

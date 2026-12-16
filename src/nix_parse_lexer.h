@@ -4,10 +4,6 @@
 #include "base/mem.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct NixLexToken {
     int tok;
     int begin, end;          // Nix's lexer location
@@ -36,7 +32,4 @@ typedef struct NixParseLexed {
 NixParseLexed nix_parse_lex(Arena *arena, StrView source, bool pipe_operators);
 bool nix_parse_is_identifier(StrView text);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -12,8 +12,8 @@
 // reasoning as org_doc.h/sheet_doc.h: the notebook model, its JSON
 // (nbformat 4) reader/writer, the text-view conversion, and the kernel
 // wire protocol are all plain data + string code, usable/testable without
-// a GL context. editor.cpp owns the per-buffer NotebookSession (kernel
-// process, run queue, cell edits); main.cpp owns drawing cell chrome and
+// a GL context. The editor owns the per-buffer NotebookSession (kernel
+// process, run queue, cell edits); the UI owns drawing cell chrome and
 // output blocks under each code cell.
 //
 // Key architectural decision (mirrors org's Kanban/Gantt views, not the
@@ -55,33 +55,7 @@
 //     `# %%` marker are not modeled (a title typed after the marker is
 //     ignored and dropped on save).
 
-#ifdef __cplusplus
-// Pattern 2 (C_MIGRATION_PLAN.md): NbOutput, NbCell, NbDoc and NbCellSpan
-// are also the C++ NotebookOutput/Cell/Doc/CellSpan (aliases below). C++
-// sees their Str fields as mep_cxx::StrField, their arrays as ListField,
-// their enums as the old enum classes, and their JsonValue fields as
-// NbJsonField (Json-shaped: get/is_null/[]/assignment from Json).
-#include "base/cxx_fields.h"
-#include "json.h"
-enum class NotebookCellType : int { Code, Markdown, Raw };
-enum class NotebookOutputKind : int { Stream, ExecuteResult, DisplayData, Error };
-enum class NotebookRunState : int { Idle, Queued, Running };
-struct NbJsonField;
-#define MEP_NB_FIELD(cxx, c) cxx
-#define MEP_NB_VALUE_MEMBERS(T) \
-    T();                        \
-    T(const T &o);              \
-    T(T &&o) noexcept;          \
-    T &operator=(const T &o);   \
-    T &operator=(T &&o) noexcept; \
-    ~T();
-#else
-#define MEP_NB_FIELD(cxx, c) c
-#endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef enum NbCellType { NB_CELL_CODE, NB_CELL_MARKDOWN, NB_CELL_RAW } NbCellType;
 
@@ -89,68 +63,26 @@ typedef enum NbOutputKind { NB_OUT_STREAM, NB_OUT_EXECUTE_RESULT, NB_OUT_DISPLAY
 
 // One output of a code cell. nb_output_init: a Stream with no text,
 // execution_count -1. Owns everything; nb_output_free releases it.
-#ifdef __cplusplus
-}  // extern "C"
-// A JsonValue field read and edited like a Json: get() and conversion
-// copy out a Json; operator[] edits in place (making the value an object
-// first), assignment from a Json replaces it.
-struct NbJsonField {
-    JsonValue v;
-    NbJsonField() = default;
-    NbJsonField(const NbJsonField &) = delete;
-    NbJsonField &operator=(const NbJsonField &o) {
-        if (this != &o) json_copy(&v, &o.v);
-        return *this;
-    }
-    NbJsonField &operator=(const Json &j) {
-        JsonValue t;
-        json_init(&t);
-        j.FillC(&t);
-        json_free(&v);
-        v = t;
-        return *this;
-    }
-    bool is_null() const { return v.type == JSON_NULL; }
-    bool is_object() const { return v.type == JSON_OBJECT; }
-    Json value() const { return Json::FromC(v); }
-    operator Json() const { return value(); }
-    Json get(const std::string &key) const {
-        const JsonValue *m = json_object_get(&v, sv_make(key.data(), key.size()));
-        return m ? Json::FromC(*m) : Json();
-    }
-    NbJsonField &operator[](const std::string &key) {
-        return *reinterpret_cast<NbJsonField *>(json_object_set(&v, sv_make(key.data(), key.size())));
-    }
-    NbJsonField &operator[](const char *key) { return (*this)[std::string(key)]; }
-    JsonValue *c() { return &v; }
-    const JsonValue *c() const { return &v; }
-};
-extern "C" {
-#endif
 
 typedef struct NbOutput {
-    MEP_NB_FIELD(NotebookOutputKind, NbOutputKind) kind;
-    MEP_NB_FIELD(mep_cxx::StrField, Str) name;  // Stream: "stdout" or "stderr"
-    MEP_NB_FIELD(mep_cxx::StrField, Str) text;  // text/plain: stream text, result repr, or an error's traceback joined by '\n'
+    NbOutputKind kind;
+    Str name;  // Stream: "stdout" or "stderr"
+    Str text;  // text/plain: stream text, result repr, or an error's traceback joined by '\n'
     // image/png as base64 (whitespace stripped) for ExecuteResult/
     // DisplayData; empty when the bundle has no PNG. image_key is a
     // content hash of it (stable across frames, cheap to compare), what
-    // main.cpp keys its decoded-texture cache by.
-    MEP_NB_FIELD(mep_cxx::StrField, Str) image_png;
-    MEP_NB_FIELD(mep_cxx::StrField, Str) image_key;
+    // ui_textures.c keys its decoded-texture cache by.
+    Str image_png;
+    Str image_key;
     int image_width;  // from the PNG IHDR; 0 = unknown
     int image_height;
-    MEP_NB_FIELD(mep_cxx::StrField, Str) ename, evalue;  // Error
+    Str ename, evalue;  // Error
     int execution_count;  // ExecuteResult; -1 = null
     // The output's original JSON object when it was loaded from a file
     // rather than produced by this process's kernel -- written back
     // verbatim on save so mime types this viewer doesn't understand
     // survive a load/save round trip. Null for kernel-produced outputs.
-    MEP_NB_FIELD(NbJsonField, JsonValue) raw;
-#ifdef __cplusplus
-    using Kind = NotebookOutputKind;
-    MEP_NB_VALUE_MEMBERS(NbOutput)
-#endif
+    JsonValue raw;
 } NbOutput;
 
 typedef ARRAY(NbOutput) NbOutputArray;
@@ -159,34 +91,27 @@ typedef enum NbRunState { NB_RUN_IDLE, NB_RUN_QUEUED, NB_RUN_RUNNING } NbRunStat
 
 // nb_cell_init: a Code cell, null metadata, execution_count -1, uid 0.
 typedef struct NbCell {
-    MEP_NB_FIELD(NotebookCellType, NbCellType) type;
-    MEP_NB_FIELD(mep_cxx::StrField, Str) id;       // nbformat 4.5 cell id; generated when missing
-    MEP_NB_FIELD(mep_cxx::StrField, Str) source;   // lines joined by '\n', no trailing newline
-    MEP_NB_FIELD(NbJsonField, JsonValue) metadata;  // preserved verbatim (an object)
-    MEP_NB_FIELD(mep_cxx::ListField<NbOutput>, NbOutputArray) outputs;  // code cells only
+    NbCellType type;
+    Str id;       // nbformat 4.5 cell id; generated when missing
+    Str source;   // lines joined by '\n', no trailing newline
+    JsonValue metadata;  // preserved verbatim (an object)
+    NbOutputArray outputs;  // code cells only
     int execution_count;    // -1 = null
     // Process-unique tag assigned by the editor session so an in-flight
     // kernel reply can find its cell after edits have shifted indices.
     int uid;
     // Transient run state (never persisted).
-    MEP_NB_FIELD(NotebookRunState, NbRunState) run_state;
-#ifdef __cplusplus
-    using RunState = NotebookRunState;
-    MEP_NB_VALUE_MEMBERS(NbCell)
-#endif
+    NbRunState run_state;
 } NbCell;
 
 typedef ARRAY(NbCell) NbCellArray;
 
 // nb_doc_init: no cells, null metadata, nbformat 4.5.
 typedef struct NbDoc {
-    MEP_NB_FIELD(mep_cxx::ListField<NbCell>, NbCellArray) cells;
-    MEP_NB_FIELD(NbJsonField, JsonValue) metadata;  // notebook-level metadata (kernelspec, language_info, ...) preserved verbatim
+    NbCellArray cells;
+    JsonValue metadata;  // notebook-level metadata (kernelspec, language_info, ...) preserved verbatim
     int nbformat;
     int nbformat_minor;
-#ifdef __cplusplus
-    MEP_NB_VALUE_MEMBERS(NbDoc)
-#endif
 } NbDoc;
 
 void nb_output_init(NbOutput *o);
@@ -230,19 +155,16 @@ typedef struct NbCellSpan {
     int marker_row;  // -1: implicit leading cell (content before the first marker)
     int first_row;   // first body row
     int end_row;     // one past the last body row (== first_row for an empty body)
-    MEP_NB_FIELD(NotebookCellType, NbCellType) type;
+    NbCellType type;
     // R Markdown only (nb_scan_rmd_chunks): a code chunk's closing ```
     // row, which belongs to the chunk but not to its body -- the row its
     // output block hangs under. -1 for percent-format cells, whose last
     // body row (end_row - 1) plays that part.
     int close_row;
-    MEP_NB_FIELD(mep_cxx::StrField, Str) engine;  // R Markdown chunk engine as written ("r", "python", ...)
-    MEP_NB_FIELD(mep_cxx::StrField, Str) label;   // R Markdown chunk label, "" when unnamed
+    Str engine;  // R Markdown chunk engine as written ("r", "python", ...)
+    Str label;   // R Markdown chunk label, "" when unnamed
     bool eval;   // R Markdown: false for eval=FALSE chunks
-    MEP_NB_FIELD(mep_cxx::StrField, Str) indent;  // R Markdown: the opener's `[\t >]*` prefix, stripped from the code
-#ifdef __cplusplus
-    MEP_NB_VALUE_MEMBERS(NbCellSpan)
-#endif
+    Str indent;  // R Markdown: the opener's `[\t >]*` prefix, stripped from the code
 } NbCellSpan;
 
 typedef ARRAY(NbCellSpan) NbSpanArray;
@@ -284,7 +206,7 @@ void nb_sync_from_lines(NbDoc *doc, const StrView *lines, size_t nlines, const N
                         int *next_uid);
 
 // --- R Markdown (.Rmd) ---------------------------------------------------
-// An .Rmd buffer is a notebook too (editor.cpp's NotebookSession with
+// An .Rmd buffer is a notebook too (the editor's NotebookSession with
 // NB_FORMAT_RMD), but its text is never rewritten: Buffer::lines is the
 // file exactly as on disk, cells are read off its knitr chunk fences
 // rather than `# %%` markers, `:w` writes the text as-is, and outputs live
@@ -364,7 +286,7 @@ int nb_apply_output_cache(NbDoc *doc, StrView json_text);
 
 // --- Per-cell kernels ----------------------------------------------------
 // One runnable kernel as offered in each code cell's kernel dropdown
-// (main.cpp's DrawPane notebook header) and registered from Lua
+// (DrawPane's notebook header) and registered from Lua
 // (mep.opt.notebook_kernels -> mep.notebook_set_kernels). `name` is what a
 // cell's `metadata.kernel` stores -- kept short and file-friendly, since
 // it is written into the .ipynb; `display_name` is the dropdown label.
@@ -392,7 +314,7 @@ typedef struct NbKernelSpec {
     Str name;
     Str display_name;
     // Treesitter filetype key the cell body is highlighted with ("py",
-    // "r", "js", "lua", ...; see treesitter.cpp's grammar table). Empty:
+    // "r", "js", "lua", ...; see treesitter_queries.c's grammar table). Empty:
     // no highlighting for that kernel's cells.
     Str language;
     StrList command;  // argv (Python mode: just the interpreter)
@@ -461,7 +383,7 @@ void nb_text_display_lines(StrView text, StrList *lines);
 // aspect) -- passed in rather than assumed so the reserved height matches
 // what's actually drawn at any font size. Must be a pure function of the
 // output data + that one number so every slot-counting site (DrawPane,
-// its cursor lookup, Editor::UpdateScrollForPane) agrees exactly.
+// its cursor lookup, ed_update_scroll_for_pane) agrees exactly.
 // nb_text_output_slots is the text-only (no image) case.
 int nb_output_slots(const NbOutput *out, double char_aspect);
 int nb_text_output_slots(StrView text);
@@ -530,350 +452,5 @@ const char *nb_kernel_script(void);
 // session alive.
 const char *nb_r_kernel_script(void);
 
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// NotebookOutput/Cell/Doc/CellSpan are the C structs above (pattern 2);
-// the chunk header, kernel spec and kernel message stay C++ value types,
-// converted per call. Everything else is a thin wrapper over the C.
-#include <cstring>
-#include <string>
-#include <utility>
-#include <vector>
-
-#include "base/cxx_shim.h"
-#include "base/mem.h"
-
-static_assert(sizeof(NbJsonField) == sizeof(JsonValue), "NbJsonField must match JsonValue");
-static_assert(sizeof(NotebookCellType) == sizeof(NbCellType), "NotebookCellType must match NbCellType");
-static_assert(static_cast<int>(NotebookCellType::Raw) == NB_CELL_RAW, "NotebookCellType must match NbCellType");
-static_assert(sizeof(NotebookOutputKind) == sizeof(NbOutputKind), "NotebookOutputKind must match NbOutputKind");
-static_assert(static_cast<int>(NotebookOutputKind::Error) == NB_OUT_ERROR, "NotebookOutputKind must match NbOutputKind");
-static_assert(sizeof(NotebookRunState) == sizeof(NbRunState), "NotebookRunState must match NbRunState");
-static_assert(static_cast<int>(NotebookRunState::Running) == NB_RUN_RUNNING, "NotebookRunState must match NbRunState");
-static_assert(sizeof(mep_cxx::ListField<NbOutput>) == sizeof(NbOutputArray), "ListField must match NbOutputArray");
-static_assert(sizeof(mep_cxx::ListField<NbCell>) == sizeof(NbCellArray), "ListField must match NbCellArray");
-
-// Copying assigns through a temporary, so `o` may live inside *this.
-#define MEP_NB_VALUE_DEFINE(T, init, copy, free_)                                             \
-    inline T::T() { init(this); }                                                             \
-    inline T::T(const T &o) { copy(this, &o); }                                               \
-    inline T::T(T &&o) noexcept {                                                             \
-        std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(T));     \
-        init(&o);                                                                             \
-    }                                                                                         \
-    inline T &T::operator=(const T &o) {                                                      \
-        if (this != &o) {                                                                     \
-            T tmp(o);                                                                         \
-            *this = std::move(tmp);                                                           \
-        }                                                                                     \
-        return *this;                                                                         \
-    }                                                                                         \
-    inline T &T::operator=(T &&o) noexcept {                                                  \
-        if (this != &o) {                                                                     \
-            free_(this);                                                                      \
-            std::memcpy(static_cast<void *>(this), static_cast<const void *>(&o), sizeof(T)); \
-            init(&o);                                                                         \
-        }                                                                                     \
-        return *this;                                                                         \
-    }                                                                                         \
-    inline T::~T() { free_(this); }
-
-MEP_NB_VALUE_DEFINE(NbOutput, nb_output_init, nb_output_copy, nb_output_free)
-MEP_NB_VALUE_DEFINE(NbCell, nb_cell_init, nb_cell_copy, nb_cell_free)
-MEP_NB_VALUE_DEFINE(NbDoc, nb_doc_init, nb_doc_copy, nb_doc_free)
-MEP_NB_VALUE_DEFINE(NbCellSpan, nb_span_init, nb_span_copy, nb_span_free)
-#undef MEP_NB_VALUE_DEFINE
-#undef MEP_NB_VALUE_MEMBERS
-
-using NotebookOutput = NbOutput;
-using NotebookCell = NbCell;
-using NotebookDoc = NbDoc;
-using NotebookCellSpan = NbCellSpan;
-
-struct RmdChunkHeader {
-    std::string engine;
-    std::string label;
-    std::vector<std::pair<std::string, std::string>> options;
-    bool eval = true;
-    std::string indent;
-    std::string fence;
-};
-
-struct NotebookKernelSpec {
-    enum class Mode { Python, Protocol, R, Script };
-    std::string name;
-    std::string display_name;
-    std::string language;
-    std::vector<std::string> command;
-    Mode mode = Mode::Script;
-};
-
-struct NotebookKernelMessage {
-    std::string type;
-    int id = -1;
-    std::string name, text, png;
-    std::string ename, evalue;
-    std::vector<std::string> traceback;
-    int execution_count = -1;
-    std::string python;
-};
-
-constexpr const char *kNotebookCellKernelKey = NB_CELL_KERNEL_KEY;
-constexpr int kNotebookMaxOutputLines = NB_MAX_OUTPUT_LINES;
-constexpr int kNotebookImageWidthChars = NB_IMAGE_WIDTH_CHARS;
-constexpr int kNotebookImageMinSlots = NB_IMAGE_MIN_SLOTS;
-constexpr int kNotebookImageMaxSlots = NB_IMAGE_MAX_SLOTS;
-constexpr size_t kNotebookMaxStreamBytes = 256 * 1024;
-constexpr double kNotebookDefaultCharAspect = NB_DEFAULT_CHAR_ASPECT;
-
-namespace nbshim {
-
-inline std::string Take(Str &s) { return mepc::take_std(s); }
-
-inline std::vector<NotebookCellSpan> TakeSpans(NbSpanArray &spans) {
-    std::vector<NotebookCellSpan> out(spans.len);
-    for (size_t i = 0; i < spans.len; i++) {
-        nb_span_free(&out[i]);
-        out[i] = std::move(*reinterpret_cast<NotebookCellSpan *>(&spans.items[i]));
-    }
-    nb_spans_free(&spans);
-    return out;
-}
-
-inline std::vector<std::string> TakeLines(StrList &l) {
-    std::vector<std::string> out = mepc::to_std(l);
-    strlist_free(&l);
-    return out;
-}
-
-// C copies of C++ kernel specs for the length of a call.
-struct CSpecs {
-    std::vector<NbKernelSpec> v;
-    explicit CSpecs(const std::vector<NotebookKernelSpec> &specs) : v(specs.size()) {
-        for (size_t i = 0; i < specs.size(); i++) {
-            NbKernelSpec &s = v[i];
-            s.name = str_from(mepc::sv(specs[i].name));
-            s.display_name = str_from(mepc::sv(specs[i].display_name));
-            s.language = str_from(mepc::sv(specs[i].language));
-            s.command = mepc::to_strlist(specs[i].command);
-            s.mode = static_cast<NbKernelMode>(specs[i].mode);
-        }
-    }
-    ~CSpecs() {
-        for (NbKernelSpec &s : v) {
-            str_free(&s.name);
-            str_free(&s.display_name);
-            str_free(&s.language);
-            strlist_free(&s.command);
-        }
-    }
-    CSpecs(const CSpecs &) = delete;
-    CSpecs &operator=(const CSpecs &) = delete;
-};
-
-}  // namespace nbshim
-
-inline bool IsIpynbPath(const std::string &path) { return nb_is_ipynb_path(mepc::sv(path)); }
-inline bool IsRmdPath(const std::string &path) { return nb_is_rmd_path(mepc::sv(path)); }
-
-inline bool ParseNotebook(const std::string &json_text, NotebookDoc *out, std::string *error) {
-    NotebookDoc d;
-    Str err = STR_INIT;
-    const bool ok = nb_parse(mepc::sv(json_text), &d, &err);
-    if (ok) *out = std::move(d);
-    else if (error) *error = mepc::to_std(err);
-    str_free(&err);
-    return ok;
-}
-
-inline std::string SerializeNotebook(const NotebookDoc &doc) {
-    Str out = STR_INIT;
-    nb_serialize(&doc, &out);
-    return nbshim::Take(out);
-}
-
-inline std::string NotebookNewCellId() {
-    Str id = nb_new_cell_id();
-    return nbshim::Take(id);
-}
-
-inline std::string NotebookCellMarker(NotebookCellType type) { return nb_cell_marker(static_cast<NbCellType>(type)); }
-
-inline bool ParseNotebookMarker(const std::string &line, NotebookCellType *type) {
-    NbCellType t = NB_CELL_CODE;
-    if (!nb_parse_marker(mepc::sv(line), &t)) return false;
-    if (type) *type = static_cast<NotebookCellType>(t);
-    return true;
-}
-
-inline std::vector<std::string> NotebookToLines(const NotebookDoc &doc) {
-    StrList l = STRLIST_INIT;
-    nb_to_lines(&doc, &l);
-    return nbshim::TakeLines(l);
-}
-
-template <class Lines = std::vector<std::string>>
-inline std::vector<NotebookCellSpan> ScanNotebookCells(const Lines &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    NbSpanArray spans = ARRAY_INIT;
-    nb_scan_cells(v.data(), v.size(), &spans);
-    return nbshim::TakeSpans(spans);
-}
-
-template <class Lines = std::vector<std::string>>
-inline std::string NotebookSpanSource(const Lines &lines, const NotebookCellSpan &span) {
-    const std::vector<StrView> v = mepc::views(lines);
-    Str out = STR_INIT;
-    nb_span_source(v.data(), v.size(), &span, &out);
-    return nbshim::Take(out);
-}
-
-template <class Spans> inline int NotebookSpanAtRow(const Spans &spans, int row) {
-    return nb_span_at_row(spans.data(), spans.size(), row);
-}
-
-inline int NotebookSpanLastRow(const NotebookCellSpan &span) { return nb_span_last_row(&span); }
-
-template <class Lines = std::vector<std::string>, class Spans = std::vector<NotebookCellSpan>>
-inline void SyncNotebookFromLines(NotebookDoc *doc, const Lines &lines, const Spans &spans, int *next_uid) {
-    const std::vector<StrView> v = mepc::views(lines);
-    nb_sync_from_lines(doc, v.data(), v.size(), spans.data(), spans.size(), next_uid);
-}
-
-inline bool ParseRmdChunkHeader(const std::string &line, RmdChunkHeader *out, int *fence_len) {
-    NbRmdChunkHeader h;
-    nb_rmd_header_init(&h);
-    const bool ok = nb_parse_rmd_chunk_header(mepc::sv(line), &h, fence_len);
-    if (ok && out) {
-        RmdChunkHeader r;
-        r.engine = mepc::to_std(h.engine);
-        r.label = mepc::to_std(h.label);
-        for (size_t i = 0; i < h.options.len; i++)
-            r.options.emplace_back(mepc::to_std(h.options.items[i].key), mepc::to_std(h.options.items[i].value));
-        r.eval = h.eval;
-        r.indent = mepc::to_std(h.indent);
-        r.fence = mepc::to_std(h.fence);
-        *out = std::move(r);
-    }
-    nb_rmd_header_free(&h);
-    return ok;
-}
-
-template <class Lines = std::vector<std::string>>
-inline std::vector<NotebookCellSpan> ScanRmdChunks(const Lines &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    NbSpanArray spans = ARRAY_INIT;
-    nb_scan_rmd_chunks(v.data(), v.size(), &spans);
-    return nbshim::TakeSpans(spans);
-}
-
-template <class Lines = std::vector<std::string>>
-inline std::vector<std::string> MaskRmdForMath(const Lines &lines) {
-    const std::vector<StrView> v = mepc::views(lines);
-    StrList l = STRLIST_INIT;
-    nb_mask_rmd_for_math(v.data(), v.size(), &l);
-    return nbshim::TakeLines(l);
-}
-
-template <class Spans = std::vector<NotebookCellSpan>>
-inline std::string SerializeNotebookOutputCache(const NotebookDoc &doc, const Spans &spans) {
-    Str out = STR_INIT;
-    nb_serialize_output_cache(&doc, spans.data(), spans.size(), &out);
-    return nbshim::Take(out);
-}
-
-inline int ApplyNotebookOutputCache(NotebookDoc *doc, const std::string &json_text) {
-    return nb_apply_output_cache(doc, mepc::sv(json_text));
-}
-
-inline std::string NotebookCellKernel(const NotebookCell &cell) { return mepc::to_std(nb_cell_kernel(&cell)); }
-
-inline void NotebookSetCellKernel(NotebookCell *cell, const std::string &name) { nb_set_cell_kernel(cell, mepc::sv(name)); }
-
-inline const NotebookKernelSpec *FindNotebookKernel(const std::vector<NotebookKernelSpec> &specs, const std::string &name) {
-    nbshim::CSpecs c(specs);
-    const int i = nb_find_kernel(c.v.data(), c.v.size(), mepc::sv(name));
-    return i < 0 ? nullptr : &specs[static_cast<size_t>(i)];
-}
-
-inline std::string NotebookDefaultKernel(const NotebookDoc &doc, const std::vector<NotebookKernelSpec> &specs) {
-    nbshim::CSpecs c(specs);
-    Str out = nb_default_kernel(doc.metadata.c(), c.v.data(), c.v.size());
-    return nbshim::Take(out);
-}
-
-inline std::string NotebookKernelLanguageName(const NotebookKernelSpec &spec) {
-    nbshim::CSpecs c(std::vector<NotebookKernelSpec>{spec});
-    return mepc::to_std(nb_kernel_language_name(&c.v[0]));
-}
-
-inline void NotebookAppendOutput(NotebookCell *cell, NotebookOutput out) { nb_append_output(cell, &out); }
-
-inline void NotebookAppendScriptExit(NotebookCell *cell, int exit_code, const std::string &command) {
-    nb_append_script_exit(cell, exit_code, mepc::sv(command));
-}
-
-inline std::string StripAnsi(const std::string &s) {
-    Str out = STR_INIT;
-    nb_strip_ansi(mepc::sv(s), &out);
-    return nbshim::Take(out);
-}
-
-inline std::vector<std::string> NotebookOutputDisplayLines(const NotebookOutput &out) {
-    StrList l = STRLIST_INIT;
-    nb_output_display_lines(&out, &l);
-    return nbshim::TakeLines(l);
-}
-
-inline int NotebookImageSlots(int width, int height, double char_aspect) { return nb_image_slots(width, height, char_aspect); }
-inline int NotebookOutputSlots(const NotebookOutput &out, double char_aspect) { return nb_output_slots(&out, char_aspect); }
-inline int NotebookCellOutputSlots(const NotebookCell &cell, double char_aspect) { return nb_cell_output_slots(&cell, char_aspect); }
-
-inline bool PngDimensionsFromBase64(const std::string &b64, int *width, int *height) {
-    return nb_png_dimensions_from_base64(mepc::sv(b64), width, height);
-}
-
-inline std::string NotebookContentKey(const std::string &data) {
-    char buf[17];
-    nb_content_key(mepc::sv(data), buf);
-    return buf;
-}
-
-inline bool ParseNotebookKernelMessage(const std::string &line, NotebookKernelMessage *out) {
-    NbKernelMessage m;
-    nb_kernel_message_init(&m);
-    const bool ok = nb_parse_kernel_message(mepc::sv(line), &m);
-    if (ok) {
-        NotebookKernelMessage r;
-        r.type = mepc::to_std(m.type);
-        r.id = m.id;
-        r.name = mepc::to_std(m.name);
-        r.text = mepc::to_std(m.text);
-        r.png = mepc::to_std(m.png);
-        r.ename = mepc::to_std(m.ename);
-        r.evalue = mepc::to_std(m.evalue);
-        r.traceback = mepc::to_std(m.traceback);
-        r.execution_count = m.execution_count;
-        r.python = mepc::to_std(m.python);
-        *out = std::move(r);
-    }
-    nb_kernel_message_free(&m);
-    return ok;
-}
-
-inline std::string NotebookKernelExecuteRequest(int id, const std::string &code) {
-    Str out = STR_INIT;
-    nb_kernel_execute_request(id, mepc::sv(code), &out);
-    return nbshim::Take(out);
-}
-
-inline std::string NotebookKernelShutdownRequest() { return nb_kernel_shutdown_request(); }
-inline const char *NotebookKernelScript() { return nb_kernel_script(); }
-inline const char *NotebookRKernelScript() { return nb_r_kernel_script(); }
-#endif
-
-#undef MEP_NB_FIELD
 
 #endif  // MEP_NOTEBOOK_DOC_H

@@ -3,10 +3,6 @@
 
 #include "objc_lsp_expr.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct ObjcType {
     Str class_name, spelling;
     bool is_class;
@@ -27,7 +23,4 @@ ObjcType objc_type_of_end(ObjcExpr expr, ObjcTypeLookup lookup, int end, int dep
 ObjcType objc_local_type(ObjcExpr expr, ObjcTypeLookup lookup, StrView spelling, int initializer, int depth);
 void objc_type_free(ObjcType *type);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "csharp_parse_driver.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     int start_line;
     int end_line;
@@ -24,7 +20,4 @@ void cs_lsp_document_folds(const CsParsedTree* tree, const void* context, size_t
                            StrView (*line)(const void*, size_t), CsLspFoldRecords* output);
 void cs_lsp_free_folds(CsLspFoldRecords* folds);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

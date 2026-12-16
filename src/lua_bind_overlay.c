@@ -1,5 +1,6 @@
 // mep.float_* and mep.hover_* -- the floating pane, the preview float and
-// the hover popup (editor_overlay.c; the C++ parts through editor_bridge.h).
+// the hover popup (editor_overlay.c; the rest of the editor through
+// editor_bridge.h).
 
 #include "lua_bind_overlay.h"
 
@@ -15,7 +16,7 @@
 
 // mep.float_preview(title, text): shows `text` (may embed '\n's, one
 // line each) in a centered floating box -- DrawFloatFrame's box style,
-// main.cpp's DrawPreviewOverlay -- dismissed by any keypress or a click.
+// the UI's DrawPreviewOverlay -- dismissed by any keypress or a click.
 // Read-only/informational, unlike ui_input/ui_confirm/ui_select above:
 // no callback, nothing to decide. Added for git-gutter's hunk preview
 // (NVIM_PARITY_PLAN.md Phase 17 gap) but deliberately generic/reusable.
@@ -95,7 +96,7 @@ int l_float_preview_close(lua_State *L) {
 
 // mep.float_preview_leader_closed() -> title of the float_preview box the
 // leader sequence now firing just dismissed (pressing <leader> over a box
-// closes it and starts the sequence -- Editor::HandlePreviewInput), or nil.
+// closes it and starts the sequence -- ed_handle_preview_input), or nil.
 // A toggle binding returns early when this names its own box, so typing
 // its sequence over the box closes it instead of closing and reopening.
 /**
@@ -111,8 +112,8 @@ int l_float_preview_leader_closed(lua_State *L) {
 }
 
 // mep.float_open(path, line?, opts?) -> bool: opens `path` in a floating
-// editable pane centered over everything (Editor::OpenFloatPane; drawn by
-// main.cpp's DrawFloatPane), cursor on 1-based `line` (default 1). Unlike
+// editable pane centered over everything (ed_open_float_pane; drawn by
+// the UI's DrawFloatPane), cursor on 1-based `line` (default 1). Unlike
 // float_preview below this is a real Pane over a real buffer -- every
 // editing mode, :w, the mouse wheel all work inside it -- and it closes
 // on Escape with nothing pending, :q/:close/:wq, or a click outside the
@@ -200,8 +201,8 @@ int l_hover_is_open(lua_State *L) {
 
 // mep.hover_focus_enter(): moves the cursor into the open hover popup's
 // own text (Mode::HoverFocus) so it can be navigated/selected/yanked like
-// a normal buffer -- see Mode::HoverFocus's doc comment (editor.h) and
-// Editor::HandleHoverFocusInput. No-op if hover isn't open.
+// a normal buffer -- see Mode::HoverFocus's doc comment (editor_state.h) and
+// ed_handle_hover_focus_input. No-op if hover isn't open.
 /**
  * @brief Implements mep.hover_focus_enter(): moves the cursor into the open hover popup's text so it can be navigated/yanked; a no-op if hover isn't open.
  * @param L Lua state.
@@ -215,10 +216,10 @@ int l_hover_focus_enter(lua_State *L) {
 // mep.hover_show(title, text): a small floating window anchored near the
 // cursor (NVIM_PARITY_PLAN.md Phase 3's "hover tooltip" gap, closed) --
 // unlike float_preview above, this does *not* take over input/mode: it's
-// a passive overlay (Editor::hover_open_) that main.cpp draws on top of
-// whatever mode is active, auto-dismissed by Editor::MaybeDismissHover
+// a passive overlay (EditorState::hover_open_) that the UI draws on top of
+// whatever mode is active, auto-dismissed by ed_maybe_dismiss_hover
 // the moment the cursor moves, Escape is pressed, or Normal mode is left.
-// First real consumer: mep.lsp_hover() (main.cpp's kBuiltinLsp), which
+// First real consumer: mep.lsp_hover() (builtin_lua.c's kBuiltinLsp), which
 // previously only surfaced hover text via mep.notify (a toast, not a
 // floating popup). A truthy third argument opts out of the
 // move/mode-change dismissal for the one consumer that cannot live with
@@ -236,7 +237,7 @@ int l_hover_show(lua_State *L) {
     const char *title = luaL_optstring(L, 1, "");
     size_t len = 0;
     const char *text = luaL_checklstring(L, 2, &len);
-    // The optional third argument (default false) is Editor::ShowHover's
+    // The optional third argument (default false) is ed_show_hover's
     // `sticky`: keep the popup up through Insert mode and cursor
     // movement, for a parameter hint that is only useful mid-typing, and
     // leave closing it to the caller (mep.hover_close). See ShowHover.

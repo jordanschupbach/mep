@@ -5,10 +5,6 @@
 #include "cobol_lsp_doc.h"
 #include "cobol_lsp_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef ARRAY(int) CobolLspIndices;
 
 typedef struct CobolLspUnitToken {
@@ -65,7 +61,4 @@ int cobol_lsp_unit_copy_at(const CobolLspParsedUnit *unit, int line, int col);
 void cobol_lsp_unit_free(CobolLspParsedUnit *unit);
 void cobol_lsp_unit_index_free(CobolLspUnitIndex *index);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

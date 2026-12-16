@@ -1,7 +1,7 @@
 // Stage B integration smoke test: exercises the *actual* gfx facade
-// (not raw GL like native_smoke_main.cpp) against the native backend --
+// (not raw GL) against the native backend --
 // window creation, 2D primitives, texture upload/draw, and text, all
-// through the same gfx_draw_*/text calls main.cpp itself uses.
+// through the same gfx_draw_*/text calls the editor's UI itself uses.
 // Confirms end to end, not just "it compiles": reads back the rendered
 // frame and checks it isn't blank, so a silent no-op renderer would fail
 // this test instead of passing it.
@@ -130,7 +130,7 @@ int main(int argc, char **argv) {
     }
     free(pixels);
 
-    // A render texture drawn the way main.cpp's 3D viewport draws one: a
+    // A render texture drawn the way the editor's 3D viewport draws one: a
     // negative source height to flip GL's bottom-up rows (which only works
     // because a render texture's sampling wraps). What was drawn at its top
     // left must land at the top left on screen.

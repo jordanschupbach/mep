@@ -9,22 +9,18 @@
 // .h is an Objective-C header only on clear evidence too (ObjcHeader), so a
 // plain C or C++ header is never affected. One place to extend when the
 // rules change; the users are:
-//   - treesitter grammar choice (main.cpp's mep.syntax_filetype: highlights,
+//   - treesitter grammar choice (builtin_lua.c's mep.syntax_filetype: highlights,
 //     folds and the structure outline use the objc grammar),
-//   - the LSP attach (`accept` of octave_ls, objc_ls, cpp_ls; main.cpp),
+//   - the LSP attach (`accept` of octave_ls, objc_ls, cpp_ls; builtin_lua.c),
 //   - mep-octave-lsp (an Objective-C .m gets no Octave diagnostics and its
 //     workspace lookups skip Objective-C files) and mep-objc-lsp,
 //   - mep.format_octave (refuses Objective-C) and gf's formatter choice,
-//   - the Run button's key and `gc`/`gq`'s comment markers (editor.cpp),
-// through mep.m_dialect / mep.objc_header (lua_env.cpp).
+//   - the Run button's key and `gc`/`gq`'s comment markers (the editor),
+// through mep.m_dialect / mep.objc_header (lua_bind_register.c).
 
 #include <stdbool.h>
 
 #include "base/str.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /**
  * @brief "octave" or "objc": the language of a .m file from its first 16 KB. Objective-C when a line
@@ -48,20 +44,5 @@ bool m_dialect_objc_header(StrView text);
  * every .mm, a .m that m_dialect calls Objective-C, an .h that m_dialect_objc_header accepts.
  */
 bool m_dialect_is_objc_source(StrView ext, StrView text);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <string_view>
-
-#include "base/cxx_shim.h"
-
-inline const char *MDialect(std::string_view text) { return m_dialect(mepc::sv(text)); }
-inline bool ObjcHeader(std::string_view text) { return m_dialect_objc_header(mepc::sv(text)); }
-inline bool IsObjcSource(std::string_view ext, std::string_view text) {
-    return m_dialect_is_objc_source(mepc::sv(ext), mepc::sv(text));
-}
-#endif
 
 #endif  // MEP_M_DIALECT_H

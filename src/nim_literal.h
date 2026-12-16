@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct NimLexCursor {
     StrView source;
     int pos;
@@ -35,7 +31,4 @@ int nim_lex_newline(NimLexCursor *cursor, int pos);
 NimLiteral nim_string_scan(NimLexCursor *cursor, NimStringMode mode, NimLiteralDiagnostic diagnostic, void *context);
 NimLiteral nim_character_scan(NimLexCursor *cursor, NimLiteralDiagnostic diagnostic, void *context);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

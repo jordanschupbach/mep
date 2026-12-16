@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include <tree_sitter/api.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct MepTsParseCache MepTsParseCache;
 
 /* The caller serializes registry access and protects borrowed entries from removal. */
@@ -24,7 +20,4 @@ void mep_ts_shared_parse_cache_init(void);
 TSTree *mep_ts_shared_parse(StrView key, const TSLanguage *language, StrView text);
 void mep_ts_shared_parse_forget(StrView key);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

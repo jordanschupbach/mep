@@ -3,10 +3,6 @@
 
 #include "pascal_lsp_workspace.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct PascalRenameTarget {
     PascalLspRange range;
     StrView placeholder;
@@ -40,7 +36,4 @@ Str pascal_lsp_format_diagnostic(StrView path, const PascalLspRange *range, Pasc
                                   StrView message, StrView code);
 bool pascal_lsp_diagnostic_fails(PascalDiagnosticSeverity severity);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

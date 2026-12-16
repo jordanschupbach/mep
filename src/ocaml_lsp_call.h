@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include <tree_sitter/api.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OcamlCall {
     StrList path; // Empty when the cursor is outside a recognizable application.
     uint32_t start;
@@ -41,7 +37,4 @@ typedef struct OcamlSignatureHelp {
 OcamlSignatureHelp ocaml_lsp_signature_help(const struct OcamlDocument *document, uint32_t cursor,
                                            const struct OcamlTargetModel *model);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

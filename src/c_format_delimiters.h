@@ -6,10 +6,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CFmtDelimiterToken {
     void *token, *previous;
     uint16_t kind;
@@ -40,9 +36,5 @@ bool cfmt_try_braced_list(const CFmtDelimiterParser *parser);
 bool cfmt_parse_parens(const CFmtDelimiterParser *parser, uint8_t ampamp_type);
 bool cfmt_try_cpp_attributes(const CFmtDelimiterParser *parser, CFmtCursor *cursor);
 void cfmt_parse_square(const CFmtDelimiterParser *parser, bool lambda_intro);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

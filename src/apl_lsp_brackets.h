@@ -3,10 +3,6 @@
 
 #include "apl_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct AplOpenBracket {
     const AplToken *token;
     int line;
@@ -38,7 +34,4 @@ Str apl_lsp_bracket_unclosed(const AplOpenBracket *bracket, StrView where);
 void apl_lsp_brackets_clear(AplBracketStack *stack);
 void apl_lsp_brackets_free(AplBracketStack *stack);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

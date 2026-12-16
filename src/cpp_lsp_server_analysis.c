@@ -27,7 +27,6 @@ static CppIndexOptions index_options(const CppServerOptions *options, CppIndexHe
     CppIndexOptions result = {
         .header_cache = cache,
         .parent_path = cpp_lsp_compile_path_parent,
-        .visit_macros = cpp_index_visit_macros_compat,
     };
     if (options) {
         result.frontend = (CppFrontendOptions){

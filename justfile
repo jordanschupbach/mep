@@ -20,14 +20,11 @@ windows_build_dir := 'build\win'
 # only when just itself is running on Windows.
 set windows-shell := ["cmd.exe", "/c"]
 
-# macOS: Apple's toolchain ships no clang-scan-deps, so CMake can't do
-# this project's C++20-module dependency scanning with AppleClang --
-# Homebrew LLVM (`brew install llvm`) is the compiler there, and Ninja
-# (required by CMake for C++ modules; the Linux Nix devShell already
-# exports CMAKE_GENERATOR=Ninja) is passed explicitly. Empty on Linux,
-# where the devShell provides everything.
+# macOS: Homebrew LLVM (`brew install llvm`) is the compiler there, and
+# Ninja (the Linux Nix devShell already exports CMAKE_GENERATOR=Ninja) is
+# passed explicitly. Empty on Linux, where the devShell provides everything.
 llvm_prefix := if os() == "macos" { `command -v brew >/dev/null && brew --prefix llvm || echo /opt/homebrew/opt/llvm` } else { "" }
-native_cmake_flags := if os() == "macos" { "-G Ninja -DCMAKE_C_COMPILER=" + llvm_prefix + "/bin/clang -DCMAKE_CXX_COMPILER=" + llvm_prefix + "/bin/clang++ -DCMAKE_OBJCXX_COMPILER=" + llvm_prefix + "/bin/clang++" } else { "" }
+native_cmake_flags := if os() == "macos" { "-G Ninja -DCMAKE_C_COMPILER=" + llvm_prefix + "/bin/clang" } else { "" }
 
 # Build the native (X11) binary and launch it directly (default).
 default: run
@@ -40,7 +37,7 @@ build-web:
 # Configure and build a native desktop binary.
 [unix]
 build-native:
-    cmake -S . -B {{native_build_dir}} -DMEP_CXX=ON -DCMAKE_BUILD_TYPE=Release {{native_cmake_flags}}
+    cmake -S . -B {{native_build_dir}} -DCMAKE_BUILD_TYPE=Release {{native_cmake_flags}}
     cmake --build {{native_build_dir}} -j
 
 # Same, on Windows. All of the toolchain setup lives in the batch script
@@ -69,13 +66,8 @@ build-native:
 # itself (build-native, unaffected by this recipe) stays the one built
 # and tested at full -O3 throughout this repo (`just test`/`just run`).
 build-native-dev:
-    cmake -S . -B {{native_build_dev_dir}} -DMEP_CXX=ON -DCMAKE_BUILD_TYPE=Debug {{native_cmake_flags}}
+    cmake -S . -B {{native_build_dev_dir}} -DCMAKE_BUILD_TYPE=Debug {{native_cmake_flags}}
     cmake --build {{native_build_dev_dir}} -j
-
-# Build the editor with optional formatters, language servers and C++ tests.
-build-cxx:
-    cmake -S . -B build/cxx -DMEP_CXX=ON -DCMAKE_BUILD_TYPE=Debug {{native_cmake_flags}}
-    cmake --build build/cxx --parallel {{env_var_or_default("JOBS", "12")}} --target all mep-unit-tests
 
 # TinyCC development builds share one Ninja tree.
 build: build-c
@@ -107,7 +99,7 @@ build-c-tests:
 test-c *targets:
     python3 scripts/dev_c.py --test "$@"
 
-# Build just the C editor and report any remaining C++ sources.
+# Build just the TinyCC editor.
 pure-c:
     python3 scripts/dev_c.py mep
 
@@ -238,7 +230,7 @@ nafems:
 # pick it up. `just <name>-grammar` below is the same.
 # Regenerate grammars/tree-sitter-<name> from grammar.js and run its corpus.
 grammar-generate name:
-    cmake -S . -B {{native_build_dir}} -DMEP_CXX=ON -DCMAKE_BUILD_TYPE=Release {{native_cmake_flags}}
+    cmake -S . -B {{native_build_dir}} -DCMAKE_BUILD_TYPE=Release {{native_cmake_flags}}
     cmake --build {{native_build_dir}} -j --target mep-ts-generate
     env -u LD_LIBRARY_PATH ./{{native_build_dir}}/mep-ts-generate {{ if name == "nim" { "--abi 14" } else { "" } }} grammars/tree-sitter-{{name}}
     cmake --build {{native_build_dir}} -j --target mep-ts-corpus-test
@@ -252,7 +244,7 @@ grammar-generate name:
 grammar-generate-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    cmake -S . -B {{native_build_dir}} -DMEP_CXX=ON -DCMAKE_BUILD_TYPE=Release {{native_cmake_flags}} > /dev/null
+    cmake -S . -B {{native_build_dir}} -DCMAKE_BUILD_TYPE=Release {{native_cmake_flags}} > /dev/null
     cmake --build {{native_build_dir}} -j --target mep-ts-generate
     out=$(mktemp -d)
     trap 'rm -rf "$out"' EXIT
@@ -617,7 +609,7 @@ lua-parse-check *args:
     env -u LD_LIBRARY_PATH python3 -I tools/lua_parse_check.py {{args}}
 
 # Regenerate mep's C# syntax tables (src/csharp_syntax_kinds.inc,
-# csharp_errors.inc, csharp_syntax_factory.{h,cpp}, csharp_unicode.inc) from
+# csharp_errors.inc, csharp_syntax_constructors.{h,c}, csharp_unicode.inc) from
 # Roslyn's own Syntax.xml, SyntaxKind.cs, ErrorCode.cs and resources, at the
 # commit the SDK's compiler was built from (fetched once into
 # build/cs-lsp-roslyn), and .NET's own Unicode categories.
@@ -672,7 +664,7 @@ help: build-native
     #!/usr/bin/env bash
     set -euo pipefail
     shopt -s nullglob
-    # The Lua API reference is generated from src/lua_bind.cpp's own binding
+    # The Lua API reference is generated from src/lua_bind_register.c's binding
     # table -- ~445 entries is not something to hand-maintain -- so refresh
     # those sources before exporting anything (tools/gen_reference_pages.c).
     cmake --build {{native_build_dir}} --target mep-gen-reference-pages
@@ -892,8 +884,8 @@ clean:
 # (plans/DEPENDENCY_REMOVAL_PLAN.md, Phase 0). Also part of `just test`.
 # Dependency audit: the libraries mep links and the programs its code runs.
 [unix]
-deps-audit: build-native
-    scripts/deps-audit.sh {{native_build_dir}}/mep
+deps-audit: pure-c
+    scripts/deps-audit.sh build/c-dev/mep
 
 # Build and run every *-test binary that needs no display: the pure
 # DOM/CSS, workspace-helper and collab tests. Exits non-zero on the first
@@ -908,9 +900,7 @@ deps-audit: build-native
 test: build-native
     #!/usr/bin/env bash
     set -euo pipefail
-    # Every header carrying the extern "C" guard compiles alone as strict
-    # C17 (C_MIGRATION_PLAN.md): catches C++ creeping into a C header that
-    # only .cpp files include so far.
+    # Every header compiles alone as strict C17 (C_MIGRATION_PLAN.md).
     echo "== check_c_headers"
     python3 tools/check_c_headers.py --build-dir {{native_build_dir}}
     echo "== check_help"
@@ -918,7 +908,8 @@ test: build-native
     ./{{native_build_dir}}/mep-check-help {{native_build_dir}}/mep --strict
     echo "== deps-audit"
     scripts/deps-audit.sh {{native_build_dir}}/mep
-    targets=(mep-base-test mep-base-cxx-test mep-test-runner-test mep-job-test mep-project-search-test mep-cad-math-test mep-cad-predicates-test mep-cad-nurbs-test mep-cad-curve-test mep-cad-surface-test mep-cad-mass-test mep-cad-topology-test mep-cad-intersect-test mep-cad-boolean-test mep-cad-sketch-test mep-cad-feature-test mep-cad-modify-test mep-cad-pattern-test mep-cad-assembly-test mep-cad-doc-test mep-cad-step-test mep-cad-exchange-test mep-fem-mesh-test mep-fem-movie-test mep-num-sparse-test mep-fem-test mep-html-doc-test mep-svg-raster-test mep-web-ladder-test mep-math-tex-test mep-org-doc-test mep-mepml-doc-test mep-mepml-style-test mep-mepml-ts-test mep-org-ts-test mep-ts-corpus-test mep-mepml-convert-test mep-org-lsp-test mep-mepml-lsp-test mep-python-lsp-test mep-cpp-lsp-test mep-r-lsp-test mep-c-lsp-test mep-maxima-lsp-test mep-lisp-lsp-test mep-bash-lsp-test mep-clojure-lsp-test mep-crystal-lsp-test mep-csharp-lsp-test mep-sql-lsp-test mep-nix-lsp-test mep-vb-lsp-test mep-vb-format-test mep-php-lsp-test mep-php-format-test mep-perl-lsp-test mep-perl-format-test mep-swift-lsp-test mep-swift-format-test mep-pascal-lsp-test mep-pascal-format-test mep-haskell-lsp-test mep-dart-lsp-test mep-ada-lsp-test mep-objc-lsp-test mep-prolog-lsp-test mep-ocaml-lsp-test mep-ocaml-format-test mep-apl-lsp-test mep-apl-format-test mep-ruby-lsp-test mep-ruby-format-test mep-cobol-lsp-test mep-cobol-format-test mep-nim-lsp-test mep-nim-format-test mep-java-lsp-test mep-java-format-test mep-kotlin-lsp-test mep-kotlin-format-test mep-zig-lsp-test mep-zig-format-test mep-rust-lsp-test mep-rust-vocab-test mep-rust-format-test mep-rust-parse-test mep-go-lsp-test mep-go-format-test mep-gap-lsp-test mep-gap-format-test mep-julia-parse-test mep-julia-lsp-test mep-julia-format-test mep-tcl-lsp-test mep-tcl-format-test mep-octave-lsp-test mep-octave-format-test mep-fish-lsp-test mep-fish-format-test mep-fortran-lsp-test mep-fortran-format-test mep-scheme-lsp-test mep-scheme-format-test mep-lua-lsp-test mep-lua-format-test mep-js-lsp-test mep-vterm-test mep-term-run-timer-test mep-spell-test mep-indent-test mep-treesitter-test mep-python-format-test mep-r-format-test mep-cpp-format-test mep-maxima-format-test mep-bash-format-test mep-clojure-format-test mep-crystal-format-test mep-csharp-format-test mep-sql-format-test mep-nix-format-test mep-c-format-test mep-lisp-format-test mep-notebook-doc-test mep-sheet-view-test mep-office-rtf-test mep-workspace-test mep-git-test mep-fold-test mep-pure-c-editor-test mep-model3d-doc-test mep-blend-import-test mep-image-procgen-test mep-jpeg-codec-test mep-ccitt-codec-test mep-text-diff-test mep-pdf-object-test mep-pdf-xref-test mep-pdf-crypt-test mep-pdf-filters-test mep-pdf-document-test mep-pdf-outline-test mep-pdf-links-test mep-pdf-annots-test mep-pdf-writer-test mep-rasterizer-test mep-pdf-content-test mep-cff-test mep-type1-test mep-pdf-encodings-test mep-pdf-font-test mep-pdf-text-test mep-theme-recolor-test mep-text-quality-test mep-mov-container-test mep-youtube-player-test mep-collab-crdt-test mep-collab-session-test)
+    targets=(mep-editor-mail-test mep-editor-fold-test mep-aac-decoder-test mep-audio-capture-test mep-cad-fem-api-test mep-fem-assemble-test mep-fem-elem-test mep-fem-render-test mep-fem-result-test mep-fem-static-test mep-fem-study-test mep-h264-decoder-test mep-image-codec-test mep-mail-test mep-mp4-demux-test mep-pres-test mep-tex-backend-test mep-view-scene-test mep-editor-reload-test mep-editor-text-object-test mep-editor-block-settings-test mep-base-test mep-test-runner-test mep-job-test mep-project-search-test mep-cad-math-test mep-cad-predicates-test mep-cad-nurbs-test mep-cad-curve-test mep-cad-surface-test mep-cad-mass-test mep-cad-topology-test mep-cad-intersect-test mep-cad-boolean-test mep-cad-sketch-test mep-cad-feature-test mep-cad-modify-test mep-cad-pattern-test mep-cad-assembly-test mep-cad-doc-test mep-cad-step-test mep-cad-exchange-test mep-fem-mesh-test mep-fem-adapt-test mep-fem-modal-test mep-fem-thermal-test mep-fem-nonlinear-test mep-fem-movie-test mep-num-sparse-test mep-fem-test mep-html-doc-test mep-svg-raster-test mep-web-ladder-test mep-math-tex-test mep-org-doc-test mep-mepml-doc-test mep-mepml-style-test mep-mepml-ts-test mep-org-ts-test mep-ts-corpus-test mep-a11y-test mep-mepml-convert-test mep-org-lsp-test mep-mepml-lsp-test mep-python-lsp-test mep-cpp-lsp-test mep-r-lsp-test mep-c-lsp-test mep-maxima-lsp-test mep-lisp-lsp-test mep-bash-lsp-test mep-clojure-lsp-test mep-crystal-lsp-test mep-crystal-parse-test mep-csharp-lsp-test mep-sql-lsp-test mep-nix-lsp-test mep-vb-lsp-test mep-vb-format-test mep-php-lsp-test mep-php-format-test mep-perl-lsp-test mep-perl-format-test mep-swift-lsp-test mep-swift-format-test mep-pascal-lsp-test mep-pascal-format-test mep-haskell-lsp-test mep-dart-lsp-test mep-ada-lsp-test mep-objc-lsp-test mep-prolog-lsp-test mep-ocaml-lsp-test mep-ocaml-format-test mep-apl-lsp-test mep-apl-format-test mep-ruby-lsp-test mep-ruby-format-test mep-cobol-lsp-test mep-cobol-format-test mep-nim-lsp-test mep-nim-format-test mep-java-lsp-test mep-java-format-test mep-kotlin-lsp-test mep-kotlin-format-test mep-zig-lsp-test mep-zig-format-test mep-rust-lsp-test mep-rust-vocab-test mep-rust-format-test mep-rust-parse-test mep-go-lsp-test mep-go-format-test mep-gap-lsp-test mep-gap-format-test mep-julia-parse-test mep-julia-lsp-test mep-julia-format-test mep-tcl-lsp-test mep-tcl-format-test mep-octave-lsp-test mep-octave-format-test mep-fish-lsp-test mep-fish-format-test mep-fortran-lsp-test mep-fortran-format-test mep-scheme-lsp-test mep-scheme-format-test mep-lua-lsp-test mep-lua-format-test mep-js-lsp-test mep-vterm-test mep-term-run-timer-test mep-spell-test mep-indent-test mep-treesitter-test mep-python-format-test mep-r-format-test mep-cpp-format-test mep-maxima-format-test mep-bash-format-test mep-clojure-format-test mep-crystal-format-test mep-csharp-format-test mep-sql-format-test mep-nix-format-test mep-c-format-test mep-lisp-format-test mep-notebook-doc-test mep-sheet-view-test mep-office-rtf-test mep-workspace-test mep-git-test mep-fold-test mep-pure-c-editor-test mep-model3d-doc-test mep-blend-import-test mep-image-procgen-test mep-jpeg-codec-test mep-ccitt-codec-test mep-text-diff-test mep-pdf-object-test mep-pdf-xref-test mep-pdf-crypt-test mep-pdf-filters-test mep-pdf-document-test mep-pdf-outline-test mep-pdf-links-test mep-pdf-annots-test mep-pdf-writer-test mep-rasterizer-test mep-pdf-content-test mep-cff-test mep-type1-test mep-pdf-encodings-test mep-pdf-font-test mep-pdf-text-test mep-theme-recolor-test mep-text-quality-test mep-mov-container-test mep-youtube-player-test mep-collab-crdt-test mep-collab-session-test)
+    if [ "${OS:-}" != "Windows_NT" ]; then targets+=(mep-gui-embed-test); fi
     cmake --build {{native_build_dir}} -j --target "${targets[@]}"
     for t in "${targets[@]}"; do
         if [ -x "{{native_build_dir}}/$t" ]; then
@@ -1163,14 +1154,14 @@ test-fem-compare: build-native
     fi
     "./{{native_build_dir}}/mep-fem-static-compare-test" "$ccx" "$scratch"
 
-# Static analysis of mep's own C++ (src/*.cpp, src/*.h) -- deliberately
+# Static analysis of mep's own C (src/*.c, src/*.h) -- deliberately
 # excludes third_party/ and the build/native/_deps/*-src/ vendored trees
 # for all three tools below, same "own code only" scoping .clang-tidy's
 # HeaderFilterRegex already uses (we don't own that code and can't act on
 # findings inside it). All three read build/native/compile_commands.json,
 # so `just build-native` must have run at least once first.
 
-# clang-tidy over every own .cpp/.h, using the project's own curated
+# clang-tidy over every own .c/.h, using the project's own curated
 # .clang-tidy config (checks list + ExtraArgsBefore, which works around
 # clang-tidy's clang driver choking on GCC-only flags baked into
 # compile_commands.json by a GCC-compiled build -- see .clang-tidy's own
@@ -1186,7 +1177,7 @@ test-fem-compare: build-native
 # .* /mep/src/ (no further slashes allowed after it) to rule those out,
 # mirroring .clang-tidy's HeaderFilterRegex anchoring for the same reason.
 lint-tidy:
-    run-clang-tidy -p {{native_build_dir}} -quiet '.*/mep/src/[^/]+\.(c|cpp|h)$'
+    run-clang-tidy -p {{native_build_dir}} -quiet '.*/mep/src/[^/]+\.(c|h)$'
 
 # cppcheck in compile_commands.json ("--project") mode, so it sees the
 # same include paths/defines the real build uses instead of guessing.
@@ -1197,7 +1188,7 @@ lint-tidy:
 #
 # Filters compile_commands.json down to mep's own src/ first
 # (tools/filter_compile_commands.c, the mep-filter-compile-commands
-# host tool) so only our own .cpp files are
+# host tool) so only our own .c files are
 # used as translation units -- but cppcheck (unlike clang-tidy's
 # HeaderFilterRegex) has no concept of "only report diagnostics located
 # in these paths": it happily walks into and reports on any header a
@@ -1228,19 +1219,19 @@ lint-cppcheck:
     cppcheck --project="$filtered" \
         --enable=warning,style,performance,portability \
         --suppress=useStlAlgorithm \
-        --inline-suppr --std=c17 --std=c++20 \
+        --inline-suppr --std=c17 \
         --template='{file}:{line}:{column}: {severity}: {message} [{id}]' \
         --error-exitcode=0 2>&1 \
         | grep -Ev '/(third_party|build/[^/]+/_deps)/' || true
 
-# include-what-you-use over every own .cpp, via the iwyu_tool.py wrapper
+# include-what-you-use over every own .c, via the iwyu_tool.py wrapper
 # that ships with IWYU (drives it from compile_commands.json instead of
 # needing per-file invocation). IWYU brings its own pinned clang, so its
 # analysis is independent of clang-tools' clang-tidy/clangd version --
 # which also means, unlike clang-tidy (a libTooling consumer that reuses
 # whatever compiler compile_commands.json names, gcc included, via its
 # own auto toolchain detection), IWYU's clang has no idea where this
-# devShell's libstdc++/glibc/etc headers live: it isn't a "real" GCC
+# devShell's glibc/etc headers live: it isn't a "real" GCC
 # install at a conventional path, it's a Nix store path only this
 # devShell's own $NIX_CFLAGS_COMPILE-equivalent knows about. Reusing that
 # exact list (queried from the real `gcc` on PATH, the same compiler
@@ -1255,10 +1246,10 @@ lint-iwyu:
     isystem_flags=()
     while IFS= read -r dir; do
         isystem_flags+=(-isystem "$dir")
-    done < <(gcc -E -v -xc++ /dev/null 2>&1 \
+    done < <(gcc -E -v -xc /dev/null 2>&1 \
         | sed -n '/#include <...> search starts here/,/End of search list/p' \
         | sed '1d;$d' | sed 's/^ //')
-    iwyu_tool.py -p {{native_build_dir}} $(find src -maxdepth 1 -name '*.c' -o -maxdepth 1 -name '*.cpp') -- \
+    iwyu_tool.py -p {{native_build_dir}} $(find src -maxdepth 1 -name '*.c') -- \
         -Wno-unknown-warning-option "${isystem_flags[@]}"
 
 # Run every static analysis tool above.

@@ -1,21 +1,17 @@
 #ifndef MEP_PURE_C_EDITOR_TYPES_H
 #define MEP_PURE_C_EDITOR_TYPES_H
 
-// Pure-C replacement of src/editor_types.h for the .c files in src/pure_c/
+// Pure-C replacement of the former C++ src/editor_types.h
 // (plans/PURE_C_SPRINT_PLAN.md S3). Its C++ structs are C types in
 // editor_core_types.h (pulled in by editor_state.h);
-// this header adds the C-capable headers the C++ one includes and C
+// this header adds the headers the C++ one included and C
 // prototypes of its free functions. Each prototype is preceded by the C++
-// declaration and, in brackets, where the C++ body lives; the translator of
-// that file defines the C function. Free functions keep their C++ names.
+// declaration it replaces and, in brackets, where the C++ body lived.
+// Free functions keep their C++ names.
 // Mapping rules are editor_api.h's (std::string param -> StrView, returned
 // std::string -> Str the caller frees, std::vector<std::string> -> StrList,
 // std::map<std::string, std::string> -> EdStrPairList sorted by `first`,
 // std::set<std::string> -> StrList sorted and unique).
-
-#ifdef __cplusplus
-#error "pure_c/editor_types.h is C only"
-#endif
 
 #include <stdbool.h>
 #include <stddef.h>

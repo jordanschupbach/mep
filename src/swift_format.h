@@ -41,10 +41,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct SwiftFormatOptions {
     int width;   // unused: lines are never broken
     int indent;  // columns per level; outside 1..16 means 4
@@ -105,105 +101,5 @@ void swift_lex_result_free(SwiftLexResult *result);
 SwiftTokenList swift_lex(StrView src);
 /** @brief Whether `word` is a reserved Swift keyword. */
 bool swift_is_keyword(StrView word);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim: the old swiftfmt:: API for the C++ callers (swift_lsp.cpp, mep-swift-lsp, the tests).
-#include <string>
-#include <string_view>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace swiftfmt {
-
-struct Options {
-    int width = 100;  // unused: lines are never broken
-    int indent = 4;
-};
-
-struct Result {
-    bool ok = false;
-    std::string text;
-    std::string error;
-    int error_line = 0;  // 1-based; 0 when not tied to a line
-};
-
-/** @brief Formats Swift source; on failure `ok` is false and `text` is the input unchanged. */
-inline Result Format(std::string_view src, const Options &opts = {}) {
-    const SwiftFormatOptions o = {opts.width, opts.indent};
-    SwiftFormatResult r = swift_format_source(mepc::sv(src), &o);
-    Result out{r.ok, mepc::to_std(r.text), mepc::to_std(r.error), r.error_line};
-    swift_format_result_free(&r);
-    return out;
-}
-
-enum class TokKind {
-    Identifier = SWIFT_TOK_IDENTIFIER,
-    Keyword = SWIFT_TOK_KEYWORD,
-    Pound = SWIFT_TOK_POUND,
-    Attribute = SWIFT_TOK_ATTRIBUTE,
-    Number = SWIFT_TOK_NUMBER,
-    String = SWIFT_TOK_STRING,
-    Regex = SWIFT_TOK_REGEX,
-    Operator = SWIFT_TOK_OPERATOR,
-    Punct = SWIFT_TOK_PUNCT,
-    Comment = SWIFT_TOK_COMMENT,
-    DocComment = SWIFT_TOK_DOC_COMMENT,
-    Directive = SWIFT_TOK_DIRECTIVE,
-    Newline = SWIFT_TOK_NEWLINE,
-};
-
-struct Token {
-    TokKind kind = TokKind::Punct;
-    std::string_view text;
-    size_t offset = 0;
-    int line = 0;
-    int col = 0;
-    int end_line = 0;
-};
-
-struct LexResult {
-    std::vector<Token> toks;  // views into the source, newlines included
-    std::string error;        // an unterminated string or comment ("" when none)
-    int error_line = 0;       // 0-based
-};
-
-inline std::vector<Token> ToTokens(std::string_view src, const SwiftTokenList &list) {
-    std::vector<Token> out;
-    out.reserve(list.len);
-    for (size_t i = 0; i < list.len; i++) {
-        const SwiftToken &t = list.items[i];
-        Token c;
-        c.kind = static_cast<TokKind>(t.kind);
-        c.text = src.substr(t.offset, t.text.len);
-        c.offset = t.offset;
-        c.line = t.line;
-        c.col = t.col;
-        c.end_line = t.end_line;
-        out.push_back(c);
-    }
-    return out;
-}
-
-/** @brief Tokens of `src`; an unterminated literal or comment is reported and runs to the end. */
-inline LexResult LexChecked(std::string_view src) {
-    SwiftLexResult r = swift_lex_checked(mepc::sv(src));
-    LexResult out;
-    out.toks = ToTokens(src, r.toks);
-    out.error = mepc::to_std(r.error);
-    out.error_line = r.error_line;
-    swift_lex_result_free(&r);
-    return out;
-}
-/** @brief Tokens of `src` (views into it), newlines included; never fails. */
-inline std::vector<Token> Lex(std::string_view src) { return LexChecked(src).toks; }
-/** @brief Whether `word` is a reserved Swift keyword. */
-inline bool IsKeyword(std::string_view word) { return swift_is_keyword(mepc::sv(word)); }
-
-}  // namespace swiftfmt
-
-#endif  // __cplusplus
 
 #endif  // MEP_SWIFT_FORMAT_H

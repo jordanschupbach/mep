@@ -25,10 +25,6 @@
 #include "gfx/types.h"
 #include "math_tex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // TeX's four styles. Everything that makes a formula read as *typeset*
 // rather than merely correct is a function of this: how big a big operator
 // is drawn, whether its limits go over it or beside it, how much a script
@@ -205,9 +201,5 @@ bool ui_math_render_picture(StrView tex, bool display, double pt, unsigned char 
  * @return False when the expression lays out empty or the file cannot be written.
  */
 bool ui_math_render_fast_png(StrView body, float px, const char *path);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_UI_MATH_H

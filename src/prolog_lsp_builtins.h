@@ -10,10 +10,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct PrologBuiltin {
     const char *module;   // system, lists, apply, clpfd, dcg_basics, ...
     const char *name;     // append, format, #=, ...
@@ -25,9 +21,5 @@ typedef struct PrologBuiltin {
 
 extern const PrologBuiltin kPrologBuiltins[];
 extern const size_t kPrologBuiltinCount;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_PROLOG_LSP_BUILTINS_H

@@ -2,7 +2,7 @@
 #define MEP_EDITOR_MODEL3D_H
 
 // The in-pane 3D modeler (MODEL3D.md): one Model3DSession per buffer, opened
-// by Editor::NewModel3DScene or OpenModel3DInPlace (LoadFile's
+// by ed_new_model3_d_scene or OpenModel3DInPlace (LoadFile's
 // .obj/.gltf/.glb/.iqm/.vox/.m3d/.blend branch), never reaped. Sessions are
 // boxed in EditorState::model3d_sessions_ (an IntMap of Model3DSession *),
 // so pointers to them stay valid across inserts. editor_model3d.c owns the
@@ -16,34 +16,15 @@
 // Camera3D; the GPU mesh cache lives in the UI, keyed by buffer id and
 // invalidated by `scene_generation`.
 //
-// Shared with C++ as one struct (C_MIGRATION_PLAN.md, pattern 2): the
-// arrays read as std::vector-shaped ListFields, `object_keyframes` as a
-// map of object id to track the UI can iterate, the enums as the enum
-// classes C++ always had.
+// `object_keyframes` is a map of object id to track the UI can iterate.
 
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "base/defaults.h"
 #include "base/str.h"
 #include "model3d_doc.h"
 
-#ifdef __cplusplus
-#include <vector>
 
-#include "base/cxx_fields.h"
-// Tools the modeler's toolbar offers (MODEL3D.md Phase 1). OrbitCam/PanCam
-// camera manipulation and Move/Rotate/Scale's on-canvas drag are the UI's
-// per-frame mouse-drag tracking; this only selects which drag is active.
-enum class Model3DTool : int { Select, Move, Rotate, Scale, OrbitCam, PanCam };
-#define MEP_M3D_FIELD(cxx, c) cxx
-#else
-#define MEP_M3D_FIELD(cxx, c) c
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef enum EditorModel3DTool {
     EDITOR_MODEL3D_TOOL_SELECT,
@@ -57,73 +38,73 @@ typedef enum EditorModel3DTool {
 // Sparse update for Model3DSetCamera: each field applies only when its
 // has_* flag is set, so a caller can change just what it passed.
 typedef struct Model3DCameraParams {
-    bool has_target MEP_DEFAULT(false);
+    bool has_target /* default: false */;
     Model3DVec3 target;
-    bool has_yaw MEP_DEFAULT(false);
-    float yaw MEP_DEFAULT(0.0f);
-    bool has_pitch MEP_DEFAULT(false);
-    float pitch MEP_DEFAULT(0.0f);
-    bool has_distance MEP_DEFAULT(false);
-    float distance MEP_DEFAULT(0.0f);
-    bool has_fov MEP_DEFAULT(false);
-    float fov MEP_DEFAULT(0.0f);
+    bool has_yaw /* default: false */;
+    float yaw /* default: 0.0f */;
+    bool has_pitch /* default: false */;
+    float pitch /* default: 0.0f */;
+    bool has_distance /* default: false */;
+    float distance /* default: 0.0f */;
+    bool has_fov /* default: false */;
+    float fov /* default: 0.0f */;
 } Model3DCameraParams;
 
 // Sparse update for Model3DSetLight (MULTILIGHT_ANIMATION_PLAN.md Part A),
 // the same "only touch what's given" shape. C callers start from
 // editor_model3d_light_params_init.
 typedef struct Model3DLightParams {
-    bool has_type MEP_DEFAULT(false);
-    MEP_M3D_FIELD(LightType, Model3DLightType) type MEP_DEFAULT(LightType::Directional);
-    bool has_position MEP_DEFAULT(false);
+    bool has_type /* default: false */;
+    Model3DLightType type /* default: LightType::Directional */;
+    bool has_position /* default: false */;
     Model3DVec3 position;
-    bool has_direction MEP_DEFAULT(false);
+    bool has_direction /* default: false */;
     Model3DVec3 direction;
-    bool has_color MEP_DEFAULT(false);
+    bool has_color /* default: false */;
     Model3DColor color;
-    bool has_intensity MEP_DEFAULT(false);
-    float intensity MEP_DEFAULT(1.0f);
-    bool has_range MEP_DEFAULT(false);
-    float range MEP_DEFAULT(10.0f);
-    bool has_visible MEP_DEFAULT(false);
-    bool visible MEP_DEFAULT(true);
+    bool has_intensity /* default: false */;
+    float intensity /* default: 1.0f */;
+    bool has_range /* default: false */;
+    float range /* default: 10.0f */;
+    bool has_visible /* default: false */;
+    bool visible /* default: true */;
 } Model3DLightParams;
 
 // One object's sparse transform update for Model3DSetTransformsBatch
 // (lets an agent reposition many objects in one call).
 typedef struct Model3DTransformUpdate {
-    int object_id MEP_DEFAULT(0);
-    bool has_position MEP_DEFAULT(false);
+    int object_id /* default: 0 */;
+    bool has_position /* default: false */;
     Model3DVec3 position;
-    bool has_rotation MEP_DEFAULT(false);
+    bool has_rotation /* default: false */;
     Model3DVec3 rotation_deg;
-    bool has_scale MEP_DEFAULT(false);
+    bool has_scale /* default: false */;
     Model3DVec3 scale;
 } Model3DTransformUpdate;
 
 // One object's colour for Model3DSetMaterialsBatch.
 typedef struct Model3DMaterialUpdate {
-    int object_id MEP_DEFAULT(0);
+    int object_id /* default: 0 */;
     Model3DColor color;
 } Model3DMaterialUpdate;
 
 // One camera keyframe (ANIMATION_VIDEO_PLAN.md Phase 1).
 typedef struct Model3DCameraKeyframe {
-    float time MEP_DEFAULT(0.0f);
+    float time /* default: 0.0f */;
     Model3DVec3 target;
-    float yaw MEP_DEFAULT(0.0f);
-    float pitch MEP_DEFAULT(0.0f);
-    float distance MEP_DEFAULT(0.0f);
-    float fov MEP_DEFAULT(0.0f);
+    float yaw /* default: 0.0f */;
+    float pitch /* default: 0.0f */;
+    float distance /* default: 0.0f */;
+    float fov /* default: 0.0f */;
 } Model3DCameraKeyframe;
 
 // One object keyframe (MULTILIGHT_ANIMATION_PLAN.md Part B). C code
 // starts one from editor_model3d_object_keyframe_init (scale 1).
 typedef struct Model3DObjectKeyframe {
-    float time MEP_DEFAULT(0.0f);
+    float time /* default: 0.0f */;
     Model3DVec3 position;
     Model3DVec3 rotation_deg;
-    Model3DVec3 scale MEP_DEFAULT({1.0f, 1.0f, 1.0f});
+    Model3DVec3 scale /* default: {1.0f, 1.0f, 1.0f} */;
 } Model3DObjectKeyframe;
 
 typedef struct Model3DCameraKeyframes {
@@ -139,40 +120,8 @@ typedef struct Model3DObjectKeyframes {
 // One animated object's keyframes, sorted by time.
 typedef struct Model3DObjectTrack {
     int object_id;
-    MEP_M3D_FIELD(mep_cxx::ListField<Model3DObjectKeyframe>, Model3DObjectKeyframes) keyframes;
+    Model3DObjectKeyframes keyframes;
 } Model3DObjectTrack;
-
-#ifdef __cplusplus
-// The object tracks as C++ reads them: a map of object id to keyframe list
-// (iteration yields {first, second} like the std::unordered_map it was,
-// in ascending id order).
-struct Model3DObjectTracksField {
-    Model3DObjectTrack *items;
-    size_t len, cap;
-
-    struct Entry {
-        const int &first;
-        mep_cxx::ListField<Model3DObjectKeyframe> &second;
-    };
-    struct iterator {
-        Model3DObjectTrack *p;
-        Entry operator*() const { return Entry{p->object_id, p->keyframes}; }
-        iterator &operator++() {
-            ++p;
-            return *this;
-        }
-        bool operator==(const iterator &o) const { return p == o.p; }
-        bool operator!=(const iterator &o) const { return p != o.p; }
-    };
-    Model3DObjectTracksField() = default;
-    Model3DObjectTracksField(const Model3DObjectTracksField &) = delete;
-    Model3DObjectTracksField &operator=(const Model3DObjectTracksField &) = delete;
-    iterator begin() const { return iterator{items}; }
-    iterator end() const { return iterator{items + len}; }
-    size_t size() const { return len; }
-    bool empty() const { return len == 0; }
-};
-#endif
 
 typedef struct Model3DObjectTracks {
     Model3DObjectTrack *items;
@@ -194,7 +143,7 @@ typedef struct Model3DSession {
     // is empty and every tool is inert until it clears. The pane shows
     // `blend_import_status` instead of the normal view meanwhile.
     bool blend_import_pending;
-    MEP_M3D_FIELD(mep_cxx::StrField, Str) blend_import_status;
+    Str blend_import_status;
 
     // Orbit camera around `camera_target` (yaw/pitch in degrees, distance
     // in scene units); the UI turns it into a Camera3D.
@@ -207,22 +156,22 @@ typedef struct Model3DSession {
     // Optional camera animation, kept sorted by time. The camera_* fields
     // above stay the live viewport camera; setting the animation time
     // writes sampled values into them.
-    MEP_M3D_FIELD(mep_cxx::ListField<Model3DCameraKeyframe>, Model3DCameraKeyframes) camera_keyframes;
+    Model3DCameraKeyframes camera_keyframes;
 
     // Optional per-object animation keyed by object id (stable across
     // undo/redo), each track sorted by time. Session-only like the camera
     // animation: not saved, not part of undo. An object without a track is
     // not animated.
-    MEP_M3D_FIELD(Model3DObjectTracksField, Model3DObjectTracks) object_keyframes;
+    Model3DObjectTracks object_keyframes;
 
-    MEP_M3D_FIELD(mep_cxx::ListField<int>, Model3DInts) selection;  // object ids, in selection order
-    MEP_M3D_FIELD(Model3DTool, EditorModel3DTool) tool;
+    Model3DInts selection;  // object ids, in selection order
+    EditorModel3DTool tool;
 
     bool modified;
     // Snapshot undo/redo: one full scene copy per completed edit, never per
     // drag frame.
-    MEP_M3D_FIELD(mep_cxx::ListField<Model3DScene>, Model3DSceneStack) undo_stack;
-    MEP_M3D_FIELD(mep_cxx::ListField<Model3DScene>, Model3DSceneStack) redo_stack;
+    Model3DSceneStack undo_stack;
+    Model3DSceneStack redo_stack;
 
     // Set by the UI once a drag has pushed its one undo entry.
     bool dragging;
@@ -248,16 +197,7 @@ typedef struct Model3DSession {
     // indices into its mesh (cleared when leaving the mode or changing the
     // object selection).
     bool mesh_edit_mode;
-    MEP_M3D_FIELD(mep_cxx::ListField<int>, Model3DInts) vertex_selection;
-#ifdef __cplusplus
-    using CameraKeyframe = Model3DCameraKeyframe;
-    using ObjectKeyframe = Model3DObjectKeyframe;
-    // Created and freed by editor_model3d_* only (boxed in EditorState).
-    Model3DSession() = delete;
-    Model3DSession(const Model3DSession &) = delete;
-    Model3DSession &operator=(const Model3DSession &) = delete;
-    ~Model3DSession() = delete;
-#endif
+    Model3DInts vertex_selection;
 } Model3DSession;
 
 struct EditorState;
@@ -369,7 +309,7 @@ void editor_model3d_world_bounds(const Model3DScene *scene, Model3DVec3 *out_min
 void editor_model3d_handle_input(struct EditorState *editor);
 void editor_model3d_wheel(struct EditorState *editor, float dx, float dy);
 
-// -- Host (the C++ editor, defined in editor_model3d.cpp until it is C) --
+// -- Host (the editor, defined in src/pure_c/editor_model3d_impl.c) --
 int editor_model3d_host_current_buffer(const struct EditorState *editor);
 /** @brief The non-deleted buffer in the active workspace whose filename is `path`, or -1. */
 int editor_model3d_host_find_buffer(const struct EditorState *editor, StrView path);
@@ -381,29 +321,5 @@ void editor_model3d_host_enter_command(struct EditorState *editor);
 /** @brief Opens the leader (which-key) menu if any bindings exist; false when there are none. */
 bool editor_model3d_host_leader(struct EditorState *editor);
 
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-static_assert(sizeof(Model3DTool) == sizeof(EditorModel3DTool), "Model3DTool must match");
-static_assert(sizeof(Model3DObjectTracksField) == sizeof(Model3DObjectTracks), "tracks must match");
-static_assert(sizeof(mep_cxx::ListField<Model3DScene>) == sizeof(Model3DSceneStack), "scene stack must match");
-
-inline Model3DCameraKeyframe Model3DSampleCameraAtTime(const Model3DSession &sess, float time) {
-    Model3DCameraKeyframe out;
-    editor_model3d_sample_camera(&sess, time, &out);
-    return out;
-}
-inline Model3DObjectKeyframe Model3DSampleObjectAtTime(const Model3DSession &sess, int object_id, float time) {
-    Model3DObjectKeyframe out;
-    editor_model3d_sample_object(&sess, object_id, time, &out);
-    return out;
-}
-inline void ComputeSceneWorldBounds(const Scene &scene, Vec3f *out_min, Vec3f *out_max) {
-    editor_model3d_world_bounds(&scene, out_min, out_max);
-}
-#endif
-
-#undef MEP_M3D_FIELD
 
 #endif  // MEP_EDITOR_MODEL3D_H

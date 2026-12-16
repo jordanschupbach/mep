@@ -3,10 +3,6 @@
 
 #include "python_lsp.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct PythonExternalCache PythonExternalCache;
 
 typedef struct {
@@ -23,7 +19,4 @@ PythonType python_external_return_type(const void *context, StrView name);
 Str python_external_hover(const PythonExternalLookup *lookup, StrView name);
 PythonDefinition python_external_definition(const PythonExternalLookup *lookup, StrView name);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

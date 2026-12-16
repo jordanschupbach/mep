@@ -3,10 +3,6 @@
 
 #include "gap_scan.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GapParseError {
     Str message;
     int line, col;
@@ -33,7 +29,4 @@ bool gap_cursor_matches(const GapCursor *cursor, GapTokenKind expected);
 void gap_cursor_finish(GapCursor *cursor);
 void gap_cursor_recover(GapCursor *cursor, int start);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

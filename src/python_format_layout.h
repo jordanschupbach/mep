@@ -3,10 +3,6 @@
 
 #include "python_format_lexer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     size_t match;
     int spaces;
@@ -16,7 +12,4 @@ typedef struct {
 
 void python_format_analyze(const PythonFormatToken *tokens, size_t count, PythonFormatLayout *layout);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

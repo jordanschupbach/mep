@@ -6,10 +6,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TsRegexRange {
     uint32_t first, second;
 } TsRegexRange;
@@ -39,7 +35,4 @@ void ts_regex_class_negate(TsRegexClass *cls);
 bool ts_regex_has_case_fold(const TsRegexFold *folds, size_t count, uint32_t codepoint);
 void ts_regex_class_case_fold(TsRegexClass *cls, const TsRegexFold *folds, size_t count, const uint32_t *targets);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

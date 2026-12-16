@@ -3,10 +3,6 @@
 
 #include "prolog_lsp_decl.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct PrologFile {
     Str path, real;
     PrologDeclarations native;
@@ -24,7 +20,4 @@ void prolog_lsp_set_workspace(const StrView *roots, size_t count);
 void prolog_lsp_index_file(StrView path);
 size_t prolog_lsp_index_size(void);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

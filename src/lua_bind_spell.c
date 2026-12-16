@@ -1,4 +1,4 @@
-// mep.spell_* -- the spell checker behind kBuiltinSpell (the C++ editor's
+// mep.spell_* -- the spell checker behind kBuiltinSpell (the editor's
 // SpellChecker through editor_bridge.h).
 
 #include "lua_bind_spell.h"

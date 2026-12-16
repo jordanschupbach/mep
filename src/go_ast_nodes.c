@@ -10,6 +10,16 @@
 #include "go_ast_bounds.h"
 #include "go_comment_text.h"
 
+#define GO_AST_NODE(name) _Static_assert(offsetof(GoAst##name, header) == 0, "AST header must come first");
+#define GO_AST_ONE(field)
+#define GO_AST_LIST(field)
+#define GO_AST_END()
+#include "go_ast_children.inc"
+#undef GO_AST_NODE
+#undef GO_AST_ONE
+#undef GO_AST_LIST
+#undef GO_AST_END
+
 GoAstNodeKind go_ast_node_kind(const GoAstNode *node) {
     return node ? (GoAstNodeKind)((const GoAstHeader *)node)->kind : GO_AST_KIND_COUNT;
 }

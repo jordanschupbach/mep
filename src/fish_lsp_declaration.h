@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "fish_parse_tree.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FishLspWord {
     size_t start, len;
     FishCheckText raw;
@@ -37,7 +33,4 @@ FishLspFunction fish_lsp_function_declaration(const FishParseTree *tree, FishChe
                                              int header, size_t base, FishLspEmitHeaderBinding emit, void *ctx);
 void fish_lsp_function_free(FishLspFunction *function);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

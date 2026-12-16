@@ -4,10 +4,6 @@
 #include "base/map.h"
 #include "octave_parser.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {
     OCTAVE_LSP_VARIABLE = 1,
     OCTAVE_LSP_PARAMETER = 2,
@@ -50,7 +46,4 @@ void octave_lsp_scopes_free(OctaveLspScopes *result);
 unsigned octave_lsp_scope_flags(const OctaveLspScope *scope, StrView name);
 int octave_lsp_scope_resolve(const OctaveLspScopes *scopes, StrView name, int scope);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

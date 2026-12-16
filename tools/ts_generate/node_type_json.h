@@ -4,10 +4,6 @@
 #include "json_c.h"
 #include "rule_view.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TsNodeVisibility { TS_NODE_HIDDEN, TS_NODE_ANONYMOUS, TS_NODE_NAMED } TsNodeVisibility;
 
 typedef struct TsNodeAlias {
@@ -59,7 +55,4 @@ typedef struct TsNodeTypesInput {
 // Input views borrow for the call. On success, replaces out with owned JSON.
 bool tsgen_node_types_json(const TsNodeTypesInput *input, TsJson *out, Str *error);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

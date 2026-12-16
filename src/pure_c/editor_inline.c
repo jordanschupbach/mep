@@ -1,10 +1,10 @@
-// Pure-C core, slice EI: the Editor methods whose bodies are inline in
-// src/editor.h (the editor_api.h prototypes tagged `[editor.h:NNN
+// Pure-C core, slice EI: the Editor methods whose bodies were inline in
+// the former C++ src/editor.h (the editor_api.h prototypes tagged `[editor.h:NNN
 // (inline)]`) -- mostly accessors and one-line forwards to the C cores.
 // plans/PURE_C_SPRINT_PLAN.md S3, plans/pure_c_translation_brief.md.
 // Order follows editor_api.h (i.e. editor.h's declaration order).
 //
-// The nested helper types editor.h defines inline (BufferContentKey's
+// The nested helper types editor.h defined inline (BufferContentKey's
 // operator==, MepmlScanMemo, ...) are in editor_core_types.c/.h.
 
 #include "editor.h"
@@ -265,20 +265,20 @@ const BufferCore *ed_get_buffer(EditorState *e, int buffer_id) { return ed_buffe
 int ed_viewer_running_buffer(EditorState *e) { return e->viewer_running_; }
 
 // ---------------------------------------------------------------------------
-// One-shot requests to main.cpp, SVG font, notebook host
+// One-shot requests to the UI frame loop, SVG font, notebook host
 // ---------------------------------------------------------------------------
 
 // One-shot flag set by HandleHtmlInput's plain 'f' and drained once
-// per frame by main.cpp's UpdateDrawFrame right after HandleInput():
+// per frame by ui_frame.c's UpdateDrawFrame right after HandleInput():
 // the hint system's whole state (g_hint_mode_active/g_hint_targets/
-// g_link_hint_rects, HINT_SYSTEM.md) is main.cpp-local, so the
+// g_link_hint_rects, HINT_SYSTEM.md) is UI-local, so the
 // html-mode key handler can only *ask* for hints, not open them.
-// Unlike the global mod1+f trigger, main.cpp answers this with
+// Unlike the global mod1+f trigger, the UI answers this with
 // CollectLinkHintTargets(ActivePaneId()) -- the requesting pane's
 // visible links get labels, plus visible Help-sidebar rows when that
 // pane is a local help/ HTML page, not every widget on screen.
 // Reading it clears it. RequestLinkHints is the same ask from
-// outside the key handler (main.cpp's own "ui.hints" agent RPC).
+// outside the key handler (ui_agent.c's own "ui.hints" agent RPC).
 void ed_request_link_hints(EditorState *e) { e->link_hint_request_ = true; }
 
 bool ed_take_link_hint_request(EditorState *e) {
@@ -291,9 +291,9 @@ bool ed_take_link_hint_request(EditorState *e) {
 // asks to open `path`, but leaves *which* pane it lands in up to the
 // user when the active tab has more than one candidate window. Like
 // TakeLinkHintRequest above, the picker's whole state
-// (g_pane_pick_active/g_pane_pick_targets, main.cpp) is main.cpp-local
+// (g_pane_pick_active/g_pane_pick_targets) is UI-local
 // per-frame pane geometry (g_pane_screen_rects), so lua_env can only
-// *ask* to open the picker, not build it; main.cpp answers this right
+// *ask* to open the picker, not build it; ui_frame.c answers this right
 // after HandleInput() (the same spot it answers TakeLinkHintRequest).
 // Reading it clears it and hands back the pending path.
 void ed_request_pane_pick(EditorState *e, StrView path) {
@@ -309,7 +309,7 @@ bool ed_take_pane_pick_request(EditorState *e, Str *out) {
     return true;
 }
 
-// The TrueType font SVG text is drawn in (main.cpp hands over the
+// The TrueType font SVG text is drawn in (main.c hands over the
 // office pane's Liberation Sans at startup); without one, text is left out.
 void ed_set_svg_font(EditorState *e, const unsigned char *ttf, size_t len) {
     e->svg_font_ = ttf;
@@ -771,7 +771,7 @@ void ed_toggle_zen_mode(EditorState *e) { e->zen_mode_ = !e->zen_mode_; }
 // by tapping mod1 (Alt) on its own -- the same gesture Windows/GTK
 // apps use for a hidden menu bar. Unlike zen mode this is only that
 // one row: the tab bar, sidebars and status line stay put, and the
-// pane area simply grows into the freed pixels (main.cpp's
+// pane area simply grows into the freed pixels (ui_layout.c's
 // menu_bar_height). Also reachable from Lua as mep.menubar_toggle()/
 // mep.menubar_visible()/mep.menubar_set_visible(on), so a config that
 // wants the bar up all the time can just say so in init.lua.
@@ -790,7 +790,7 @@ bool ed_is_status_bar_visible(EditorState *e) { return e->status_bar_visible_; }
 void ed_set_status_bar_visible(EditorState *e, bool visible) { e->status_bar_visible_ = visible; }
 
 // The per-pane header strip above every pane's buffer (filename /
-// breadcrumb / buffer tabs / split+close buttons, main.cpp's DrawPane),
+// breadcrumb / buffer tabs / split+close buttons, DrawPane),
 // shown by default; mod1+t / :MepPaneBar / mep.panebar_toggle() hide it
 // for all panes at once and each pane's content grows into the space.
 bool ed_is_pane_bar_visible(EditorState *e) { return e->pane_bar_visible_; }
@@ -812,7 +812,7 @@ void ed_toggle_border(EditorState *e) {
 // Whether a *bare* mod1 tap (ConsumeMod1Tap) toggles the menu bar. Off
 // by default: a stray Alt press flipping the bar is more annoying than
 // the gesture is useful, so the toggle lives on an explicit binding
-// instead (<leader>m / :Menu, kBuiltinMenubarBindings in main.cpp).
+// instead (<leader>m / :Menu, kBuiltinMenubarBindings in builtin_lua.c).
 // Call mep.menubar_tap_toggle_set(true) from Lua to restore the old
 // GTK/Windows-style gesture; mep.menubar_tap_toggle_enabled() reads it.
 bool ed_menu_bar_tap_toggle_enabled(EditorState *e) { return e->menu_bar_tap_toggle_; }
@@ -965,7 +965,7 @@ int ed_cmdline_completion_selected(EditorState *e) { return e->cmdline_completio
 
 // --- Statusline widget hook (Part II Phase 11) ---
 // `ref` is called with no args each frame and expected to return an
-// array of {text=, hl=} segments; main.cpp falls back to its built-in
+// array of {text=, hl=} segments; the UI falls back to its built-in
 // status line format when this is 0/unset.
 void ed_set_statusline_ref(EditorState *e, int ref) { e->statusline_ref_ = ref; }
 
@@ -977,7 +977,7 @@ int ed_statusline_ref(EditorState *e) { return e->statusline_ref_; }
 
 // --- Active-todo status-bar widget (kBuiltinActivityBar) ---
 // What the bottom bar's todo chip shows: the clocked-in todo's title
-// and a live elapsed timer (main.cpp computes it from `start_epoch`
+// and a live elapsed timer (the UI computes it from `start_epoch`
 // each frame), or "[No active TODO]" when nothing is set.
 void ed_set_active_todo(EditorState *e, StrView text, long long start_epoch) {
     e->active_todo_ = true;

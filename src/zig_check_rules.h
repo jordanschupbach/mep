@@ -6,10 +6,6 @@
 #include "zig_ast_records.h"
 #include "zig_check_scope.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum ZigCheckBuiltinAction {
     ZIG_CHECK_BUILTIN_ERROR,
     ZIG_CHECK_BUILTIN_NORMAL,
@@ -198,7 +194,4 @@ bool zig_check_scan_namespace(ZigAstView tree, StrView source, ZigNodeSlice memb
                               ZigCheckScopeStack *stack, int scope_index, int result_scope, ZigCheckResult *result);
 bool zig_check_error_set(ZigAstView tree, StrView source, ZigNodeIndex node, ZigCheckResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -2,22 +2,17 @@
 #define MEP_PASCAL_LSP_SYNTAX_H
 
 #include "base/array.h"
-#include "base/defaults.h"
 #include "base/map.h"
 #include "base/str.h"
 #include "pascal_lexer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct TSTree TSTree;
 
 typedef struct PascalLspRange {
-    int line MEP_DEFAULT(0);
-    int col MEP_DEFAULT(0);
-    int end_line MEP_DEFAULT(0);
-    int end_col MEP_DEFAULT(0);
+    int line /* default: 0 */;
+    int col /* default: 0 */;
+    int end_line /* default: 0 */;
+    int end_col /* default: 0 */;
 } PascalLspRange;
 
 typedef struct PascalSyntaxDiagnostic {
@@ -90,7 +85,4 @@ PascalCompletionCursor pascal_lsp_completion_cursor(const PascalTokens *tokens, 
 bool pascal_lsp_completion_candidate(StrMap *seen, StrView prefix, StrView label, StrView detail);
 bool pascal_lsp_valid_rename(StrView name);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

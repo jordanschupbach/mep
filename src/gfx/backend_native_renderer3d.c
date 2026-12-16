@@ -1,6 +1,6 @@
 // The native backend's 3D renderer: the in-house 3D rendering engine for Stage B's
 // native backend, backing DrawModel3DPane's viewport and the gizmo/debug
-// primitives main.cpp draws directly (DrawCube/DrawSphere/DrawLine3D/
+// primitives ui_model3d.c draws directly (DrawCube/DrawSphere/DrawLine3D/
 // DrawCylinderEx for the translate/rotate/scale gizmo rings). Two
 // shaders: a flat position-only one for those debug primitives (uniform
 // color, no texture, no lighting -- gizmos are UI chrome, not scene
@@ -466,8 +466,8 @@ static void ensure_init(struct Native3DImpl *m) {
 
 // "Apply `local` first, then whatever's already been accumulated" --
 // matches OpenGL's own glTranslatef/glMultMatrixf post-multiply
-// semantics, so main.cpp's mechanically-ported rlTranslatef/
-// rlMultMatrixf gizmo code (now gfx::TranslateMatrix/MultMatrix)
+// semantics, so the mechanically-ported rlTranslatef/
+// rlMultMatrixf gizmo code (now gfx_translate_matrix/gfx_mult_matrix)
 // composes the same way it did against raylib's real rlgl stack.
 static void compose_into_top(struct Native3DImpl *m, GfxMatrix local) { *stack_top(m) = gfx_matrix_multiply(local, *stack_top(m)); }
 
@@ -708,7 +708,7 @@ static GfxModel n3_load_model(GfxRenderer3DBackend *self, const char *file_name)
 
 static void n3_unload_model(GfxRenderer3DBackend *self, GfxModel model) {
     gfx_native_context_flush_2d(impl_of(self)->ctx);
-    // model3d_doc.cpp reads .meshes and, per-material, .maps[ALBEDO]
+    // model3d_doc.c reads .meshes and, per-material, .maps[ALBEDO]
     // (color and, if present, a GPU texture it reads back via
     // LoadImageFromTexture) from an import, then discards the Model -- so
     // this frees the CPU-side mesh arrays LoadModel's format parsers
@@ -770,7 +770,7 @@ static void n3_unload_mesh(GfxRenderer3DBackend *self, GfxMesh mesh) {
 // operating on a GPU-upload-shaped GfxMesh (flat arrays, optionally
 // indexed) instead of a MeshData. Used by UploadMesh below as a defensive
 // fallback for any caller that didn't already populate normals/tangents
-// itself -- BuildModel3DGpuMesh (main.cpp) already does for the main
+// itself -- m3d_build_gpu_mesh (ui_model3d.c) already does for the main
 // document-editing path, so this mostly covers direct GfxMesh builders
 // (import parsers, smoke-test mains) that don't. Tangents need real UVs
 // to mean anything; a texcoord-less mesh gets an arbitrary-but-consistent
@@ -1023,7 +1023,7 @@ static GfxMaterial n3_load_material_default(GfxRenderer3DBackend *self) {
     // kMeshFragmentSrc) rather than GfxMaterialMap::value's own 0.0f
     // default, which would read as mirror-smooth -- callers that draw
     // straight from this default (the gfx-native/model smoke tests;
-    // model3d_doc.cpp's own SetModel3DObjectMaterial overwrites this
+    // ui_model3d.c's own m3d_set_object_material overwrites this
     // per-object every frame regardless) get a reasonable look without
     // having to opt in.
     maps[GFX_MATERIAL_MAP_ROUGHNESS].value = 0.5f;

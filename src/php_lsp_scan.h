@@ -3,10 +3,6 @@
 
 #include "php_lsp_syntax.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool php_lsp_significant(const PhpToken *token);
 size_t php_lsp_next_significant(const PhpTokens *tokens, size_t i);
 size_t php_lsp_skip_group(const PhpTokens *tokens, size_t i);
@@ -29,7 +25,4 @@ void php_lsp_scanned_params_free(PhpScannedParams *params);
 typedef void (*PhpImportVisitor)(void *context, StrView alias, StrView name, bool function);
 size_t php_lsp_scan_imports(const PhpTokens *tokens, size_t start, PhpImportVisitor visit, void *context);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

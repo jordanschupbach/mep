@@ -5,7 +5,7 @@
 // These are pure numeric invariants with no visible failure mode short
 // of someone noticing that dark-theme text looks wrong, which is exactly
 // the kind of thing that rots silently -- and the code used to live in
-// main.cpp, which has no test and which `just lint-tidy` cannot analyse.
+// the C++ main.cpp, which had no test and which `just lint-tidy` could not analyse.
 
 #include "theme_recolor.h"
 
@@ -17,7 +17,7 @@ static int g_checks = 0;
 
 // Plain `if`, never assert: this project defaults to Release, where
 // NDEBUG compiles assert's side effects away along with the check (see
-// agent_rpc_test.cpp's own note on the bug that caused). The message
+// agent_rpc_test.c's own note on the bug that caused). The message
 // goes to stderr, not stdout, for the same reason the other tests here
 // do it: stdout is fully buffered when the runner pipes it, and abort()
 // does not flush, so a printf'd failure prints nothing at all.

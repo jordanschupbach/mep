@@ -5,10 +5,6 @@
 #include "nix_format_trivia.h"
 #include "nix_format_token.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct NixFmtTriviaView {
     NixFmtTriviaKind kind;
     bool doc;
@@ -253,7 +249,4 @@ bool nixfmt_comment_words_equal(const NixFmtWhole *a, const NixFmtWhole *b);
 // Returns the next whitespace-delimited comment word or an empty view at EOF.
 StrView nixfmt_comment_word(StrView text, size_t *offset);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

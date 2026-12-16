@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool clj_reader_is_ws(char c);
 bool clj_reader_is_terminating(char c);
 bool clj_reader_is_digit(char c);
@@ -73,9 +69,5 @@ int clj_reader_operand(CljReaderNesting *nesting, int max_depth, StrView source,
 void clj_reader_collection(CljReaderNesting *nesting, int max_depth, StrView source, size_t *cursor,
                            size_t start, size_t width, char close, int node, bool conditional,
                            const CljReaderHooks *hooks);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

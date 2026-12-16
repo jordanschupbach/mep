@@ -3,10 +3,6 @@
 
 #include "character_set.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum TsNfaKind { TS_NFA_ADVANCE, TS_NFA_SPLIT, TS_NFA_ACCEPT } TsNfaKind;
 
 typedef struct TsNfaState {
@@ -54,7 +50,4 @@ void ts_nfa_transitions(const TsNfa *nfa, const uint32_t *ids, size_t count, TsN
 void ts_nfa_completions(const TsNfa *nfa, const uint32_t *ids, size_t count, TsNfaCompletions *out);
 void ts_nfa_transitions_free(TsNfaTransitions *transitions);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

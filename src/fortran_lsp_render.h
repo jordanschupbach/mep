@@ -4,10 +4,6 @@
 #include "fortran_lsp_decl.h"
 #include "fortran_lsp_members.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranRenderSymbol {
     FortranSymbolKind kind;
     StrView name, spelling, type, prefix, detail, from, result, pass, target;
@@ -42,7 +38,4 @@ typedef struct FortranRenderOps {
 Str fortran_render_target(const FortranRenderOps *ops, FortranLookupTarget target, bool one_line);
 int fortran_render_completion_kind(FortranSymbolKind kind);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

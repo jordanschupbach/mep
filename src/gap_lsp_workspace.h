@@ -3,10 +3,6 @@
 
 #include "gap_lsp_document.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GapWorkspace GapWorkspace;
 typedef struct GapPackageContext GapPackageContext;
 
@@ -18,7 +14,4 @@ GapDocumentOptions gap_package_options(const GapPackageContext *context);
 Str gap_workspace_path_of_uri(StrView uri);
 Str gap_document_normalize_lines(StrView text);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

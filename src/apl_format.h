@@ -29,10 +29,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct AplFormatOptions {
     int width;  // unused: no line is broken or joined
     int indent; // columns per control-structure or dfn level (default 4)
@@ -51,7 +47,3 @@ typedef struct AplFormatResult {
 AplFormatResult apl_format(StrView src, const AplFormatOptions *options);
 void apl_format_result_free(AplFormatResult *result);
 
-#ifdef __cplusplus
-}
-
-#endif

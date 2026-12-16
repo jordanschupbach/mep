@@ -3,10 +3,6 @@
 #ifndef MEP_TEX_CONSTS_H
 #define MEP_TEX_CONSTS_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {
     tc_A_token = 2881,
     tc_L_code = 4,
@@ -931,9 +927,5 @@ enum {
     tc_zero_glue = 0,
     tc_zero_token = 3120,
 };
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -55,10 +55,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // One INDEX structure's parsed item boundaries (CFF spec section 5) --
 // a view into the font's own data buffer, same convention as
 // TtFontInfo.
@@ -198,38 +194,5 @@ int cff_gid_for_sid(const CffFontInfo *info, int sid);
 // The font's own built-in encoding's GID for `code` (see
 // CffFontInfo.encoding_standard), or -1 if the code is unencoded there.
 int cff_builtin_encoding_gid(const CffFontInfo *info, int code);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-namespace gfx {
-namespace cff {
-using Index = CffIndex;
-struct FontInfo : CffFontInfo {
-    FontInfo() : CffFontInfo() { cff_font_info_init(this); }
-    ~FontInfo() { cff_font_info_free(this); }
-    FontInfo(const FontInfo &) = delete;
-    FontInfo &operator=(const FontInfo &) = delete;
-};
-inline bool InitFont(FontInfo *info, const unsigned char *data, int data_size) { return cff_init_font(info, data, data_size); }
-inline bool GetIndexItem(const Index &index, int i, const unsigned char **out_ptr, uint32_t *out_len) {
-    return cff_get_index_item(&index, i, out_ptr, out_len);
-}
-inline unsigned char *GetGlyphBitmap(const FontInfo *info, float scale_x, float scale_y, int glyph_index, int *width,
-                                     int *height, int *xoff, int *yoff) {
-    return cff_get_glyph_bitmap(info, scale_x, scale_y, glyph_index, width, height, xoff, yoff);
-}
-inline unsigned char *GetGlyphBitmapMatrix(const FontInfo *info, float a, float b, float c, float d, int glyph_index,
-                                           int *width, int *height, int *xoff, int *yoff, float dx = 0.0f, float dy = 0.0f) {
-    return cff_get_glyph_bitmap_matrix(info, a, b, c, d, glyph_index, width, height, xoff, yoff, dx, dy);
-}
-inline void FreeBitmap(unsigned char *bitmap) { cff_free_bitmap(bitmap); }
-inline int StandardEncodingSid(int code) { return cff_standard_encoding_sid(code); }
-inline int GidForSid(const FontInfo *info, int sid) { return cff_gid_for_sid(info, sid); }
-inline int BuiltinEncodingGid(const FontInfo *info, int code) { return cff_builtin_encoding_gid(info, code); }
-}  // namespace cff
-}  // namespace gfx
-#endif
 
 #endif  // MEP_GFX_CFF_H

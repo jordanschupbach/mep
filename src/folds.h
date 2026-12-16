@@ -14,11 +14,6 @@
 #include "base/str.h"
 #include "line_edit.h"
 
-#ifdef __cplusplus
-#include "base/cxx_fields.h"
-extern "C" {
-#endif
-
 // A fold range. `provider` is a free-form tag (e.g. "manual", "org",
 // "markdown", "treesitter") so a provider can find-and-replace just its
 // own folds without disturbing another's.
@@ -26,40 +21,7 @@ typedef struct FoldSpan {
     int start_row;
     int end_row;  // inclusive
     bool closed;
-#ifdef __cplusplus
-    mep_cxx::StrField provider;
-
-    FoldSpan(int start = 0, int end = 0, bool is_closed = true, std::string_view tag = "manual")
-        : start_row(start), end_row(end), closed(is_closed), provider{} {
-        provider = tag;
-    }
-    FoldSpan(const FoldSpan &other)
-        : FoldSpan(other.start_row, other.end_row, other.closed, other.provider.view()) {}
-    FoldSpan(FoldSpan &&other) noexcept
-        : start_row(other.start_row), end_row(other.end_row), closed(other.closed), provider{} {
-        *provider.c() = std::exchange(*other.provider.c(), Str{});
-    }
-    FoldSpan &operator=(const FoldSpan &other) {
-        start_row = other.start_row;
-        end_row = other.end_row;
-        closed = other.closed;
-        provider = other.provider;
-        return *this;
-    }
-    FoldSpan &operator=(FoldSpan &&other) noexcept {
-        if (this != &other) {
-            start_row = other.start_row;
-            end_row = other.end_row;
-            closed = other.closed;
-            str_free(provider.c());
-            *provider.c() = std::exchange(*other.provider.c(), Str{});
-        }
-        return *this;
-    }
-    ~FoldSpan() { str_free(provider.c()); }
-#else
     Str provider;
-#endif
 } FoldSpan;
 
 /** @brief A list of folds (same layout as ARRAY(FoldSpan)); folds_list_free frees each provider too. */
@@ -84,7 +46,7 @@ void folds_list_push(FoldList *l, int start_row, int end_row, bool closed, StrVi
  *    DrawPane skip the whole rest of the buffer (it jumps the row cursor
  *    to end_row, which then fails the loop bound), so the text below the
  *    fold is simply gone with no summary row to click. Plenty of buffer
- *    mutations never route through Editor::ShiftFoldsForLineEdit --
+ *    mutations never route through ed_shift_folds_for_line_edit --
  *    undo/redo swap the whole line vector, :e! re-reads the file,
  *    mep.buf_set_lines replaces it from Lua, a collaborator's edit lands
  *    in a buffer that isn't active -- so this is not a theoretical case.
@@ -104,7 +66,7 @@ void folds_list_push(FoldList *l, int start_row, int end_row, bool closed, StrVi
  *
  * On return the list is sorted by start row ascending, then end row
  * descending -- outer before inner. That ordering is canonical, which is
- * what lets Editor::LayoutFingerprint hash the list directly: a provider
+ * what lets the editor's layout fingerprint hash the list directly: a provider
  * rebuilding the same ranges in a different order must not read as a
  * change worth writing a session file for.
  */
@@ -224,7 +186,7 @@ FoldAnchorC fold_anchor_for(const StrView *lines, size_t nlines, int start_row, 
  * The *outermost* one, not whichever the vector lists first: with nesting
  * they differ, and only the outermost fold's start row is itself on
  * screen, so reporting an inner one hands the caller a row no more
- * visible than the one it asked about. Editor::IsRowHiddenByFold answers
+ * visible than the one it asked about. ed_is_row_hidden_by_fold answers
  * for the active buffer through this; the pane fixups need it for a
  * buffer that isn't active.
  */
@@ -320,163 +282,5 @@ void folds_shift_for_replace(FoldList *folds, const FoldAnchorC *anchors, size_t
  */
 void folds_shift_for_text_swap(FoldList *folds, const StrView *before, size_t nbefore, const StrView *after,
                                size_t nafter);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-// The editor still stores std::vector<Fold> per buffer. Read-only
-// queries borrow those records, and mutators use an owning C FoldList.
-#include <algorithm>
-#include <span>
-#include <cstdlib>
-#include <string>
-#include <tuple>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-using Fold = FoldSpan;
-
-struct FoldAnchor {
-    std::string head;  // the fold's start row as it read when the fold was made
-    std::string tail;  // its end row
-    // The lines immediately outside it, which is what tells two identical
-    // folds apart. Real Python repeats itself exactly -- a dozen classes
-    // whose `    def __init__(self):` ... `        return None` are
-    // byte-for-byte the same -- and for those the only distinguishing text
-    // is the `class Thing7:` directly above. Empty when the fold sat at
-    // the very top or bottom of the file, or when an older session file
-    // recorded no context at all.
-    std::string before;
-    std::string after;
-};
-
-struct AnchoredFold {
-    Fold fold;
-    FoldAnchor anchor;
-};
-
-struct RefoundFold {
-    bool found = false;
-    int start_row = 0;
-    int end_row = 0;
-};
-
-namespace folds_shim {
-inline FoldList ToC(const std::vector<Fold> &folds) {
-    FoldList l = {nullptr, 0, 0};
-    for (const Fold &f : folds) folds_list_push(&l, f.start_row, f.end_row, f.closed, str_view(f.provider.c()));
-    return l;
-}
-inline void FromC(FoldList &l, std::vector<Fold> &folds) {
-    folds.clear();
-    folds.reserve(l.len);
-    for (size_t i = 0; i < l.len; i++) folds.push_back(std::move(l.items[i]));
-    folds_list_free(&l);
-}
-inline FoldAnchorC AnchorToC(const FoldAnchor &a) {
-    return FoldAnchorC{str_from(mepc::sv(a.head)), str_from(mepc::sv(a.tail)), str_from(mepc::sv(a.before)),
-                       str_from(mepc::sv(a.after))};
-}
-inline FoldAnchor AnchorFromC(FoldAnchorC &c) {
-    FoldAnchor a;
-    a.head = mepc::to_std(c.head);
-    a.tail = mepc::to_std(c.tail);
-    a.before = mepc::to_std(c.before);
-    a.after = mepc::to_std(c.after);
-    fold_anchor_free(&c);
-    return a;
-}
-struct Anchors {
-    std::vector<FoldAnchorC> v;
-    explicit Anchors(const std::vector<FoldAnchor> &anchors) {
-        for (const FoldAnchor &a : anchors) v.push_back(AnchorToC(a));
-    }
-    ~Anchors() {
-        for (FoldAnchorC &a : v) fold_anchor_free(&a);
-    }
-    Anchors(const Anchors &) = delete;
-    Anchors &operator=(const Anchors &) = delete;
-};
-}  // namespace folds_shim
-
-inline void NormalizeFoldList(std::vector<Fold> &folds, int line_count) {
-    FoldList l = folds_shim::ToC(folds);
-    folds_normalize(&l, line_count);
-    folds_shim::FromC(l, folds);
-}
-inline void ShiftFoldList(std::vector<Fold> &folds, int at_row, int count, int line_count) {
-    FoldList l = folds_shim::ToC(folds);
-    folds_shift(&l, at_row, count, line_count);
-    folds_shim::FromC(l, folds);
-}
-inline bool FoldAnchorUsable(const std::string &line) { return fold_anchor_usable(mepc::sv(line)); }
-inline bool RefindFoldByAnchor(const FoldAnchor &anchor, int want_start, int want_span,
-                               const std::vector<std::string> &lines, int *start, int *end, int window_lo = 0,
-                               int window_hi = -1) {
-    FoldAnchorC a = folds_shim::AnchorToC(anchor);
-    const std::vector<StrView> v = mepc::views(lines);
-    const bool found = folds_refind_by_anchor(&a, want_start, want_span, v.data(), v.size(), start, end, window_lo, window_hi);
-    fold_anchor_free(&a);
-    return found;
-}
-inline FoldAnchor FoldAnchorFor(const std::vector<std::string> &lines, int start_row, int end_row) {
-    const std::vector<StrView> v = mepc::views(lines);
-    FoldAnchorC c = fold_anchor_for(v.data(), v.size(), start_row, end_row);
-    return folds_shim::AnchorFromC(c);
-}
-inline FoldAnchor FoldAnchorFor(const StrList &lines, int start_row, int end_row) {
-    const auto views = mepc::views(lines);
-    FoldAnchorC anchor = fold_anchor_for(views.data(), views.size(), start_row, end_row);
-    return folds_shim::AnchorFromC(anchor);
-}
-inline std::vector<FoldAnchor> FoldAnchorsFor(std::span<const Fold> folds, const StrList &lines) {
-    const auto views = mepc::views(lines);
-    std::vector<FoldAnchor> out;
-    out.reserve(folds.size());
-    for (const Fold &fold : folds) {
-        FoldAnchorC anchor = fold_anchor_for(views.data(), views.size(), fold.start_row, fold.end_row);
-        out.push_back(folds_shim::AnchorFromC(anchor));
-    }
-    return out;
-}
-inline bool RowHiddenByFoldIn(const std::vector<Fold> &folds, int row, int *fold_start_row) {
-    return folds_row_hidden(folds.data(), folds.size(), row, fold_start_row);
-}
-template <class Lines = std::vector<std::string>>
-inline std::vector<RefoundFold> RefindFoldsByAnchors(const std::vector<Fold> &folds,
-                                                     const std::vector<FoldAnchor> &anchors,
-                                                     const Lines &lines) {
-    folds_shim::Anchors a(anchors);
-    const std::vector<StrView> v = mepc::views(lines);
-    RefoundFoldC *r = folds_refind_by_anchors(folds.data(), folds.size(), a.v.data(), a.v.size(), v.data(), v.size());
-    std::vector<RefoundFold> out(folds.size());
-    for (size_t i = 0; i < folds.size(); i++) out[i] = RefoundFold{r[i].found, r[i].start_row, r[i].end_row};
-    std::free(r);
-    return out;
-}
-inline std::vector<FoldAnchor> FoldAnchorsFor(const std::vector<Fold> &folds, const std::vector<std::string> &lines) {
-    std::vector<FoldAnchor> out;
-    out.reserve(folds.size());
-    for (const Fold &f : folds) out.push_back(FoldAnchorFor(lines, f.start_row, f.end_row));
-    return out;
-}
-inline void ShiftFoldListForReplace(std::vector<Fold> &folds, const std::vector<FoldAnchor> &anchors, int at_row,
-                                    int removed, int inserted, const std::vector<std::string> &lines) {
-    FoldList l = folds_shim::ToC(folds);
-    folds_shim::Anchors a(anchors);
-    const std::vector<StrView> v = mepc::views(lines);
-    folds_shift_for_replace(&l, a.v.data(), a.v.size(), at_row, removed, inserted, v.data(), v.size());
-    folds_shim::FromC(l, folds);
-}
-inline void ShiftFoldListForTextSwap(std::vector<Fold> &folds, const std::vector<std::string> &before,
-                                     const std::vector<std::string> &after) {
-    FoldList l = folds_shim::ToC(folds);
-    const std::vector<StrView> vb = mepc::views(before), va = mepc::views(after);
-    folds_shift_for_text_swap(&l, vb.data(), vb.size(), va.data(), va.size());
-    folds_shim::FromC(l, folds);
-}
-#endif
 
 #endif  // MEP_FOLDS_H

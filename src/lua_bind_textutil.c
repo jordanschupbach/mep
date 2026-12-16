@@ -47,8 +47,8 @@ int l_python_doc_format(lua_State *L) {
 // mep.ts_captures(filetype, text[, cache_key]) -> array of {row, col_start, col_end,
 // capture} (1-indexed row/col_start, col_end exclusive -- same
 // convention mep.deco_add's opts table expects), or nil if no
-// Treesitter grammar is vendored for `filetype` (see treesitter.cpp).
-// The caller (kBuiltinSyntax's mep.syntax_highlight in main.cpp) maps
+// Treesitter grammar is vendored for `filetype` (see treesitter_queries.c).
+// The caller (kBuiltinSyntax's mep.syntax_highlight in builtin_lua.c) maps
 // each `capture` name to a highlight group and feeds it straight into
 // mep.deco_add, exactly like the hand-rolled lexer it upgrades.
 /**
@@ -85,11 +85,11 @@ int l_ts_captures(lua_State *L) {
 
 // mep.ts_fold_ranges(filetype, text) -> array of {start_row, end_row}
 // (1-indexed, inclusive -- mep.fold_create's own convention), or nil if
-// `filetype` has no Treesitter fold query (see treesitter.cpp's
+// `filetype` has no Treesitter fold query (see treesitter_queries.c's
 // FoldQueryTable -- only the core compiled-in languages with real block/body
 // grammar nodes have one; markdown/org keep their own heading-based fold
 // providers instead). The caller (kBuiltinSyntax's mep.syntax_fold in
-// main.cpp) feeds each range straight into mep.fold_create under a
+// builtin_lua.c) feeds each range straight into mep.fold_create under a
 // dedicated 'treesitter' provider.
 /**
  * @brief Implements mep.ts_fold_ranges(filetype, text): runs the compiled-in Treesitter fold query (if any) over source text.
@@ -125,7 +125,7 @@ int l_ts_fold_ranges(lua_State *L) {
 // Treesitter structure query (treesitter_structure_queries.h's own curated
 // language set -- narrower than TreesitterHasGrammar's, see that header's
 // top comment). The caller (kBuiltinStructure's mep.structure_refresh,
-// main.cpp) builds either a scratch-buffer outline or a sidebar section
+// builtin_lua.c) builds either a scratch-buffer outline or a sidebar section
 // from this directly; `depth` is already nesting-resolved (TreesitterStructure's
 // own containment-stack pass), so the Lua side never recomputes it.
 // `start_row`/`end_row` together give the definition's real span, used by
@@ -348,7 +348,7 @@ int l_url_resolve(lua_State *L) {
 // mep.doc_export_html_to_latex(html, title, author, base_dir): thin
 // binding over doc_export.h's ExportHtmlToLatex -- see its own header for
 // the actual conversion. Pure string in, string out, no I/O of its own
-// (kBuiltinOrgExport, main.cpp, writes the returned LaTeX to a .tex file
+// (kBuiltinOrgExport, builtin_lua.c, writes the returned LaTeX to a .tex file
 // itself, then compiles it through mep.tex_compile, the TeX switch
 // mep_org_latex_render uses for math-fragment previews too). Native + wasm both fine here -- no
 // filesystem access except reading a local <img src>, guarded the same
@@ -401,7 +401,7 @@ int l_doc_export_html_to_odt(lua_State *L) {
 // --- mep.ansi_render ----------------------------------------------------------
 
 // SGR (Select Graphic Rendition) color codes -> mep highlight group --
-// mep_ansi_sgr_hl's own port (kBuiltinRun, main.cpp).
+// mep_ansi_sgr_hl's own port (kBuiltinRun, builtin_lua.c).
 static const char *ansi_sgr_hl(long long code) {
     switch (code) {
         case 31:
@@ -513,7 +513,7 @@ static void ansi_render(StrView raw, AnsiState *st) {
 }
 
 // mep.ansi_render(raw) -> lines, spans: see AnsiRender above.
-// kBuiltinRun's own mep_term_redraw (main.cpp) feeds `spans` straight
+// kBuiltinRun's own mep_term_redraw (builtin_lua.c) feeds `spans` straight
 // into mep.buffer_deco_add, same {row=, col_start=, col_end=, hl=} shape
 // mep_ansi_render always returned.
 /**

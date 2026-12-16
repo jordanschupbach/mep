@@ -8,10 +8,6 @@
 #include "base/map.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct JavaGjfRange {
     int lo, hi;
 } JavaGjfRange;
@@ -93,7 +89,4 @@ JavaGjfRange java_gjf_input_range(const JavaGjfInput *input, int line);
 void java_gjf_offsets_free(JavaGjfOffsets *offsets);
 void java_gjf_lines_free(JavaGjfLines *lines);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -4,10 +4,6 @@
 #include "rust_lex_keyword.h"
 #include "rust_lex_token.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {
     RUST_BIN_Add,
     RUST_BIN_Sub,
@@ -75,9 +71,5 @@ uint8_t rust_parse_operator_precedence(RustParseOperator op);
 bool rust_parse_binop_is_comparison(uint8_t kind);
 uint8_t rust_parse_operator_fixity(RustParseOperator op);
 bool rust_parse_operator_can_continue(RustParseOperator op);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct VbLspFormatEdit {
     int line, end_col;
     Str new_text;
@@ -19,9 +15,5 @@ typedef ARRAY(VbLspFormatEdit) VbLspFormatEdits;
 bool vb_lsp_format_edits(const StrView *lines, size_t count, int indent,
                          int first_line, int last_line, VbLspFormatEdits *edits, Str *error);
 void vb_lsp_format_edits_free(VbLspFormatEdits *edits);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

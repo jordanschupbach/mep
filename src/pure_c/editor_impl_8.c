@@ -631,9 +631,9 @@ StrList ed_list_urls(EditorState *e) {
 // Org headlines and links
 // ---------------------------------------------------------------------------
 
-// Both of these are thin forwards onto org_doc.cpp's own pure scans --
+// Both of these are thin forwards onto org_doc.c's own pure scans --
 // see org_doc.h for why the parsing half lives there (it is testable
-// without a GL context; org_doc_test.cpp covers it) and only the
+// without a GL context; org_doc_test.c covers it) and only the
 // editor-state half is here.
 int ed_org_headline_level_of(StrView line) { return org_headline_level(line); }
 
@@ -730,7 +730,7 @@ bool ed_org_link_scan(EditorState *e, int ns, EdIntList *only_rows) {
     // `#+begin_.../#+end_...` interiors are literal text -- example
     // blocks in this repo's own help/*.org document `[[file:...]]` syntax
     // by writing it out, and concealing those would hide the very thing
-    // the example is showing. Same skip Editor::OrgHighlightEmphasis
+    // the example is showing. Same skip ed_org_highlight_emphasis
     // makes, for the same reason.
     const OrgLinkRowCtx ctx = {e, ns, cur_row, conceal, ls, str_view(&link_hl)};
     BufferCore *buf = ed_buf(e);
@@ -827,7 +827,7 @@ const OrgLinkSpanList *ed_org_link_spans_for_row(EditorState *e, int buffer_id, 
 
 bool ed_org_follow_link_at(EditorState *e, int row, int col) {
     const OrgLinkSpanList *spans = ed_org_link_spans_for_row(e, ed_current_buffer_id(e), row);
-    // mepml fills the same registry (Editor::MepmlScan) but its links are
+    // mepml fills the same registry (ed_mepml_scan) but its links are
     // plain url/path targets, followed by kBuiltinMepml's own dispatcher.
     if (spans && ed_is_mepml_buffer(e)) {
         for (size_t i = 0; i < spans->len; i++) {
@@ -1036,7 +1036,7 @@ const OrgTableGridList *ed_scan_org_tables(EditorState *e, int buffer_id) {
         g.start_row = row;
         g.end_row = end;
         // A table rendered wrapped steps one row aside for the cursor
-        // (Editor::OrgTableWrapScan), and that row draws its *stored*
+        // (ed_org_table_wrap_scan), and that row draws its *stored*
         // columns -- pipes at entirely different places from the wrapped
         // rows around it. Measuring the grid against it would collapse
         // the pipe-column intersection below and cost the whole table its
@@ -1304,7 +1304,7 @@ bool ed_toggle_org_table_wrap(EditorState *e) {
 // ---------------------------------------------------------------------------
 
 // The bytes that stand in a laid-out org row's text for its formulas'
-// renders (Editor::OrgTableWrapScan), one per formula on the row, in
+// renders (ed_org_table_wrap_scan), one per formula on the row, in
 // order: control characters no cell holds, none of them whitespace to a
 // trim or a wrap. A row with more formulas than this lays the rest out
 // as their source.
@@ -1437,7 +1437,7 @@ void ed_org_table_wrap_scan(EditorState *e, bool force) {
     const bool md_table = IsMarkdownFiletype(str_view(&ft));
     str_free(&ft);
     if (!filetype_is(fname, "org") && !md_table) {
-        // (A mepml buffer's are its own scan's: Editor::MepmlTableLayout.)
+        // (A mepml buffer's are its own scan's: the mepml table layout.)
         if (!filetype_is(fname, "mepml")) editor_org_table_wrap_rows_clear(buf);
         return;
     }
@@ -1493,7 +1493,7 @@ void ed_org_table_wrap_scan(EditorState *e, bool force) {
 
     // A `|`-heavy line inside a `#+begin_src`/`#+begin_example` block is
     // code or sample text, not a table -- the same exclusion (and the
-    // same reason) as Editor::OrgTables.
+    // same reason) as ed_org_tables.
     bool in_block = false;
     for (int row = 0; row < n; row++) {
         const StrView block_line = line_at(buf, row);
@@ -1756,7 +1756,7 @@ void ed_org_table_wrap_scan(EditorState *e, bool force) {
 bool ed_buffer_has_file_text(EditorState *e, int buffer_id) {
     if (!buffer_id_valid(e, buffer_id)) return false;
     // Every pane kind whose Buffer::lines is a placeholder rather than
-    // the file's own text -- see this function's doc comment (editor.h).
+    // the file's own text -- see this function's doc comment (old C++ editor.h).
     // Notebook panes are deliberately NOT here: a .ipynb buffer really
     // does hold editable text (NotebookSyncFromText), which `:w` writes
     // back, so diffing it is meaningful even though its text is the
@@ -1925,7 +1925,7 @@ void ed_replace_lines_at(EditorState *e, int buffer_id, int start_row, int end_r
 }
 
 // Splices `text` in as raw bytes at an explicit buffer_id/position --
-// see this method's declaration in editor.h for why it doesn't reuse
+// see this method's declaration in the old C++ editor.h for why it doesn't reuse
 // InsertChar/InsertNewline (their ASCII-only/byte-wise handling silently
 // drops non-ASCII text). Both marks and folds follow the splice: the
 // buffer-scoped ShiftMarksForLineEdit/ShiftFoldsForLineEdit overloads
@@ -1987,7 +1987,7 @@ CursorPos ed_insert_text_at(EditorState *e, int buffer_id, CursorPos at, StrView
 
 Str ed_buffer_label_for_lua(EditorState *e, int buffer_id) {
     if (!buffer_id_valid(e, buffer_id)) return (Str)STR_INIT;
-    // `:bd`/`:bdelete`'d (Buffer::deleted) -- l_buffer_list (lua_env.cpp)
+    // `:bd`/`:bdelete`'d (Buffer::deleted) -- l_buffer_list (lua_bind_lines.c)
     // already skips any buffer_id whose label comes back empty, so this
     // is what actually keeps a deleted buffer out of the Buffers picker
     // without needing a second, separate filter there.
@@ -2007,12 +2007,12 @@ Str ed_buffer_label_for_lua(EditorState *e, int buffer_id) {
     if (ed_is_sidebar_pane_buffer(e, buffer_id)) return (Str)STR_INIT;
     // Same exclusion, self-declared: a panel that owns an ordinary buffer
     // instead of going through mep.sidebar_open_pane (kBuiltinFileTree's
-    // tree view) has nothing about it C++ can recognise, so it marks
+    // tree view) has nothing about it the editor can recognise, so it marks
     // itself. See Buffer::unlisted.
     if (ed_buffer_at_2(e, (size_t)buffer_id)->unlisted) return (Str)STR_INIT;
     // The empty, never-touched buffer a pane is *born* on, rather than one
     // the user asked for: every pane must point at some buffer, so the
-    // bootstrap project (Editor::Editor, the one the dashboard renders
+    // bootstrap project (ed_init, the one the dashboard renders
     // over), every new workspace and project (MakeWorkspace -- one more
     // per adopted git worktree), `:wsreset` and BufferDelete's
     // last-buffer fallback each mint one. They are indistinguishable
@@ -2047,7 +2047,7 @@ Str ed_buffer_label_for_lua(EditorState *e, int buffer_id) {
     const BufferCore *buf = ed_buffer_at_2(e, (size_t)buffer_id);
     // "[Scratch]", not "[No Name]", for the session scratch buffer -- what
     // the pane header, the status line and the pane-drag label have always
-    // called it (main.cpp), and the only way to tell it apart from a
+    // called it (the UI), and the only way to tell it apart from a
     // genuinely unsaved buffer now that it is the one pathless row the
     // lists still show.
     Str label = buf->scratch              ? str_from_cstr("[Scratch]")

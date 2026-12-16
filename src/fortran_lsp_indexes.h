@@ -6,10 +6,6 @@
 #include "fortran_lsp_outline.h"
 #include "fortran_lsp_resolve.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranLspIndexes {
     IntMap components;
     IntMap trailing_docs;
@@ -27,7 +23,4 @@ void fortran_lsp_add_reference(FortranLspIndexes *indexes, int stmt, const Fortr
 void fortran_lsp_set_trailing_doc(FortranLspIndexes *indexes, int line, StrView text);
 bool fortran_lsp_get_trailing_doc(const FortranLspIndexes *indexes, int line, StrView *text);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

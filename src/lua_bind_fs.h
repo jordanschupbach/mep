@@ -1,10 +1,6 @@
 #ifndef MEP_LUA_BIND_FS_H
 #define MEP_LUA_BIND_FS_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct lua_State;
 
 int l_list_dir(struct lua_State *lua);
@@ -21,9 +17,5 @@ int l_fs_copy(struct lua_State *lua);
 int l_fs_image_stamps(struct lua_State *lua);
 int l_getcwd(struct lua_State *lua);
 int l_chdir(struct lua_State *lua);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum PascalTokenKind {
     PASCAL_IDENTIFIER,
     PASCAL_NUMBER,
@@ -42,7 +38,4 @@ void pascal_lex_free(PascalLexResult *result);
 void pascal_lower(StrView source, Str *out);
 bool pascal_is_reserved(StrView word);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

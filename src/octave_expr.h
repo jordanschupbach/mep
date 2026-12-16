@@ -4,10 +4,6 @@
 #include "octave_ast.h"
 #include "octave_lexer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OctaveExprView {
     const OctaveAst *ast;
     const OctaveTokenBuffer *tokens;
@@ -36,9 +32,5 @@ OctaveAssignmentTargets octave_assignment_targets(const OctaveExprView *view, in
 int octave_assignment_name(const OctaveExprView *view, int id);
 OctaveAssignmentStatus octave_assignment_validate(const OctaveExprView *view, int lhs);
 bool octave_array_contains_tilde(const OctaveExprView *view, int id);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

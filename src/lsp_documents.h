@@ -3,10 +3,6 @@
 
 #include "base/map.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct LspDocuments {
     StrMap entries;
 } LspDocuments;
@@ -23,7 +19,4 @@ void lsp_documents_remove(LspDocuments *documents, StrView uri);
 const StrList *lsp_documents_get(const LspDocuments *documents, StrView uri);
 void lsp_documents_visit(const LspDocuments *documents, void *context, LspVisitDocument visit);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

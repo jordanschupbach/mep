@@ -3,10 +3,6 @@
 
 #include "maxima_format_source.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct MxFormatComment {
     StrView text;
     int blanks_before;
@@ -36,9 +32,5 @@ typedef struct MxFormatCommentPlan {
 // Replaces an initialized comment plan. The plan owns its comment spellings.
 void mx_format_plan_comments(const MxDocument *doc, const MxFormatLines *lines, MxFormatCommentPlan *out);
 void mx_format_comment_plan_free(MxFormatCommentPlan *plan);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

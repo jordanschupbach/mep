@@ -4,10 +4,6 @@
 #include "base/str.h"
 #include "base/array.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct SidebarStoredSpan {
     int row, start, end;
     Str highlight;
@@ -31,7 +27,7 @@ typedef struct SidebarStoredSection {
 typedef ARRAY(SidebarStoredSection) SidebarPayload;
 
 // Widget fields, as the former C++ SidebarWidget declared and documented
-// them (mep.sidebar_set_sections fills these; drawn by ui_sidebars.cpp):
+// them (mep.sidebar_set_sections fills these; drawn by ui_sidebars.c):
 // A generic reusable side/dock panel (NVIM_PARITY_PLAN.md Part I Phase 7):
 // sections of clickable/hoverable widgets. Scoped down from the plan's
 // full design -- rendered as a docked floating box (Phase 3's float
@@ -52,7 +48,7 @@ typedef ARRAY(SidebarStoredSection) SidebarPayload;
 //   bool current = false;
 // Opt-in word-wrap (added for the Todo panel's own long task titles,
 // kBuiltinActivityBar's mep.activity_todo_panel): when true,
-// Editor::FlattenSidebar splits `text` into multiple SidebarLines --
+// ed_flatten_sidebar splits `text` into multiple SidebarLines --
 // one row becomes several -- instead of the usual one, wrapped to
 // the owning sidebar's own column width (SidebarInstance::size).
 // Every other sidebar (Structure, git, file tree, ...) leaves this
@@ -71,7 +67,7 @@ typedef ARRAY(SidebarStoredSection) SidebarPayload;
 // on_click/open behavior): `trailing_icon` is drawn flush against the
 // row's right edge, in its own hit rect carved out of the row's main
 // click/drag rect (DrawSidebars' draw_one) so a click there fires
-// ONLY trailing_on_click_ref (via Editor::ActivateSidebarLineTrailing),
+// ONLY trailing_on_click_ref (via ed_activate_sidebar_line_trailing),
 // never the row's own on_click_ref too. Empty icon = no trailing
 // action at all, the pre-existing single-click-region-per-row
 // behavior every other sidebar keeps unchanged.
@@ -81,8 +77,8 @@ typedef ARRAY(SidebarStoredSection) SidebarPayload;
 // (the Buffers sidebar's rows; -1 everywhere else). Purely a drag
 // payload: it makes the row draggable onto a pane the same way a row
 // whose `id` happens to name a real file on disk already is
-// (main.cpp's UpdatePaneMouseInteraction), except the drop shows that
-// exact buffer (Editor::OpenBufferInPane) instead of re-opening a
+// (ui_mouse.c's UpdatePaneMouseInteraction), except the drop shows that
+// exact buffer (ed_open_buffer_in_pane) instead of re-opening a
 // path -- so a terminal, a scratch buffer or any other pathless
 // buffer drags just as well as a file-backed one, and dropping a
 // modified buffer can't be confused with re-reading its file.
@@ -184,9 +180,5 @@ StrList editor_sidebar_wrap(StrView text, int width);
 void editor_sidebar_flatten(const SidebarPayload *payload, int columns, SidebarEmitRow emit, void *context);
 void editor_sidebar_scroll(int *offset, int *last_current, int total, int visible_lines,
                            bool focused, int cursor, int current);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

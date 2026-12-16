@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // The formatter behind mep.format_nix. It follows nixfmt 1.3.1's syntax and
 // layout rules. By default it reparses the result and checks syntax and
 // comment words before returning it.
@@ -32,7 +28,4 @@ NixFmtOptions nixfmt_default_options(void);
 NixFmtResult nixfmt_format(StrView source, NixFmtOptions options);
 void nixfmt_result_free(NixFmtResult *result);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

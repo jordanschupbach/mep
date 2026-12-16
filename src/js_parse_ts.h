@@ -31,14 +31,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "base/defaults.h"
 #include "js_parse_parser.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-// (JsNodeList and JsPos carry C++ default initializers: see base/defaults.h.)
-MEP_BEGIN_C_STRUCT_RETURNS
 
 /** @brief The TsParser constructor. */
 void tsp_init(JsParser *p, const JsParseOptions *options, const uint16_t *input, int inputLen, JsParseResult *out);
@@ -263,10 +256,5 @@ JsNode *tsp_jsx_parseAttributeValue(JsParser *p);
 JsNode *tsp_jsx_parseExpressionContainer(JsParser *p);
 JsNode *tsp_jsx_parseOpeningElementAt(JsParser *p, int startPos, JsPos startLoc);
 
-MEP_END_C_STRUCT_RETURNS
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // MEP_JS_PARSE_TS_H

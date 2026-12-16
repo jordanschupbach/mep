@@ -3,7 +3,7 @@
 // methods that follow them (directional navigation, resizing, maximize,
 // tab drag/drop between panes). A faithful translation of the C++ bodies
 // (plans/PURE_C_SPRINT_PLAN.md S3, plans/pure_c_translation_brief.md); the
-// C++ build keeps compiling src/editor.cpp, which stays the oracle.
+// C++ src/editor.cpp it came from has since been removed.
 
 #include "editor.h"
 #include "editor_helpers.h"
@@ -261,14 +261,8 @@ Str ed_resolve_buffer_path(EditorState *e, const BufferCore *buf, StrView path) 
     // the buffer directory. Drive-qualified and UNC paths are absolute.
     if (path.ptr[0] == '/' || path.ptr[0] == '\\') return str_from(path);
 #endif
-    // The directory this buffer's own relative names actually mean
-    // (Buffer::base_dir -- the cwd it was reached from). Needed even for a
-    // buffer in the *active* workspace, because a file buffer loaded from
-    // a relative path never gets a workspace_id at all (FindOrCreateBuffer
-    // leaves it -1), so the workspace leg below never fired for one and
-    // `:w` after a workspace switch wrote to (or failed against) the newly
-    // active project's root instead -- the same cwd coupling
-    // Editor::OrgDocumentDir fixes on the org side.
+    // A relative filename stays anchored to the directory where the buffer
+    // was opened, even after :cd or a workspace switch.
     if (buf->base_dir.len != 0) return E3_CAT(str_view(&buf->base_dir), SV_LIT("/"), path);
     if (buf->workspace_id < 0 || buf->workspace_id == ed_active_workspace(e)->id) return str_from(path);
     const Workspace *ws = ed_find_workspace(e, buf->workspace_id);
@@ -1785,7 +1779,7 @@ void ed_restore_workspace_folds(EditorState *e, const JsonValue *wj, StrView roo
         // opened later in this session (the tree, :e, a second pane), and
         // even if it never is, the next save has to write these folds back
         // out instead of dropping the file from the session file for not
-        // having been looked at. See Editor::saved_folds_.
+        // having been looked at. See EditorState's saved_folds_ (editor_state.h).
         const JsonValue *ranges = e3_jget(entry, "ranges");
         editor_workspace_fold_file_read(editor_workspace_fold_index_put(&e->saved_folds_, str_view(&path)), root, ranges);
         // By index, since the fixup below takes a buffer id.

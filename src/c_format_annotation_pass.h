@@ -5,10 +5,6 @@
 #include "c_format_expression.h"
 #include "c_format_metrics.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum CFmtLineType {
     CFMT_LINE_INVALID,
     CFMT_LINE_IMPORT,
@@ -69,9 +65,5 @@ bool cfmt_annotation_in_class(const CFmtAnnotationScopes *scopes);
 void cfmt_annotation_free(CFmtAnnotationState *state);
 void cfmt_annotate_line(const CFmtAnnotationPass *pass, CFmtAnnotationState *state, void *line);
 void cfmt_measure_annotated_line(const CFmtAnnotationPass *pass, void *line);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

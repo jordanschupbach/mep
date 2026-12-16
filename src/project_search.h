@@ -7,7 +7,7 @@
 // picker) is written against `rg`'s argv and output format, and without
 // the binary each one used to fail outright -- live grep, with no
 // fallback at all, simply never showed a result. mep.job_start routes an
-// `rg` argv it can parse here instead (lua_env.cpp's l_job_start), so
+// `rg` argv it can parse here instead (lua_bind_job.c's l_job_start), so
 // callers keep one code path and get the real rg whenever it is installed.
 //
 // What it reproduces is the subset those callers (and a typical user
@@ -29,10 +29,6 @@
 #include <stddef.h>
 
 #include "base/str.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef struct RgOptions {
     Str pattern;
@@ -84,106 +80,5 @@ void rg_prefilter_literals(StrView pattern, StrList *out);
  * crosses it, `[...]` classes, `\` escapes). True if the whole path matches.
  */
 bool rg_glob_match(StrView glob, StrView path);
-
-#ifdef __cplusplus
-}
-
-// --- C++ shim (C_MIGRATION_PLAN.md): goes when the last C++ caller does. ---
-#include <atomic>
-#include <functional>
-#include <optional>
-#include <string>
-#include <vector>
-
-#include "base/cxx_shim.h"
-
-namespace mep_search {
-
-struct Options {
-    std::string pattern;
-    bool files_only = false;     // --files
-    bool hidden = false;         // --hidden / -.
-    bool no_ignore = false;      // --no-ignore
-    bool ignore_case = false;    // -i
-    bool smart_case = false;     // -S
-    bool fixed_strings = false;  // -F
-    bool line_number = false;    // -n
-    bool with_filename = true;   // -H/-I; rg's own default, except for a lone file argument
-    bool with_filename_set = false;
-    // --glob values: "!x" excludes, "x" whitelists files. A glob with no
-    // '/' matches an entry's name at any depth, like rg's.
-    std::vector<std::string> globs;
-    std::vector<std::string> paths;  // empty: the cwd, printed without a prefix
-    int max_depth = -1;              // --max-depth/-d: entries deeper than this are skipped (-1: no limit)
-};
-
-inline std::optional<Options> ParseRgArgs(const std::vector<std::string> &argv) {
-    const std::vector<StrView> v = mepc::views(argv);
-    RgOptions c;
-    rg_options_init(&c);
-    std::optional<Options> out;
-    if (rg_parse_args(v.data(), v.size(), &c)) {
-        Options o;
-        o.pattern = mepc::to_std(c.pattern);
-        o.files_only = c.files_only;
-        o.hidden = c.hidden;
-        o.no_ignore = c.no_ignore;
-        o.ignore_case = c.ignore_case;
-        o.smart_case = c.smart_case;
-        o.fixed_strings = c.fixed_strings;
-        o.line_number = c.line_number;
-        o.with_filename = c.with_filename;
-        o.with_filename_set = c.with_filename_set;
-        o.globs = mepc::to_std(c.globs);
-        o.paths = mepc::to_std(c.paths);
-        o.max_depth = c.max_depth;
-        out = std::move(o);
-    }
-    rg_options_free(&c);
-    return out;
-}
-
-inline int Run(const Options &opts, const std::string &cwd, const std::function<void(const std::string &)> &emit,
-               const std::atomic<bool> &cancelled) {
-    RgOptions c;
-    rg_options_init(&c);
-    str_set(&c.pattern, mepc::sv(opts.pattern));
-    c.files_only = opts.files_only;
-    c.hidden = opts.hidden;
-    c.no_ignore = opts.no_ignore;
-    c.ignore_case = opts.ignore_case;
-    c.smart_case = opts.smart_case;
-    c.fixed_strings = opts.fixed_strings;
-    c.line_number = opts.line_number;
-    c.with_filename = opts.with_filename;
-    c.with_filename_set = opts.with_filename_set;
-    for (const std::string &g : opts.globs) strlist_push(&c.globs, mepc::sv(g));
-    for (const std::string &p : opts.paths) strlist_push(&c.paths, mepc::sv(p));
-    c.max_depth = opts.max_depth;
-    struct Ctx {
-        const std::function<void(const std::string &)> *emit;
-        const std::atomic<bool> *cancelled;
-    } ctx = {&emit, &cancelled};
-    const int rc = rg_run(
-        &c, cwd.c_str(), [](void *x, StrView line) { (*static_cast<Ctx *>(x)->emit)(mepc::to_std(line)); },
-        [](void *x) { return static_cast<Ctx *>(x)->cancelled->load(); }, &ctx);
-    rg_options_free(&c);
-    return rc;
-}
-
-inline std::vector<std::string> PrefilterLiterals(const std::string &pattern) {
-    StrList l = STRLIST_INIT;
-    rg_prefilter_literals(mepc::sv(pattern), &l);
-    std::vector<std::string> out = mepc::to_std(l);
-    strlist_free(&l);
-    return out;
-}
-
-inline bool GlobMatch(const std::string &glob, const std::string &path) {
-    return rg_glob_match(mepc::sv(glob), mepc::sv(path));
-}
-
-}  // namespace mep_search
-#endif
 
 #endif  // MEP_PROJECT_SEARCH_H

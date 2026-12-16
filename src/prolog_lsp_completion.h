@@ -3,10 +3,6 @@
 
 #include "prolog_lsp_resolve.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct {
     Str label, insert_text, detail, documentation;
     int kind, replace_start, replace_end;
@@ -19,7 +15,4 @@ PrologCompletions prolog_lsp_complete(const PrologLspDocument *doc, int line, in
                                       PrologModuleLoader load_module, PrologLibraryNames library_names);
 void prolog_lsp_completions_free(PrologCompletions *items);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

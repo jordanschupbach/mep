@@ -3,10 +3,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FishLspFormatEdit {
     bool found;
     int line, col, end_line, end_col;
@@ -16,7 +12,4 @@ typedef struct FishLspFormatEdit {
 FishLspFormatEdit fish_lsp_format_lines(const StrView *lines, size_t count);
 void fish_lsp_format_edit_free(FishLspFormatEdit *edit);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

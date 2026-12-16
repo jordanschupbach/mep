@@ -17,10 +17,6 @@
 
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /**
  * @brief The bundle file: $MEP_TEX_BUNDLE, else ../share/mep/tex/ beside
  * the running executable, else beside it (a build directory); "" if none.
@@ -56,9 +52,5 @@ Str tex_absolute_path(StrView path);
 
 /** @brief Lower-case hex of `n` bytes. */
 Str tex_hex(const unsigned char *bytes, size_t n);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

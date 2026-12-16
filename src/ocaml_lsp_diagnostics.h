@@ -4,10 +4,6 @@
 #include "ocaml_lsp_document.h"
 #include "ocaml_lsp_resolve.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum OcamlDiagnosticSeverity {
     OCAML_DIAGNOSTIC_ERROR = 1,
     OCAML_DIAGNOSTIC_WARNING = 2,
@@ -31,7 +27,4 @@ bool ocaml_lsp_diagnostic_fails(OcamlDiagnosticSeverity severity);
 Str ocaml_lsp_format_diagnostic(StrView path, int line, int column, OcamlDiagnosticSeverity severity,
                                StrView message, StrView code);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

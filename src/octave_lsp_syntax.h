@@ -3,10 +3,6 @@
 
 #include "octave_parser.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct OctaveLspSyntax {
     Str text, repaired_text;
     ARRAY(int) line_start;
@@ -21,7 +17,4 @@ StrView octave_lsp_basename(StrView path);
 void octave_lsp_uri_to_path(StrView uri, Str *path);
 void octave_lsp_octave_check(StrView source, StrView path, Str *message);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

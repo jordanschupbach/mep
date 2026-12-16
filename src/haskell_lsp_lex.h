@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "base/str.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum HaskellTokenKind {
     HS_TOK_VAR_ID, HS_TOK_CON_ID, HS_TOK_VAR_SYM, HS_TOK_CON_SYM, HS_TOK_KEYWORD, HS_TOK_RESERVED_OP,
     HS_TOK_SPECIAL, HS_TOK_NUMBER, HS_TOK_STRING, HS_TOK_CHAR, HS_TOK_COMMENT, HS_TOK_PRAGMA, HS_TOK_CPP,
@@ -31,7 +27,4 @@ bool haskell_keyword(StrView name);
 HaskellTokens haskell_lex(StrView source);
 void haskell_tokens_free(HaskellTokens *tokens);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

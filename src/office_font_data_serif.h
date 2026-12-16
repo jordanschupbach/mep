@@ -1,13 +1,9 @@
 #ifndef MEP_OFFICE_FONT_DATA_SERIF_H
 #define MEP_OFFICE_FONT_DATA_SERIF_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Liberation Serif (Regular/Bold/Italic/BoldItalic) -- one of the WYSIWYG
-// office-document pane's selectable font families (src/office_doc.cpp,
-// Editor::SetOfficeFontFamily), embedded the same way office_font_data.h's
+// office-document pane's selectable font families (src/office_doc.c,
+// ed_set_office_font_family), embedded the same way office_font_data.h's
 // Liberation Sans is.
 // SPDX-License-Identifier: OFL-1.1
 // https://github.com/liberationfonts/liberation-fonts
@@ -126391,9 +126387,5 @@ static const unsigned char kLiberationSerifBoldItalicTtf[] = {
   0x04, 0xdd, 0x01, 0x04, 0xfe, 0xfc, 0x00, 0x01, 0x00, 0x01, 0x04, 0xdc,
 };
 static const unsigned int kLiberationSerifBoldItalicTtfLen = 376848;
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

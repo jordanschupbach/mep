@@ -4,10 +4,6 @@
 #include "base/array.h"
 #include "cpp_ast_lex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CppLspComments {
     const void *context;
     size_t count;
@@ -138,12 +134,4 @@ CppCompletionRequest cpp_lsp_completion_request(StrView line, int col);
 // Appends matching regular files from one include root in directory order.
 void cpp_lsp_complete_headers(const char *root, StrView prefix, StrList *out);
 
-#ifdef __cplusplus
-}
-
-#include <string>
-#include <vector>
-
-CppLspRefResult CppLspCollectReferences(const std::vector<std::string> &lines, int line, int col);
-#endif
 #endif

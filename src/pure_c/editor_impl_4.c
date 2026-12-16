@@ -240,7 +240,7 @@ Str ed_register_text_for_paste(EditorState *e, int name) {
     return str_from(str_view(&ed_register_for(e, reg_name)->text));
 }
 
-// DecodeInsertedCodepoint (src/editor.cpp's anonymous namespace; also used
+// DecodeInsertedCodepoint (formerly in src/editor.cpp's anonymous namespace; also used
 // by another slice): the codepoint at `offset` (-1 for a malformed
 // sequence) and, in *length, how many bytes to step (1 when malformed).
 int edh_decode_inserted_codepoint(StrView text, size_t offset, size_t *length) {
@@ -345,7 +345,7 @@ static void insert_key_newline(void *context, bool auto_indent) { ed_insert_newl
 static void insert_key_dedent_clause(void *context) { ed_reindent_dedent_clause((EditorState *)context); }
 
 // Insert-mode equivalent of ProcessNormalKey; `key` is either a printable
-// codepoint or one of the ReplayKey sentinels (see editor.h).
+// codepoint or one of the ReplayKey sentinels (see the old C++ editor.h).
 void ed_process_insert_key(EditorState *e, int key) {
     bool suppress_macro = e->replaying_change_ || e->replaying_macro_;
     if (e->recording_macro_ && !suppress_macro) array_push(&e->macro_recording_buffer_, key);
@@ -683,7 +683,7 @@ void ed_handle_visual_input(EditorState *e) {
 
 // Wraps DispatchVisualKey with the same macro/`.`-repeat bookkeeping
 // ProcessNormalKey/ProcessInsertKey give Normal/Insert mode -- see this
-// function's own comment in editor.h for the two distinct ways a Visual
+// function's own comment in the old C++ editor.h for the two distinct ways a Visual
 // "session" reaches a commit point (an operator that exits to Normal/Insert,
 // or '>'/'<' which deliberately stays in Visual mode).
 void ed_process_visual_key(EditorState *e, int key) {
@@ -1192,7 +1192,7 @@ void ed_maybe_dismiss_hover(EditorState *e) {
     // cursor advancing a column may close it -- both are what the user is
     // doing when they want it most. Escape still does, and so does any
     // mode that isn't one of the two you type in; leaving the call itself
-    // is not something editor.cpp can see, so it stays the job of the
+    // is not something the editor can see, so it stays the job of the
     // Lua driver that opened the popup (kBuiltinLsp's auto-trigger calls
     // mep.hover_close as soon as the cursor is no longer between a
     // call's parentheses).
@@ -1453,7 +1453,7 @@ void ed_close_org_block_settings(EditorState *e) { editor_org_settings_close(e, 
 
 void ed_end_settings_panel_session(EditorState *e) { editor_org_settings_end_panel_session(e, ed_org_settings_host()); }
 
-// The popup's rows between C (EditorSettingRow) and C++ (OrgBlockSettingRow).
+// The popup's rows (EditorSettingRow; OrgBlockSettingRow in the old C++).
 // The C++ moved each spec out of the by-value vector; here the rows are
 // borrowed, so they are copied.
 static void setting_rows_to_c(const EditorSettingRowList *rows, EditorSettingRowList *out) {
@@ -2548,7 +2548,7 @@ Str IconForFilename(StrView name) {
         {"git", 0xe702},  {"png", 0xe60d},  {"jpg", 0xe60d},  {"jpeg", 0xe60d}, {"gif", 0xe60d},  {"svg", 0xf0721},
         {"pdf", 0xeaeb},  {"zip", 0xf410},  {"tar", 0xf410},  {"gz", 0xf410},
         // Remaining languages with examples under examples/language/. All
-        // glyphs are inside kIconCodepointRanges (main.cpp), so no font
+        // glyphs are inside ui_icon_codepoint_ranges (ui_text.c), so no font
         // subset regeneration is needed.
         {"clj", 0xe768},  {"cljc", 0xe768}, {"cljs", 0xe790}, {"cr", 0xe62f},   {"d", 0xe7af},    {"dart", 0xe798},
         {"erl", 0xe7b1},  {"hrl", 0xe7b1},  {"ex", 0xe62d},   {"exs", 0xe62d},  {"f90", 0xe7de},  {"f95", 0xe7de},

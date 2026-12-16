@@ -4,10 +4,6 @@
 #include "fortran_parse_expr.h"
 #include "fortran_stmt_kinds.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FortranLintDiag {
     FortranSourcePos pos, end;
     int severity;
@@ -60,7 +56,4 @@ typedef struct FortranLintSource {
 
 void fortran_lint_run(const FortranLintSource *source, void (*emit)(void *ctx, const FortranLintDiag *diag), void *ctx);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

@@ -61,10 +61,6 @@ typedef void (*YoutubeInputFn)(void *context, YoutubeSession *session, YoutubeIn
 
 typedef void (*YoutubeResponseFn)(void *context, int buffer_id, int generation, int code, StrView response);
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct YoutubeSession *editor_youtube_find(const struct EditorState *editor, int buffer_id);
 struct YoutubeSession *editor_youtube_at(const struct EditorState *editor, size_t index);
 size_t editor_youtube_count(const struct EditorState *editor);
@@ -100,7 +96,4 @@ int editor_youtube_next_job(StrView id, YoutubeResponseFn callback, void *contex
 int editor_youtube_thumbnail_job(StrView id, YoutubeResponseFn callback, void *context, int buffer_id, int generation);
 void editor_youtube_cancel_job(int *id);
 
-#ifdef __cplusplus
-}
-#endif
 #endif

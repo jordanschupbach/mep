@@ -160,7 +160,7 @@ static const TsQueryAlias core_highlights[] = {
     // .pyi stub files are a strict syntactic subset of regular Python
     // (no runtime statements, just signatures/annotations) -- the same
     // grammar/query pairing parses them fine, this was just a missing
-    // table entry (mep_lsp_filetype in main.cpp already resolves
+    // table entry (mep_lsp_filetype in lua_bind_lsp_util.c already resolves
     // "foo.pyi" to the bare extension "pyi", same as any other file).
     {"pyi", {tree_sitter_python, kHighlightsPython}},
     {"js", {tree_sitter_javascript, kHighlightsJavascript}},
@@ -269,12 +269,12 @@ static const TsQueryAlias core_highlights[] = {
     {"adb", {tree_sitter_ada, kHighlightsAda}},
     {"ads", {tree_sitter_ada, kHighlightsAda}},
     {"ada", {tree_sitter_ada, kHighlightsAda}},
-    // Objective-C: .mm, and the "objc" pseudo-filetype main.cpp's
+    // Objective-C: .mm, and the "objc" pseudo-filetype builtin_lua.c's
     // mep.syntax_filetype gives a .m or .h that reads as Objective-C
     // (m_dialect.h); a plain .m stays Octave's, a plain .h C's.
     {"objc", {tree_sitter_objc, kHighlightsObjc}},
     {"mm", {tree_sitter_objc, kHighlightsObjc}},
-    // Prolog: .pro, .prolog, and the "prolog" pseudo-filetype main.cpp's
+    // Prolog: .pro, .prolog, and the "prolog" pseudo-filetype builtin_lua.c's
     // mep.syntax_filetype gives a .pl that reads as Prolog (pl_dialect.h);
     // a plain .pl stays Perl's.
     {"prolog", {tree_sitter_prolog, kHighlightsProlog}},
@@ -401,12 +401,12 @@ static const TsQueryAlias core_folds[] = {
     {"adb", {tree_sitter_ada, kFoldsAda}},
     {"ads", {tree_sitter_ada, kFoldsAda}},
     {"ada", {tree_sitter_ada, kFoldsAda}},
-    // Objective-C: .mm, and the "objc" pseudo-filetype main.cpp's
+    // Objective-C: .mm, and the "objc" pseudo-filetype builtin_lua.c's
     // mep.syntax_filetype gives a .m or .h that reads as Objective-C
     // (m_dialect.h); a plain .m stays Octave's, a plain .h C's.
     {"objc", {tree_sitter_objc, kFoldsObjc}},
     {"mm", {tree_sitter_objc, kFoldsObjc}},
-    // Prolog: .pro, .prolog, and the "prolog" pseudo-filetype main.cpp's
+    // Prolog: .pro, .prolog, and the "prolog" pseudo-filetype builtin_lua.c's
     // mep.syntax_filetype gives a .pl that reads as Prolog (pl_dialect.h);
     // a plain .pl stays Perl's.
     {"prolog", {tree_sitter_prolog, kFoldsProlog}},

@@ -34,6 +34,14 @@ TLS for mail and collaboration, synthetic input, the embedded browser,
 language servers, crepl and TeX. macOS keeps the full build by default.
 From a checkout, use `nix run .` or `nix run .#release`.
 
+The GitHub URL downloads a snapshot without history. For frequent updates,
+Nix can reuse Git objects between revisions with a shallow fetch. This
+also includes examples and screenshots omitted from the source archive.
+
+```{sh, eval="no"}
+nix run "git+https://github.com/jordanschupbach/mep.git?shallow=1" --refresh
+```
+
 >> From source
 
 For the fast Linux build, use CMake ≥ 3.28, Ninja, TinyCC, Python 3,
@@ -51,7 +59,7 @@ enable the embedded browser. Lua and Tree-sitter are vendored.
 Use a separate build directory for each compiler.
 
 ```{sh, eval="no"}
-git clone https://github.com/jordanschupbach/mep
+git clone --depth 1 https://github.com/jordanschupbach/mep
 cd mep
 cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang
 cmake --build build/native -j

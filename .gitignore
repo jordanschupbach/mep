@@ -41,3 +41,10 @@ examples/sql/*.db-*
 # Local MEPML execution results
 *.mep-cache/
 *.obj
+
+# Local task database, build logs and LaTeX intermediates
+/task/taskchampion.sqlite3*
+/nj-final.log
+/examples/language/*.aux
+/examples/language/*.log
+/examples/language/*.out

@@ -359,6 +359,7 @@
             pkgs.emscripten
             pkgs.deno
             pkgs.just
+            pkgs.zstd  # Repack generated parsers after grammar edits.
             pkgs.pkg-config
             pkgs.openssl
 

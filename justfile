@@ -233,6 +233,7 @@ grammar-generate name:
     cmake -S . -B {{native_build_dir}} -DCMAKE_BUILD_TYPE=Release {{native_cmake_flags}}
     cmake --build {{native_build_dir}} -j --target mep-ts-generate
     env -u LD_LIBRARY_PATH ./{{native_build_dir}}/mep-ts-generate {{ if name == "nim" { "--abi 14" } else { "" } }} grammars/tree-sitter-{{name}}
+    python3 scripts/pack_parser.py grammars/tree-sitter-{{name}}/src
     cmake --build {{native_build_dir}} -j --target mep-ts-corpus-test
     env -u LD_LIBRARY_PATH ./{{native_build_dir}}/mep-ts-corpus-test {{name}}
 
@@ -257,7 +258,12 @@ grammar-generate-check:
         env -u LD_LIBRARY_PATH ./{{native_build_dir}}/mep-ts-generate "${abi_args[@]}" --out "$out/$name" "$dir" > /dev/null
         differ=""
         for f in grammar.json parser.c node-types.json tree_sitter/alloc.h tree_sitter/array.h tree_sitter/parser.h; do
-            cmp -s "$out/$name/$f" "$dir/src/$f" || differ="$differ $f"
+            expected="$dir/src/$f"
+            if [ "$f" = parser.c ] && [ -f "$dir/src/parser.tar.zst" ]; then
+                cmake -Darchive="$PWD/$dir/src/parser.tar.zst" -Ddestination="$out/expected/$name" -P cmake/unpack_parser.cmake
+                expected="$out/expected/$name/parser.c"
+            fi
+            cmp -s "$out/$name/$f" "$expected" || differ="$differ $f"
         done
         if [ -n "$differ" ]; then echo "$name: differs:$differ"; failed=1; else echo "$name: identical"; fi
     done

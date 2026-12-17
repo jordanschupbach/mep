@@ -949,7 +949,7 @@ def old_source(name, override):
 
 def new_source(name, override):
     src = Path(override) if override else REPO / 'grammars' / f'tree-sitter-{name}' / 'src'
-    if not (src / 'parser.c').exists():
+    if not (src / 'parser.c').exists() and not (src / 'parser.tar.zst').exists():
         die(f'no grammar at {src} yet')
     return src, str(src.relative_to(REPO)) if not override else override
 
@@ -963,7 +963,13 @@ RANGES_FROM = {'markdown_inline': 'markdown'}
 
 def build_dump(name, src, variant, sanitize=False):
     """build/grammar-diff/<name>/<variant>/dump, rebuilt when its sources change."""
-    sources = [src / 'parser.c'] + [p for p in (src / 'scanner.c', src / 'scanner.cc') if p.exists()]
+    parser = src / 'parser.c'
+    if not parser.exists():
+        dest = BUILD / name / variant
+        run(['cmake', f'-Darchive={src.resolve() / "parser.tar.zst"}', f'-Ddestination={dest}',
+             '-P', REPO / 'cmake' / 'unpack_parser.cmake'])
+        parser = dest / 'parser.c'
+    sources = [parser] + [p for p in (src / 'scanner.c', src / 'scanner.cc') if p.exists()]
     ranges = []
     if name in RANGES_FROM:
         ranges_src, _ = old_source(RANGES_FROM[name], None)

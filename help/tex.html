@@ -37,6 +37,28 @@ contents), as tectonic and latexmk do by themselves.</p>
 <p><code>:TexInfo</code> shows what each job would run right now, and why it cannot
 when it cannot. A backend that cannot run is reported once per session,
 and the maths stays as source text until it is fixed.</p>
+<h1>Writing a LaTeX document</h1>
+<p>The Run button (<code>&lt;leader&gt;rr</code>) on a <code>.tex</code> file saves it, compiles it and
+shows the PDF in a split to the right; running it again refreshes that
+split in place.</p>
+<p><b>Compile on save.</b> <code>:MepTexRunOnSave</code> (or <i>Compile .tex on save</i> in
+<code>:MepSettings</code>, section <i>TeX</i>; <code>mep.opt.tex_run_on_save</code> in init.lua)
+compiles on every <code>:w</code> instead. The PDF opens beside the source the first
+time and updates after each save, on the same page, while the cursor
+stays where you are typing. A save made while a compile is still running
+is compiled once that run ends.</p>
+<p><b>Documents in several files.</b> A part of a larger document (a section
+pulled in with <code>\input</code> or <code>\include</code>) names the file to compile with a
+line among its first 30:</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">latex</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="latex">% !TEX root = ../main.tex</code></pre></div>
+<p>The path is relative to the file it is written in, and <code>.tex</code> may be left
+off. Running, or saving with compile on save, then builds that document;
+the same line is what TeXShop, TeXstudio and VS Code's LaTeX Workshop read.
+A file with neither <code>\begin{document}</code> nor this line is not compiled.</p>
+<p>A downloaded Overleaf project (<i>Menu</i> → <i>Download</i> → <i>Source</i>) works as it
+is: open its main <code>.tex</code>, or add the root line to its section files.
+Bibliographies need BibTeX or biber, which mep's own TeX does not run:
+set <i>TeX engine</i> to <code>system</code> and <i>System TeX command</i> to <code>latexmk</code>.</p>
 <h1>mep's own toolchain</h1>
 <p>The <code>builtin</code> backends are the <code>mep-tex</code> helper installed beside <code>mep</code>:</p>
 <table>

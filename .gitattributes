@@ -1,1 +1,17 @@
 * text=auto eol=lf
+
+# Generated parser tables are already compressed. Never convert line endings.
+*.tar.zst binary
+
+# GitHub source archives (including github: flake downloads) are build inputs.
+# Keep sample documents, screenshots and development history in Git checkouts.
+/examples export-ignore
+/bench_results export-ignore
+/plans export-ignore
+/assets/gallery.png export-ignore
+/assets/screenshot.png export-ignore
+/help.png export-ignore
+/orbit.mp4 export-ignore
+/squares.png export-ignore
+/TODO.html export-ignore
+/TODO.org export-ignore

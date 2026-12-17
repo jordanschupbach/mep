@@ -1591,7 +1591,19 @@ endif()
 # treesitter_queries.h.
 function(mep_grammar name camel)
     set(dir "${CMAKE_SOURCE_DIR}/grammars/tree-sitter-${name}")
-    set(sources "${dir}/src/parser.c")
+    # Keep large generated tables compressed in source downloads. Extract each
+    # independently at build time, so the jobs run in parallel on a clean build.
+    set(archive "${dir}/src/parser.tar.zst")
+    if(EXISTS "${archive}" AND NOT EXISTS "${dir}/src/parser.c")
+        set(dest "${CMAKE_CURRENT_BINARY_DIR}/generated/parsers/${name}")
+        set(sources "${dest}/parser.c")
+        set(unpack "${CMAKE_SOURCE_DIR}/cmake/unpack_parser.cmake")
+        add_custom_command(OUTPUT "${sources}"
+            COMMAND "${CMAKE_COMMAND}" "-Darchive=${archive}" "-Ddestination=${dest}" -P "${unpack}"
+            DEPENDS "${archive}" "${unpack}" VERBATIM)
+    else()
+        set(sources "${dir}/src/parser.c")
+    endif()
     # An external scanner, for a grammar that needs one (C doesn't).
     if(EXISTS "${dir}/src/scanner.c")
         list(APPEND sources "${dir}/src/scanner.c")

@@ -15,6 +15,14 @@ just grammar-generate <name> # the same
 just grammar-generate-check  # regenerate every grammar to a scratch dir; fail unless byte-identical
 ```
 
+The generation recipes use Python 3 and zstd to pack large generated
+`parser.c` files (5 MB and up) as `src/parser.tar.zst`. Commit the archive
+in place of the generated C file. For direct generator runs, follow with
+`python3 scripts/pack_parser.py grammars/tree-sitter-<name>/src`.
+Normal builds use CMake's built-in extraction into
+`<build>/generated/parsers/<name>/parser.c`. The check below compares
+the decompressed bytes.
+
 ## mep-ts-generate
 
 ```

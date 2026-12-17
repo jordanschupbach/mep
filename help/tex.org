@@ -32,6 +32,37 @@ contents), as tectonic and latexmk do by themselves.
 when it cannot. A backend that cannot run is reported once per session,
 and the maths stays as source text until it is fixed.
 
+* Writing a LaTeX document
+
+The Run button (=<leader>rr=) on a =.tex= file saves it, compiles it and
+shows the PDF in a split to the right; running it again refreshes that
+split in place.
+
+*Compile on save.* =:MepTexRunOnSave= (or /Compile .tex on save/ in
+=:MepSettings=, section /TeX/; =mep.opt.tex_run_on_save= in init.lua)
+compiles on every =:w= instead. The PDF opens beside the source the first
+time and updates after each save, on the same page, while the cursor
+stays where you are typing. A save made while a compile is still running
+is compiled once that run ends.
+
+*Documents in several files.* A part of a larger document (a section
+pulled in with =\input= or =\include=) names the file to compile with a
+line among its first 30:
+
+#+begin_src latex
+% !TEX root = ../main.tex
+#+end_src
+
+The path is relative to the file it is written in, and =.tex= may be left
+off. Running, or saving with compile on save, then builds that document;
+the same line is what TeXShop, TeXstudio and VS Code's LaTeX Workshop read.
+A file with neither =\begin{document}= nor this line is not compiled.
+
+A downloaded Overleaf project (/Menu/ → /Download/ → /Source/) works as it
+is: open its main =.tex=, or add the root line to its section files.
+Bibliographies need BibTeX or biber, which mep's own TeX does not run:
+set /TeX engine/ to =system= and /System TeX command/ to =latexmk=.
+
 * mep's own toolchain
 
 The =builtin= backends are the =mep-tex= helper installed beside =mep=:

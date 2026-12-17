@@ -40,7 +40,8 @@ split in place.
 
 *Compile on save.* =:MepTexRunOnSave= (or /Compile .tex on save/ in
 =:MepSettings=, section /TeX/; =mep.opt.tex_run_on_save= in init.lua)
-compiles on every =:w= instead. The PDF opens beside the source the first
+compiles on every =:w= instead. The command and the Settings row are one
+setting, kept across sessions. The PDF opens beside the source the first
 time and updates after each save, on the same page, while the cursor
 stays where you are typing. A save made while a compile is still running
 is compiled once that run ends.

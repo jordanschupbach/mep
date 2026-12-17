@@ -29,7 +29,7 @@
 #include <mmreg.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
-#elif !defined(__EMSCRIPTEN__) && !defined(__APPLE__)
+#elif !defined(__EMSCRIPTEN__) && !defined(__APPLE__) && !defined(MEP_FAST)
 #include <alsa/asoundlib.h>
 
 #include <errno.h>
@@ -390,7 +390,7 @@ done:
 // ---------------------------------------------------------------------------
 // Capture backends (macOS: audio_capture_macos.m)
 
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(MEP_FAST)
 
 struct AudioCapture {
     int unused;
@@ -401,7 +401,7 @@ bool audio_capture_start(AudioCapture *c, AudioFramesFn fn, void *ctx, Str *erro
     (void)c;
     (void)fn;
     (void)ctx;
-    if (error) str_set(error, SV_LIT("microphone capture is not available in the web build"));
+    if (error) str_set(error, SV_LIT("microphone capture is not available in this build"));
     return false;
 }
 void audio_capture_stop(AudioCapture *c) { (void)c; }

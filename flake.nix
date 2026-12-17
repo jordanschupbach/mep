@@ -13,7 +13,7 @@
   inputs.crepl.url = "github:jordanschupbach/crepl";
 
   outputs =
-    { nixpkgs, flake-utils, crepl, ... }:
+    { self, nixpkgs, flake-utils, crepl, ... }:
     flake-utils.lib.eachDefaultSystem (
       system:
       let
@@ -131,6 +131,30 @@
           inherit pkgs;
           bundleScript = ./tools/tex_bundle.py;
         };
+
+        # Build directly from the read-only source. Copying the grammar trees
+        # into the sandbox would cost a substantial part of a TinyCC build.
+        fastPackage = pkgs.stdenvNoCC.mkDerivation {
+          pname = "mep";
+          version = "0.1.0";
+          dontUnpack = true;
+          nativeBuildInputs = with pkgs; [ cmake ninja tinycc python3 binutils-unwrapped ];
+          buildInputs = [ pkgs.libx11 ];
+          cmakeDir = self.outPath;
+          cmakeFlags = [
+            "-GNinja"
+            "-DMEP_FAST=ON"
+            "-DCMAKE_C_COMPILER=${pkgs.lib.getBin pkgs.tinycc}/bin/tcc"
+            "-DCMAKE_AR=${pkgs.lib.getBin pkgs.binutils-unwrapped}/bin/ar"
+            "-DMEP_SOURCE_FALLBACKS=OFF"
+            # TinyCC has no Nix linker wrapper or CMake rpath flag.
+            "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-rpath,${pkgs.libx11}/lib"
+          ];
+          # Avoid rewriting the editor binary during fixup.
+          dontStrip = true;
+          meta.mainProgram = "mep";
+        };
+        defaultPackage = if pkgs.stdenv.hostPlatform.isLinux then fastPackage else mepPackage;
 
         mepPackage = mepStdenv.mkDerivation {
           pname = "mep";
@@ -307,9 +331,11 @@
         # nixpkgs revision throws outright for x86_64-darwin (support
         # dropped), which then breaks evaluating any other system's
         # outputs too.
-        packages.default = mepPackage;
+        packages.default = defaultPackage;
+        packages.release = mepPackage;
         packages.tex-bundle = texBundle;
-        apps.default = flake-utils.lib.mkApp { drv = mepPackage; };
+        apps.default = flake-utils.lib.mkApp { drv = defaultPackage; };
+        apps.release = flake-utils.lib.mkApp { drv = mepPackage; };
 
         devShells.default = (pkgs.mkShell.override { stdenv = mepStdenv; }) {
           packages = [

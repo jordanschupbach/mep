@@ -1,6 +1,6 @@
 #include "agent_ui_input.h"
 
-#if !defined(__EMSCRIPTEN__) && !defined(_WIN32) && !defined(__APPLE__)
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32) && !defined(__APPLE__) && !defined(MEP_FAST)
 #define MEP_AGENT_UI_X11 1
 #endif
 

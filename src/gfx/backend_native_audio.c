@@ -45,7 +45,7 @@
 #undef PlaySound
 #endif
 
-#if !defined(__EMSCRIPTEN__) && !defined(_WIN32) && !defined(__APPLE__)
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32) && !defined(__APPLE__) && !defined(MEP_FAST)
 #define MEP_AUDIO_ALSA 1
 #endif
 #if !defined(__EMSCRIPTEN__) && defined(__APPLE__)
@@ -76,7 +76,7 @@ typedef struct Int16Array {
 static size_t min_size(size_t a, size_t b) { return b < a ? b : a; }
 #endif
 
-#if !defined(__EMSCRIPTEN__)
+#if !defined(__EMSCRIPTEN__) && !defined(MEP_FAST)
 // std::clamp(v, lo, hi) for the floats here: lo/hi are never NaN.
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : (hi < v ? hi : v); }
 #endif

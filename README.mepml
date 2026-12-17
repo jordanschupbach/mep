@@ -22,21 +22,38 @@ the same Lua API.
 >> Nix (no clone needed)
 
 ```{sh, eval="no"}
-nix run github:jordanschupbach/mep              # run it
+nix run "github:jordanschupbach/mep" --refresh          # fast Linux build
+nix run "github:jordanschupbach/mep#release" --refresh  # full Clang Release build
 nix profile install github:jordanschupbach/mep  # install it
 ```
 
+On Linux the default builds just the editor with TinyCC and CPU rendering.
+It uses Xlib for the window and input. It includes the built-in grammars,
+help and assets. The release build adds OpenGL with CPU fallback, audio,
+TLS for mail and collaboration, synthetic input, the embedded browser,
+language servers, crepl and TeX. macOS keeps the full build by default.
+From a checkout, use `nix run .` or `nix run .#release`.
+
 >> From source
 
-You need CMake ≥ 3.28, a C17 compiler (clang, gcc or TinyCC; no C\+\+
-compiler is needed), and — on the system — OpenGL, X11 (with `Xtst` and
-`Xi`), ALSA and OpenSSL. Lua 5.4 and the Tree-sitter runtime are vendored
-under `third_party/`, so configuring needs no network access.
+For the fast Linux build, use CMake ≥ 3.28, Ninja, TinyCC, Python 3,
+an archiver and X11 development headers and libraries.
+
+```{sh, eval="no"}
+cmake -S . -B build/fast -G Ninja -DMEP_FAST=ON
+cmake --build build/fast
+./build/fast/mep
+```
+
+Plain CMake keeps the full build for development. On Linux, install
+X11 with `Xtst` and `Xi`, ALSA, OpenSSL and OpenGL. GTK 4 and WebKitGTK 6
+enable the embedded browser. Lua and Tree-sitter are vendored.
+Use a separate build directory for each compiler.
 
 ```{sh, eval="no"}
 git clone https://github.com/jordanschupbach/mep
 cd mep
-cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang
 cmake --build build/native -j
 sudo cmake --install build/native      # optional; installs `mep`
 ```

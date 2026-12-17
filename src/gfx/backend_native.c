@@ -742,10 +742,7 @@ static void process_event(GfxNativeContext *ctx, XEvent *event) {
 // matches an already-loaded library by its soname) without touching
 // LD_LIBRARY_PATH, which every program mep starts would inherit.
 #ifdef MEP_MESA_DIR
-static bool host_has_nix_gl_driver(void) { return access("/run/opengl-driver/lib", F_OK) == 0; }
-
 static bool preload_fallback_mesa(void) {
-    if (host_has_nix_gl_driver()) return false;
     if (dlopen(MEP_MESA_DIR "/lib/libGLX_mesa.so.0", RTLD_NOW | RTLD_GLOBAL) == NULL) {
         fprintf(stderr, "gfx native: couldn't load fallback Mesa: %s\n", dlerror());
         return false;
@@ -878,9 +875,11 @@ static void destroy_window(GfxNativeContext *ctx) {
 // nothing left behind) when this machine can't give mep one.
 static bool init_gl(GfxNativeContext *ctx, int width, int height, const char *title) {
     if (!load_glx()) return false;
-    const bool fallback_mesa = preload_fallback_mesa();
+    // Prefer the host's driver, including on hybrid GPU systems. A driver
+    // directory can exist even when the packaged libGL cannot use it.
+    const bool fallback_mesa = access("/run/opengl-driver/lib", F_OK) != 0 && preload_fallback_mesa();
     GLXFBConfig best_fbc = choose_fb_config(ctx->display, ctx->screen);
-    if (best_fbc == NULL && fallback_mesa) {
+    if (best_fbc == NULL && (fallback_mesa || preload_fallback_mesa())) {
         // The server named a vendor the host doesn't have a Nix-loadable
         // driver for -- typically NVIDIA's own, whose libGLX_nvidia
         // must match its kernel module and so can't come from the
@@ -980,8 +979,12 @@ static void np_init_window(GfxPlatformBackend *self, int width, int height, cons
 
     // MEP_RENDERER=software skips OpenGL outright (to try the CPU path,
     // or to get around a driver that misbehaves without failing).
+#ifdef MEP_FAST
+    const bool force_software = true;
+#else
     const char *renderer = getenv("MEP_RENDERER");
     const bool force_software = renderer != NULL && strcmp(renderer, "software") == 0;
+#endif
     if (force_software || !init_gl(ctx, width, height, title)) {
         if (!force_software) fprintf(stderr, "gfx native: no usable OpenGL; drawing on the CPU instead\n");
         init_software(ctx, width, height, title);

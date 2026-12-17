@@ -42,7 +42,17 @@ if(EXISTS "/usr/bin/sw_vers")
 endif()
 
 # mep is C (C_MIGRATION_PLAN.md): no C++ compiler in the toolchain.
+option(MEP_FAST "Build only the Linux editor with TinyCC and software rendering" OFF)
+if(MEP_FAST AND NOT DEFINED CMAKE_C_COMPILER)
+    find_program(CMAKE_C_COMPILER tcc REQUIRED)
+endif()
 project(mep LANGUAGES C)
+if(MEP_FAST)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_C_COMPILER_ID STREQUAL "TinyCC")
+        message(FATAL_ERROR "MEP_FAST requires Linux and TinyCC. Configure in a fresh build directory.")
+    endif()
+    add_compile_definitions(MEP_FAST=1)
+endif()
 include(cmake/tcc_sources.cmake)
 
 include(GNUInstallDirs)
@@ -1758,7 +1768,10 @@ mep_write_generated("${CMAKE_BINARY_DIR}/generated/test_drivers.h" "${MEP_TEST_D
 # answer picks which of two transport translation units every one of them
 # compiles -- `mep` itself, mep-pure-c-editor-test, and the collab tests and
 # relay further down. MEP_COLLAB_WEBSOCKET_SOURCE is that choice.
-if(NOT EMSCRIPTEN)
+if(MEP_FAST)
+    set(OpenSSL_FOUND FALSE)
+    set(MEP_COLLAB_WEBSOCKET_SOURCE src/collab_websocket_stub.c)
+elseif(NOT EMSCRIPTEN)
     # Homebrew's openssl@3 is keg-only (not in any default search prefix),
     # so FindOpenSSL can't see it without a hint. Only consulted when the
     # caller hasn't already pointed OPENSSL_ROOT_DIR somewhere.
@@ -1853,14 +1866,16 @@ else()
     # mep still starts (and draws on the CPU) where there is none. Found
     # here only to hand that dlopen the build's own copy by absolute path
     # (a Nix build's runpath won't list a library nothing links).
-    find_package(OpenGL)
+    if(NOT MEP_FAST)
+        find_package(OpenGL)
+    endif()
     set(MEP_LIBGL_PATH "")
     foreach(MEP_GL_CANDIDATE ${OPENGL_gl_LIBRARY} ${OPENGL_glx_LIBRARY})
         if(NOT MEP_LIBGL_PATH AND MEP_GL_CANDIDATE AND EXISTS "${MEP_GL_CANDIDATE}" AND MEP_GL_CANDIDATE MATCHES "\\.so")
             set(MEP_LIBGL_PATH "${MEP_GL_CANDIDATE}")
         endif()
     endforeach()
-    if(MEP_LIBGL_PATH)
+    if(MEP_LIBGL_PATH AND NOT MEP_FAST)
         set_property(SOURCE src/gfx/backend_native.c APPEND PROPERTY
             COMPILE_DEFINITIONS "MEP_LIBGL_PATH=\"${MEP_LIBGL_PATH}\"")
     endif()
@@ -1871,7 +1886,11 @@ else()
     # libXi.so.6 on this distro) -- a real transitive dependency, not
     # just CMake bookkeeping, so it must be requested too or
     # X11::Xtst's own target fails to configure.
-    find_package(X11 REQUIRED COMPONENTS Xtst Xi)
+    if(MEP_FAST)
+        find_package(X11 REQUIRED)
+    else()
+        find_package(X11 REQUIRED COMPONENTS Xtst Xi)
+    endif()
     # On Nix, X11::X11 can expose only xorgproto's include directory.
     # TinyCC has no stdenv wrapper to supply the separate Xlib headers.
     if(CMAKE_C_COMPILER_ID STREQUAL "TinyCC" AND X11_Xlib_INCLUDE_PATH)
@@ -1885,7 +1904,7 @@ else()
     # backend_native.c (mep) and webview_gtk_main.c (mep-webview's
     # EGL) both read it.
     set(MEP_MESA_DIR "$ENV{MEP_MESA}" CACHE PATH "Mesa install mep falls back on when the host has no GL driver for it")
-    if(MEP_MESA_DIR)
+    if(MEP_MESA_DIR AND NOT MEP_FAST)
         set_property(SOURCE src/gfx/backend_native.c src/webview_gtk_main.c APPEND PROPERTY
             COMPILE_DEFINITIONS "MEP_MESA_DIR=\"${MEP_MESA_DIR}\"")
     endif()
@@ -2065,7 +2084,10 @@ add_library(mep_core STATIC
     ${MEP_GFX_NATIVE_SOURCES}
 )
 target_include_directories(mep_core PUBLIC src "${CMAKE_BINARY_DIR}/generated")
-target_compile_definitions(mep_core PRIVATE MEP_SOURCE_HELP_DIR="${CMAKE_SOURCE_DIR}/help")
+option(MEP_SOURCE_FALLBACKS "Look for help and assets in the source tree during development" ON)
+if(MEP_SOURCE_FALLBACKS)
+    target_compile_definitions(mep_core PRIVATE MEP_SOURCE_HELP_DIR="${CMAKE_SOURCE_DIR}/help")
+endif()
 target_compile_options(mep_core PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep_core PRIVATE ${MEP_SANITIZE_FLAGS})
 
@@ -2140,11 +2162,13 @@ if(NOT EMSCRIPTEN AND NOT WIN32 AND NOT APPLE)
     # WebKitGTK 6 (the GTK 4 one) is installed; without it mep still
     # builds, and :Browser says what is missing (then falls back to
     # launcher/browser.ts's external window, main.cpp's mep.browser_command).
-    find_package(PkgConfig QUIET)
-    if(PkgConfig_FOUND)
+    if(NOT MEP_FAST)
+        find_package(PkgConfig QUIET)
+    endif()
+    if(NOT MEP_FAST AND PkgConfig_FOUND)
         pkg_check_modules(MEP_WEBKITGTK QUIET IMPORTED_TARGET webkitgtk-6.0 gtk4)
     endif()
-    if(MEP_WEBKITGTK_FOUND)
+    if(NOT MEP_FAST AND MEP_WEBKITGTK_FOUND)
         add_executable(mep-webview src/webview_gtk_main.c)
         target_include_directories(mep-webview PRIVATE src)
         # (Not MEP_STRICT_FLAGS: GTK's own cast macros -- G_CALLBACK,
@@ -2255,12 +2279,13 @@ find_package(Threads REQUIRED)
     target_link_libraries(mep_core PUBLIC Threads::Threads)
     target_link_libraries(mep_core PUBLIC ${CMAKE_DL_LIBS})
 endif()
-if(NOT EMSCRIPTEN AND NOT WIN32 AND NOT APPLE)
+if(NOT MEP_FAST AND NOT EMSCRIPTEN AND NOT WIN32 AND NOT APPLE)
     # In-house ALSA audio backend (gfx/backend_native_audio.c, see
     # MINIAUDIO_REMOVAL_PLAN.md) -- Linux only, matching every other
     # Linux-first gfx:: native-backend subsystem.
     find_package(ALSA REQUIRED)
-    target_link_libraries(mep_core PUBLIC ALSA::ALSA)
+    set(MEP_AUDIO_LIB ALSA::ALSA)
+    target_link_libraries(mep_core PUBLIC ${MEP_AUDIO_LIB})
 endif()
 
 # Defines one gfx-native smoke-test executable (${main_src} plus the
@@ -2300,7 +2325,7 @@ function(mep_add_gfx_native_smoke name main_src)
             target_link_libraries(${name} PRIVATE X11::X11 ${CMAKE_DL_LIBS})
         endif()
         if(NOT WIN32 AND NOT APPLE)
-            target_link_libraries(${name} PRIVATE Threads::Threads m ALSA::ALSA)
+            target_link_libraries(${name} PRIVATE Threads::Threads m ${MEP_AUDIO_LIB})
         endif()
     endif()
 endfunction()
@@ -2339,8 +2364,8 @@ if(APPLE)
     target_link_libraries(mep_audio_capture PUBLIC "-framework AudioToolbox" "-framework AVFoundation" "-framework Foundation")
 elseif(WIN32)
     target_link_libraries(mep_audio_capture PUBLIC ole32)
-elseif(NOT EMSCRIPTEN)
-    target_link_libraries(mep_audio_capture PUBLIC ALSA::ALSA)
+elseif(MEP_AUDIO_LIB)
+    target_link_libraries(mep_audio_capture PUBLIC ${MEP_AUDIO_LIB})
 endif()
 target_link_libraries(mep_core PUBLIC mep_audio_capture)
 foreach(t mep-audio-capture-test mep-audio-capture-smoke)
@@ -2424,7 +2449,9 @@ if(WIN32)
     endif()
 endif()
 target_include_directories(mep PRIVATE src)
-target_compile_definitions(mep PRIVATE MEP_SOURCE_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets")
+if(MEP_SOURCE_FALLBACKS)
+    target_compile_definitions(mep PRIVATE MEP_SOURCE_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets")
+endif()
 target_compile_options(mep PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep PRIVATE ${MEP_SANITIZE_FLAGS})
 function(mep_link_editor target)
@@ -2457,6 +2484,11 @@ if(APPLE)
     # agent_ui_input.h's macOS half: NSEvents posted to mep's own queue.
     target_sources(mep PRIVATE src/agent_ui_input_macos.m)
     set_source_files_properties(src/agent_ui_input_macos.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+endif()
+# The fast profile ends here, before the helper executables and test suite.
+if(MEP_FAST)
+    target_sources(mep PRIVATE src/collab_session.c ${MEP_COLLAB_WEBSOCKET_SOURCE})
+    return()
 endif()
 if(NOT EMSCRIPTEN AND NOT WIN32 AND NOT APPLE)
     # agent_ui_input.c's synthetic-input backend: XTest for injecting
@@ -5072,7 +5104,7 @@ if(NOT EMSCRIPTEN)
         target_link_libraries(mep-model3d-doc-test PRIVATE X11::X11 ${CMAKE_DL_LIBS})
     endif()
     if(NOT WIN32 AND NOT APPLE)
-        target_link_libraries(mep-model3d-doc-test PRIVATE Threads::Threads m ALSA::ALSA)
+        target_link_libraries(mep-model3d-doc-test PRIVATE Threads::Threads m ${MEP_AUDIO_LIB})
     endif()
     target_compile_options(mep-model3d-doc-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-model3d-doc-test PRIVATE ${MEP_SANITIZE_FLAGS})

@@ -2352,7 +2352,7 @@ static bool FormatStandaloneLine(StrView line, StrView ext) {
 static bool format_no_text(StrView line, const FormatLineHead *h) { return first_not_blank(line, h->text) == SV_NPOS; }
 
 // gq: reflows [start_row, end_row] to wrap at text_width_ columns
-// (":set textwidth="/"tw=", default 80), one paragraph at a time. A
+// (":set textwidth="/"tw=", default 80; 0 = the window's width), one paragraph at a time. A
 // paragraph is a run of lines with text that open the same way: plain
 // lines (whatever their indent), or comment lines sharing an indent and a
 // leader (FormatCommentLeaders) -- so a comment is wrapped as a comment,
@@ -2366,7 +2366,8 @@ static bool format_no_text(StrView line, const FormatLineHead *h) { return first
 // happens to graze). Every wrapped line reuses the *first* line's leading
 // whitespace as its indent.
 void ed_format_lines(EditorState *e, int start_row, int end_row) {
-    const int kFormatWidth = e->text_width_ > 1 ? e->text_width_ : 1;
+    const int tw = ed_text_width(e);
+    const int kFormatWidth = tw > 1 ? tw : 1;
     if (buf_line_count(ed_buf(e)) - 1 < end_row) end_row = buf_line_count(ed_buf(e)) - 1;
     if (start_row > end_row) return;
     ed_push_undo(e);

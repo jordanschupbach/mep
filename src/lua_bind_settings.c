@@ -207,3 +207,14 @@ int l_set_option(lua_State *L) {
     else lua_pushstring(L, flag ? "on" : "off");
     return 1;
 }
+
+/**
+ * @brief Implements mep.text_width(): the wrap width in force (editor_text_width_effective) --
+ *        `:set textwidth` when above 0, else the focused pane's width.
+ * @param L Lua state; no arguments.
+ * @return Number of values pushed (1: the width in columns).
+ */
+int l_text_width(lua_State *L) {
+    lua_pushinteger(L, editor_text_width_effective(lua_env_editor(L)));
+    return 1;
+}

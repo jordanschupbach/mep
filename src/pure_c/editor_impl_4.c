@@ -1563,35 +1563,102 @@ static void settings_wide_span(void *context, size_t i, size_t *start, size_t *l
     *len = span->second;
 }
 
-void ed_handle_org_block_settings_input(EditorState *e) {
-    OverlaySettingsKeys keys = {0};
-    for (GfxKey key = gfx_get_key_pressed(); key != GFX_KEY_NONE; key = gfx_get_key_pressed()) {
-        if (key == GFX_KEY_ESCAPE) keys.escape = true;
-        else if (key == GFX_KEY_ENTER) keys.enter = true;
-        else if (key == GFX_KEY_BACKSPACE) keys.edit.backspace = true;
-        else if (key == GFX_KEY_DOWN) keys.down = true;
-        else if (key == GFX_KEY_UP) keys.up = true;
-        else if (key == GFX_KEY_LEFT) keys.edit.left = true;
-        else if (key == GFX_KEY_RIGHT) keys.edit.right = true;
-        else if (key == GFX_KEY_HOME) keys.edit.home = true;
-        else if (key == GFX_KEY_END) keys.edit.end = true;
-        else if (key == GFX_KEY_DELETE) keys.edit.del = true;
+// The popup's held keys repeat on a timer of their own rather than on the
+// OS's repeat events: those arrive as one "repeated this frame" flag per
+// key, so at a low frame rate (the CPU renderer at 4K) most of a fast
+// repeat rate was lost and Backspace/the arrows crawled. Here a held key
+// steps once when pressed, then after the repeat delay at the repeat
+// rate (the OS's, or `:set caretdelay`/`caretrate` -- the same pacing as
+// a held motion key in a buffer), and every step that fell due since the
+// last frame is taken, so the rate holds whatever the frame rate.
+// Typed characters need none of this: the OS's repeats queue as chars.
+enum { SETTINGS_REPEAT_KEYS = 8, SETTINGS_REPEAT_MAX_STEPS = 16 };
+
+typedef struct SettingsKeyRepeat {
+    double down_since;  // < 0: not held
+    double next;        // when the next repeat step is due
+} SettingsKeyRepeat;
+
+static const GfxKey kSettingsRepeatKeys[SETTINGS_REPEAT_KEYS] = {
+    GFX_KEY_BACKSPACE, GFX_KEY_DELETE, GFX_KEY_LEFT, GFX_KEY_RIGHT, GFX_KEY_UP, GFX_KEY_DOWN, GFX_KEY_N, GFX_KEY_P,
+};
+static SettingsKeyRepeat g_settings_repeat[SETTINGS_REPEAT_KEYS] = {
+    {-1.0, 0.0}, {-1.0, 0.0}, {-1.0, 0.0}, {-1.0, 0.0}, {-1.0, 0.0}, {-1.0, 0.0}, {-1.0, 0.0}, {-1.0, 0.0},
+};
+
+// How many times key `i` acts this frame: its press, plus the repeat
+// steps due by `now`.
+static int settings_key_steps(int i, bool pressed, double now, double delay, double interval) {
+    SettingsKeyRepeat *r = &g_settings_repeat[i];
+    int steps = 0;
+    if (pressed) {
+        steps = 1;
+        r->down_since = now;
+        r->next = now + delay;
     }
-    keys.edit.backspace |= gfx_is_key_pressed_repeat(GFX_KEY_BACKSPACE);
-    keys.edit.del |= gfx_is_key_pressed_repeat(GFX_KEY_DELETE);
-    keys.edit.left |= gfx_is_key_pressed_repeat(GFX_KEY_LEFT);
-    keys.edit.right |= gfx_is_key_pressed_repeat(GFX_KEY_RIGHT);
-    keys.up |= gfx_is_key_pressed_repeat(GFX_KEY_UP);
-    keys.down |= gfx_is_key_pressed_repeat(GFX_KEY_DOWN);
+    if (!gfx_is_key_down(kSettingsRepeatKeys[i])) {
+        r->down_since = -1.0;
+        return steps;
+    }
+    if (r->down_since < 0.0) return steps;  // held since before the popup took the keys
+    while (now >= r->next && steps < SETTINGS_REPEAT_MAX_STEPS) {
+        steps++;
+        r->next += interval;
+    }
+    if (now >= r->next) r->next = now + interval;  // a stalled frame resyncs rather than bursting on
+    return steps;
+}
+
+void ed_handle_org_block_settings_input(EditorState *e) {
+    bool pressed[SETTINGS_REPEAT_KEYS] = {false};
+    bool escape = false, enter = false, home = false, end = false;
+    for (GfxKey key = gfx_get_key_pressed(); key != GFX_KEY_NONE; key = gfx_get_key_pressed()) {
+        if (key == GFX_KEY_ESCAPE) escape = true;
+        else if (key == GFX_KEY_ENTER) enter = true;
+        else if (key == GFX_KEY_HOME) home = true;
+        else if (key == GFX_KEY_END) end = true;
+        for (int i = 0; i < SETTINGS_REPEAT_KEYS; i++)
+            if (key == kSettingsRepeatKeys[i]) pressed[i] = true;
+    }
+    double delay = 0.0, interval = 0.0;
+    editor_normal_caret_repeat(e, &delay, &interval);
+    const double now = gfx_get_time();
     const bool ctrl = ctrl_down();
-    if (ctrl) {
-        keys.ctrl_next = pressed_or_repeat(GFX_KEY_N);
-        keys.ctrl_previous = pressed_or_repeat(GFX_KEY_P);
+    int steps[SETTINGS_REPEAT_KEYS];
+    int passes = 1;
+    for (int i = 0; i < SETTINGS_REPEAT_KEYS; i++) {
+        steps[i] = settings_key_steps(i, pressed[i], now, delay, interval);
+        // N and P act only as Ctrl-N/Ctrl-P; bare, they are typed letters.
+        const bool ctrl_key = kSettingsRepeatKeys[i] == GFX_KEY_N || kSettingsRepeatKeys[i] == GFX_KEY_P;
+        if (ctrl_key && !ctrl) steps[i] = 0;
+        if (steps[i] > passes) passes = steps[i];
     }
     static const OverlaySettingsOps ops = {
         settings_count, settings_row, next_char_pressed, settings_action, settings_wide_count, settings_wide_span,
     };
-    editor_overlay_settings(e, &e->org_settings_pending_, &e->org_settings_list_filter_, keys, &ops, e);
+    // One pass per step: the first takes Escape/Enter/Home/End and every
+    // typed character; the rest repeat only the keys still stepping.
+    for (int pass = 0; pass < passes; pass++) {
+        OverlaySettingsKeys keys = {0};
+        if (pass == 0) {
+            keys.escape = escape;
+            keys.enter = enter;
+            keys.edit.home = home;
+            keys.edit.end = end;
+        }
+        keys.edit.backspace = steps[0] > pass;
+        keys.edit.del = steps[1] > pass;
+        keys.edit.left = steps[2] > pass;
+        keys.edit.right = steps[3] > pass;
+        keys.up = steps[4] > pass;
+        keys.down = steps[5] > pass;
+        keys.ctrl_next = steps[6] > pass;
+        keys.ctrl_previous = steps[7] > pass;
+        editor_overlay_settings(e, &e->org_settings_pending_, &e->org_settings_list_filter_, keys, &ops, e);
+        // A step closed the popup or left it (Escape, Enter on a row that
+        // runs something): the rest of the steps are not its to take.
+        if (e->mode_ != EDITOR_MODE_ORG_BLOCK_SETTINGS) break;
+    }
 }
 
 // --- Decorations -----------------------------------------------------------

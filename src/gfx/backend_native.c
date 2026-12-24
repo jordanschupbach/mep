@@ -250,6 +250,14 @@ struct GfxNativeContext {
         uint32_t *items;
         size_t len, cap;
     } present_buf;  // RGBA converted to the visual's pixel layout
+    // The last frame presented, as the renderer drew it, so the next one
+    // sends X only the rows that changed (gfx_native_context_present_pixels).
+    struct {
+        uint32_t *items;
+        size_t len, cap;
+    } present_prev;
+    int present_prev_w, present_prev_h;
+    bool present_full;  // the window's contents were lost (Expose): send everything
     // InitWindow calls this once it has fallen back to the CPU renderer
     // (the backend set swaps its renderers in).
     void (*on_software)(void *user);
@@ -421,28 +429,46 @@ void gfx_native_context_swap_buffers(GfxNativeContext *ctx) {
     pace_frame(ctx);
 }
 
-void gfx_native_context_present_pixels(GfxNativeContext *ctx, const uint32_t *rgba, int w, int h) {
-    if (ctx->display == NULL || ctx->window == 0 || w <= 0 || h <= 0) return;
+// Rows [y0, y1) of `rgba` converted into present_buf's same rows.
+static void convert_rows(GfxNativeContext *ctx, const uint32_t *rgba, int w, int y0, int y1) {
     Visual *v = ctx->visual;
     const int rs = mask_shift(v->red_mask), gs = mask_shift(v->green_mask), bs = mask_shift(v->blue_mask);
     const int rl = 8 - mask_bits(v->red_mask), gl = 8 - mask_bits(v->green_mask), bl = 8 - mask_bits(v->blue_mask);
-    const size_t n = (size_t)w * (size_t)h;
-    array_resize(&ctx->present_buf, n);
+    const size_t from = (size_t)y0 * (size_t)w, to = (size_t)y1 * (size_t)w;
     uint32_t *out = ctx->present_buf.items;
     if (rs == 16 && gs == 8 && bs == 0 && rl == 0 && gl == 0 && bl == 0) {
         // The usual 0x00RRGGBB visual.
-        for (size_t i = 0; i < n; i++) {
+        for (size_t i = from; i < to; i++) {
             const uint32_t p = rgba[i];
             out[i] = ((p & 0xFFu) << 16) | (p & 0xFF00u) | ((p >> 16) & 0xFFu);
         }
     } else {
-        for (size_t i = 0; i < n; i++) {
+        for (size_t i = from; i < to; i++) {
             const uint32_t p = rgba[i];
             out[i] = (((p & 0xFFu) >> rl) << rs) | ((((p >> 8) & 0xFFu) >> gl) << gs) | ((((p >> 16) & 0xFFu) >> bl) << bs);
         }
     }
-    XImage *img = XCreateImage(ctx->display, v, (unsigned int)ctx->depth, ZPixmap, 0, (char *)out, (unsigned int)w,
-                               (unsigned int)h, 32, 0);
+}
+
+// Rows closer together than this go out as one request rather than two.
+enum { kPresentRowGap = 16 };
+
+// Sends the frame to the window. Only the rows that differ from the last
+// frame are converted and sent -- a 4K frame is 32 MB, and converting and
+// pushing all of it through the X socket every frame was most of what a
+// frame cost on the CPU path, while a keystroke usually changes a few
+// lines of it. The whole frame goes out when the size changed or the
+// window lost its contents (Expose).
+void gfx_native_context_present_pixels(GfxNativeContext *ctx, const uint32_t *rgba, int w, int h) {
+    if (ctx->display == NULL || ctx->window == 0 || w <= 0 || h <= 0) return;
+    const size_t n = (size_t)w * (size_t)h;
+    const size_t row_bytes = (size_t)w * sizeof *rgba;
+    const bool full = ctx->present_full || ctx->present_prev_w != w || ctx->present_prev_h != h || ctx->present_prev.len != n;
+    ctx->present_full = false;
+    array_resize(&ctx->present_buf, n);
+    array_resize(&ctx->present_prev, n);
+    XImage *img = XCreateImage(ctx->display, ctx->visual, (unsigned int)ctx->depth, ZPixmap, 0,
+                               (char *)ctx->present_buf.items, (unsigned int)w, (unsigned int)h, 32, 0);
     if (img != NULL) {
         // The pixels are host-order uint32s; Xlib swaps them if the server
         // wants the other byte order.
@@ -450,7 +476,34 @@ void gfx_native_context_present_pixels(GfxNativeContext *ctx, const uint32_t *rg
         unsigned char first;
         memcpy(&first, &probe, 1);
         img->byte_order = first == 1 ? LSBFirst : MSBFirst;
-        XPutImage(ctx->display, ctx->window, ctx->gc, img, 0, 0, 0, 0, (unsigned int)w, (unsigned int)h);
+    }
+    uint32_t *prev = ctx->present_prev.items;
+    int y = 0;
+    while (y < h) {
+        // The next run of changed rows, gaps shorter than kPresentRowGap included.
+        if (!full && memcmp(rgba + (size_t)y * (size_t)w, prev + (size_t)y * (size_t)w, row_bytes) == 0) {
+            y++;
+            continue;
+        }
+        const int y0 = y;
+        int last = y;
+        for (y++; y < h; y++) {
+            if (!full && memcmp(rgba + (size_t)y * (size_t)w, prev + (size_t)y * (size_t)w, row_bytes) == 0) {
+                if (y - last > kPresentRowGap) break;
+            } else {
+                last = y;
+            }
+        }
+        const int y1 = last + 1;
+        convert_rows(ctx, rgba, w, y0, y1);
+        memcpy(prev + (size_t)y0 * (size_t)w, rgba + (size_t)y0 * (size_t)w, (size_t)(y1 - y0) * row_bytes);
+        if (img != NULL)
+            XPutImage(ctx->display, ctx->window, ctx->gc, img, 0, y0, 0, y0, (unsigned int)w, (unsigned int)(y1 - y0));
+        y = y1;
+    }
+    ctx->present_prev_w = w;
+    ctx->present_prev_h = h;
+    if (img != NULL) {
         img->data = NULL;  // ours (present_buf), not Xlib's to free
         XDestroyImage(img);
     }
@@ -674,6 +727,9 @@ static int log_x_error(Display *display, XErrorEvent *e) {
 static void process_event(GfxNativeContext *ctx, XEvent *event) {
     switch (event->type) {
         case KeyPress: handle_key_press(ctx, &event->xkey); break;
+        // Part of the window was uncovered and its pixels are gone: the CPU
+        // path only sends changed rows, so the next frame must go out whole.
+        case Expose: ctx->present_full = true; break;
         case KeyRelease: handle_key_release(ctx, &event->xkey); break;
         case FocusOut:
             // Only the main window's own events count: the proxy's mirror

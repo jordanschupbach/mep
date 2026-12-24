@@ -54,7 +54,7 @@ bool ed_show_cursor_line(EditorState *e) { return e->show_cursorline_; }
 
 bool ed_wrap(EditorState *e) { return e->wrap_; }
 
-int ed_text_width(EditorState *e) { return e->text_width_; }
+int ed_text_width(EditorState *e) { return editor_text_width_effective(e); }
 
 int ed_max_fps(EditorState *e) { return e->max_fps_; }
 

@@ -208,6 +208,7 @@ static void check_scrolled_away_then_move(const char *path) {
 typedef struct {
     PdfCaretReport c;
     double abs_scroll;
+    double scroll_y;  // the anchor page's own offset: < 0 shows the page above it
     double ms;
 } Step;
 
@@ -224,6 +225,7 @@ static StepList walk(Fixture *f, int key, size_t max_steps, Step *start) {
     fixture_caret(f, &c);
     start->c = c;
     start->abs_scroll = abs_scroll(f->s);
+    start->scroll_y = (double)f->s->scroll_y;
     start->ms = 0;
     for (size_t i = 0; i < max_steps; ++i) {
         const int64_t t0 = time_monotonic_ns();
@@ -239,7 +241,7 @@ static StepList walk(Fixture *f, int key, size_t max_steps, Step *start) {
             str_free(&n.text);
             break;
         }
-        Step st = {n, abs_scroll(f->s), (double)(t1 - t0) / 1e6};
+        Step st = {n, abs_scroll(f->s), (double)f->s->scroll_y, (double)(t1 - t0) / 1e6};
         array_push(&out, st);
     }
     return out;
@@ -301,6 +303,26 @@ static void check_j_walk(const char *path) {
     snprintf(what, sizeof what, "the caret stays on screen through the whole j walk (%d off)", invisible);
     report(invisible == 0, what, first_invisible);
 
+    // A page turn scrolls only as far as the caret needs: the end of the
+    // page just left is still on screen above the new page's first row,
+    // rather than the new page jumping to the top of the view.
+    int turns = 0, snapped = 0;
+    char first_snap[450] = "";
+    for (size_t i = 0; i < steps.len; ++i) {
+        const Step *s = &steps.items[i];
+        const Step *p = i == 0 ? &start : &steps.items[i - 1];
+        if (s->c.page != p->c.page + 1) continue;
+        ++turns;
+        if (s->scroll_y >= 0) {
+            ++snapped;
+            if (!first_snap[0])
+                snprintf(first_snap, sizeof first_snap, "%s  (anchor scroll %.0f)", where(&s->c).s, s->scroll_y);
+        }
+    }
+    snprintf(what, sizeof what, "a j page turn keeps the end of the previous page on screen (%d/%d turns)",
+             turns - snapped, turns);
+    report(snapped == 0, what, first_snap);
+
     // The reverse walk retraces it exactly.
     Step kstart;
     StepList back = walk(&f, 'k', steps.len + 10, &kstart);
@@ -319,6 +341,24 @@ static void check_j_walk(const char *path) {
     int k_invisible = 0;
     for (size_t i = 0; i < back.len; ++i) k_invisible += in_view(&back.items[i].c) ? 0 : 1;
     report(retraced, "k retraces the j walk exactly", !first_diff[0] ? "different number of steps" : first_diff);
+    // ...and back up across a page: the top of the page just left stays
+    // on screen below the previous page's last row.
+    int kturns = 0, ksnapped = 0;
+    char first_ksnap[450] = "";
+    for (size_t i = 0; i < back.len; ++i) {
+        const Step *s = &back.items[i];
+        const Step *p = i == 0 ? &kstart : &back.items[i - 1];
+        if (s->c.page != p->c.page - 1) continue;
+        ++kturns;
+        if (s->scroll_y + kViewH <= page_screen_h(f.s, s->c.page) + (double)EDITOR_PDF_PAGE_GAP_PX) {
+            ++ksnapped;
+            if (!first_ksnap[0])
+                snprintf(first_ksnap, sizeof first_ksnap, "%s  (anchor scroll %.0f)", where(&s->c).s, s->scroll_y);
+        }
+    }
+    snprintf(what, sizeof what, "a k page turn keeps the top of the next page on screen (%d/%d turns)",
+             kturns - ksnapped, kturns);
+    report(ksnapped == 0, what, first_ksnap);
     snprintf(what, sizeof what, "the caret stays on screen through the whole k walk (%d off)", k_invisible);
     report(k_invisible == 0, what, "");
 

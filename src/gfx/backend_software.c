@@ -241,12 +241,68 @@ static void fill_rect(Soft *s, float x0, float y0, float x1, float y1, GfxColor 
     ey = min_i(ey, s->cy1);
     if (fx >= ex || fy >= ey) return;
     const uint32_t solid = pack(c.r, c.g, c.b, 255);
+    const uint32_t *first = NULL;  // an opaque fill's first row, copied into the rest
     for (int y = fy; y < ey; y++) {
         uint32_t *row = s->px + index_of(s, fx, y);
         if (c.a == 255) {
-            for (int x = 0; x < ex - fx; x++) row[x] = solid;
+            if (first) {
+                memcpy(row, first, (size_t)(ex - fx) * sizeof *row);
+            } else {
+                for (int x = 0; x < ex - fx; x++) row[x] = solid;
+                first = row;
+            }
         } else {
             for (int x = 0; x < ex - fx; x++) row[x] = blend(row[x], c.r, c.g, c.b, c.a);
+        }
+    }
+}
+
+// blit() for a coverage texture (alpha_only, clamped): text, every glyph
+// of which is one of these quads. The same pixels as the general loop --
+// a coverage texel samples as (255, 255, 255, a), so tinted it is the tint
+// at alpha a (times the tint's own alpha), and a zero-coverage pixel
+// leaves the destination as it is -- but sampling one byte channel and
+// skipping the empty pixels that make up most of a glyph's cell, instead
+// of four RGBA texels and a blend for each of them. Text is most of what
+// the CPU renderer draws.
+static void blit_coverage(Soft *s, const SoftTexture *t, int fx, int ex, int fy, int ey, float x0, float y0, float u0,
+                          float v0, float du, float dv, GfxColor tint, bool white) {
+    const uint8_t *cov = t->alpha.items;
+    const int tw = t->w, th = t->h;
+    for (int y = fy; y < ey; y++) {
+        const float v = v0 + ((float)y + 0.5f - y0) * dv;
+        uint32_t *row = s->px + index_of(s, 0, y);
+        float u = u0 + ((float)fx + 0.5f - x0) * du;
+        if (t->nearest) {
+            const int ty = wrap_coord((int)floorf(v * (float)th), th, false);
+            const uint8_t *line = cov + (size_t)ty * (size_t)tw;
+            for (int x = fx; x < ex; x++, u += du) {
+                int a = line[wrap_coord((int)floorf(u * (float)tw), tw, false)];
+                if (a == 0) continue;
+                if (!white) a = div255(a * tint.a);
+                row[x] = blend(row[x], tint.r, tint.g, tint.b, a);
+            }
+            continue;
+        }
+        const float sy = v * (float)th - 0.5f, fly = floorf(sy);
+        const int ay = (int)((sy - fly) * 256.0f);
+        const int ya = wrap_coord((int)fly, th, false), yb = wrap_coord((int)fly + 1, th, false);
+        const uint8_t *la = cov + (size_t)ya * (size_t)tw, *lb = cov + (size_t)yb * (size_t)tw;
+        for (int x = fx; x < ex; x++, u += du) {
+            const float sx = u * (float)tw - 0.5f, flx = floorf(sx);
+            const int ax = (int)((sx - flx) * 256.0f);
+            const int xa = wrap_coord((int)flx, tw, false), xb = wrap_coord((int)flx + 1, tw, false);
+            int a;
+            if (ax == 0 && ay == 0) {
+                a = la[xa];
+            } else {
+                const int top = la[xa] * (256 - ax) + la[xb] * ax;
+                const int bottom = lb[xa] * (256 - ax) + lb[xb] * ax;
+                a = (top * (256 - ay) + bottom * ay + (1 << 15)) >> 16;
+            }
+            if (a == 0) continue;
+            if (!white) a = div255(a * tint.a);
+            row[x] = blend(row[x], tint.r, tint.g, tint.b, a);
         }
     }
 }
@@ -281,6 +337,10 @@ static void blit(Soft *s, const SoftTexture *t, float x0, float y0, float x1, fl
     if (fx >= ex || fy >= ey) return;
     const float du = (u1 - u0) / (x1 - x0), dv = (v1 - v0) / (y1 - y0);
     const bool white = tint.r == 255 && tint.g == 255 && tint.b == 255 && tint.a == 255;
+    if (t->alpha_only && !t->repeat && t->w > 0 && t->h > 0) {
+        blit_coverage(s, t, fx, ex, fy, ey, x0, y0, u0, v0, du, dv, tint, white);
+        return;
+    }
     for (int y = fy; y < ey; y++) {
         const float v = v0 + ((float)y + 0.5f - y0) * dv;
         uint32_t *row = s->px + index_of(s, 0, y);
@@ -481,11 +541,22 @@ static void sw_clear_background(GfxRenderer2DBackend *self, GfxColor color) {
     // inside the scissor when one is on.
     Soft *s = soft_of(self);
     const uint32_t c = pack(color.r, color.g, color.b, color.a);
+    const int n = s->cx1 - s->cx0;
+    if (n <= 0) return;
+    // The first row filled, then copied into the rest: memcpy is far faster
+    // than a per-pixel store loop, and this runs over the whole window
+    // every frame.
+    const size_t first = s->cy0 < s->cy1 ? index_of(s, s->cx0, s->cy0) : 0;
     for (int y = s->cy0; y < s->cy1; y++) {
         const size_t i = index_of(s, s->cx0, y);
-        for (int x = 0; x < s->cx1 - s->cx0; x++) s->px[i + (size_t)x] = c;
-        if (s->depth != NULL)
-            for (int x = 0; x < s->cx1 - s->cx0; x++) s->depth[i + (size_t)x] = 1.0f;
+        if (y == s->cy0) {
+            for (int x = 0; x < n; x++) s->px[i + (size_t)x] = c;
+            if (s->depth != NULL)
+                for (int x = 0; x < n; x++) s->depth[i + (size_t)x] = 1.0f;
+            continue;
+        }
+        memcpy(s->px + i, s->px + first, (size_t)n * sizeof *s->px);
+        if (s->depth != NULL) memcpy(s->depth + i, s->depth + first, (size_t)n * sizeof *s->depth);
     }
 }
 

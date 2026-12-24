@@ -256,7 +256,7 @@ int editor_mepml_terminal_start(EditorState *editor, int buffer_id, int fence_ro
     }
     // The terminal's size: rows=/cols= options, else 16 rows by the text
     // width (or the pane's, when that is narrower).
-    int cols = editor->text_width_ - 2;
+    int cols = editor_text_width_effective(editor) - 2;
     int pane_cols = 0, buffer_cols = 0;
     editor_mepml_host_pane_cols(editor, &pane_cols, &buffer_cols);
     if (pane_cols > 8 && pane_cols - 4 < cols) cols = pane_cols - 4;

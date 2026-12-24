@@ -9,5 +9,6 @@ int l_settings_load(struct lua_State *lua);
 int l_settings_save(struct lua_State *lua);
 int l_settings_path(struct lua_State *lua);
 int l_set_option(struct lua_State *lua);
+int l_text_width(struct lua_State *lua);
 
 #endif

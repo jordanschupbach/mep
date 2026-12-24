@@ -755,7 +755,9 @@ typedef struct EditorState {
     // bools rather than a general options table, matching the plan's own
     // "a small, real set of options mep can actually honor" scope.
     // text_width_ is the one numeric exception (":set textwidth=N"/"tw=N"),
-    // for gq's ApplyOperator('q', ...) -> FormatLines wrap width.
+    // for gq's ApplyOperator('q', ...) -> FormatLines wrap width. 0 means
+    // "follow the window": read it through editor_text_width_effective,
+    // never directly, except to show or set the option itself.
     bool ignore_case_;
     bool wrapscan_;
     // `:set pdfautoreload` -- open PDFs follow their files (TickPdfAutoReload).
@@ -1165,6 +1167,11 @@ Tab *editor_active_tab(EditorState *editor);
 // else the active tab's active pane.
 Pane *editor_cur_pane(EditorState *editor);
 const Pane *editor_cur_pane_const(const EditorState *editor);
+// The width gq, mepml and org tables wrap to: `:set textwidth=N` when N > 0;
+// textwidth=0 follows the window -- the focused pane's text columns
+// (Pane::text_cols, set each frame by DrawPane) less one, so a reflowed
+// line stops short of the right edge. 80 before the pane is first drawn.
+int editor_text_width_effective(const EditorState *editor);
 // Pane `pane_id`'s node: the float pane, or one in the active tab; NULL
 // when neither has it.
 SplitNode *editor_pane_node(EditorState *editor, int pane_id);

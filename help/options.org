@@ -17,7 +17,7 @@
 | =pyindent=                | on      | re-align a Python buffer's indentation on save |
 | =smarttab= / =sta=        | on      | one Backspace/Delete press per indent level |
 | =pdfautoreload= / =par=   | on      | an open PDF follows its file on disk |
-| =textwidth=N= / =tw=N=    | 80      | the column =gq= wraps to       |
+| =textwidth=N= / =tw=N=    | 80      | the column =gq= wraps to; 0 = the window width |
 
 Prefix a boolean with =no= to turn it off: =:set nowrap=.
 

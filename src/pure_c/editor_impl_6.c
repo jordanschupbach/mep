@@ -511,7 +511,8 @@ static void ecl_set(EditorState *e, StrView args) {
             StrView val = sv_tail(opt, eq + 1);
             if (sv_eq_cstr(key, "textwidth") || sv_eq_cstr(key, "tw")) {
                 long w;
-                if (parse_long_whole(val, &w) && w > 0) {
+                // 0 = follow the window (editor_text_width_effective).
+                if (parse_long_whole(val, &w) && w >= 0 && w <= 10000) {
                     e->text_width_ = (int)w;
                     // textwidth is the budget an over-wide org table
                     // is rendered into, and nothing else re-plans on

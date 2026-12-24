@@ -518,72 +518,179 @@ static void ov_settings_list_entries(const OrgDocHeaderArgSpec *spec, StrView fi
     }
 }
 
+// --- Layout -----------------------------------------------------------------
+//
+// The popup's geometry is a function of its rows' *specs* (labels, choices,
+// hints, kinds) and the screen -- never of the focused row, the scroll
+// position or a value being typed -- so it keeps one size and one place
+// for as long as it is open: moving between rows, typing a long value or
+// opening a drop-down changes what is drawn inside the box, not the box.
+//
+// Everything is drawn opaque (colours pre-mixed over FloatBg rather than
+// faded): the CPU renderer blends a translucent pixel at several times the
+// cost of writing an opaque one, and the panel covers most of a 4K screen.
+// For the same reason there is no full-screen dim behind it.
+
+enum {
+    OV_SET_WIDE_BODY_LINES = 3,  // a wide (prose) row's box, in lines; longer text scrolls inside it
+    OV_SET_HINT_LINES_MAX = 3,   // the footer's hint, wrapped; the longest any row needs, up to this
+    OV_SET_SCROLLOFF = 1,        // lines kept visible beyond the focused row while scrolling
+};
+
+// What persists between frames while the popup is open: where the list
+// and the open drop-down are scrolled to, and the horizontal/vertical
+// scroll of the field being edited. Reset on the frame the popup opens
+// (`armed` false), and per field when the edited row changes.
+static struct {
+    int first_line;  // the body's scroll, in lines
+    int list_first;  // the open drop-down's scroll, in entries
+    bool list_was_open;
+    int edit_row;    // the row the two below belong to (-1: none)
+    int hscroll;     // a one-line field's first visible codepoint
+    int wide_first;  // a wide row's first visible wrapped line
+} g_ovset = {0, 0, false, -1, 0, 0};
+
+// `over` mixed into `base` by `t` (0 = base), opaque.
+static GfxColor ov_mix(GfxColor base, GfxColor over, float t) {
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    const GfxColor c = {(unsigned char)((float)base.r + ((float)over.r - (float)base.r) * t + 0.5f),
+                        (unsigned char)((float)base.g + ((float)over.g - (float)base.g) * t + 0.5f),
+                        (unsigned char)((float)base.b + ((float)over.b - (float)base.b) * t + 0.5f), 255};
+    return c;
+}
+
+static bool ov_utf8_cont(char c) { return ((unsigned char)c & 0xC0u) == 0x80u; }
+
+static int ov_cp_count(StrView v) {
+    int n = 0;
+    for (size_t i = 0; i < v.len; i++) n += ov_utf8_cont(v.ptr[i]) ? 0 : 1;
+    return n;
+}
+
+// The byte offset of codepoint `cp` (clamped to the end).
+static size_t ov_cp_byte(StrView v, int cp) {
+    size_t i = 0;
+    while (i < v.len && cp > 0) {
+        i++;
+        while (i < v.len && ov_utf8_cont(v.ptr[i])) i++;
+        cp--;
+    }
+    return i;
+}
+
+// Codepoints [from, from + count) of `v`.
+static StrView ov_cp_slice(StrView v, int from, int count) {
+    const size_t a = ov_cp_byte(v, from);
+    const size_t b = a + ov_cp_byte(sv_make(v.ptr + a, v.len - a), count);
+    return ov_sub(v, a, b - a);
+}
+
+static void ov_rect(GfxRectangle r, GfxColor fill, GfxColor border) {
+    gfx_draw_rectangle((int)r.x, (int)r.y, (int)r.width, (int)r.height, fill);
+    gfx_draw_rectangle_lines((int)r.x, (int)r.y, (int)r.width, (int)r.height, border);
+}
+
+// The colours every row draws with, resolved once a frame.
+typedef struct OvSetColors {
+    GfxColor bg, text, muted, comment, accent, selected;
+    GfxColor field, field_border, field_active, field_active_border;
+} OvSetColors;
+
+static OvSetColors ov_set_colors(void) {
+    OvSetColors c;
+    c.bg = ov_hl("FloatBg");
+    c.bg.a = 255;
+    c.text = ov_hl("Normal");
+    c.muted = ov_hl("MutedFg");
+    c.comment = ov_hl("Comment");
+    c.accent = ov_hl("Accent");
+    c.selected = ov_mix(c.bg, ov_hl("PickerSelected"), 1.0f);
+    c.field = ov_mix(c.bg, c.accent, 0.07f);
+    c.field_border = ov_mix(c.bg, ov_hl("Border"), 0.5f);
+    c.field_active = ov_mix(c.bg, c.accent, 0.18f);
+    c.field_active_border = ov_mix(c.bg, c.accent, 0.9f);
+    return c;
+}
+
+// The drop-down's longest entry, measured over every choice (not just the
+// ones the filter leaves), so the list keeps its width while typing.
+static float ov_settings_list_width(const OrgDocHeaderArgSpec *spec, float font_size) {
+    OvListEntries all = ARRAY_INIT;
+    ov_settings_list_entries(spec, SV_LIT(""), &all);
+    float w = 0.0f;
+    for (size_t i = 0; i < all.len; i++) w = ov_maxf(w, ov_measure(all.items[i].text, font_size));
+    array_free(&all);
+    return w;
+}
+
 // One settings row's open drop-down: the choices, with their group
 // headings, in a box anchored under the row's own value field -- a box of
 // its own rather than Mode::Picker, whose single saved mode would trap
 // Escape. `armed` is false on the frame the list opened, so the click that
 // opened it isn't also a choice.
-static void ov_settings_dropdown(EditorState *ed, const EditorSettingRow *row, UiFloatFrame f, float anchor_y,
-                                 float field_w, int line_h, float font_size, float hint_size, bool armed) {
+//
+// Its size is fixed for as long as it is open: wide enough for every
+// choice, as tall as the whole list (or the room there is), with the
+// filter line always reserved. Typing only changes which entries fill it.
+static void ov_settings_dropdown(EditorState *ed, const EditorSettingRow *row, UiFloatFrame f, float row_top,
+                                 float row_bottom, float field_w, int line_h, float font_size, float hint_size,
+                                 bool armed, const OvSetColors *col) {
     Str filter = str_from(str_view(&ed->org_settings_list_filter_));
     OvListEntries entries = ARRAY_INIT;
     ov_settings_list_entries(&row->spec, str_view(&filter), &entries);
+    OvListEntries all = ARRAY_INIT;
+    ov_settings_list_entries(&row->spec, SV_LIT(""), &all);
     const int highlight = ed->org_settings_list_index_;
 
-    // Wide enough for the longest entry (plus the checkmark column), never
-    // narrower than the field it hangs off.
-    float list_w = field_w;
-    for (size_t i = 0; i < entries.len; i++) {
-        list_w = ov_maxf(list_w, ov_measure(entries.items[i].text, font_size) + 4.0f * g_char_width);
-    }
-    Str note = STR_INIT;
-    if (entries.len == 0) {
-        if (row->spec.allow_custom && filter.len != 0) {
-            str_append_cstr(&note, "Enter uses \"");
-            str_append(&note, str_view(&filter));
-            str_append_cstr(&note, "\" as typed");
-        } else {
-            str_append_cstr(&note, "no match");
-        }
-    }
-    if (note.len != 0) list_w = ov_maxf(list_w, ov_measure(str_view(&note), hint_size) + 2.0f * g_char_width);
-    Str shown_filter = STR_INIT;
-    if (filter.len != 0) {
-        str_push(&shown_filter, '/');
-        str_append(&shown_filter, str_view(&filter));
-        list_w = ov_maxf(list_w, ov_measure(str_view(&shown_filter), hint_size) + 2.0f * g_char_width);
-    }
+    const float cw = ov_maxf(1.0f, g_char_width);
+    float list_w = ov_maxf(field_w, ov_settings_list_width(&row->spec, font_size) + 5.0f * cw);
+    list_w = ov_maxf(list_w, 34.0f * cw);
     list_w = ov_minf(list_w, (float)(gfx_get_screen_width() - 40));
+    const int text_cols = ov_maxi(4, (int)((list_w - 2.0f * cw) / ov_maxf(1.0f, ov_measure(SV_LIT("M"), hint_size))));
 
-    const int header_h = filter.len == 0 ? 0 : (int)hint_size + 6;
-    const int note_h = note.len == 0 ? 0 : (int)hint_size + 6;
+    const int pad = 8;
+    const int header_h = (int)hint_size + 8;
+    const int chrome = header_h + 2 * pad;
     const int screen_h = gfx_get_screen_height();
-    // Room below the row, else above it (DrawPaneHeaderMenu's flip).
-    const int pad = 10;
-    const int chrome = header_h + note_h + 2 * pad;
-    const int room_below = screen_h - (int)anchor_y - 20;
-    const int rows_below = ov_maxi(0, (room_below - chrome) / line_h);
-    const int row_top = (int)anchor_y - line_h;  // the focused row's own top edge
-    const int rows_above = ov_maxi(0, (row_top - 20 - chrome) / line_h);
-    const bool below = rows_below >= (int)entries.len || rows_below >= rows_above;
-    const int visible = ov_maxi(1, ov_mini((int)entries.len, below ? rows_below : rows_above));
+    // Room below the row, else above it (DrawPaneHeaderMenu's flip) -- decided
+    // from the whole list, so it doesn't flip as the filter narrows it.
+    const int rows_below = ov_maxi(0, (screen_h - (int)row_bottom - 20 - chrome) / line_h);
+    const int rows_above = ov_maxi(0, ((int)row_top - 20 - chrome) / line_h);
+    const int want = ov_maxi(1, (int)all.len);
+    const bool below = rows_below >= want || rows_below >= rows_above;
+    const int visible = ov_maxi(1, ov_mini(want, below ? rows_below : rows_above));
     const int list_h = visible * line_h + chrome;
     // Right-aligned with the value column.
     const float right = (float)(f.box_x + f.box_w) - 20.0f;
     int list_x = (int)(right - list_w);
     list_x = ov_maxi(10, ov_mini(list_x, gfx_get_screen_width() - (int)list_w - 10));
-    const int list_y = below ? (int)anchor_y : row_top - list_h;
+    const int list_y = below ? (int)row_bottom : (int)row_top - list_h;
 
-    gfx_draw_rectangle(list_x, list_y, (int)list_w, list_h, ov_hl("FloatBg"));
-    gfx_draw_rectangle_lines(list_x, list_y, (int)list_w, list_h, ov_hl("Accent"));
+    ov_rect((GfxRectangle){(float)list_x, (float)list_y, list_w, (float)list_h}, col->bg, col->accent);
 
     float y = (float)(list_y + pad);
-    if (filter.len != 0) {
-        ov_draw(str_view(&shown_filter), (GfxVector2){(float)list_x + g_char_width, y}, hint_size, ov_hl("Accent"));
-        y += hint_size + 6.0f;
+    // The filter line: what has been typed (its tail, if long), else a prompt.
+    {
+        const GfxVector2 at = {(float)list_x + cw, y};
+        if (filter.len != 0) {
+            Str shown = str_from_cstr("/");
+            const int n = ov_cp_count(str_view(&filter));
+            const int keep = ov_mini(n, text_cols - 1);
+            str_append(&shown, ov_cp_slice(str_view(&filter), n - keep, keep));
+            ov_draw(str_view(&shown), at, hint_size, col->accent);
+            str_free(&shown);
+        } else {
+            ov_draw(SV_LIT("type to filter"), at, hint_size, col->muted);
+        }
     }
+    y += (float)header_h;
 
-    // Scrolled to keep the highlight visible, derived from it each frame.
+    // Scrolled to keep the highlight in view, from where it was last
+    // frame (not recomputed from the top), so moving back up does not
+    // drag the whole list along.
+    if (!g_ovset.list_was_open || !armed) g_ovset.list_first = 0;
+    g_ovset.list_was_open = true;
     int highlight_entry = 0;
     for (size_t i = 0; i < entries.len; i++) {
         if (!entries.items[i].heading && entries.items[i].choice == highlight) {
@@ -591,60 +698,72 @@ static void ov_settings_dropdown(EditorState *ed, const EditorSettingRow *row, U
             break;
         }
     }
-    int first = 0;
-    if (highlight_entry >= visible) first = highlight_entry - visible + 1;
+    // The heading above the first choice of a group comes into view with it.
+    const int top_need =
+        (highlight_entry > 0 && entries.items[highlight_entry - 1].heading) ? highlight_entry - 1 : highlight_entry;
+    if (top_need < g_ovset.list_first) g_ovset.list_first = top_need;
+    if (highlight_entry >= g_ovset.list_first + visible) g_ovset.list_first = highlight_entry - visible + 1;
+    g_ovset.list_first = ov_maxi(0, ov_mini(g_ovset.list_first, (int)entries.len - visible));
 
     const GfxVector2 mouse = gfx_get_mouse_position();
     const bool clicked = armed && gfx_is_mouse_button_pressed(GFX_MOUSE_BUTTON_LEFT);
-    for (int i = first; i < (int)entries.len && i < first + visible; i++) {
+    if (entries.len == 0) {
+        Str note = STR_INIT;
+        if (row->spec.allow_custom && filter.len != 0) {
+            str_append_cstr(&note, "Enter uses what you typed");
+        } else {
+            str_append_cstr(&note, "no match");
+        }
+        ov_draw(str_view(&note), (GfxVector2){(float)list_x + 2.0f * cw, y}, font_size, col->muted);
+        str_free(&note);
+    }
+    for (int i = g_ovset.list_first; i < (int)entries.len && i < g_ovset.list_first + visible; i++) {
         const OvListEntry *entry = &entries.items[i];
         const GfxRectangle entry_rect = {(float)list_x + 2.0f, y - 1.0f, list_w - 4.0f, (float)line_h};
         if (entry->heading) {
-            ov_draw(entry->text, (GfxVector2){(float)list_x + g_char_width, y}, font_size, ov_hl("Comment"));
+            ov_draw(entry->text, (GfxVector2){(float)list_x + cw, y}, font_size, col->comment);
             y += (float)line_h;
             continue;
         }
         if (entry->choice == highlight) {
             gfx_draw_rectangle((int)entry_rect.x, (int)entry_rect.y, (int)entry_rect.width, (int)entry_rect.height,
-                               ov_hl("PickerSelected"));
+                               col->selected);
         }
         // "*" on what the row actually holds ("*" rather than a check mark:
         // g_font has no U+2713).
         const bool is_current = sv_eq(str_view(&row->spec.choices.items[entry->choice]), str_view(&row->value));
         Str text = str_from_cstr(is_current ? "* " : "  ");
         str_append(&text, entry->text);
-        ov_draw(str_view(&text), (GfxVector2){(float)list_x + 2.0f * g_char_width, y}, font_size,
-                ov_hl(is_current ? "Accent" : "Normal"));
+        ov_draw(str_view(&text), (GfxVector2){(float)list_x + 2.0f * cw, y}, font_size,
+                is_current ? col->accent : col->text);
         str_free(&text);
         if (clicked && ov_point_in_rect(mouse, entry_rect)) editor_org_settings_list_choose_ui(ed, entry->choice);
         y += (float)line_h;
     }
-    if (note.len != 0) {
-        ov_draw(str_view(&note), (GfxVector2){(float)list_x + g_char_width, y + 2.0f}, hint_size, ov_hl("MutedFg"));
+    // A scroll thumb when the list is longer than its box.
+    if ((int)entries.len > visible) {
+        const float track_y = (float)(list_y + pad + header_h);
+        const float track_h = (float)(visible * line_h);
+        const float thumb_h = ov_maxf(8.0f, track_h * (float)visible / (float)entries.len);
+        const float thumb_y =
+            track_y + (track_h - thumb_h) * (float)g_ovset.list_first / (float)ov_maxi(1, (int)entries.len - visible);
+        gfx_draw_rectangle(list_x + (int)list_w - 6, (int)thumb_y, 3, (int)thumb_h, col->field_border);
     }
-    str_free(&shown_filter);
-    str_free(&note);
+    array_free(&all);
     array_free(&entries);
     str_free(&filter);
 }
 
 // One entry of the popup's list: a section heading or an option row; a
-// wide_text row is `lines` line_h's tall (label + wrapped box + border).
+// wide_text row is `lines` line_h's tall (label + its box + a gap).
 typedef struct OvSettingsEntry {
     bool heading;
     int row;  // index into the rows, -1 for a heading
     StrView text;
     int lines;
+    int start;  // its first line in the whole list
 } OvSettingsEntry;
 typedef ARRAY(OvSettingsEntry) OvSettingsEntries;
-
-// Whether entry `i` can be drawn with `used` lines already spent (a heading
-// only when its first row fits under it too).
-static bool ov_settings_entry_fits(const OvSettingsEntries *entries, int i, int used, int budget_lines) {
-    int need = entries->items[i].lines;
-    if (entries->items[i].heading && i + 1 < (int)entries->len) need += entries->items[i + 1].lines;
-    return used == 0 || used + need <= budget_lines;
-}
 
 static const char *ov_settings_keys(const EditorSettingRow *focused, bool list_open, bool editing, const char *nav_keys) {
     // Escape means something different in an open list, so the footer
@@ -661,84 +780,153 @@ static const char *ov_settings_keys(const EditorSettingRow *focused, bool list_o
     }
 }
 
+// Every key help the footer can show, for sizing the box once.
+static const char *const kOvSettingsKeyHelps[] = {
+    "j/k move   Enter/i edit   Ctrl-N/Ctrl-P change   d clear   q close",
+    "Ctrl-N/P move   type to filter or name   Enter choose   Esc cancel",
+    "Ctrl-N/P move   type to filter   Enter choose   Esc cancel",
+    "j/k -/+   digits type a value   Enter/Esc done",
+    "type to edit   arrows/Home/End move   Enter/Esc done",
+    "j/k or Ctrl-N/Ctrl-P cycle   Enter/Esc done",
+};
+
+// The caret's codepoint index in `text`, for a byte offset.
+static int ov_caret_cp(StrView text, size_t caret) {
+    return ov_cp_count(ov_sub(text, 0, caret < text.len ? caret : text.len));
+}
+
 // A wide_text row: label above, then the prose in a box across the panel,
-// the label alone highlighted; the caret lands on whichever wrapped line
-// contains its byte offset.
+// the label alone highlighted. The box is OV_SET_WIDE_BODY_LINES tall
+// whatever the text's length; while editing it scrolls to keep the
+// caret's line in view.
 static void ov_settings_wide_row(EditorState *ed, const EditorSettingRow *row, int index, UiFloatFrame f, float y,
                                  GfxRectangle row_rect, bool focused, bool active, StrView src, const OvRanges *wrapped,
-                                 float wide_text_w, int line_h, float font_size, bool clicked, GfxVector2 mouse) {
-    const GfxColor accent = ov_hl("Accent");
+                                 float wide_text_w, int line_h, float font_size, bool clicked, GfxVector2 mouse,
+                                 const OvSetColors *col) {
     const GfxRectangle label_rect = {row_rect.x, y - 1.0f, row_rect.width, (float)line_h};
     if (focused) {
         gfx_draw_rectangle((int)label_rect.x, (int)label_rect.y, (int)label_rect.width, (int)label_rect.height,
-                           ov_hl("PickerSelected"));
+                           col->selected);
     }
-    ov_draw(str_view(&row->spec.label), (GfxVector2){f.content_x, y}, font_size, ov_hl("Normal"));
-    const size_t wrapped_count = wrapped->len / 2;
-    const int body_lines = ov_maxi(2, (int)wrapped_count);
+    ov_draw(str_view(&row->spec.label), (GfxVector2){f.content_x, y}, font_size, col->text);
+    const int wrapped_count = (int)(wrapped->len / 2);
     const GfxRectangle box = {f.content_x - 6.0f, y + (float)line_h - 1.0f, wide_text_w + 12.0f,
-                              (float)(body_lines * line_h) + 4.0f};
-    gfx_draw_rectangle_rounded(box, 0.08f, 6, gfx_fade(accent, active ? 0.18f : 0.07f));
-    gfx_draw_rectangle_rounded_lines_ex(box, 0.08f, 6, 1.0f, gfx_fade(active ? accent : ov_hl("Border"), active ? 0.9f : 0.5f));
+                              (float)(OV_SET_WIDE_BODY_LINES * line_h) + 4.0f};
+    ov_rect(box, active ? col->field_active : col->field, active ? col->field_active_border : col->field_border);
     const bool unset = src.len == 0;
     const size_t cursor = ed->org_settings_pending_cursor_;
     const size_t caret = cursor < src.len ? cursor : src.len;
     int caret_line = 0;
-    float caret_x = 0.0f;
-    for (size_t w = 0; w < wrapped_count; w++) {
+    for (int w = 0; active && w < wrapped_count; w++) {
         const size_t wstart = wrapped->items[2 * w];
         const size_t wlen = wrapped->items[2 * w + 1];
-        ov_draw(ov_sub(src, wstart, wlen), (GfxVector2){f.content_x, box.y + 3.0f + (float)w * (float)line_h},
-                font_size, ov_hl(unset ? "MutedFg" : "Normal"));
         // `<=` on the end so a caret at the very end lands on the last line;
         // later lines overwrite it (after a trailing space).
-        if (active && caret >= wstart && caret <= wstart + wlen) {
-            caret_line = (int)w;
-            caret_x = ov_measure(ov_sub(src, wstart, caret - wstart), font_size);
+        if (caret >= wstart && caret <= wstart + wlen) caret_line = w;
+    }
+    int first = 0;
+    if (active) {
+        if (g_ovset.edit_row != index) {
+            g_ovset.edit_row = index;
+            g_ovset.wide_first = 0;
+            g_ovset.hscroll = 0;
+        }
+        if (caret_line < g_ovset.wide_first) g_ovset.wide_first = caret_line;
+        if (caret_line >= g_ovset.wide_first + OV_SET_WIDE_BODY_LINES)
+            g_ovset.wide_first = caret_line - OV_SET_WIDE_BODY_LINES + 1;
+        g_ovset.wide_first = ov_maxi(0, ov_mini(g_ovset.wide_first, wrapped_count - OV_SET_WIDE_BODY_LINES));
+        first = g_ovset.wide_first;
+    }
+    for (int w = first; w < wrapped_count && w < first + OV_SET_WIDE_BODY_LINES; w++) {
+        const size_t wstart = wrapped->items[2 * w];
+        const size_t wlen = wrapped->items[2 * w + 1];
+        const float ly = box.y + 3.0f + (float)(w - first) * (float)line_h;
+        ov_draw(ov_sub(src, wstart, wlen), (GfxVector2){f.content_x, ly}, font_size, unset ? col->muted : col->text);
+        if (active && w == caret_line) {
+            const float cx = ov_measure(ov_sub(src, wstart, caret - wstart), font_size);
+            gfx_draw_rectangle((int)(f.content_x + cx), (int)ly, 2, (int)font_size, col->accent);
         }
     }
-    if (active) {
-        gfx_draw_rectangle((int)(f.content_x + caret_x), (int)(box.y + 3.0f + (float)caret_line * (float)line_h), 2,
-                           (int)font_size, accent);
+    // More text than the box shows: say how much, in the box's corner.
+    const int hidden = wrapped_count - OV_SET_WIDE_BODY_LINES;
+    if (!active && hidden > 0) {
+        char more[32];
+        snprintf(more, sizeof more, "+%d line%s", hidden, hidden == 1 ? "" : "s");
+        const float mw = ov_measure(sv_from_cstr(more), ui_menu_font_size());
+        ov_draw(sv_from_cstr(more), (GfxVector2){box.x + box.width - mw - 8.0f, box.y + box.height - ui_menu_font_size() - 4.0f},
+                ui_menu_font_size(), col->muted);
     }
     if (clicked && ov_point_in_rect(mouse, row_rect)) editor_org_settings_select_ui(ed, index, true);
 }
 
 // A one-line row: label, then the value field right-aligned in the box
 // (arrows for a dropdown/switch, one down arrow for a list_popup row, a
-// caret while a text/number field is edited).
+// caret while a text/number field is edited). The field has a fixed
+// width; a longer value is cut off ("...") when shown, and scrolls
+// sideways to follow the caret while edited.
 static void ov_settings_field_row(EditorState *ed, const EditorSettingRow *row, int index, UiFloatFrame f, float y,
                                   GfxRectangle row_rect, bool focused, bool active, StrView pending, float field_w,
-                                  float arrow_w, int line_h, float font_size, bool clicked, GfxVector2 mouse) {
-    const GfxColor accent = ov_hl("Accent");
+                                  float arrow_w, int line_h, float font_size, bool clicked, GfxVector2 mouse,
+                                  const OvSetColors *col) {
     if (focused) {
-        gfx_draw_rectangle((int)row_rect.x, (int)row_rect.y, (int)row_rect.width, (int)row_rect.height,
-                           ov_hl("PickerSelected"));
+        gfx_draw_rectangle((int)row_rect.x, (int)row_rect.y, (int)row_rect.width, (int)row_rect.height, col->selected);
     }
-    ov_draw(str_view(&row->spec.label), (GfxVector2){f.content_x, y}, font_size, ov_hl("Normal"));
     const float field_x = (float)(f.box_x + f.box_w) - field_w - 20.0f;
+    // The label, cut short rather than run under the field.
+    {
+        const float cw = ov_maxf(1.0f, g_char_width);
+        const int label_cols = ov_maxi(1, (int)((field_x - f.content_x - cw) / cw));
+        const StrView label = str_view(&row->spec.label);
+        if (ov_cp_count(label) > label_cols) {
+            Str cut = str_from(ov_cp_slice(label, 0, ov_maxi(0, label_cols - 3)));
+            str_append_cstr(&cut, "...");
+            ov_draw(str_view(&cut), (GfxVector2){f.content_x, y}, font_size, col->text);
+            str_free(&cut);
+        } else {
+            ov_draw(label, (GfxVector2){f.content_x, y}, font_size, col->text);
+        }
+    }
     const GfxRectangle field = {field_x, y - 1.0f, field_w, (float)line_h - 2.0f};
-    gfx_draw_rectangle_rounded(field, 0.35f, 6, gfx_fade(accent, active ? 0.18f : 0.07f));
-    gfx_draw_rectangle_rounded_lines_ex(field, 0.35f, 6, 1.0f,
-                                        gfx_fade(active ? accent : ov_hl("Border"), active ? 0.9f : 0.5f));
+    ov_rect(field, active ? col->field_active : col->field, active ? col->field_active_border : col->field_border);
+    const bool cycles = row->spec.kind == ORG_HEADER_ARG_CHOICE || row->spec.kind == ORG_HEADER_ARG_SWITCH;
+    const bool typed = !cycles && !row->spec.list_popup;
     // While a drop-down is open the field keeps showing the committed value.
     const StrView shown =
         ov_setting_value_text(&row->spec, (active && !row->spec.list_popup) ? pending : str_view(&row->value));
     const bool unset = sv_eq(shown, SV_LIT("--"));
-    ov_draw(shown, (GfxVector2){field.x + arrow_w + 8.0f, y}, font_size, ov_hl(unset ? "MutedFg" : "Normal"));
-    const bool cycles = row->spec.kind == ORG_HEADER_ARG_CHOICE || row->spec.kind == ORG_HEADER_ARG_SWITCH;
+    const float text_x = field.x + arrow_w + 8.0f;
+    const float text_right = field.x + field.width - ((cycles || row->spec.list_popup) ? arrow_w + 6.0f : 8.0f);
+    const float cw = ov_maxf(1.0f, g_char_width);
+    const int cols = ov_maxi(1, (int)((text_right - text_x) / cw));
+    const int n = ov_cp_count(shown);
+    if (active && typed) {
+        // Scrolled sideways so the caret stays inside the field.
+        if (g_ovset.edit_row != index) {
+            g_ovset.edit_row = index;
+            g_ovset.hscroll = 0;
+            g_ovset.wide_first = 0;
+        }
+        const int caret = ov_caret_cp(pending, ed->org_settings_pending_cursor_);
+        if (caret < g_ovset.hscroll) g_ovset.hscroll = caret;
+        if (caret > g_ovset.hscroll + cols - 1) g_ovset.hscroll = caret - cols + 1;
+        g_ovset.hscroll = ov_maxi(0, ov_mini(g_ovset.hscroll, ov_maxi(0, n - cols + 1)));
+        ov_draw(ov_cp_slice(shown, g_ovset.hscroll, cols), (GfxVector2){text_x, y}, font_size, col->text);
+        const float cx = text_x + (float)(caret - g_ovset.hscroll) * cw;
+        gfx_draw_rectangle((int)cx, (int)y, 2, (int)font_size, col->accent);
+    } else if (n > cols) {
+        Str cut = str_from(ov_cp_slice(shown, 0, ov_maxi(0, cols - 3)));
+        str_append_cstr(&cut, "...");
+        ov_draw(str_view(&cut), (GfxVector2){text_x, y}, font_size, unset ? col->muted : col->text);
+        str_free(&cut);
+    } else {
+        ov_draw(shown, (GfxVector2){text_x, y}, font_size, unset ? col->muted : col->text);
+    }
+    const GfxColor arrow = focused ? col->muted : ov_mix(col->bg, col->muted, 0.6f);
     if (row->spec.list_popup) {
-        const GfxColor arrow = gfx_fade(ov_hl("MutedFg"), focused ? 1.0f : 0.6f);
         gfx_draw_text_ex(g_font, "v", (GfxVector2){field.x + field.width - arrow_w - 4.0f, y}, font_size, 0, arrow);
     } else if (cycles) {
-        const GfxColor arrow = gfx_fade(ov_hl("MutedFg"), focused ? 1.0f : 0.6f);
         gfx_draw_text_ex(g_font, "<", (GfxVector2){field.x + 6.0f, y}, font_size, 0, arrow);
         gfx_draw_text_ex(g_font, ">", (GfxVector2){field.x + field.width - arrow_w - 4.0f, y}, font_size, 0, arrow);
-    } else if (active) {
-        const size_t cursor = ed->org_settings_pending_cursor_;
-        const StrView upto = ov_sub(pending, 0, pending.len < cursor ? pending.len : cursor);
-        const float cx = field.x + arrow_w + 8.0f + ov_measure(upto, font_size) + 1.0f;
-        gfx_draw_rectangle((int)cx, (int)y, 2, (int)font_size, accent);
     }
     // A click on the row focuses it, a click on its value opens it --
     // handled here since a modal overlay mode stops g_ui_click_regions.
@@ -751,87 +939,115 @@ void ui_org_settings_overlay_draw(void) {
     EditorState *ed = g_ui_editor;
     const bool armed = g_org_settings_overlay_armed;
     g_org_settings_overlay_armed = true;
+    if (!armed) {  // the frame it opened: start at the top, nothing scrolled
+        g_ovset.first_line = 0;
+        g_ovset.list_first = 0;
+        g_ovset.list_was_open = false;
+        g_ovset.edit_row = -1;
+        g_ovset.hscroll = 0;
+        g_ovset.wide_first = 0;
+    }
     OvSettingRows rows = ARRAY_INIT;
     ov_setting_rows_copy(&rows, &ed->org_settings_rows_);
     if (rows.len == 0) {
         ov_setting_rows_free(&rows);
         return;
     }
+    const OvSetColors col = ov_set_colors();
     const float font_size = g_font_size;
+    const float hint_size = ui_menu_font_size();
     const int line_h = (int)font_size + 6;
+    const float cw = ov_maxf(1.0f, g_char_width);
     const int sel = ov_maxi(0, ov_mini(ed->org_settings_index_, (int)rows.len - 1));
     const bool editing = ed->org_settings_editing_;
     Str pending = str_from(str_view(&ed->org_settings_pending_));
     const bool list_open = ed->org_settings_list_open_;
+    if (!editing) g_ovset.edit_row = -1;
+    if (!list_open) g_ovset.list_was_open = false;
 
-    // The list, with each section's heading as a row of its own.
-    OvSettingsEntries entries = ARRAY_INIT;
-    array_reserve(&entries, rows.len + 8);
+    // --- The box's size, from the specs alone. ---
     float label_w = 0.0f;
-    float value_w = 0.0f;
+    float value_w = cw * 22.0f;  // a floor, so a panel of short values still has a usable field
     for (size_t i = 0; i < rows.len; i++) {
-        const EditorSettingRow *row = &rows.items[i];
-        if (row->spec.section.len != 0) array_push(&entries, ((OvSettingsEntry){true, -1, str_view(&row->spec.section), 1}));
-        array_push(&entries, ((OvSettingsEntry){false, (int)i, str_view(&row->spec.label), 1}));
-        label_w = ov_maxf(label_w, ov_measure(str_view(&row->spec.label), font_size));
-        // A wide row's value never sits in the value column.
-        if (row->spec.wide_text) continue;
-        value_w = ov_maxf(value_w, ov_measure(ov_setting_value_text(&row->spec, str_view(&row->value)), font_size));
-    }
-    // What the focused option does, and what the keys do right now; the
-    // box is sized against the longest key help whichever is showing.
-    const EditorSettingRow *focused_row = &rows.items[sel];
-    const StrView hint = str_view(&focused_row->spec.hint);
-    const char *nav_keys = "j/k move   Enter/i edit   Ctrl-N/Ctrl-P change   d clear   q close";
-    const char *keys = ov_settings_keys(focused_row, list_open, editing, nav_keys);
-    const float hint_size = ui_menu_font_size();
-    // The value column: the widest value and the widest choice it could be
-    // cycled to (list_popup and wide rows excluded), and a minimum.
-    for (size_t r = 0; r < rows.len; r++) {
-        const EditorSettingRow *row = &rows.items[r];
-        if (row->spec.list_popup || row->spec.wide_text) continue;
-        for (size_t c = 0; c < row->spec.choices.len; c++) {
-            value_w = ov_maxf(value_w, ov_measure(str_view(&row->spec.choices.items[c]), font_size));
+        const OrgDocHeaderArgSpec *spec = &rows.items[i].spec;
+        label_w = ov_maxf(label_w, ov_measure(str_view(&spec->label), font_size));
+        if (spec->wide_text) continue;
+        // What a cycling row can show: each choice's label (or value).
+        if (spec->kind == ORG_HEADER_ARG_CHOICE && !spec->list_popup) {
+            for (size_t c = 0; c < spec->choices.len; c++) {
+                const StrView label = (c < spec->choice_labels.len && spec->choice_labels.items[c].len != 0)
+                                          ? str_view(&spec->choice_labels.items[c])
+                                          : str_view(&spec->choices.items[c]);
+                value_w = ov_maxf(value_w, ov_measure(label, font_size));
+            }
         }
     }
-    value_w = ov_maxf(value_w, g_char_width * 14.0f);
-    const float arrow_w = g_char_width * 2.0f;
-    const float field_w = value_w + 2.0f * arrow_w + 16.0f;
-    float box_w = label_w + field_w + 56.0f;
-    box_w = ov_maxf(box_w, ov_measure(hint, hint_size) + 72.0f);
-    box_w = ov_maxf(box_w, gfx_measure_text_ex(g_font, nav_keys, hint_size, 0).x + 72.0f);
-    box_w = ov_maxf(box_w, gfx_measure_text_ex(g_font, keys, hint_size, 0).x + 72.0f);
-    box_w = ov_minf(box_w, (float)(gfx_get_screen_width() - 80));
+    const float arrow_w = cw * 2.0f;
+    float keys_w = 0.0f;
+    for (size_t i = 0; i < sizeof kOvSettingsKeyHelps / sizeof kOvSettingsKeyHelps[0]; i++)
+        keys_w = ov_maxf(keys_w, gfx_measure_text_ex(g_font, kOvSettingsKeyHelps[i], hint_size, 0).x);
+    const float max_box_w = (float)(gfx_get_screen_width() - 80);
+    // Text and list values can be any length: their field is capped, and
+    // scrolls or cuts off inside that.
+    value_w = ov_minf(value_w, ov_maxf(cw * 22.0f, max_box_w * 0.45f));
+    float field_w = value_w + 2.0f * arrow_w + 16.0f;
+    float box_w = ov_maxf(label_w + field_w + 56.0f, keys_w + 48.0f);
+    box_w = ov_maxf(box_w, cw * 60.0f);
+    box_w = ov_minf(box_w, max_box_w);
+    // A box narrower than label + field (a small window) takes it out of the
+    // field, down to a minimum, then the labels are cut short.
+    field_w = ov_minf(field_w, ov_maxf(cw * 12.0f, box_w - label_w - 56.0f));
 
-    // Wide rows' prose, wrapped at the width it is drawn (needs box_w).
+    // The hint, wrapped to the box; the footer is as tall as the longest
+    // hint any row has, so it never changes height between rows.
+    const float hint_cw = ov_maxf(1.0f, ov_measure(SV_LIT("M"), hint_size));
+    const int hint_cols = ov_maxi(16, (int)((box_w - 28.0f) / hint_cw));
+    int hint_lines = 1;
+    for (size_t i = 0; i < rows.len; i++) {
+        OvRanges r = ARRAY_INIT;
+        ov_wrap_settings_text(str_view(&rows.items[i].spec.hint), (size_t)hint_cols, &r);
+        hint_lines = ov_maxi(hint_lines, ov_mini(OV_SET_HINT_LINES_MAX, (int)(r.len / 2)));
+        array_free(&r);
+    }
+
+    // --- The list: each section's heading is an entry of its own. ---
+    OvSettingsEntries entries = ARRAY_INIT;
+    array_reserve(&entries, rows.len + 8);
+    int total_lines = 0;
+    for (size_t i = 0; i < rows.len; i++) {
+        const EditorSettingRow *row = &rows.items[i];
+        if (row->spec.section.len != 0) {
+            array_push(&entries, ((OvSettingsEntry){true, -1, str_view(&row->spec.section), 1, total_lines}));
+            total_lines += 1;
+        }
+        const int lines = row->spec.wide_text ? 1 + OV_SET_WIDE_BODY_LINES + 1 : 1;
+        array_push(&entries, ((OvSettingsEntry){false, (int)i, str_view(&row->spec.label), lines, total_lines}));
+        total_lines += lines;
+    }
+
+    // Wide rows' prose, wrapped at the width it is drawn.
     const float wide_text_w = box_w - 72.0f;
-    const int wide_cols = ov_maxi(16, (int)(wide_text_w / ov_maxf(1.0f, g_char_width)));
+    const int wide_cols = ov_maxi(16, (int)(wide_text_w / cw));
     OvRanges *wide_wrapped = xcalloc(rows.len, sizeof *wide_wrapped);
     StrView *wide_source = xcalloc(rows.len, sizeof *wide_source);
-    for (size_t e = 0; e < entries.len; e++) {
-        OvSettingsEntry *entry = &entries.items[e];
-        if (entry->heading || entry->row < 0) continue;
-        const EditorSettingRow *row = &rows.items[entry->row];
+    for (size_t i = 0; i < rows.len; i++) {
+        const EditorSettingRow *row = &rows.items[i];
         if (!row->spec.wide_text) continue;
-        const bool active = entry->row == sel && editing;
+        const bool active = (int)i == sel && editing;
         // Wrapped from what is on screen, so the box follows the edit.
-        wide_source[entry->row] = active ? str_view(&pending) : str_view(&row->value);
-        OvRanges *wrapped = &wide_wrapped[entry->row];
-        array_clear(wrapped);
-        ov_wrap_settings_text(wide_source[entry->row], (size_t)wide_cols, wrapped);
-        if (active) editor_org_settings_set_wide_lines(ed, wrapped->items, wrapped->len / 2);
-        const int body = ov_maxi(2, (int)(wrapped->len / 2));
-        entry->lines = 1 + body + 1;
+        wide_source[i] = active ? str_view(&pending) : str_view(&row->value);
+        ov_wrap_settings_text(wide_source[i], (size_t)wide_cols, &wide_wrapped[i]);
+        if (active) editor_org_settings_set_wide_lines(ed, wide_wrapped[i].items, wide_wrapped[i].len / 2);
     }
 
     const int title_h = (int)ui_menu_font_size() + 8;
-    const int footer_h = 2 * (int)hint_size + 14;
-    int total_lines = 0;
-    for (size_t e = 0; e < entries.len; e++) total_lines += entries.items[e].lines;
-    const int max_lines = ov_maxi(1, (gfx_get_screen_height() - 80 - 60 - title_h - footer_h) / line_h);
-    const int budget_lines = ov_mini(total_lines, max_lines);
+    const int footer_h = (hint_lines + 1) * ((int)hint_size + 4) + 12;
+    const int max_lines = ov_maxi(3, (gfx_get_screen_height() - 80 - 40 - title_h - footer_h) / line_h);
+    const int body_lines = ov_mini(total_lines, max_lines);
+    const int box_h = body_lines * line_h + 30 + title_h + footer_h;
+    const UiFloatFrame f = ui_float_frame((int)box_w, box_h, str_view(&ed->org_settings_title_), -1, false);
 
-    // Scrolled (in lines) to keep the focused option fully visible.
+    // --- Scroll: only as far as the focused row needs, from where it was. ---
     int sel_entry = 0;
     for (size_t e = 0; e < entries.len; e++) {
         if (entries.items[e].row == sel) {
@@ -839,60 +1055,95 @@ void ui_org_settings_overlay_draw(void) {
             break;
         }
     }
-    int first = 0;
-    for (;;) {
-        int used = 0;
-        for (int i = first; i <= sel_entry; i++) used += entries.items[i].lines;
-        if (used <= budget_lines || first >= sel_entry) break;
-        first++;
+    {
+        const OvSettingsEntry *s = &entries.items[sel_entry];
+        // A section's first row brings its heading into view with it.
+        int top = (sel_entry > 0 && entries.items[sel_entry - 1].heading) ? entries.items[sel_entry - 1].start : s->start;
+        int bottom = s->start + s->lines;
+        // Keep a line of context either side, where the box is tall enough.
+        if (body_lines >= s->lines + 2 * OV_SET_SCROLLOFF + 1) {
+            top -= OV_SET_SCROLLOFF;
+            bottom += OV_SET_SCROLLOFF;
+        }
+        if (top < g_ovset.first_line) g_ovset.first_line = top;
+        if (bottom > g_ovset.first_line + body_lines) g_ovset.first_line = bottom - body_lines;
+        g_ovset.first_line = ov_maxi(0, ov_mini(g_ovset.first_line, total_lines - body_lines));
     }
-    int fitted_lines = 0;
-    for (int i = first; i < (int)entries.len; i++) {
-        if (!ov_settings_entry_fits(&entries, i, fitted_lines, budget_lines)) break;
-        fitted_lines += entries.items[i].lines;
-    }
-    const int visible_lines = ov_maxi(1, fitted_lines);
-    const int box_h = visible_lines * line_h + 60 + title_h + footer_h;
-    const UiFloatFrame f = ui_float_frame((int)box_w, box_h, str_view(&ed->org_settings_title_), -1, true);
+    const int first = g_ovset.first_line;
 
+    // --- The rows, clipped to the body. ---
+    const float body_y = f.content_y;
+    const float body_h = (float)(body_lines * line_h);
     const GfxVector2 mouse = gfx_get_mouse_position();
-    const bool clicked = armed && gfx_is_mouse_button_pressed(GFX_MOUSE_BUTTON_LEFT);
-    float focused_row_y = f.content_y;
+    const bool in_body = mouse.y >= body_y && mouse.y < body_y + body_h;
+    const bool clicked = armed && in_body && gfx_is_mouse_button_pressed(GFX_MOUSE_BUTTON_LEFT);
+    float focused_row_y = body_y;
     float focused_row_h = (float)line_h;
-    int drawn_lines = 0;
-    for (int i = first; i < (int)entries.len; i++) {
+    gfx_begin_scissor_mode(f.box_x + 1, (int)body_y - 2, f.box_w - 2, (int)body_h + 2);
+    for (size_t i = 0; i < entries.len; i++) {
         const OvSettingsEntry *entry = &entries.items[i];
-        if (!ov_settings_entry_fits(&entries, i, drawn_lines, budget_lines)) break;
-        const float y = f.content_y + (float)drawn_lines * (float)line_h;
-        drawn_lines += entry->lines;
+        if (entry->start + entry->lines <= first || entry->start >= first + body_lines) continue;
+        const float y = body_y + (float)(entry->start - first) * (float)line_h;
         if (entry->heading) {
-            ov_draw(entry->text, (GfxVector2){f.content_x, y}, font_size, ov_hl("Comment"));
+            ov_draw(entry->text, (GfxVector2){f.content_x, y}, font_size, col.comment);
             continue;
         }
         const EditorSettingRow *row = &rows.items[entry->row];
         const bool focused = entry->row == sel;
-        const GfxRectangle row_rect = {(float)f.box_x + 6.0f, y - 1.0f, (float)f.box_w - 12.0f,
+        const GfxRectangle row_rect = {(float)f.box_x + 6.0f, y - 1.0f, (float)f.box_w - 18.0f,
                                        (float)(entry->lines * line_h)};
         if (focused) {
             focused_row_y = y;
-            focused_row_h = (float)(entry->lines * line_h);
+            focused_row_h = (float)line_h;  // a wide row's drop-down hangs off its label (it has none)
         }
         const bool active = focused && editing;
         if (row->spec.wide_text) {
             ov_settings_wide_row(ed, row, entry->row, f, y, row_rect, focused, active, wide_source[entry->row],
-                                 &wide_wrapped[entry->row], wide_text_w, line_h, font_size, clicked, mouse);
+                                 &wide_wrapped[entry->row], wide_text_w, line_h, font_size, clicked, mouse, &col);
             continue;
         }
         ov_settings_field_row(ed, row, entry->row, f, y, row_rect, focused, active, str_view(&pending), field_w,
-                              arrow_w, line_h, font_size, clicked, mouse);
+                              arrow_w, line_h, font_size, clicked, mouse, &col);
     }
-    const float footer_y = f.content_y + (float)visible_lines * (float)line_h + 6.0f;
-    ov_draw(hint, (GfxVector2){f.content_x, footer_y}, hint_size, ov_hl("Comment"));
-    gfx_draw_text_ex(g_font, keys, (GfxVector2){f.content_x, footer_y + hint_size + 4.0f}, hint_size, 0, ov_hl("MutedFg"));
+    gfx_end_scissor_mode();
+
+    // A scroll thumb when there is more list than box.
+    if (total_lines > body_lines) {
+        const float thumb_h = ov_maxf(12.0f, body_h * (float)body_lines / (float)total_lines);
+        const float thumb_y = body_y + (body_h - thumb_h) * (float)first / (float)(total_lines - body_lines);
+        gfx_draw_rectangle(f.box_x + f.box_w - 8, (int)thumb_y, 4, (int)thumb_h, col.field_border);
+    }
+
+    // --- The footer: what the focused option does, then the keys. ---
+    const EditorSettingRow *focused_row = &rows.items[sel];
+    const char *nav_keys = kOvSettingsKeyHelps[0];
+    const char *keys = ov_settings_keys(focused_row, list_open, editing, nav_keys);
+    {
+        const float footer_y = body_y + body_h + 12.0f;
+        const StrView hint = str_view(&focused_row->spec.hint);
+        OvRanges r = ARRAY_INIT;
+        ov_wrap_settings_text(hint, (size_t)hint_cols, &r);
+        const int n = (int)(r.len / 2);
+        for (int i = 0; i < n && i < hint_lines; i++) {
+            StrView line = ov_sub(hint, r.items[2 * i], r.items[2 * i + 1]);
+            Str cut = STR_INIT;
+            // The last line there is room for, when the hint has more.
+            if (i == hint_lines - 1 && n > hint_lines) {
+                cut = str_from(ov_cp_slice(line, 0, ov_maxi(0, hint_cols - 3)));
+                str_append_cstr(&cut, "...");
+                line = str_view(&cut);
+            }
+            ov_draw(line, (GfxVector2){f.content_x, footer_y + (float)i * (hint_size + 4.0f)}, hint_size, col.comment);
+            str_free(&cut);
+        }
+        array_free(&r);
+        gfx_draw_text_ex(g_font, keys, (GfxVector2){f.content_x, footer_y + (float)hint_lines * (hint_size + 4.0f)},
+                         hint_size, 0, col.muted);
+    }
 
     if (list_open) {
-        ov_settings_dropdown(ed, focused_row, f, focused_row_y + focused_row_h, field_w, line_h, font_size, hint_size,
-                             armed);
+        ov_settings_dropdown(ed, focused_row, f, focused_row_y - 1.0f, focused_row_y + focused_row_h - 1.0f, field_w,
+                             line_h, font_size, hint_size, armed, &col);
     }
     for (size_t r = 0; r < rows.len; r++) array_free(&wide_wrapped[r]);
     free(wide_wrapped);

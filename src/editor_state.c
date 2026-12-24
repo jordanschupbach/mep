@@ -280,6 +280,12 @@ Pane *editor_cur_pane(EditorState *editor) {
 
 const Pane *editor_cur_pane_const(const EditorState *editor) { return editor_cur_pane((EditorState *)editor); }
 
+int editor_text_width_effective(const EditorState *editor) {
+    if (editor->text_width_ > 0) return editor->text_width_;
+    const int cols = editor_cur_pane_const(editor)->text_cols;
+    return cols > 1 ? cols - 1 : 80;
+}
+
 SplitNode *editor_pane_node(EditorState *editor, int pane_id) {
     if (editor->float_node_ && editor->float_node_->pane.id == pane_id) return editor->float_node_;
     return editor_split_find(editor_active_tab(editor)->root, pane_id);

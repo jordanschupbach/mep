@@ -874,7 +874,7 @@ int l_format_mepml(lua_State *L) {
     size_t len = 0;
     const char *src = luaL_checklstring(L, 1, &len);
     MepmlFormatDocumentOptions opt;
-    opt.width = lua_env_editor(L)->text_width_;
+    opt.width = editor_text_width_effective(lua_env_editor(L));
     if (!lua_isnoneornil(L, 2)) {
         const lua_Integer w = luaL_checkinteger(L, 2);
         if (w > 0 && w <= 1000) opt.width = (int)w;

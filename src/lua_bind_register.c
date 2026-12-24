@@ -660,6 +660,7 @@ static const luaL_Reg kMepFuncs[] = {
     {"run_config_save", l_run_config_save},
     {"settings_open", l_settings_open},
     {"set_option", l_set_option},
+    {"text_width", l_text_width},
     {"settings_load", l_settings_load},
     {"settings_save", l_settings_save},
     {"settings_path", l_settings_path},

@@ -472,7 +472,7 @@ void editor_mepml_tab_pins(const BufferCore *buf, int top_row, EditorRowPairList
 
 void editor_row_image_layout(const EditorState *ed, const OrgImageRender *img, int avail_cols, OrgImageLayout *out) {
     org_image_layout_for(img->width, img->height, (float)ed->render_char_width_, (float)ed->render_line_height_,
-                         avail_cols, ed->text_width_, out);
+                         avail_cols, ed->text_width_ > 0 ? ed->text_width_ : avail_cols, out);
     // A video's transport bar takes the row under its picture.
     if (img->video) out->slots += 1;
 }

@@ -1105,7 +1105,7 @@ static void mscan_table_layout(EditorState *editor, int buffer_id, const EditorM
                         ++npic;
                     }
             if (npic > 0) {
-                int avail = editor->text_width_;
+                int avail = editor_text_width_effective(editor);
                 if (pane_cols > 8) avail = mscan_min(avail, pane_cols - 2);
                 const MscanShape *s0 = mscan_table_shape(&t, b->line_start);
                 int used = 1 + 3 * (int)t.widths.len;
@@ -1732,7 +1732,7 @@ static void mscan_registries(MscanScan *s, const EditorMepmlParse *entry, bool c
     BufferCore *buf = s->buf;
     const MepmlDocument *doc = &entry->doc;
     const int n = s->n;
-    const int text_width = editor->text_width_;
+    const int text_width = editor_text_width_effective(editor);
     StrList block_labels = {NULL, 0, 0};
     mepml_block_labels(doc, &block_labels);
     Str file = STR_INIT, base_dir = STR_INIT;
@@ -2544,7 +2544,7 @@ static bool mscan_run(EditorState *editor, int ns, bool own_diagnostics) {
     // window, whose results rows the full scan follows.
     EditorMepmlScanState *state = editor_mepml_scan_state(editor, buffer_id);
     EditorMepmlParse *entry = is_mepml ? editor_mepml_parse_entry(editor, buffer_id, buf, true) : NULL;
-    const int text_width = editor->text_width_;
+    const int text_width = editor_text_width_effective(editor);
     int pane_cols = 0, buffer_cols = 0;
     editor_mepml_host_pane_cols(editor, &pane_cols, &buffer_cols);
     const bool images = editor->org_images_visible_;

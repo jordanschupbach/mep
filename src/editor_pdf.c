@@ -1887,6 +1887,19 @@ void editor_pdf_caret_ensure_visible(PdfSession *sess) {
         sess->scroll_y = (float)(top - margin);
     else if (bot - sy > (double)sess->viewport_h - margin)
         sess->scroll_y = (float)(bot - (double)sess->viewport_h + margin);
+    // A view whose top is above the anchor page (scroll_y < 0) is showing
+    // the end of the page before it -- what a reader wants on screen while
+    // the caret is on this page's first lines. editor_pdf_rebase_scroll
+    // would re-anchor on that previous page, and the caret can only stand
+    // on the anchor page, so its next motion would be thrown back there.
+    // Keep the anchor instead, limited to what the UI draws above it (the
+    // one page before: DrawPdfContent).
+    if (sess->scroll_y < 0.0f) {
+        const float floor =
+            sess->page > 0 ? -(editor_pdf_page_screen_height(sess, sess->page - 1) + EDITOR_PDF_PAGE_GAP_PX) : 0.0f;
+        if (sess->scroll_y < floor) sess->scroll_y = floor;
+        return;
+    }
     editor_pdf_rebase_scroll(sess);
 }
 
@@ -2137,11 +2150,17 @@ void editor_pdf_caret_move(PdfSession *sess, int cp) {
                 c = nearest_col(sess, r, cx);
             } else if (sess->page < page_count - 1) {
                 // Past the last row: on to the next page's first row (a
-                // live visual selection follows across the break).
+                // live visual selection follows across the break). The
+                // view stays where it is -- re-measured from the new
+                // anchor's top -- and scrolls only as far as that row
+                // needs, so the end of the page just left stays on
+                // screen above it rather than the new page jumping to
+                // the top.
+                sess->scroll_y -= editor_pdf_page_screen_height(sess, sess->page) + EDITOR_PDF_PAGE_GAP_PX;
                 sess->page++;
-                sess->scroll_y = 0;
                 editor_pdf_load_caret_glyphs(sess, sess->page);
                 if (sess->visual_active) editor_pdf_caret_update_visual(sess);
+                editor_pdf_caret_ensure_visible(sess);
                 return;
             }
             break;
@@ -2157,12 +2176,11 @@ void editor_pdf_caret_move(PdfSession *sess, int cp) {
                     sess->caret_col = (int)array_last(&sess->caret_rows).len - 1;
                     editor_pdf_sync_caret_glyph(sess);
                 }
-                // Scroll so the caret -- now on that page's last row --
-                // is in view at the bottom of the screen. This used to set
-                // scroll_y to the page's full height, which puts the page's
-                // bottom edge at the TOP of the viewport: the page, caret
-                // and all, sat just above the screen.
-                sess->scroll_y = editor_pdf_page_screen_height(sess, sess->page);
+                // The same in reverse: the view stays put, re-measured
+                // from the previous page's top, and scrolls only as far
+                // as its last row (the caret) needs -- usually not at
+                // all, since that row was just above the caret.
+                sess->scroll_y += editor_pdf_page_screen_height(sess, sess->page) + EDITOR_PDF_PAGE_GAP_PX;
                 editor_pdf_caret_ensure_visible(sess);
                 if (sess->visual_active) editor_pdf_caret_update_visual(sess);
                 return;

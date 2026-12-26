@@ -14,7 +14,7 @@ generated. Three groups dominate the working tree:
 
 - [x] 1. Mark generated files `linguist-generated` in `.gitattributes`, so
       GitHub collapses them in PR diffs.
-- [ ] 2. Pack every remaining tree-sitter `parser.c` as `parser.tar.zst`
+- [x] 2. Pack every remaining tree-sitter `parser.c` as `parser.tar.zst`
       (drop the 5 MB threshold in `scripts/pack_parser.py`).
 - [ ] 3. Pack the large generated LSP vocabulary sources the same way and
       unpack them at build time.

@@ -10,8 +10,6 @@ def pack(src):
     parser = src / "parser.c"
     archive = src / "parser.tar.zst"
     size = parser.stat().st_size
-    if size < 5_000_000 and not archive.exists():
-        return
     with tempfile.TemporaryDirectory(dir=src) as tmp:
         # Normalize the timestamp, mode and ownership regardless of checkout.
         tar = Path(tmp) / "parser.tar"

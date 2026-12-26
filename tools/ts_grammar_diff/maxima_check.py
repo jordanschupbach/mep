@@ -29,11 +29,22 @@ GRAMMAR = REPO / 'grammars' / 'tree-sitter-maxima' / 'src'
 OUT = REPO / 'build' / 'grammar-diff' / 'maxima' / 'check'
 
 
+def grammar_parser():
+    """The grammar's parser.c, unpacked from src/parser.tar.zst when it is packed."""
+    parser = GRAMMAR / 'parser.c'
+    if parser.exists():
+        return parser
+    dest = OUT / 'parser'
+    subprocess.run(['cmake', f'-Darchive={GRAMMAR / "parser.tar.zst"}', f'-Ddestination={dest}',
+                    '-P', str(REPO / 'cmake' / 'unpack_parser.cmake')], check=True)
+    return dest / 'parser.c'
+
+
 def build():
     src = REPO / 'src'
     base = src / 'base'
     sources = [
-        GRAMMAR / 'parser.c', GRAMMAR / 'scanner.c', RUNTIME / 'src' / 'lib.c',
+        grammar_parser(), GRAMMAR / 'scanner.c', RUNTIME / 'src' / 'lib.c',
         TOOL / 'maxima_check.c', src / 'maxima_lex.c', src / 'maxima_operators.c', src / 'maxima_parser.c', *(base / name for name in ('array.c', 'fs.c', 'mem.c', 'sort.c', 'str.c')),
     ]
     headers = [src / 'maxima_lex.h', src / 'maxima_operators.h', src / 'maxima_parser.h', src / 'maxima_ast_reader.h', *sorted(base.glob('*.h'))]

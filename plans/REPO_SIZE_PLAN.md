@@ -20,8 +20,11 @@ generated. Three groups dominate the working tree:
       unpack them at build time.
 - [x] 4. Commit fonts as binary `.ttf`/`.otf` and generate the C arrays at
       build time instead of committing hex headers.
-- [ ] 5. Keep regenerated output in its own commits; add a CI/`just` check
-      that committed generated files match their generators.
+- [x] 5. Keep regenerated output in its own commits: `just install-hooks`
+      enables a pre-commit hook that warns when a commit mixes generated
+      files with hand-written ones; `just check-generated` checks every
+      archive unpacks and no stray unpacked copy is left (no CI yet to run
+      it; `just grammar-generate-check` covers the grammars' generator).
 - [ ] 6. (Destructive, needs sign-off) Rewrite history with `git filter-repo`
       to drop old uncompressed blobs; force-push. Until then, clone with
       `git clone --filter=blob:none`.

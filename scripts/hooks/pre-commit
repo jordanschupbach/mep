@@ -1,0 +1,4 @@
+#!/bin/sh
+# Opt in with `just install-hooks` (git config core.hooksPath scripts/hooks).
+# Warns, never blocks: see scripts/check_generated.py --staged.
+exec python3 "$(git rev-parse --show-toplevel)/scripts/check_generated.py" --staged

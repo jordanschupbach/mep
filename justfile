@@ -269,6 +269,16 @@ grammar-generate-check:
     done
     exit $failed
 
+# Check every committed generated archive unpacks, and none has a stray
+# unpacked copy beside it (scripts/check_generated.py).
+check-generated:
+    python3 scripts/check_generated.py
+
+# Use the repository's git hooks (scripts/hooks): the pre-commit hook warns
+# when a commit mixes regenerated files with hand-written changes.
+install-hooks:
+    git config core.hooksPath scripts/hooks
+
 # Pack any large generated table a generator rewrote in place (src/<name>.c
 # beside src/<name>.tar.zst; see mep_packed_sources in CMakeLists.txt).
 # The unpacked copies are gitignored: pack them to commit a regeneration.

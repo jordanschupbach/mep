@@ -61,14 +61,40 @@ static int format_files(int argc, char **argv) {
 
 int main(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "--format")) return format_files(argc, argv);
-    // Idempotence: formatting formatted text changes nothing.
     const DFormatOptions options = d_format_defaults();
-    DFormatResult once = d_format(SV_LIT("x\n"), &options);
+
+    // dfmt's defaults: Allman braces, four-space indent, spaces around
+    // binary operators and after commas, a blank line after a function body.
+    // The expected text is dfmt 0.15.2's own output (nixpkgs#dformat).
+    DFormatResult once = d_format(SV_LIT("module demo;\nint add(int a,int b){return a+b;}\n"
+                                         "void main(){ if(add(1,2)==3){add(3,4);} }\n"),
+                                  &options);
+    CHECK(once.ok);
+    CHECK(sv_eq_cstr(str_view(&once.text), "module demo;\n"
+                                             "int add(int a, int b)\n"
+                                             "{\n"
+                                             "    return a + b;\n"
+                                             "}\n"
+                                             "\n"
+                                             "void main()\n"
+                                             "{\n"
+                                             "    if (add(1, 2) == 3)\n"
+                                             "    {\n"
+                                             "        add(3, 4);\n"
+                                             "    }\n"
+                                             "}\n"));
+
+    // Idempotence: formatting formatted text changes nothing.
     DFormatResult twice = d_format(str_view(&once.text), &options);
-    CHECK(once.ok && twice.ok);
+    CHECK(twice.ok);
     CHECK(sv_eq(str_view(&twice.text), str_view(&once.text)));
     d_format_free(&twice);
     d_format_free(&once);
+
+    // Text that does not parse is an error, with the line it is on.
+    DFormatResult bad = d_format(SV_LIT("void f()\n{\n    x\n"), &options);
+    CHECK(!bad.ok && bad.error_line > 0);
+    d_format_free(&bad);
     printf("d_format_test: %d checks passed\n", checks);
     return 0;
 }

@@ -28,12 +28,25 @@ static Lines split(StrView text) {
     return lines;
 }
 
+/** @brief The item labelled `label`, or NULL. */
+static const DLspCompletionItem *find_item(const DLspCompletionItemList *items, const char *label) {
+    for (size_t i = 0; i < items->len; ++i)
+        if (sv_eq_cstr(str_view(&items->items[i].label), label)) return &items->items[i];
+    return NULL;
+}
+
 static void test_completion(void) {
-    Lines lines = split(SV_LIT("alpha beta\nal"));
+    // A module-level variable is in scope inside a function, alongside the
+    // keywords sharing the prefix (`alias`, `align`); the replace range is
+    // the word being typed.
+    Lines lines = split(SV_LIT("int alpha;\nvoid f()\n{\n    al\n}\n"));
     DLspDocument *doc = d_lsp_analyze(lines.items, lines.len);
-    DLspCompletionItemList items = d_lsp_completions(doc, 1, 2);
-    CHECK(items.len == 1 && sv_eq_cstr(str_view(&items.items[0].label), "alpha"));
-    CHECK(items.len == 1 && items.items[0].replace_start == 0 && items.items[0].replace_end == 2);
+    DLspCompletionItemList items = d_lsp_completions(doc, 3, 6);
+    const DLspCompletionItem *alpha = find_item(&items, "alpha");
+    CHECK(alpha != NULL);
+    CHECK(alpha && alpha->kind == D_LSP_KIND_VARIABLE && alpha->replace_start == 4 && alpha->replace_end == 6);
+    CHECK(find_item(&items, "alias") != NULL);
+    CHECK(find_item(&items, "f") == NULL);  // Does not start with `al`.
     d_lsp_completions_free(&items);
     d_lsp_document_free(doc);
     array_free(&lines);
@@ -41,7 +54,21 @@ static void test_completion(void) {
 
 static void test_robustness(void) {
     // Every query on every prefix of a file must not crash.
-    const StrView source = SV_LIT("replace with a realistic D file\n");
+    const StrView source = SV_LIT("module demo;\n"
+                                  "import std.stdio : writeln;\n"
+                                  "\n"
+                                  "/// A point.\n"
+                                  "struct Point\n"
+                                  "{\n"
+                                  "    int x, y;\n"
+                                  "    int sum() const { return x + y; }\n"
+                                  "}\n"
+                                  "\n"
+                                  "void main()\n"
+                                  "{\n"
+                                  "    auto p = Point(1, 2);\n"
+                                  "    if (p.sum() == 3) writeln(\"ok\");\n"
+                                  "}\n");
     for (size_t n = 0; n <= source.len; ++n) {
         Lines lines = split(sv_sub(source, 0, n));
         CHECK(lines.len > 0);

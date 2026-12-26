@@ -113,6 +113,11 @@ PRESETS = {
     # and mep's side finds the same one itself (--edition auto, the default).
     'rust': dict(binary='mep-rust-format-test', args=[],
                  ref=['python3', str(REPO / 'tools' / 'rustfmt_ref.py'), '{}'], pkg=None, suffix='.rs'),
+    # ormolu 0.8 (no options that change layout) with --no-cabal: no .cabal
+    # file is looked up, so only base's fixities and the file's own LANGUAGE
+    # pragmas apply -- what mep's formatter knows too.
+    'haskell': dict(binary='mep-haskell-format-test', args=[], ref=['ormolu', '--no-cabal', '{}'], pkg='ormolu',
+                    suffix='.hs'),
     'scheme': dict(binary='mep-scheme-format-test', args=[],
                    ref=['emacs', '-Q', '--batch', '-l', str(REPO / 'tools' / 'scheme_indent_oracle.el'), '{}'],
                    pkg='emacs-nox', suffix='.scm'),

@@ -77,6 +77,23 @@ VENDORED_RUST_CRATES = [
 ]
 
 LANGUAGES = {
+    # Haskell: the repo's own files plus widely used Hackage packages as
+    # flake.lock's nixpkgs pins them (their sdist tarballs): the corpus for
+    # mep's Haskell formatter, measured against ormolu (format_compare.py).
+    # tree-sitter-haskell is vendored, so there is no 'old' grammar here.
+    'haskell': dict(
+        globs=['*.hs'],
+        sources=[(f'@pinned:haskellPackages.{p}.src', ['*.hs'])
+                 for p in ['aeson', 'megaparsec', 'servant', 'pandoc', 'ormolu', 'hlint', 'ShellCheck', 'xmonad',
+                           'lens', 'QuickCheck', 'optparse-applicative', 'warp', 'conduit', 'attoparsec',
+                           'unordered-containers', 'vector', 'pretty-simple']],
+        filter_globs=True,
+        dedupe=True,
+        oracle=None,
+        tokens=['(', ')', '[', ']', '{', '}', '{-', '-}', '--', '"', "'", '`', '\n', '  ', '=', '->', '<-', '::',
+                '=>', '|', ',', ';', 'where', 'let ', 'in ', 'do', 'case ', 'of', 'if ', 'then ', 'else ', '\\',
+                '{-# ', ' #-}', '#if', '0x'],
+    ),
     'r': dict(
         globs=['*.R', '*.r'],
         sources=[('R.src', ['*.R', '*.r'])] + [

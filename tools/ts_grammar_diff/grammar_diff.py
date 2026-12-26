@@ -495,6 +495,24 @@ LANGUAGES = {
                 '::', '...', '.', '@', 'class ', 'record ', 'enum ', 'interface ', 'case ', 'default:', 'new ',
                 'yield ', 'sealed ', 'permits ', 'when ', '0x', '1e', '\\u0022'],
     ),
+    # Dart: the dart-lang packages (dart_style itself, core, tools, http,
+    # shelf, test), cloned at pinned commits. Only a corpus for now -- the
+    # formatter comparison (tools/format_compare.py's `dart` preset, against
+    # `dart format`); the grammar is the vendored tree-sitter-dart.
+    'dart': dict(
+        globs=['*.dart'],
+        sources=[(f'@git:https://github.com/{repo}@{rev}', ['*.dart']) for repo, rev in [
+            ('dart-lang/dart_style', 'a8901d92c05ed5415a6fe98995eaf1b5b09e51a8'),
+            ('dart-lang/core', 'd2fb0b7c1bf8cd47dc3c3db6e13774b8070e1a2c'),
+            ('dart-lang/tools', '23cb6c3dc0c6ab6199b12f989ed804cd4341e96d'),
+            ('dart-lang/http', '3dff6d3baae03f091b9ca615fc281d12fd4efbfd'),
+            ('dart-lang/shelf', 'ec6c15dcad7bedbde00d6c356bded07608834bd6'),
+            ('dart-lang/test', '7381e956496228ba8f7e376b3e00e4dd2f7b4e67')]],
+        dedupe=True,
+        oracle=None,
+        tokens=['{', '}', '(', ')', '[', ']', '<', '>', '"', "'", "'''", '/*', '*/', '///', '//', ';', '\n',
+                '=>', '..', '?.', '...', '${', 'class ', 'mixin ', 'extension ', 'enum ', 'switch ', 'case '],
+    ),
     'fish': dict(
         globs=['*.fish'],
         sources=[('fish.src', ['*.fish'])] + [

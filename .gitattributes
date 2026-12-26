@@ -15,3 +15,58 @@
 /squares.png export-ignore
 /TODO.html export-ignore
 /TODO.org export-ignore
+
+# Generated sources: GitHub collapses these in pull-request diffs and leaves
+# them out of language statistics. Each has a generator (its header says
+# which); edit that, not the output. Keep this list explicit: broad globs
+# such as *_lsp_vocab.c also match hand-written files.
+grammars/*/src/parser.c linguist-generated=true
+grammars/*/src/parser.tar.zst linguist-generated=true
+grammars/*/src/grammar.json linguist-generated=true
+grammars/*/src/node-types.json linguist-generated=true
+src/*font_data*.h linguist-generated=true
+src/tex/gen/** linguist-generated=true
+/src/clojure_lsp_core_names.c linguist-generated=true
+/src/c_lsp_std_names.c linguist-generated=true
+/src/cpp_lsp_std_names.c linguist-generated=true
+/src/crystal_lsp_stdlib.c linguist-generated=true
+/src/csharp_errors.inc linguist-generated=true
+/src/csharp_format_test_cases.inc linguist-generated=true
+/src/csharp_lsp_bcl.c linguist-generated=true
+/src/csharp_syntax_constructors.c linguist-generated=true
+/src/csharp_syntax_constructors.h linguist-generated=true
+/src/csharp_syntax_fields.inc linguist-generated=true
+/src/csharp_syntax_kinds.inc linguist-generated=true
+/src/csharp_syntax_metadata.c linguist-generated=true
+/src/csharp_unicode.inc linguist-generated=true
+/src/embedded_fonts_icons.c linguist-generated=true
+/src/embedded_fonts_mono.c linguist-generated=true
+/src/embedded_fonts_sans.c linguist-generated=true
+/src/embedded_fonts_serif.c linguist-generated=true
+/src/embedded_fonts_text.c linguist-generated=true
+/src/fish_lsp_vocab.c linguist-generated=true
+/src/fortran_lsp_vocab.c linguist-generated=true
+/src/gap_lsp_vocab.c linguist-generated=true
+/src/go_lsp_vocab_data.c linguist-generated=true
+/src/go_unicode.inc linguist-generated=true
+/src/haskell_lsp_stdlib.c linguist-generated=true
+/src/js_lsp_vocab.c linguist-generated=true
+/src/js_parse_unicode.c linguist-generated=true
+/src/julia_lsp_vocab.c linguist-generated=true
+/src/lisp_lsp_cl_names.c linguist-generated=true
+/src/lua_lsp_vocab.c linguist-generated=true
+/src/maxima_lsp_builtin_names.c linguist-generated=true
+/src/mepml_doc_style.c linguist-generated=true
+/src/nix_lsp_builtins.c linguist-generated=true
+/src/nix_parse_tables.c linguist-generated=true
+/src/nix_parse_tables.h linguist-generated=true
+/src/octave_lsp_vocab.c linguist-generated=true
+/src/prolog_lsp_builtins.c linguist-generated=true
+/src/r_lsp_base_names.c linguist-generated=true
+/src/rust_format_width.inc linguist-generated=true
+/src/rust_lsp_vocab_data.c linguist-generated=true
+/src/scheme_lsp_names.c linguist-generated=true
+/src/sql_lsp_names.c linguist-generated=true
+/src/tcl_lsp_vocab.c linguist-generated=true
+/src/treesitter_structure_queries.c linguist-generated=true
+/src/zig_lsp_vocab_data.c linguist-generated=true

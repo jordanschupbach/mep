@@ -25,9 +25,10 @@ generated. Three groups dominate the working tree:
       files with hand-written ones; `just check-generated` checks every
       archive unpacks and no stray unpacked copy is left (no CI yet to run
       it; `just grammar-generate-check` covers the grammars' generator).
-- [ ] 6. (Destructive, needs sign-off) Rewrite history with `git filter-repo`
-      to drop old uncompressed blobs; force-push. Until then, clone with
-      `git clone --filter=blob:none`.
+- [x] 6. Rewrote history with `git filter-repo` (2026-12-26), dropping every
+      past grammars/*/src/parser.c, font hex header and packed vocabulary
+      table; force-pushed main and browse. .git: 115 MB -> 68 MB. Commits
+      before the packing no longer build (their generated files are gone).
 
 Each step lands as its own commit and must build (`cmake --build`) and pass
 the affected tests before the next starts.

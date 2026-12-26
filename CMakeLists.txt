@@ -2047,6 +2047,10 @@ if(NOT DEFINED MEP_RUST_FORMAT_SOURCES)
     set(MEP_RUST_FORMAT_SOURCES src/rust_format.c src/rust_format_core.c src/rust_format_utils.c src/rust_format_spelling.c src/rust_format_shape.c src/rust_format_check.c src/rust_format_token_check.c src/rust_format_comment.c src/rust_format_comment_scan.c src/rust_format_comment_layout.c src/rust_format_string.c src/rust_format_attr.c src/rust_format_attr_core.c src/rust_format_lists.c src/rust_format_list_layout.c src/rust_format_overflow.c src/rust_format_overflow_core.c src/rust_format_pairs.c src/rust_format_expr.c src/rust_format_expr_core.c src/rust_format_stmt.c src/rust_format_matches.c src/rust_format_match_core.c src/rust_format_chains.c src/rust_format_chain_core.c src/rust_format_closures.c src/rust_format_closure_core.c src/rust_format_patterns.c src/rust_format_pattern_core.c src/rust_format_types.c src/rust_format_type_core.c src/rust_format_items.c src/rust_format_visitor.c src/rust_format_visitor_core.c src/rust_format_missed_spans.c src/rust_format_text.c src/rust_format_imports.c src/rust_format_use_order.c src/rust_format_reorder.c src/rust_format_reorder_core.c src/rust_format_macros.c src/rust_format_macro_core.c
         ${MEP_RUST_PARSE_SOURCES})
 endif()
+if(NOT DEFINED MEP_D_FORMAT_SOURCES)
+    # dfmt's port over a libdparse-compatible lexer and tree-sitter-d.
+    set(MEP_D_FORMAT_SOURCES src/d_format.c src/d_format_lex.c src/d_format_ast.c)
+endif()
 if(NOT DEFINED MEP_OCAML_FORMAT_SOURCES)
     set(MEP_OCAML_FORMAT_SOURCES src/ocaml_lex.c src/ocaml_format_spacing.c
         src/ocaml_format_render.c src/ocaml_format_indent.c src/ocaml_format_core.c)
@@ -2168,6 +2172,8 @@ add_library(mep_core STATIC
     src/lua_bind_sql.c ${MEP_SQL_FORMAT_SOURCES}
     src/clojure_format.c src/clojure_reader.c src/clojure_reader_token.c src/clojure_reader_tree.c
     ${MEP_OCAML_FORMAT_SOURCES}
+    # mep.format_d: mep's own D formatter.
+    src/lua_bind_d.c ${MEP_D_FORMAT_SOURCES}
     ${MEP_JULIA_FORMAT_SOURCES}
     ${MEP_GAP_FORMAT_SOURCES}
     ${MEP_FORTRAN_FORMAT_SOURCES}
@@ -4025,6 +4031,26 @@ target_compile_options(mep-ocaml-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANI
 target_link_options(mep-ocaml-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-ocaml-lsp-test)
 
+# mep's own D language server and linter: the wire half
+# (src/d_lsp_server.c, also `mep-d-lsp --lint FILE...`) over the
+# analysis half (src/d_lsp.c). Same reasoning as mep-nix-lsp above.
+set(MEP_D_LSP_SOURCES src/d_lsp.c src/d_lsp_index.c src/d_lsp_vocab_data.c ${MEP_D_FORMAT_SOURCES})
+if(NOT EMSCRIPTEN)
+    add_executable(mep-d-lsp src/d_lsp_server.c ${MEP_D_LSP_SOURCES})
+    target_include_directories(mep-d-lsp PRIVATE src)
+    target_compile_options(mep-d-lsp PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+    target_link_options(mep-d-lsp PRIVATE ${MEP_SANITIZE_FLAGS})
+    target_link_libraries(mep-d-lsp PRIVATE tree_sitter ts_d mep_c)
+    mep_install_lsp(mep-d-lsp)
+endif()
+
+add_executable(mep-d-lsp-test EXCLUDE_FROM_ALL src/d_lsp_test.c ${MEP_D_LSP_SOURCES})
+target_include_directories(mep-d-lsp-test PRIVATE src)
+target_compile_options(mep-d-lsp-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-d-lsp-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-d-lsp-test PRIVATE tree_sitter ts_d mep_c)
+add_dependencies(tests mep-d-lsp-test)
+
 # mep's own Nix language server and linter: the wire half
 # (src/nix_lsp_server.c, also `mep-nix-lsp --lint FILE...` and
 # `--nix-check FILE...`) over the analysis modules in mep_c and a
@@ -4616,6 +4642,15 @@ target_include_directories(mep-ocaml-format-test PRIVATE src)
 target_compile_options(mep-ocaml-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_options(mep-ocaml-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
 add_dependencies(tests mep-ocaml-format-test)
+
+# The D formatter; `--format FILE...` prints each file formatted, for
+# tools/format_compare.py.
+add_executable(mep-d-format-test EXCLUDE_FROM_ALL src/d_format_test.c ${MEP_D_FORMAT_SOURCES})
+target_include_directories(mep-d-format-test PRIVATE src)
+target_compile_options(mep-d-format-test PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
+target_link_options(mep-d-format-test PRIVATE ${MEP_SANITIZE_FLAGS})
+target_link_libraries(mep-d-format-test PRIVATE tree_sitter ts_d mep_c)
+add_dependencies(tests mep-d-format-test)
 
 # The Nix formatter (nixfmt's layout); `--format FILE...` prints each file
 # formatted, for comparing with nixfmt on a corpus.
@@ -5468,7 +5503,7 @@ if(NOT EMSCRIPTEN)
         mep-fem-movie-test mep-num-sparse-test mep-fem-test mep-html-doc-test mep-svg-raster-test
         mep-web-ladder-test mep-math-tex-test mep-org-doc-test mep-mepml-doc-test mep-mepml-format-test mep-mepml-style-test
         mep-a11y-test mep-mepml-ts-test mep-mepml-convert-test mep-org-lsp-test mep-mepml-lsp-test mep-python-lsp-test
-        mep-cpp-lsp-test mep-r-lsp-test mep-c-lsp-test mep-maxima-lsp-test mep-lisp-lsp-test mep-bash-lsp-test mep-bash-format-test mep-sql-lsp-test mep-sql-format-test mep-nix-format-test mep-nix-lsp-test mep-ocaml-lsp-test mep-ocaml-format-test mep-apl-lsp-test mep-apl-format-test mep-ruby-lsp-test mep-ruby-format-test mep-vb-lsp-test mep-vb-format-test mep-php-lsp-test mep-php-format-test mep-perl-lsp-test mep-perl-format-test mep-swift-lsp-test mep-swift-format-test mep-pascal-lsp-test mep-pascal-format-test mep-haskell-lsp-test mep-dart-lsp-test mep-ada-lsp-test mep-objc-lsp-test mep-prolog-lsp-test mep-cobol-lsp-test mep-cobol-format-test mep-nim-lsp-test mep-nim-format-test mep-java-lsp-test mep-java-format-test mep-kotlin-lsp-test mep-kotlin-format-test mep-zig-lsp-test mep-zig-format-test mep-rust-lsp-test mep-rust-vocab-test mep-rust-format-test mep-rust-parse-test mep-go-lsp-test mep-go-format-test mep-gap-lsp-test mep-gap-format-test mep-julia-parse-test mep-julia-lsp-test mep-julia-format-test mep-tcl-lsp-test mep-tcl-format-test mep-octave-lsp-test mep-octave-format-test mep-fish-lsp-test mep-fish-format-test mep-fortran-lsp-test mep-fortran-format-test mep-scheme-lsp-test mep-scheme-format-test mep-lua-lsp-test mep-lua-format-test mep-js-parse-test mep-js-format-test mep-js-lsp-test mep-vterm-test mep-term-run-timer-test mep-spell-test
+        mep-cpp-lsp-test mep-r-lsp-test mep-c-lsp-test mep-maxima-lsp-test mep-lisp-lsp-test mep-bash-lsp-test mep-bash-format-test mep-sql-lsp-test mep-sql-format-test mep-nix-format-test mep-nix-lsp-test mep-d-lsp-test mep-d-format-test mep-ocaml-lsp-test mep-ocaml-format-test mep-apl-lsp-test mep-apl-format-test mep-ruby-lsp-test mep-ruby-format-test mep-vb-lsp-test mep-vb-format-test mep-php-lsp-test mep-php-format-test mep-perl-lsp-test mep-perl-format-test mep-swift-lsp-test mep-swift-format-test mep-pascal-lsp-test mep-pascal-format-test mep-haskell-lsp-test mep-dart-lsp-test mep-ada-lsp-test mep-objc-lsp-test mep-prolog-lsp-test mep-cobol-lsp-test mep-cobol-format-test mep-nim-lsp-test mep-nim-format-test mep-java-lsp-test mep-java-format-test mep-kotlin-lsp-test mep-kotlin-format-test mep-zig-lsp-test mep-zig-format-test mep-rust-lsp-test mep-rust-vocab-test mep-rust-format-test mep-rust-parse-test mep-go-lsp-test mep-go-format-test mep-gap-lsp-test mep-gap-format-test mep-julia-parse-test mep-julia-lsp-test mep-julia-format-test mep-tcl-lsp-test mep-tcl-format-test mep-octave-lsp-test mep-octave-format-test mep-fish-lsp-test mep-fish-format-test mep-fortran-lsp-test mep-fortran-format-test mep-scheme-lsp-test mep-scheme-format-test mep-lua-lsp-test mep-lua-format-test mep-js-parse-test mep-js-format-test mep-js-lsp-test mep-vterm-test mep-term-run-timer-test mep-spell-test
         mep-indent-test mep-treesitter-test mep-python-format-test mep-python-doc-format-test mep-r-format-test mep-lisp-format-test mep-cpp-format-test
         mep-maxima-format-test mep-notebook-doc-test mep-sheet-view-test mep-office-rtf-test mep-workspace-test mep-git-test mep-fold-test
         mep-model3d-doc-test mep-blend-import-test mep-image-procgen-test

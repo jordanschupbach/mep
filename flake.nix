@@ -276,7 +276,7 @@
             # start (not on PATH?)" toast. Keep in sync with the
             # install(TARGETS ...) lines in CMakeLists.txt.
             for tool in mep-org-lsp mep-mepml-lsp mep-r-lsp mep-python-lsp \
-                        mep-cpp-lsp mep-c-lsp mep-maxima-lsp mep-lisp-lsp mep-bash-lsp mep-clojure-lsp mep-sql-lsp mep-nix-lsp mep-lua-lsp mep-js-lsp mep-scheme-lsp mep-fish-lsp mep-fortran-lsp mep-tcl-lsp mep-octave-lsp mep-julia-lsp mep-go-lsp mep-gap-lsp mep-rust-lsp mep-zig-lsp mep-kotlin-lsp mep-java-lsp mep-nim-lsp mep-cobol-lsp mep-ruby-lsp mep-apl-lsp mep-ocaml-lsp mep-vb-lsp mep-php-lsp mep-perl-lsp mep-swift-lsp mep-pascal-lsp mep-haskell-lsp mep-dart-lsp mep-ada-lsp mep-objc-lsp mep-prolog-lsp mep-csharp-lsp mep-crystal-lsp mep-mepml mep-tex; do
+                        mep-cpp-lsp mep-c-lsp mep-maxima-lsp mep-lisp-lsp mep-bash-lsp mep-clojure-lsp mep-sql-lsp mep-nix-lsp mep-lua-lsp mep-js-lsp mep-scheme-lsp mep-fish-lsp mep-fortran-lsp mep-tcl-lsp mep-octave-lsp mep-julia-lsp mep-go-lsp mep-gap-lsp mep-rust-lsp mep-zig-lsp mep-kotlin-lsp mep-java-lsp mep-nim-lsp mep-cobol-lsp mep-ruby-lsp mep-apl-lsp mep-ocaml-lsp mep-vb-lsp mep-php-lsp mep-perl-lsp mep-swift-lsp mep-pascal-lsp mep-haskell-lsp mep-dart-lsp mep-ada-lsp mep-objc-lsp mep-prolog-lsp mep-csharp-lsp mep-crystal-lsp mep-d-lsp mep-mepml mep-tex; do
               install -Dm755 "$tool" "$out/bin/$tool"
             done
             # :Browser's web view on Linux (gui_embed_webview_x11.c finds

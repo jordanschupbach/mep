@@ -78,6 +78,10 @@ PRESETS = {
     # fish_indent (fish 4.8; the corpus is fish 4.2's own scripts + plugins).
     # gofmt (no flags; it has none that change layout) on the file, so a file
     # without a package clause is an error for both sides' comparison.
+    # dfmt 0.15.2 defaults (nixpkgs#dformat; nixpkgs#dfmt is an unrelated Python
+    # tool) reading stdin, so the corpus repos' .editorconfig files are not
+    # read (stdin looks from the cwd, the repo, which has none).
+    'd': dict(binary='mep-d-format-test', args=[], ref=['dfmt'], pkg='dformat', suffix='.d'),
     'go': dict(binary='mep-go-format-test', args=[], ref=['gofmt', '{}'], pkg='go', suffix='.go'),
     # `zig fmt` (Zig 0.16; no options) reading stdin, as `zig fmt --stdin` prints it.
     'zig': dict(binary='mep-zig-format-test', args=[], ref=['zig', 'fmt', '--stdin'], pkg='zig', suffix='.zig'),

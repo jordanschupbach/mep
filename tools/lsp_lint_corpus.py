@@ -35,7 +35,7 @@ import grammar_diff  # noqa: E402
 
 # Language -> server binary, where the name differs from mep-<lang>-lsp.
 BINARIES = {'common_lisp': 'mep-lisp-lsp', 'commonlisp': 'mep-lisp-lsp', 'c_sharp': 'mep-csharp-lsp',
-            'javascript': 'mep-js-lsp'}
+            'javascript': 'mep-js-lsp', 'd': 'mep-d-lsp'}
 
 LINE = re.compile(r'^(.*):(\d+):(\d+): (error|warning|info|hint): (.*) \[([^\]]+)\]$')
 

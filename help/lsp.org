@@ -200,6 +200,7 @@ Python, C++, C, Maxima, Common Lisp, Bash, Clojure, Crystal, C#, SQL, Nix, Lua, 
 | Bash            | =mep-bash-lsp= (ships with mep), or =bash-language-server= |
 | SQL (SQLite)    | =mep-sql-lsp= (ships with mep), or =sqls=, =sql-language-server= |
 | Nix             | =mep-nix-lsp= (ships with mep), or =nil=, =nixd= |
+| D               | =mep-d-lsp= (ships with mep) |
 | Visual Basic    | =mep-vb-lsp= (ships with mep) |
 | OCaml           | =mep-ocaml-lsp= (ships with mep) |
 | APL             | =mep-apl-lsp= (ships with mep) |

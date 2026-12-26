@@ -5098,7 +5098,9 @@ const char *kBuiltinLsp =
     // crystalline stays registered but claims nothing: mep's own server
     // (crystal_ls below) is the default; one line in init.lua swaps it back.
     "  crystalline = {cmd = {'crystalline'}, filetypes = {}},\n"
-    "  served = {cmd = {'serve-d'}, filetypes = {'d'}},\n"
+    // serve-d stays registered but claims nothing: mep's own server (d_ls
+    // below) is the default; one line in init.lua swaps it back.
+    "  served = {cmd = {'serve-d'}, filetypes = {}},\n"
     // Julia's LanguageServer.jl is a package, not a nixpkgs-packaged
     // binary -- unlike every other server registered in this file
     // (verified via the exact devShell flake.nix provisions), this one
@@ -5387,6 +5389,9 @@ const char *kBuiltinLsp =
     // Also `mep-objc-lsp --lint FILE...`, `--doc NAME` and `--outline FILE`.
     "  objc_ls = {cmd = {mep.bundled_tool('mep-objc-lsp')}, filetypes = {'m', 'mm', 'h'},\n"
     "    accept = function(fname) return mep.buffer_objc(fname) end},\n"
+    // mep's own D server (src/d_lsp_server.c), bundled the same way
+    // (help/d-lsp.org). Also `mep-d-lsp --lint FILE...`.
+    "  d_ls = {cmd = {mep.bundled_tool('mep-d-lsp')}, filetypes = {'d', 'di'}},\n"
     "  nil_ls = {cmd = {'nil'}, filetypes = {}},\n"
     "  nixd = {cmd = {'nixd'}, filetypes = {}},\n"
     // mep's own Clojure server (src/clojure_lsp_server.c), bundled the
@@ -16265,6 +16270,8 @@ const char *kBuiltinFormat =
     // are nixfmt's options; mep.format_languages.nix = {'nixfmt', '-'} puts
     // nixfmt itself back.
     "  nix = {builtin = 'format_nix', name = \"mep's Nix formatter\", width = 100},\n"
+    "  d = {builtin = 'format_d', name = \"mep's D formatter\", width = 80},\n"
+    "  di = {builtin = 'format_d', name = \"mep's D formatter\", width = 80},\n"
     "  vb = {builtin = 'format_vb', name = \"mep's Visual Basic formatter\", width = 100},\n"
     // PHP: mep's own (src/php_format.c), PSR-12 indentation and spacing;
     // only whitespace changes, and it refuses a template (`?>` ... `<?php`)

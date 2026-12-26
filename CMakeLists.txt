@@ -581,7 +581,7 @@ mep_packed_sources(
     csharp_lsp_bcl go_lsp_vocab_data rust_lsp_vocab_data zig_lsp_vocab_data
     crystal_lsp_stdlib gap_lsp_vocab julia_lsp_vocab js_lsp_vocab
     c_lsp_std_names scheme_lsp_names haskell_lsp_stdlib clojure_lsp_core_names
-    lua_lsp_vocab maxima_lsp_builtin_names tcl_lsp_vocab)
+    lua_lsp_vocab maxima_lsp_builtin_names tcl_lsp_vocab d_lsp_vocab_data)
 
 # Large, rarely edited tables. In a TinyCC development build, keep these
 # in a separate archive so editing a small C function does not rewrite
@@ -4034,7 +4034,7 @@ add_dependencies(tests mep-ocaml-lsp-test)
 # mep's own D language server and linter: the wire half
 # (src/d_lsp_server.c, also `mep-d-lsp --lint FILE...`) over the
 # analysis half (src/d_lsp.c). Same reasoning as mep-nix-lsp above.
-set(MEP_D_LSP_SOURCES src/d_lsp.c src/d_lsp_index.c src/d_lsp_vocab_data.c ${MEP_D_FORMAT_SOURCES})
+set(MEP_D_LSP_SOURCES src/d_lsp.c src/d_lsp_index.c ${MEP_SRC_d_lsp_vocab_data} ${MEP_D_FORMAT_SOURCES})
 if(NOT EMSCRIPTEN)
     add_executable(mep-d-lsp src/d_lsp_server.c ${MEP_D_LSP_SOURCES})
     target_include_directories(mep-d-lsp PRIVATE src)

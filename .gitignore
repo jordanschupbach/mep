@@ -67,3 +67,4 @@ grammars/*/src/parser.c
 /src/lua_lsp_vocab.c
 /src/maxima_lsp_builtin_names.c
 /src/tcl_lsp_vocab.c
+/src/d_lsp_vocab_data.c

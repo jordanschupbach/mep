@@ -52,6 +52,20 @@ static void test_completion(void) {
     array_free(&lines);
 }
 
+static void test_vocabulary(void) {
+    // Names from druntime/Phobos (d_lsp_vocab_data.c), once their module is imported.
+    Lines lines = split(SV_LIT("import std.stdio;\nvoid main()\n{\n    writ\n}\n"));
+    DLspDocument *doc = d_lsp_analyze(lines.items, lines.len);
+    DLspCompletionItemList items = d_lsp_completions(doc, 3, 8);
+    const DLspCompletionItem *writeln = find_item(&items, "writeln");
+    CHECK(writeln != NULL);
+    CHECK(writeln && writeln->kind == D_LSP_KIND_FUNCTION &&
+          sv_eq_cstr(str_view(&writeln->detail), "void writeln(T...)(T args)"));
+    d_lsp_completions_free(&items);
+    d_lsp_document_free(doc);
+    array_free(&lines);
+}
+
 static void test_robustness(void) {
     // Every query on every prefix of a file must not crash.
     const StrView source = SV_LIT("module demo;\n"
@@ -99,6 +113,7 @@ static void test_robustness(void) {
 
 int main(void) {
     test_completion();
+    test_vocabulary();
     test_robustness();
     printf("d_lsp_test: %d checks passed\n", checks);
     return 0;

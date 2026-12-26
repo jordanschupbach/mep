@@ -279,6 +279,12 @@ check-generated:
 install-hooks:
     git config core.hooksPath scripts/hooks
 
+# Regenerate src/d_lsp_vocab_data.c (mep-d-lsp's druntime/Phobos names,
+# signatures and ddoc summaries) from the ldc2 on PATH, then pack it.
+d-lsp-vocab:
+    env -u LD_LIBRARY_PATH python3 -I tools/gen_d_vocab.py
+    python3 scripts/pack_parser.py src/d_lsp_vocab_data.c
+
 # Pack any large generated table a generator rewrote in place (src/<name>.c
 # beside src/<name>.tar.zst; see mep_packed_sources in CMakeLists.txt).
 # The unpacked copies are gitignored: pack them to commit a regeneration.

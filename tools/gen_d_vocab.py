@@ -5,8 +5,8 @@
 
 Every documented public module-level declaration of the `std.*` and `core.*`
 modules and `object` (std.internal/core.internal left out) -- and every public
-one of `core.stdc.*`, the C standard library's bindings, which druntime
-leaves undocumented -- with its
+one of `core.stdc.*` and `core.stdcpp.*`, the C and C++ standard library
+bindings, which druntime leaves mostly undocumented -- with its
 signature and the first paragraph of its ddoc comment, read from the LDC on
 PATH: its own library sources, through the compiler's own JSON output
 (`ldc2 -o- -D -X` keeps the ddoc comments). Declarations that are not
@@ -42,8 +42,8 @@ NOISE = {'pure', 'nothrow', '@nogc', '@safe', '@trusted', '@system', '@live'}
 
 
 def undocumented_ok(module):
-    """The C library bindings: public is enough, docs or not."""
-    return module == 'core.stdc' or module.startswith('core.stdc.')
+    """The C and C++ standard library bindings: public is enough, docs or not."""
+    return module.startswith(('core.stdc.', 'core.stdcpp.')) or module in ('core.stdc', 'core.stdcpp')
 
 KIND = {'function': 'D_VOCAB_FUNCTION', 'type': 'D_VOCAB_TYPE', 'enum': 'D_VOCAB_ENUM',
         'template': 'D_VOCAB_TEMPLATE', 'variable': 'D_VOCAB_VARIABLE', 'alias': 'D_VOCAB_ALIAS'}
@@ -182,6 +182,12 @@ def top_level_split(s):
     return [p.strip() for p in parts]
 
 
+# D's one-letter mangled basic types, for a value template parameter ldc2
+# gives only a mangled type (`size_t N` arrives as deco `m`, ulong).
+BASIC_TYPES = dict(zip('vghstiklmfdeauwb', ['void', 'byte', 'ubyte', 'short', 'ushort', 'int', 'uint', 'long',
+                                              'ulong', 'float', 'double', 'real', 'char', 'wchar', 'dchar', 'bool']))
+
+
 def template_params(params):
     out = []
     for p in params:
@@ -191,7 +197,7 @@ def template_params(params):
         elif kind == 'alias':
             out.append('alias ' + name + (' = ' + p['defaultAlias'] if 'defaultAlias' in p else ''))
         elif kind == 'value':
-            t = p.get('type') or ''
+            t = p.get('type') or BASIC_TYPES.get(p.get('deco', ''), '')
             out.append((t + ' ' if t else '') + name + (' = ' + p['defaultValue'] if 'defaultValue' in p else ''))
         elif kind == 'this':
             out.append('this ' + name)

@@ -75,6 +75,16 @@ static void test_vocabulary(void) {
     d_lsp_completions_free(&items);
     d_lsp_document_free(doc);
     array_free(&lines);
+
+    // And the C++ library's.
+    lines = split(SV_LIT("import core.stdcpp.string_view;\nvoid main()\n{\n    string_v\n}\n"));
+    doc = d_lsp_analyze(lines.items, lines.len);
+    items = d_lsp_completions(doc, 3, 12);
+    const DLspCompletionItem *view = find_item(&items, "string_view");
+    CHECK(view && sv_eq_cstr(str_view(&view->detail), "alias string_view = basic_string_view!char"));
+    d_lsp_completions_free(&items);
+    d_lsp_document_free(doc);
+    array_free(&lines);
 }
 
 static void test_robustness(void) {

@@ -48,3 +48,22 @@ examples/sql/*.db-*
 /examples/language/*.aux
 /examples/language/*.log
 /examples/language/*.out
+
+# Generated sources committed packed (scripts/pack_parser.py); a regenerated
+# copy builds in place but must be packed, not committed.
+grammars/*/src/parser.c
+/src/csharp_lsp_bcl.c
+/src/go_lsp_vocab_data.c
+/src/rust_lsp_vocab_data.c
+/src/zig_lsp_vocab_data.c
+/src/crystal_lsp_stdlib.c
+/src/gap_lsp_vocab.c
+/src/julia_lsp_vocab.c
+/src/js_lsp_vocab.c
+/src/c_lsp_std_names.c
+/src/scheme_lsp_names.c
+/src/haskell_lsp_stdlib.c
+/src/clojure_lsp_core_names.c
+/src/lua_lsp_vocab.c
+/src/maxima_lsp_builtin_names.c
+/src/tcl_lsp_vocab.c

@@ -269,6 +269,17 @@ grammar-generate-check:
     done
     exit $failed
 
+# Pack any large generated table a generator rewrote in place (src/<name>.c
+# beside src/<name>.tar.zst; see mep_packed_sources in CMakeLists.txt).
+# The unpacked copies are gitignored: pack them to commit a regeneration.
+pack-generated:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for archive in src/*.tar.zst; do
+        c="${archive%.tar.zst}.c"
+        if [ -f "$c" ]; then python3 scripts/pack_parser.py "$c"; echo "packed $c"; fi
+    done
+
 mepml-grammar: (grammar-generate "mepml")
 nix-grammar: (grammar-generate "nix")
 maxima-grammar: (grammar-generate "maxima")
@@ -443,6 +454,7 @@ crystal-vocab:
     env -u LD_LIBRARY_PATH LLVM_CONFIG=true LLVM_VERSION="$llvm" LLVM_TARGETS=X86 LLVM_LDFLAGS=" " \
         crystal docs "$std/docs_main.cr" --project-name=Crystal --project-version="$ver" -o "$out"
     python3 -I tools/gen_crystal_vocab.py "$out/index.json" --version "$ver" -o src/crystal_lsp_stdlib.c
+    python3 scripts/pack_parser.py src/crystal_lsp_stdlib.c
 
 # Build the Crystal parser oracle (tools/crystal_ast_dump.cr, format in
 # tools/crystal_ast_dump.md): dumps the AST the real Crystal parser builds
@@ -478,6 +490,7 @@ csharp-vocab:
     ref=$(ls -d "$sdk"/packs/Microsoft.NETCore.App.Ref/*/ref/net* | sort -V | tail -1)
     env -u LD_LIBRARY_PATH dotnet build tools/csharp_vocab -c Release -o build/csharp-vocab
     env -u LD_LIBRARY_PATH dotnet build/csharp-vocab/csharp-vocab.dll "$ref" src/csharp_lsp_bcl.c
+    python3 scripts/pack_parser.py src/csharp_lsp_bcl.c
 
 # Regenerate src/sql_lsp_names.c (mep-sql-lsp's SQLite functions and
 # PRAGMAs): names and argument counts from the `sqlite3` on PATH, signatures
@@ -490,11 +503,13 @@ sql-lsp-vocab docdir:
 julia-vocab:
     env -u LD_LIBRARY_PATH julia --startup-file=no tools/gen_julia_vocab.jl > src/julia_lsp_vocab.c.tmp
     mv src/julia_lsp_vocab.c.tmp src/julia_lsp_vocab.c
+    python3 scripts/pack_parser.py src/julia_lsp_vocab.c
 
 # Regenerate src/haskell_lsp_stdlib.c (mep-haskell-lsp's Prelude/base/containers
 # names, types and Haddock docs) from the ghci on PATH.
 haskell-lsp-vocab:
     python3 -I tools/gen_haskell_vocab.py
+    python3 scripts/pack_parser.py src/haskell_lsp_stdlib.c
 
 # Regenerate src/prolog_lsp_builtins.c (mep-prolog-lsp's SWI-Prolog built-in and
 # library predicates, modes and summaries) from the swipl on PATH and its manual.
@@ -506,11 +521,13 @@ prolog-lsp-vocab:
 go-lsp-vocab:
     nix shell nixpkgs#go --command go run tools/gen_go_vocab.go > src/go_lsp_vocab_data.c.tmp
     mv src/go_lsp_vocab_data.c.tmp src/go_lsp_vocab_data.c
+    python3 scripts/pack_parser.py src/go_lsp_vocab_data.c
 
 # Regenerate src/rust_lsp_vocab_data.c (mep-rust-lsp's std vocabulary)
 # with rustdoc's JSON output over the pinned rustc's library/ sources.
 rust-lsp-vocab:
     nix develop --command python3 -I tools/gen_rust_vocab.py
+    python3 scripts/pack_parser.py src/rust_lsp_vocab_data.c
 
 # Regenerate src/nix_lsp_builtins.c (mep-nix-lsp's builtins: names,
 # arguments, and which are in scope bare or as __name) from the installed
@@ -534,11 +551,13 @@ nix-parse-check *args:
 # the `lua` on PATH and a Lua 5.4 source tree's doc/manual.html.
 lua-lsp-vocab manual:
     python3 -I tools/gen_lua_vocab.py {{manual}}
+    python3 scripts/pack_parser.py src/lua_lsp_vocab.c
 
-# Regenerate src/js_lsp_vocab.cpp from TypeScript's lib files (pass the
+# Regenerate src/js_lsp_vocab.c from TypeScript's lib files (pass the
 # typescript package directory, e.g. $(npm root -g)/typescript).
 js-lsp-vocab typescript:
     nix shell nixpkgs#nodejs --command node tools/gen_js_vocab.js {{typescript}}
+    python3 scripts/pack_parser.py src/js_lsp_vocab.c
 
 # mep-fish-lsp's reader against `fish --no-execute` over the fish corpus (and
 # --mutants N damaged copies of each file): first error, message and line.
@@ -576,6 +595,7 @@ tcl-parse-check *args:
 # counts, usage lines) and an unpacked Tcl source tree (doc/*.n).
 tcl-lsp-vocab src:
     env -u LD_LIBRARY_PATH python3 -I tools/gen_tcl_vocab.py {{src}}
+    python3 scripts/pack_parser.py src/tcl_lsp_vocab.c
 
 # mep-octave-lsp's reader against Octave's own `__parse_file__` (message and
 # "near line L, column C"), over the matlab corpus and --mutants N damaged copies.
@@ -602,6 +622,7 @@ rust-parse-check *args:
 # lists; no prose) from the guile on PATH.
 scheme-lsp-vocab:
     env -u LD_LIBRARY_PATH guile --no-auto-compile -s tools/gen_scheme_vocab.scm > src/scheme_lsp_names.c
+    python3 scripts/pack_parser.py src/scheme_lsp_names.c
 
 # mep-go-lsp's parser (a go/parser port) against go/parser itself over the
 # go corpus (and --mutants N damaged copies of each file): every error, its

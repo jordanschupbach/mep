@@ -16,7 +16,7 @@ generated. Three groups dominate the working tree:
       GitHub collapses them in PR diffs.
 - [x] 2. Pack every remaining tree-sitter `parser.c` as `parser.tar.zst`
       (drop the 5 MB threshold in `scripts/pack_parser.py`).
-- [ ] 3. Pack the large generated LSP vocabulary sources the same way and
+- [x] 3. Pack the large generated LSP vocabulary sources the same way and
       unpack them at build time.
 - [ ] 4. Commit fonts as binary `.ttf`/`.otf` and generate the C arrays at
       build time instead of committing hex headers.

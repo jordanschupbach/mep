@@ -507,6 +507,43 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     set_source_files_properties(src/agent_rpc_methods.c src/agent_rpc_dump.c src/agent_rpc_cad.c
         src/agent_rpc_model.c src/agent_rpc_image.c src/agent_rpc_util.c PROPERTIES COMPILE_OPTIONS -fexceptions)
 endif()
+# The largest generated vocabulary tables are committed packed, as
+# src/<name>.tar.zst (scripts/pack_parser.py src/<name>.c), and unpacked
+# here at configure time into the build tree; MEP_SRC_<name> names the C
+# file to compile. A freshly regenerated src/<name>.c takes precedence,
+# so a generator's output builds before it is packed. Reconfigures when an
+# archive changes.
+set(MEP_PACKED_DIR "${CMAKE_BINARY_DIR}/generated/packed")
+function(mep_packed_sources)
+    foreach(name IN LISTS ARGN)
+        set(archive "${CMAKE_SOURCE_DIR}/src/${name}.tar.zst")
+        if(EXISTS "${archive}")
+            # Also when src/<name>.c wins: packing it rewrites the archive.
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${archive}")
+        endif()
+        # Reconfigure when a generator writes src/<name>.c, or it is removed.
+        file(GLOB unpacked CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/${name}.c")
+        if(EXISTS "${CMAKE_SOURCE_DIR}/src/${name}.c" OR NOT EXISTS "${archive}")
+            set(path "src/${name}.c")
+        else()
+            set(path "${MEP_PACKED_DIR}/${name}.c")
+            if("${archive}" IS_NEWER_THAN "${path}")
+                file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${MEP_PACKED_DIR}"
+                     PATTERNS "${name}.c" TOUCH)
+            endif()
+            # Its own header is beside the archive, in src/.
+            set_source_files_properties("${path}" PROPERTIES
+                INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/src")
+        endif()
+        set(MEP_SRC_${name} "${path}" PARENT_SCOPE)
+    endforeach()
+endfunction()
+mep_packed_sources(
+    csharp_lsp_bcl go_lsp_vocab_data rust_lsp_vocab_data zig_lsp_vocab_data
+    crystal_lsp_stdlib gap_lsp_vocab julia_lsp_vocab js_lsp_vocab
+    c_lsp_std_names scheme_lsp_names haskell_lsp_stdlib clojure_lsp_core_names
+    lua_lsp_vocab maxima_lsp_builtin_names tcl_lsp_vocab)
+
 # Large, rarely edited tables. In a TinyCC development build, keep these
 # in a separate archive so editing a small C function does not rewrite
 # tens of megabytes of unrelated data. Other builds keep a single archive.
@@ -516,18 +553,18 @@ set(MEP_C_TABLES
     src/embedded_fonts_serif.c
     src/embedded_fonts_icons.c
     src/embedded_fonts_text.c
-    src/rust_lsp_vocab_data.c
-    src/go_lsp_vocab_data.c
-    src/gap_lsp_vocab.c
-    src/js_lsp_vocab.c
-    src/zig_lsp_vocab_data.c
-    src/c_lsp_std_names.c
-    src/scheme_lsp_names.c
+    ${MEP_SRC_rust_lsp_vocab_data}
+    ${MEP_SRC_go_lsp_vocab_data}
+    ${MEP_SRC_gap_lsp_vocab}
+    ${MEP_SRC_js_lsp_vocab}
+    ${MEP_SRC_zig_lsp_vocab_data}
+    ${MEP_SRC_c_lsp_std_names}
+    ${MEP_SRC_scheme_lsp_names}
     src/python_lsp_vocab.c
-    src/maxima_lsp_builtin_names.c
-    src/clojure_lsp_core_names.c
-    src/haskell_lsp_stdlib.c
-    src/lua_lsp_vocab.c
+    ${MEP_SRC_maxima_lsp_builtin_names}
+    ${MEP_SRC_clojure_lsp_core_names}
+    ${MEP_SRC_haskell_lsp_stdlib}
+    ${MEP_SRC_lua_lsp_vocab}
 )
 if(CMAKE_C_COMPILER_ID STREQUAL "TinyCC")
     add_library(mep_c_tables STATIC ${MEP_C_TABLES})
@@ -1544,7 +1581,7 @@ add_library(mep_c STATIC
     src/tcl_lsp_index.c
     src/tcl_lsp_lint.c
     src/tcl_lsp_text.c
-    src/tcl_lsp_vocab.c
+    ${MEP_SRC_tcl_lsp_vocab}
     src/tcl_lsp_vocab_lookup.c
     src/tcl_lsp_walk.c
     src/tcl_lsp_workspace.c
@@ -3414,7 +3451,7 @@ add_dependencies(tests mep-octave-lsp-test)
 # `--julia-check FILE...`) over the analysis half (src/julia_lsp.c) and
 # mep's JuliaSyntax port. Same reasoning as mep-nix-lsp below.
 # (MEP_JULIA_PARSE_SOURCES is set with MEP_JULIA_FORMAT_SOURCES, which carries it.)
-set(MEP_JULIA_LSP_SOURCES src/julia_lsp_lint.c src/julia_lsp_scope.c src/julia_lsp_diagnostics.c src/julia_lsp_syntax.c src/julia_lsp_folds.c src/julia_lsp_format.c src/julia_lsp_outline.c src/julia_lsp_navigation.c src/julia_lsp_document.c src/julia_lsp.c src/julia_package_collect.c src/julia_package_index.c src/julia_package_paths.c src/julia_lsp_vocab.c
+set(MEP_JULIA_LSP_SOURCES src/julia_lsp_lint.c src/julia_lsp_scope.c src/julia_lsp_diagnostics.c src/julia_lsp_syntax.c src/julia_lsp_folds.c src/julia_lsp_format.c src/julia_lsp_outline.c src/julia_lsp_navigation.c src/julia_lsp_document.c src/julia_lsp.c src/julia_package_collect.c src/julia_package_index.c src/julia_package_paths.c ${MEP_SRC_julia_lsp_vocab}
     ${MEP_JULIA_FORMAT_SOURCES})
 if(NOT EMSCRIPTEN)
     add_executable(mep-julia-lsp src/julia_lsp_server.c src/julia_lsp_responses.c ${MEP_JULIA_LSP_SOURCES})
@@ -4244,7 +4281,7 @@ add_dependencies(tests mep-crystal-parse-test)
 # the formatter (MEP_CRYSTAL_FORMAT_SOURCES). No mep_core; built by default
 # because kBuiltinLsp's `crystal_ls` entry spawns it.
 set(MEP_CRYSTAL_LSP_SOURCES src/crystal_lsp.c src/crystal_lsp_analysis.c src/crystal_lsp_diagnostics.c
-    src/crystal_lsp_format.c src/crystal_lsp_folds.c src/crystal_lsp_positions.c src/crystal_lsp_outline.c src/crystal_lsp_references.c src/crystal_lsp_stdlib_lookup.c src/crystal_lsp_type_text.c src/crystal_lsp_bindings.c src/crystal_lsp_recovery.c src/crystal_lsp_walk.c src/crystal_lsp_completion.c src/crystal_lsp_project.c src/crystal_lsp_stdlib.c ${MEP_CRYSTAL_SYNTAX_SOURCES} ${MEP_CRYSTAL_FORMAT_SOURCES})
+    src/crystal_lsp_format.c src/crystal_lsp_folds.c src/crystal_lsp_positions.c src/crystal_lsp_outline.c src/crystal_lsp_references.c src/crystal_lsp_stdlib_lookup.c src/crystal_lsp_type_text.c src/crystal_lsp_bindings.c src/crystal_lsp_recovery.c src/crystal_lsp_walk.c src/crystal_lsp_completion.c src/crystal_lsp_project.c ${MEP_SRC_crystal_lsp_stdlib} ${MEP_CRYSTAL_SYNTAX_SOURCES} ${MEP_CRYSTAL_FORMAT_SOURCES})
 if(NOT EMSCRIPTEN)
     add_executable(mep-crystal-lsp src/crystal_lsp_server_entry.c src/lsp_documents.c ${MEP_CRYSTAL_LSP_SOURCES})
     target_include_directories(mep-crystal-lsp PRIVATE src)
@@ -4296,7 +4333,7 @@ target_compile_options(mep-csharp-syntax-format PRIVATE ${MEP_STRICT_FLAGS} ${ME
 target_link_libraries(mep-csharp-syntax-format PRIVATE Threads::Threads)
 
 add_library(mep-csharp-lsp-analysis OBJECT EXCLUDE_FROM_ALL
-    src/csharp_lsp.c src/csharp_lsp_analysis.c src/csharp_lsp_types.c src/csharp_lsp_bcl.c)
+    src/csharp_lsp.c src/csharp_lsp_analysis.c src/csharp_lsp_types.c ${MEP_SRC_csharp_lsp_bcl})
 target_include_directories(mep-csharp-lsp-analysis PRIVATE src)
 target_compile_options(mep-csharp-lsp-analysis PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
 target_link_libraries(mep-csharp-lsp-analysis PRIVATE Threads::Threads)
@@ -5478,7 +5515,7 @@ if(NOT EMSCRIPTEN)
         # ones yet, plus alternative backends that must not be linked together.
         add_library(mep-alternate-objects OBJECT EXCLUDE_FROM_ALL
             src/objc_lsp_run_key.c src/objc_lsp_libcpp_key.c
-            src/csharp_lsp_bcl.c src/csharp_lsp_server.c src/csharp_lsp_server_responses.c
+            ${MEP_SRC_csharp_lsp_bcl} src/csharp_lsp_server.c src/csharp_lsp_server_responses.c
             src/csharp_format_test.c src/csharp_format_test_scramble_edit.c
             src/ui_popups.c src/collab_websocket_stub.c
         )

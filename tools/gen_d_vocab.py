@@ -4,12 +4,15 @@
     just d-lsp-vocab        (python3 -I tools/gen_d_vocab.py [--ldc2 LDC2] [-o OUT])
 
 Every documented public module-level declaration of the `std.*` and `core.*`
-modules and `object` (std.internal/core.internal left out), with its
+modules and `object` (std.internal/core.internal left out) -- and every public
+one of `core.stdc.*`, the C standard library's bindings, which druntime
+leaves undocumented -- with its
 signature and the first paragraph of its ddoc comment, read from the LDC on
 PATH: its own library sources, through the compiler's own JSON output
 (`ldc2 -o- -D -X` keeps the ddoc comments). Declarations that are not
-templates carry only a mangled type there, read back with druntime's
-core.demangle (a small filter compiled with the same ldc2).
+templates carry their type as written (`originalType`) when it has one, and
+otherwise only a mangled type, read back with druntime's core.demangle (a
+small filter compiled with the same ldc2).
 
 One entry per name and module (the first overload); sorted by name, then
 module, in byte order, as d_lsp_vocab.h requires. Phobos and druntime are
@@ -36,6 +39,11 @@ void main() { foreach (line; stdin.byLine) writeln(demangle(line)); }
 
 # Function attributes a signature leaves out (they say how, not what).
 NOISE = {'pure', 'nothrow', '@nogc', '@safe', '@trusted', '@system', '@live'}
+
+
+def undocumented_ok(module):
+    """The C library bindings: public is enough, docs or not."""
+    return module == 'core.stdc' or module.startswith('core.stdc.')
 
 KIND = {'function': 'D_VOCAB_FUNCTION', 'type': 'D_VOCAB_TYPE', 'enum': 'D_VOCAB_ENUM',
         'template': 'D_VOCAB_TEMPLATE', 'variable': 'D_VOCAB_VARIABLE', 'alias': 'D_VOCAB_ALIAS'}
@@ -210,7 +218,20 @@ def function_params(params):
 
 
 def strip_attributes(prefix):
+    prefix = re.sub(r'extern\s*\([^)]*\)', ' ', prefix)
     return ' '.join(w for w in prefix.split() if w not in NOISE)
+
+
+def written_function_signature(name, written):
+    """From a function's type as written, `nothrow @nogc extern (C) int(scope const char* format, ...)`:
+    `int printf(scope const char* format, ...)`; None when there is none."""
+    if not written or not written.endswith(')'):
+        return None
+    open_ = matching_open(written, len(written) - 1)
+    if open_ <= 0:
+        return None
+    ret = strip_attributes(written[:open_]) or 'auto'
+    return f'{ret} {name}{written[open_:]}'
 
 
 def templated_function_signature(name, tparams, fn):
@@ -270,6 +291,7 @@ def collect(modules):
             continue
         names.append(mname)
         last_doc = ''
+        bare = '' if undocumented_ok(mname) else None  # An undocumented declaration's doc.
         for d in mod.get('members', []):
             if d.get('name', '').startswith('__unittest'):
                 continue
@@ -280,7 +302,7 @@ def collect(modules):
                 doc = summary(comment)
                 last_doc = doc
             else:
-                doc = None  # Undocumented: not part of the vocabulary.
+                doc = bare  # Undocumented: in the vocabulary only where bare is ''.
             if d.get('protection', 'public') not in ('public', 'export'):
                 continue
             kind, name = d.get('kind'), d.get('name', '')
@@ -296,8 +318,14 @@ def collect(modules):
                 continue
             if doc is None or not name or name.startswith('__'):
                 continue
+            if kind == 'enum member':
+                sig = f'enum {name}' + (f" = {d['value']}" if 'value' in d else '')
+                entries.append(Entry(name, mname, 'variable', doc, signature=sig))
+                continue
             if kind == 'function':
-                entries.append(Entry(name, mname, 'function', doc, deco=d.get('deco'), params=d.get('parameters')))
+                sig = written_function_signature(name, d.get('originalType'))
+                entries.append(Entry(name, mname, 'function', doc, signature=sig, deco=d.get('deco'),
+                                     params=d.get('parameters')))
             elif kind == 'template':
                 ep = eponymous(d)
                 if ep and ep.get('kind') == 'function':
@@ -326,8 +354,11 @@ def collect(modules):
                     entries.append(Entry(name, mname, 'variable', doc, deco=d.get('deco')))
             elif kind == 'alias':
                 target = d.get('originalType')
-                entries.append(Entry(name, mname, 'alias', doc,
-                                     signature=f'alias {name} = {target}' if target else f'alias {name}'))
+                if target or not d.get('deco'):
+                    entries.append(Entry(name, mname, 'alias', doc,
+                                         signature=f'alias {name} = {target}' if target else f'alias {name}'))
+                else:
+                    entries.append(Entry(name, mname, 'alias', doc, deco=d['deco']))
     return entries, names
 
 
@@ -349,6 +380,10 @@ def finish_signatures(entries, demangler):
                 params = [f'{t} {n}'.strip() + (f" = {p['default']}" if 'default' in p else '')
                           for t, n, p in zip(params, names, e.params or [])]
             e.signature = f"{prefix}({', '.join(params)}){text[close + 1:]}"
+        elif e.kind == 'alias':
+            # `<type> x.NAME` -> `alias NAME = <type>`.
+            e.signature = f"alias {e.name} = {text[:-len(' ' + e.name)].strip()}" if text.endswith(' ' + e.name) \
+                else f'alias {e.name}'
         else:
             e.signature = text
         e.signature = short_types(e.signature)

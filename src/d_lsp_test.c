@@ -64,6 +64,17 @@ static void test_vocabulary(void) {
     d_lsp_completions_free(&items);
     d_lsp_document_free(doc);
     array_free(&lines);
+
+    // The C library's bindings, which druntime leaves undocumented, too.
+    lines = split(SV_LIT("import core.stdc.stdio;\nvoid main()\n{\n    pri\n}\n"));
+    doc = d_lsp_analyze(lines.items, lines.len);
+    items = d_lsp_completions(doc, 3, 7);
+    const DLspCompletionItem *printf_item = find_item(&items, "printf");
+    CHECK(printf_item != NULL);
+    CHECK(printf_item && sv_eq_cstr(str_view(&printf_item->detail), "int printf(scope const char* format, ...)"));
+    d_lsp_completions_free(&items);
+    d_lsp_document_free(doc);
+    array_free(&lines);
 }
 
 static void test_robustness(void) {

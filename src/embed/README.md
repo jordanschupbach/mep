@@ -25,4 +25,4 @@ The bytes are embedded exactly as they are on disk, so:
   the file.
 
 These used to be C++ raw string literals (`R"LUA(...)LUA"`); they moved
-here because C has no raw strings (plans/C_MIGRATION_PLAN.md, D3).
+here because C has no raw strings.

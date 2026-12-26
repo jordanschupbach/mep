@@ -1269,6 +1269,50 @@ static void TestSwift(void) {
 }
 
 // ---------------------------------------------------------------------------
+// Kotlin: mep's own grammar (fwcd/tree-sitter-kotlin's node API; grammars/tree-sitter-kotlin), compiled in
+// ---------------------------------------------------------------------------
+
+static void TestKotlin(void) {
+    CHECK(HasGrammar("kt"));
+    CHECK(HasGrammar("kts"));
+    CHECK(HasFoldQuery("kt"));
+    CHECK(HasStructureQuery("kt"));
+    const char *src =
+        "package demo\n"
+        "\n"
+        "import kotlin.math.max\n"
+        "\n"
+        "/** A table. */\n"
+        "class DataFrame(val rows: Int) : Frame {\n"
+        "    var name: String = \"df\"\n"
+        "\n"
+        "    constructor() : this(0)\n"
+        "\n"
+        "    override fun select(names: List<String>, limit: Int = 5): DataFrame? {\n"
+        "        val out = names.map { it.length }\n"
+        "        println(\"n=${names.size}\\n\")\n"
+        "        return if (out.isEmpty()) null else this\n"
+        "    }\n"
+        "\n"
+        "    companion object Factory {\n"
+        "        fun empty() = DataFrame(0)\n"
+        "    }\n"
+        "}\n"
+        "\n"
+        "interface Frame { fun select(names: List<String>, limit: Int): DataFrame? }\n"
+        "enum class Order(val code: Int) { LEX(1), GRLEX(2) }\n"
+        "object Registry\n"
+        "typealias Table = DataFrame\n"
+        "val answer = max(41, 42)\n"
+        "suspend fun helper(xs: List<Double>): Double { for (x in xs) { if (x > 0.0) return x }; return 0.0 }\n";
+    ExpectOutline("kt", src,
+                  "0:class:DataFrame@5\n1:field:name@6\n1:constructor:constructor@8\n1:function:select@10\n"
+                  "1:class:Factory@16\n2:function:empty@17\n0:interface:Frame@21\n1:function:select@21\n"
+                  "0:enum:Order@22\n1:enummember:LEX@22\n1:enummember:GRLEX@22\n0:class:Registry@23\n"
+                  "0:type:Table@24\n0:variable:answer@25\n0:function:helper@26\n");
+}
+
+// ---------------------------------------------------------------------------
 // Dart: tree-sitter-dart (UserNobody14, commit 0fc19c3; grammars/tree-sitter-dart), vendored, compiled in
 // ---------------------------------------------------------------------------
 
@@ -4205,6 +4249,7 @@ int main(void) {
     TestPascal();
     TestHaskell();
     TestDart();
+    TestKotlin();
     TestAda();
     TestObjc();
     TestProlog();

@@ -7,7 +7,7 @@
 // the soft-wrap length a row is measured by, the generated \toc rows and
 // tab strips. Every walker that has to agree with DrawPane's row loop
 // (editor_view.c's scroll walks, ui_pane*.c's cursor-Y and card maps)
-// asks these (C_MIGRATION_PLAN.md Stage 10, editor_view). The editor's
+// asks these. The editor's
 // row-measure functions forward here.
 
 #include <stdbool.h>

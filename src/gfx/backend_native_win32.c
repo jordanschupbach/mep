@@ -16,7 +16,7 @@
 // platform, so a Windows-flavoured reading of any of them would show up
 // as input bugs rather than as a missing feature.
 //
-// C (C_MIGRATION_PLAN.md Stage 7); the C++ original was
+// C; the C++ original was
 // backend_native_win32.cpp. Built here with zig cc (mingw headers) and
 // run under wine against the C++ original (plan: Stage 7); not yet run on
 // a real Windows machine or built with MSVC.

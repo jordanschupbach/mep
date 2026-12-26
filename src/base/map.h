@@ -1,7 +1,7 @@
 #ifndef MEP_BASE_MAP_H
 #define MEP_BASE_MAP_H
 
-// Hash maps (C_MIGRATION_PLAN.md Stage 1): what std::unordered_map and,
+// Hash maps: what std::unordered_map and,
 // for iteration in key order, std::map were.
 //
 // StrMap is keyed by strings (copied in), IntMap by 64-bit integers. The

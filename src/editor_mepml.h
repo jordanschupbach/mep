@@ -1,8 +1,8 @@
 #ifndef MEP_EDITOR_MEPML_H
 #define MEP_EDITOR_MEPML_H
 
-// The editor's mepml style state (C_MIGRATION_PLAN.md Stage 10,
-// editor_mepml unit 1): the style sheets a document is drawn with, and the
+// The editor's mepml style state: the style sheets a document is drawn
+// with, and the
 // looks the renderers read from them.
 //
 // - Sheet files as last read (path -> the parsed MepmlSheet and the mtime

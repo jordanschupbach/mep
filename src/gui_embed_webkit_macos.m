@@ -26,7 +26,7 @@
 // page's prefers-color-scheme follows mep's theme, and web_theme_script.h,
 // run in every page in a script world of its own, recolours the page.
 //
-// Plain Objective-C (ARC) on gui_embed.h's C API (C_MIGRATION_PLAN.md D7).
+// Plain Objective-C (ARC) on gui_embed.h's C API.
 
 #include "gui_embed.h"
 

@@ -58,7 +58,6 @@ verilog	tree-sitter/tree-sitter-verilog	v1.0.3
 yaml	tree-sitter-grammars/tree-sitter-yaml	v0.7.2
 toml	tree-sitter-grammars/tree-sitter-toml	342d9be207c2dba869b9967124c679b5e6fd0ebe
 elm	elm-tooling/tree-sitter-elm	v5.9.4
-kotlin	fwcd/tree-sitter-kotlin	0.3.8
 scss	serenadeai/tree-sitter-scss	v1.0.0
 svelte	Himujjal/tree-sitter-svelte	v0.11.0
 vue	tree-sitter-grammars/tree-sitter-vue	ce8011a414fdf8091f4e4071752efc376f4afb08

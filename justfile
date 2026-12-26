@@ -906,7 +906,7 @@ deps-audit: pure-c
 test: build-native
     #!/usr/bin/env bash
     set -euo pipefail
-    # Every header compiles alone as strict C17 (C_MIGRATION_PLAN.md).
+    # Every header compiles alone as strict C17.
     echo "== check_c_headers"
     python3 tools/check_c_headers.py --build-dir {{native_build_dir}}
     echo "== check_help"

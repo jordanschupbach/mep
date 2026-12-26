@@ -21,7 +21,7 @@
 // to an already-running mep purely as an external client of its Unix
 // socket, the same way `socat` or a human would.
 //
-// Errors follow C_MIGRATION_PLAN.md D4: a function that can fail returns
+// Errors: a function that can fail returns
 // bool and fills a `Str *err`, where the C++ threw a std::runtime_error.
 
 #if !defined(_GNU_SOURCE)

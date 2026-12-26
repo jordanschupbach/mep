@@ -6,7 +6,7 @@
 // mouse methods like any real click. Keys and the wheel are not done
 // here: a key event mep would read correctly needs the keyboard layout's
 // key codes, and :normal already covers typing from the socket.
-// Objective-C, not Objective-C++: the header is C (C_MIGRATION_PLAN.md D7).
+// Objective-C, not Objective-C++: the header is C.
 
 #include "agent_ui_input.h"
 

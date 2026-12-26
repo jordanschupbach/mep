@@ -19,7 +19,7 @@
       let
         pkgs = nixpkgs.legacyPackages.${system};
         creplPkg = crepl.packages.${system}.default;
-        # The project's compiler is Clang (mep is C; C_MIGRATION_PLAN.md).
+        # The project's compiler is Clang (mep is C).
         # clangStdenv (not a bare `pkgs.clang` inside the default GCC-based
         # shell) so every wrapper script/env var (NIX_CFLAGS_COMPILE and
         # friends) is set up consistently by nixpkgs itself.
@@ -79,7 +79,7 @@
             tree-sitter-toml
             # (Zig is compiled in: grammars/tree-sitter-zig.)
             tree-sitter-elm
-            tree-sitter-kotlin
+            # (Kotlin is compiled in: grammars/tree-sitter-kotlin.)
             tree-sitter-scss
             tree-sitter-svelte
             tree-sitter-vue

@@ -1,8 +1,8 @@
 #ifndef MEP_BASE_ARRAY_H
 #define MEP_BASE_ARRAY_H
 
-// A typed growable array (C_MIGRATION_PLAN.md Stage 1): what std::vector
-// was. The element type is a macro argument rather than inferred (D1: no
+// A typed growable array: what std::vector
+// was. The element type is a macro argument rather than inferred (no
 // `typeof`), so declare a named type once and use that:
 //
 //     typedef ARRAY(int) IntArray;

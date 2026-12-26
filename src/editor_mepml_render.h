@@ -1,8 +1,8 @@
 #ifndef MEP_EDITOR_MEPML_RENDER_H
 #define MEP_EDITOR_MEPML_RENDER_H
 
-// A mepml buffer's render state (C_MIGRATION_PLAN.md Stage 10, editor_mepml
-// unit 1): what ed_mepml_scan and its helpers record per row for
+// A mepml buffer's render state: what ed_mepml_scan and its helpers
+// record per row for
 // DrawPane and the row walkers to read. The records live in BufferCore
 // (editor_buffer_core.h), as IntMaps of `{row, value}` entries (the row
 // maps of editor_org_render.h). Records holding strings or lists have

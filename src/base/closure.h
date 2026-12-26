@@ -1,7 +1,7 @@
 #ifndef MEP_BASE_CLOSURE_H
 #define MEP_BASE_CLOSURE_H
 
-// Callbacks (C_MIGRATION_PLAN.md Stage 1): what lambdas and std::function
+// Callbacks: what lambdas and std::function
 // were. The convention throughout mep's C is a function pointer whose
 // first parameter is a `void *ctx`, passed alongside the context it gets:
 //

@@ -1,4 +1,4 @@
-// Tests for src/base (C_MIGRATION_PLAN.md Stage 1): everything the rest of
+// Tests for src/base: everything the rest of
 // the C conversion stands on, so the edge cases here are the ones the C++
 // it replaces relied on -- self-aliasing appends, empty fields in splits,
 // overflow at the edges of int64, malformed UTF-8, removal order in maps,

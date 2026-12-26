@@ -1,7 +1,7 @@
 #ifndef MEP_BASE_SORT_H
 #define MEP_BASE_SORT_H
 
-// Sorting and searching (C_MIGRATION_PLAN.md Stage 1): what std::sort,
+// Sorting and searching: what std::sort,
 // std::stable_sort and std::lower_bound were. qsort has no context
 // argument and is not stable; this has both. Stable is a valid stand-in
 // for std::sort too, whose order among equal elements was unspecified.

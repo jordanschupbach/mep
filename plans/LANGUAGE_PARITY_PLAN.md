@@ -28,11 +28,14 @@ Status legend: `[ ]` not started, `[~]` in progress, `[x]` done,
 
 ---------------------------------------------------------------------------
 
-## 1. Where things stand (2026-11-07)
+## 1. Where things stand (2026-12-23)
 
 Checked against the code, not the old table: grammars = `mep_grammar(...)`
-in CMakeLists.txt, LSPs = `mep.bundled_tool('mep-<x>-lsp')` in main.cpp,
-formatters = `builtin = 'format_<x>'` entries in `mep.format_languages`.
+in CMakeLists.txt, LSPs = `mep.bundled_tool('mep-<x>-lsp')` in
+src/builtin_lua.c, formatters = `builtin = 'format_<x>'` entries in
+`mep.format_languages`. Between 2026-11-08 and 2026-11-24 most of waves
+5-8 landed without this plan being updated; their section 4 entries say
+where the help page is and what this plan does not record.
 
 | Example | Run | Grammar | LSP | UI | Format | Wave (sec. 4) | Today, where not ours |
 |---|---|---|---|---|---|---|---|
@@ -58,28 +61,30 @@ formatters = `builtin = 'format_<x>'` entries in `mep.format_languages`.
 | tcl | [x] | [x] | [x] | [ ] | [x] | done |  |
 | octave | [x] | [x] | [x] | [ ] | [x] | done |  |
 | julia | [x] | [x] | [x] | [ ] | [x] | done | LanguageServer.jl registered as the alternative; Runic via `{'runic'}` |
-| fortran | [x] | [x] | [x] | [ ] | [x] | 4 | fortls (kept, `filetypes = {}`) |
+| fortran | [x] | [x] | [x] | [ ] | [x] | done |  |
 | gap | [x] | [x] | [x] | [ ] | [x] | done |  |
 | go | [x] | [x] | [x] | [ ] | [x] | done | gopls registered as the alternative |
-| zig | [x] | [x] | [ ] | [ ] | [ ] | 5 | zls |
-| rust | [x] | [x] | [ ] | [ ] | [ ] | 5 | rust-analyzer |
-| d | [x] | [ ] | [ ] | [ ] | [ ] | 5 | `d.so`; serve-d |
-| nim | [x] | [ ] | [ ] | [ ] | [ ] | 5 | `nim.so`; nimlsp |
-| java | [x] | [ ] | [ ] | [ ] | [ ] | 6 | `java.so`; jdtls |
-| kotlin | [x] | [ ] | [ ] | [ ] | [ ] | 6 | `kotlin.so`; kotlin-language-server |
+| zig | [x] | [x] | [x] | [ ] | [x] | done |  |
+| rust | [x] | [x] | [x] | [ ] | [x] | done |  |
+| d | [x] | [x] | [ ] | [ ] | [ ] | 5 | serve-d |
+| nim | [x] | [x] | [x] | [ ] | [x] | done |  |
+| java | [x] | [x] | [x] | [ ] | [x] | done |  |
+| kotlin | [x] | [~] | [x] | [ ] | [x] | 6 | highlights from `kotlin.so`: the in-house grammar is not compiled in |
 | scala | [x] | [ ] | [ ] | [ ] | [ ] | 6 | `scala.so`; metals |
 | groovy | [x] | [ ] | [ ] | [ ] | [ ] | 6 | `groovy.so`; none |
-| dart | [x] | [ ] | [ ] | [ ] | [ ] | 6 | `dart.so`; none |
-| ocaml | [x] | [ ] | [ ] | [ ] | [ ] | 7 | `ocaml.so`; ocamllsp |
-| haskell | [x] | [ ] | [ ] | [ ] | [ ] | 7 | `haskell.so`; hls |
+| dart | [x] | [x] | [x] | [ ] | [ ] | 6 | `dart format` through the LSP |
+| ocaml | [x] | [x] | [x] | [ ] | [x] | done |  |
+| haskell | [x] | [x] | [x] | [ ] | [ ] | 7 | ormolu from a shell |
 | elixir | [x] | [ ] | [ ] | [ ] | [ ] | 7 | `elixir.so`; elixir-ls |
 | erlang | [x] | [ ] | [ ] | [ ] | [ ] | 7 | `erlang.so`; none |
-| ruby | [x] | [ ] | [ ] | [ ] | [ ] | 8 | `ruby.so`; solargraph |
-| perl | [x] | [ ] | [ ] | [ ] | [ ] | 8 | `perl.so`; Perl::LanguageServer |
-| php | [x] | [ ] | [ ] | [ ] | [ ] | 8 | `php.so`; intelephense |
+| ruby | [x] | [x] | [x] | [ ] | [x] | done |  |
+| perl | [x] | [x] | [x] | [ ] | [x] | done |  |
+| php | [x] | [x] | [x] | [ ] | [x] | done |  |
 | latex | [x] | [ ] | [ ] | [ ] | [ ] | 9 | `latex.so`; texlab |
 
-Remaining: 26 grammars, 27 language servers, 27 formatters.
+Remaining: 6 grammars (kotlin's to finish; scala, groovy, elixir, erlang,
+latex), 6 language servers (d and the five), 8 formatters (d, dart,
+haskell and the five).
 
 "Run [x]" means a default exists in `mep.opt.run_button_defaults`; each
 language's turn still re-checks that its example actually runs.
@@ -1228,7 +1233,9 @@ Each language below lists its references:
   `go doc -all`.
 
 #### zig
-- [x] Grammar  - [ ] LSP  - [ ] Format
+- [x] Grammar  - [x] LSP  - [x] Format
+- LSP and Format landed 2026-11-08 (`mep-zig-lsp`, help/zig-lsp.org,
+  `format_zig`). This plan does not record their corpus results.
 - Grammar `[x]` (2026-11-08): `grammars/tree-sitter-zig` (README there),
   tree-sitter-grammars/tree-sitter-zig 1.1.2 (MIT, credited, license in
   grammar.js) taken in-house with its node API intact (95 node types, 17
@@ -1251,7 +1258,9 @@ Each language below lists its references:
 - fmt: `zig fmt` (shell), byte identity. Zig's own std is the corpus.
 
 #### rust
-- [x] Grammar  - [~] LSP  - [~] Format
+- [x] Grammar  - [x] LSP  - [x] Format
+- LSP and Format landed 2026-11-08 (`mep-rust-lsp`, help/rust-lsp.org,
+  `format_rust`). This plan does not record their corpus results.
 - Grammar `[x]` (2026-11-08): `grammars/tree-sitter-rust` (README there),
   tree-sitter-rust 0.24.2 (MIT, credited, license in grammar.js) taken
   in-house with its node API intact (163 node types, 31 fields, plus
@@ -1283,25 +1292,37 @@ Each language below lists its references:
   what hover/completion needs.
 
 #### d
-- [ ] Grammar  - [ ] LSP  - [ ] Format
+- [x] Grammar  - [ ] LSP  - [ ] Format
+- Grammar `[x]` (2026-11-08): `grammars/tree-sitter-d` (README and
+  test/known-differences.txt there).
 - ts: gdamore/tree-sitter-d. oracle: `ldc2 -o-` / dmd (shell).
 - fmt: dfmt (nix shell).
 
 #### nim
-- [ ] Grammar  - [ ] LSP  - [ ] Format
+- [x] Grammar  - [x] LSP  - [x] Format
+- Landed 2026-11-08 (`mep-nim-lsp`, help/nim-lsp.org, `format_nim`). This plan
+  does not record the corpus, oracle and formatter-comparison results.
 - ts: alaviss/tree-sitter-nim. oracle: `nim check` (shell).
 - fmt: nimpretty (shell).
 
 ### 4.6 Wave 6 -- JVM family and Dart (C-style syntax, shared layout ideas)
 
 #### java
-- [ ] Grammar  - [ ] LSP  - [ ] Format
+- [x] Grammar  - [x] LSP  - [x] Format
+- Landed 2026-11-08 (`mep-java-lsp`, help/java-lsp.org, `format_java`). This plan
+  does not record the corpus, oracle and formatter-comparison results.
 - ts: tree-sitter-java. oracle: javac `-XDshould-stop.at=PARSE`
   (shell). fmt: google-java-format (nix shell).
 - JDK vocabulary generated from the `jrt:/` modules (javadoc for hover).
 
 #### kotlin
-- [ ] Grammar  - [ ] LSP  - [ ] Format
+- [~] Grammar  - [x] LSP  - [x] Format
+- Grammar `[~]`: `grammars/tree-sitter-kotlin` (fwcd's node API) and its
+  corpus/oracle setup (`grammar_diff.py`, KotlinCheck.java) exist, but it
+  has no queries, is not in CMakeLists.txt's `mep_grammar` list, and no
+  corpus result is recorded; highlighting still loads `kotlin.so`.
+- LSP and Format landed 2026-11-08 (`mep-kotlin-lsp` over its own PSI
+  parser, help/kotlin-lsp.org, `format_kotlin`).
 - ts: fwcd/tree-sitter-kotlin. oracle: kotlinc's PSI parser (shell; slow,
   batch it). fmt: ktfmt or ktlint (nix shell).
 
@@ -1317,19 +1338,27 @@ Each language below lists its references:
   own written-down rules. Gradle build scripts belong in the corpus.
 
 #### dart
-- [ ] Grammar  - [ ] LSP  - [ ] Format
+- [x] Grammar  - [x] LSP  - [ ] Format
+- Grammar and LSP landed 2026-11-24 (tree-sitter-dart vendored,
+  `mep-dart-lsp`, help/dart-lsp.org). Formatting is `dart format` run by
+  the LSP when the SDK is on PATH; there is no `format_dart`.
 - ts: UserNobody14/tree-sitter-dart. oracle: the `analyzer` package's
   parser (shell `dart`). fmt: `dart format` (shell), byte identity.
 
 ### 4.7 Wave 7 -- functional languages
 
 #### ocaml
-- [ ] Grammar  - [ ] LSP  - [ ] Format
+- [x] Grammar  - [x] LSP  - [x] Format
+- Landed 2026-11-14 (`mep-ocaml-lsp`, help/ocaml-lsp.org, `format_ocaml`). This plan
+  does not record the corpus, oracle and formatter-comparison results.
 - ts: tree-sitter-ocaml (+ `.mli` interface). oracle: `ocamlc
   -stop-after parsing` (shell). fmt: ocamlformat (nix shell).
 
 #### haskell
-- [ ] Grammar  - [ ] LSP  - [ ] Format
+- [x] Grammar  - [x] LSP  - [ ] Format
+- Grammar and LSP landed 2026-11-24 (tree-sitter-haskell 0.23.1 vendored,
+  `mep-haskell-lsp`, help/haskell-lsp.org). No formatter yet: the help page
+  points to ormolu/fourmolu from a shell.
 - ts: tree-sitter-haskell (layout scanner). oracle: GHC's parser
   (`ghc -fno-code`, or ghc-lib-parser in a small tool) (shell).
 - fmt: ormolu (nix shell) -- no options, byte identity.
@@ -1347,18 +1376,24 @@ Each language below lists its references:
 ### 4.8 Wave 8 -- scripting languages
 
 #### ruby
-- [ ] Grammar  - [ ] LSP  - [ ] Format
+- [x] Grammar  - [x] LSP  - [x] Format
+- Landed 2026-11-14 (`mep-ruby-lsp`, help/ruby-lsp.org, `format_ruby`). This plan
+  does not record the corpus, oracle and formatter-comparison results.
 - ts: tree-sitter-ruby. oracle: prism (`ruby --parser=prism -c`) (shell).
 - fmt: RuboCop's Layout cops (`rubocop -x`, shell).
 
 #### perl
-- [ ] Grammar  - [ ] LSP  - [ ] Format
+- [x] Grammar  - [x] LSP  - [x] Format
+- Landed 2026-11-23 (`mep-perl-lsp`, help/perl-lsp.org, `format_perl`). This plan
+  does not record the corpus, oracle and formatter-comparison results.
 - ts: tree-sitter-perl/tree-sitter-perl. oracle: `perl -c` runs BEGIN
   blocks -- use it only inside a sandbox on corpus files, PPI otherwise.
 - fmt: perltidy (nix shell), default profile.
 
 #### php
-- [ ] Grammar  - [ ] LSP  - [ ] Format
+- [x] Grammar  - [x] LSP  - [x] Format
+- Landed 2026-11-23 (`mep-php-lsp`, help/php-lsp.org, `format_php`). This plan
+  does not record the corpus, oracle and formatter-comparison results.
 - ts: tree-sitter-php (php + php_only). oracle: `php -l` (shell).
 - fmt: php-cs-fixer, PSR-12 (nix shell).
 

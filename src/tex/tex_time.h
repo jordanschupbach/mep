@@ -4,7 +4,7 @@
 // Thread-safe broken-down time and the local UTC offset, on POSIX
 // (gmtime_r/localtime_r/tm_gmtoff) and Windows (gmtime_s/localtime_s and
 // the CRT's timezone settings), which spell all three differently.
-// Defined in tex_time.c (C_MIGRATION_PLAN.md: no static inline bodies in
+// Defined in tex_time.c (no static inline bodies in
 // headers), which asks for the POSIX declarations itself.
 
 #include <time.h>

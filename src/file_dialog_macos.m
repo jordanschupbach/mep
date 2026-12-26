@@ -1,6 +1,6 @@
 // file_dialog.h on macOS: NSOpenPanel, run modally on the main thread
 // (where Lua, and so mep.open_file_dialog, runs). Objective-C, not
-// Objective-C++: the header is C (C_MIGRATION_PLAN.md D7).
+// Objective-C++: the header is C.
 
 #include "file_dialog.h"
 

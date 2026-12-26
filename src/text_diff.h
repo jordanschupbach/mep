@@ -13,7 +13,7 @@
 // all). Its other callers are ed_git_gutter_refresh/ed_git_stage_hunk and
 // mep.diff_lines.
 //
-// (It was briefly a C++20 module; C_MIGRATION_PLAN.md Stage 0 made it a
+// (It was briefly a C++20 module; it is a
 // header again.)
 
 #include <stddef.h>

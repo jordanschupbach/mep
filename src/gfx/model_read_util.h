@@ -8,7 +8,7 @@
 // anonymous-namespace helpers collide (`-Werror=unused-function`/
 // redefinition on whichever copy loses name lookup). One definition
 // here avoids that. (It was briefly a C++20 module;
-// C_MIGRATION_PLAN.md Stage 0 made it a header again.)
+// it is a header again.)
 
 #include <stdbool.h>
 #include <stddef.h>

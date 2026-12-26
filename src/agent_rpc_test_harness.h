@@ -12,7 +12,7 @@
 // nothing under NDEBUG, and a live test that silently checks nothing in a
 // Release build is worse than none.
 //
-// C (C_MIGRATION_PLAN.md Stage 10): the bodies live in
+// C: the bodies live in
 // agent_rpc_test_harness.c, which each live-test executable compiles in.
 // Besides the transport, it carries the few JSON helpers the tests share
 // (tjson_*): lenient getters with fallbacks (a missing key

@@ -1,0 +1,56 @@
+==================
+call with type arguments and a trailing lambda
+==================
+
+val m = Renderer<A.B> { x }
+
+---
+
+(source_file (property_declaration (binding_pattern_kind) (variable_declaration (simple_identifier)) (call_expression (simple_identifier) (call_suffix (type_arguments (type_projection (user_type (type_identifier) (type_identifier)))) (annotated_lambda (lambda_literal (statements (simple_identifier))))))))
+
+==================
+generic receivers of callable references
+==================
+
+val k = Array<String>::class
+val s = List<Int>::size
+
+---
+
+(source_file (property_declaration (binding_pattern_kind) (variable_declaration (simple_identifier)) (callable_reference (type_identifier) (type_arguments (type_projection (user_type (type_identifier)))))) (property_declaration (binding_pattern_kind) (variable_declaration (simple_identifier)) (callable_reference (type_identifier) (type_arguments (type_projection (user_type (type_identifier)))) (simple_identifier))))
+
+==================
+comparisons stay comparisons
+==================
+
+val q = x < y && z > w
+
+---
+
+(source_file (property_declaration (binding_pattern_kind) (variable_declaration (simple_identifier)) (conjunction_expression (comparison_expression (simple_identifier) (simple_identifier)) (comparison_expression (simple_identifier) (simple_identifier)))))
+
+==================
+context parameters and fun interfaces
+==================
+
+context(c: Ctx)
+fun f() = 1
+
+fun interface Visitor { fun visit() }
+
+---
+
+(source_file (function_declaration (modifiers (context_parameters (parameter (simple_identifier) (user_type (type_identifier))))) (simple_identifier) (function_value_parameters) (function_body (integer_literal))) (class_declaration (type_identifier) (class_body (function_declaration (simple_identifier) (function_value_parameters)))))
+
+==================
+when guards, open ranges and binary digits
+==================
+
+val r = when (v) {
+    is Int if v > 0 -> 0b1010_1111
+    else -> 0..<10
+}
+
+---
+
+(source_file (property_declaration (binding_pattern_kind) (variable_declaration (simple_identifier)) (when_expression (when_subject (simple_identifier)) (when_entry (when_condition (type_test (user_type (type_identifier)))) (when_guard (comparison_expression (simple_identifier) (integer_literal))) (control_structure_body (bin_literal))) (when_entry (control_structure_body (range_expression (integer_literal) (integer_literal)))))))

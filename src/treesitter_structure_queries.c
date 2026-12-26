@@ -48,6 +48,7 @@
 #include "objc_queries.h"
 #include "prolog_queries.h"
 #include "haskell_queries.h"
+#include "kotlin_queries.h"
 #include "rust_queries.h"
 #include "zig_queries.h"
 #include "d_queries.h"
@@ -67,6 +68,7 @@ extern const TSLanguage *tree_sitter_cpp(void);
 extern const TSLanguage *tree_sitter_crystal(void);
 extern const TSLanguage *tree_sitter_d(void);
 extern const TSLanguage *tree_sitter_dart(void);
+extern const TSLanguage *tree_sitter_kotlin(void);
 extern const TSLanguage *tree_sitter_fish(void);
 extern const TSLanguage *tree_sitter_fortran(void);
 extern const TSLanguage *tree_sitter_gap(void);
@@ -207,6 +209,8 @@ static const struct {
     {"swift", {tree_sitter_swift, kStructureSwift}},
     {"pas", {tree_sitter_pascal, kStructurePascal}},
     {"dart", {tree_sitter_dart, kStructureDart}},
+    {"kt", {tree_sitter_kotlin, kStructureKotlin}},
+    {"kts", {tree_sitter_kotlin, kStructureKotlin}},
     {"adb", {tree_sitter_ada, kStructureAda}},
     {"ads", {tree_sitter_ada, kStructureAda}},
     {"ada", {tree_sitter_ada, kStructureAda}},

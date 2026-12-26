@@ -1,6 +1,6 @@
 // Style sheets in exports, and the generated content (table of contents,
 // bibliography, captions) the editor draws: part of mepml_doc.h's
-// implementation (C_MIGRATION_PLAN.md: was mepml_doc.cpp).
+// implementation (was mepml_doc.cpp).
 
 #include <ctype.h>
 #include <math.h>

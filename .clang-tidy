@@ -4,7 +4,7 @@
 #
 # Checks are curated for C: the clang static analyzer, bugprone and the
 # performance group. The C++-only groups (cppcoreguidelines, modernize)
-# are off: mep has no C++ (C_MIGRATION_PLAN.md), and on C they only
+# are off: mep has no C++, and on C they only
 # suggest C++ spellings (`using` for typedef, nullptr, casts).
 #
 # NOTE: the Checks value below is a YAML folded block scalar (`>`) -- `#`

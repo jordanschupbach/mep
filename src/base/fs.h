@@ -1,7 +1,7 @@
 #ifndef MEP_BASE_FS_H
 #define MEP_BASE_FS_H
 
-// Files and paths (C_MIGRATION_PLAN.md Stage 1): what std::filesystem and
+// Files and paths: what std::filesystem and
 // std::ifstream/ofstream-of-a-whole-file were. Paths are UTF-8 on every
 // platform (on Windows they are converted to UTF-16 for the W APIs, as
 // std::filesystem::u8path did). Functions that can fail return false and

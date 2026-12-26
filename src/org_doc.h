@@ -35,7 +35,7 @@
 //     whitespace/comma-separated list of predecessor IDs, used by the Gantt
 //     view to draw dependency arrows.
 //
-// Conventions (C_MIGRATION_PLAN.md): a document is `const StrView *lines,
+// Conventions: a document is `const StrView *lines,
 // size_t n`. Every `Str *out` is caller-initialized and overwritten; every
 // `StrList *out` / array out-parameter is caller-initialized and appended
 // to (pass an empty one). Each struct with owned fields has an _init and a

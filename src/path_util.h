@@ -7,8 +7,8 @@
 // .cpp files into one translation unit, where duplicate same-named
 // anonymous-namespace helpers collide (`-Werror=unused-function` on
 // whichever copy loses name lookup). One `inline` definition here avoids
-// that. (It was briefly a C++20 module; C_MIGRATION_PLAN.md Stage 0 made
-// it a header again.)
+// that. (It was briefly a C++20 module; it is
+// a header again.)
 
 #include "base/str.h"
 

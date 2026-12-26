@@ -1,7 +1,7 @@
 #ifndef MEP_BASE_THREAD_H
 #define MEP_BASE_THREAD_H
 
-// Threads, locks and atomics (C_MIGRATION_PLAN.md Stage 1): what
+// Threads, locks and atomics: what
 // std::thread, std::mutex, std::condition_variable and std::atomic were.
 // C11's <threads.h> would do, but macOS has none, so this sits on
 // pthreads, or Win32 on Windows. The atomics are sequentially consistent,

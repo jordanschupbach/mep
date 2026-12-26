@@ -1,7 +1,7 @@
 #ifndef MEP_BASE_STR_H
 #define MEP_BASE_STR_H
 
-// Strings (C_MIGRATION_PLAN.md Stage 1): what std::string_view and
+// Strings: what std::string_view and
 // std::string were.
 //
 // StrView borrows: a pointer and a length, not NUL-terminated, never

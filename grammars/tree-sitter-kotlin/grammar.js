@@ -699,13 +699,22 @@ module.exports = grammar({
       )
     ),
 
-    call_suffix: $ => prec.left(seq(
-      // this introduces ambiguities with 'less than' for comparisons
-      optional($.type_arguments),
-      choice(
-        seq(optional($.value_arguments), $.annotated_lambda),
-        $.value_arguments
-      )
+    call_suffix: $ => prec.left(choice(
+      seq(
+        choice(
+          seq(optional($.value_arguments), $.annotated_lambda),
+          $.value_arguments
+        )
+      ),
+      // this introduces ambiguities with 'less than' for comparisons: a
+      // call wins when both readings parse (mep).
+      prec.dynamic(1, seq(
+        $.type_arguments,
+        choice(
+          seq(optional($.value_arguments), $.annotated_lambda),
+          $.value_arguments
+        )
+      ))
     )),
 
     annotated_lambda: $ => seq(
@@ -920,10 +929,19 @@ module.exports = grammar({
       $._break_at
     ),
 
-    callable_reference: $ => seq(
-      optional(seq(alias($.simple_identifier, $.type_identifier), optional($.type_arguments), repeat($._quest))),
-      "::",
-      choice($.simple_identifier, "class")
+    callable_reference: $ => choice(
+      seq(
+        optional(seq(alias($.simple_identifier, $.type_identifier), repeat($._quest))),
+        "::",
+        choice($.simple_identifier, "class")
+      ),
+      // mep: a generic receiver (`Array<String>::class`), preferred over
+      // reading its `<` and `>` as comparisons.
+      prec.dynamic(1, seq(
+        alias($.simple_identifier, $.type_identifier), $.type_arguments, repeat($._quest),
+        "::",
+        choice($.simple_identifier, "class")
+      ))
     ),
 
     _assignment_and_operator: $ => choice("+=", "-=", "*=", "/=", "%="),

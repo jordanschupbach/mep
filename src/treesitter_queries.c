@@ -58,6 +58,7 @@
 #include "ada_queries.h"
 #include "objc_queries.h"
 #include "prolog_queries.h"
+#include "kotlin_queries.h"
 #include "haskell_queries.h"
 #include "rust_queries.h"
 #include "zig_queries.h"
@@ -115,6 +116,7 @@ const TSLanguage *tree_sitter_haskell(void);
 const TSLanguage *tree_sitter_rust(void);
 const TSLanguage *tree_sitter_zig(void);
 const TSLanguage *tree_sitter_d(void);
+const TSLanguage *tree_sitter_kotlin(void);
 
 // JavaScript patterns precede TypeScript's so the latter take precedence.
 // The grammar-specific JavaScript section is excluded from both forms.
@@ -266,6 +268,8 @@ static const TsQueryAlias core_highlights[] = {
     {"swift", {tree_sitter_swift, kHighlightsSwift}},
     {"pas", {tree_sitter_pascal, kHighlightsPascal}},
     {"dart", {tree_sitter_dart, kHighlightsDart}},
+    {"kt", {tree_sitter_kotlin, kHighlightsKotlin}},
+    {"kts", {tree_sitter_kotlin, kHighlightsKotlin}},
     {"adb", {tree_sitter_ada, kHighlightsAda}},
     {"ads", {tree_sitter_ada, kHighlightsAda}},
     {"ada", {tree_sitter_ada, kHighlightsAda}},
@@ -398,6 +402,8 @@ static const TsQueryAlias core_folds[] = {
     {"swift", {tree_sitter_swift, kFoldsSwift}},
     {"pas", {tree_sitter_pascal, kFoldsPascal}},
     {"dart", {tree_sitter_dart, kFoldsDart}},
+    {"kt", {tree_sitter_kotlin, kFoldsKotlin}},
+    {"kts", {tree_sitter_kotlin, kFoldsKotlin}},
     {"adb", {tree_sitter_ada, kFoldsAda}},
     {"ads", {tree_sitter_ada, kFoldsAda}},
     {"ada", {tree_sitter_ada, kFoldsAda}},
@@ -475,7 +481,6 @@ const TsGrammarQuery *ts_markdown_inline_query(void) {
 #include "embed/queries/html_highlights.scm.h"
 #include "embed/queries/ini_highlights.scm.h"
 #include "embed/queries/json_highlights.scm.h"
-#include "embed/queries/kotlin_highlights.scm.h"
 #include "embed/queries/latex_highlights.scm.h"
 #include "embed/queries/make_highlights.scm.h"
 #include "embed/queries/proto_highlights.scm.h"
@@ -490,7 +495,7 @@ const TsGrammarQuery *ts_markdown_inline_query(void) {
 #include "embed/queries/yaml_highlights.scm.h"
 
 // Queries are embedded from the pinned grammar revisions, with community
-// queries for HCL, Kotlin, Verilog, and GraphQL. The canonical name is
+// queries for HCL, Verilog, and GraphQL. The canonical name is
 // the grammar export and shared-library stem used by the native loader.
 static const struct {
     const char *filetype;
@@ -511,8 +516,6 @@ static const struct {
     {"yml", {"yaml", kEmbed_queries_yaml_highlights_scm}},
     {"toml", {"toml", kEmbed_queries_toml_highlights_scm}},
     {"elm", {"elm", kEmbed_queries_elm_highlights_scm}},
-    {"kt", {"kotlin", kEmbed_queries_kotlin_highlights_scm}},
-    {"kts", {"kotlin", kEmbed_queries_kotlin_highlights_scm}},
     {"scss", {"scss", kEmbed_queries_scss_highlights_scm}},
     {"svelte", {"svelte", kEmbed_queries_svelte_highlights_scm}},
     {"vue", {"vue", kEmbed_queries_vue_highlights_scm}},

@@ -1,7 +1,7 @@
 #ifndef MEP_BASE_MEM_H
 #define MEP_BASE_MEM_H
 
-// Allocation (C_MIGRATION_PLAN.md D5). mep does not try to recover from
+// Allocation. mep does not try to recover from
 // running out of memory -- the C++ it replaces let std::bad_alloc end the
 // process -- so these abort instead of returning NULL, and no caller checks.
 //

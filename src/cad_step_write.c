@@ -14,7 +14,7 @@
 // that repeats CARTESIAN_POINT for every use of the origin is several
 // times larger and is what a naive writer produces.
 //
-// KNOWN BUG, kept from HEAD (C_MIGRATION_PLAN.md): the header strings
+// KNOWN BUG, kept from HEAD: the header strings
 // (description, author, organisation, schema), the product name and the
 // body names are quoted but not escaped, so one with an apostrophe
 // ("O'Brien") gives a file no Part 21 reader accepts.

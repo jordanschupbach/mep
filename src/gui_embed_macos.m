@@ -46,7 +46,7 @@
 // app, named in usable's message). mep.app is a signed launcher that
 // keeps mep as its child for this reason (scripts/macos-app-launcher.c).
 //
-// Plain Objective-C (ARC) on gui_embed.h's C API (C_MIGRATION_PLAN.md D7):
+// Plain Objective-C (ARC) on gui_embed.h's C API:
 // the backend and each window are NSObjects, held by the ops-table
 // structs gui_embed.h hands out.
 

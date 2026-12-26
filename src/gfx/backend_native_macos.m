@@ -11,7 +11,7 @@
 // gfx_native_input_new.
 //
 // Plain Objective-C, manual reference counting (as the Objective-C++
-// original was compiled: no -fobjc-arc) -- C_MIGRATION_PLAN.md D7.
+// original was compiled: no -fobjc-arc).
 // Syntax-checked against stub framework headers only: not compiled with
 // the real SDK here and not run on macOS.
 //

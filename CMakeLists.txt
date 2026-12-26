@@ -41,7 +41,7 @@ if(EXISTS "/usr/bin/sw_vers")
     endif()
 endif()
 
-# mep is C (C_MIGRATION_PLAN.md): no C++ compiler in the toolchain.
+# mep is C: no C++ compiler in the toolchain.
 option(MEP_FAST "Build only the Linux editor with TinyCC and software rendering" OFF)
 if(MEP_FAST AND NOT DEFINED CMAKE_C_COMPILER)
     find_program(CMAKE_C_COMPILER tcc REQUIRED)
@@ -61,10 +61,10 @@ function(mep_install_lsp target)
     install(TARGETS ${target} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endfunction()
 
-# C17 (C_MIGRATION_PLAN.md D1). Extensions stay on -- gnu17, what Clang and
+# C17. Extensions stay on -- gnu17, what Clang and
 # GCC default to anyway -- because the vendored C (Lua, tree-sitter) uses
 # POSIX declarations that strict -std=c17 hides; mep's own C keeps to ISO
-# C17 so MSVC's `cl /std:c17` can build it too (D2), and -Wpedantic in
+# C17 so MSVC's `cl /std:c17` can build it too, and -Wpedantic in
 # MEP_STRICT_FLAGS reports the GNU extensions that would break that.
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -251,7 +251,7 @@ set(MEP_STRICT_FLAGS
     -Wdouble-promotion
     -Wformat=2
     -Wimplicit-fallthrough
-    # C only (C_MIGRATION_PLAN.md): every function has a prototype that
+    # C only: every function has a prototype that
     # says what it takes, every external function was declared in a header
     # first, and no variable-length arrays (MSVC has none).
     $<$<COMPILE_LANGUAGE:C>:-Wstrict-prototypes>
@@ -362,7 +362,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Sanitize")
 endif()
 
 # --- The C base library ------------------------------------------------------
-# src/base/ (C_MIGRATION_PLAN.md Stage 1): strings, arrays, hash maps,
+# src/base/: strings, arrays, hash maps,
 # sorting, files and paths, threads -- what the C++ standard library was
 # to the code being converted to C. Every target defined after this links
 # it (link_libraries below), since units convert one at a time and any
@@ -433,7 +433,7 @@ set(TS_GRAMMAR_LIBS "")
 # Text mep carries inside the binary -- Lua chunks, tree-sitter queries,
 # shaders, helper scripts in Python/R/Java/C#, CSS/JS templates -- lives in
 # real files and becomes a char array in a generated header at configure
-# time (C_MIGRATION_PLAN.md decision D3). A byte array rather than a raw
+# time. A byte array rather than a raw
 # string literal: C has no raw strings, and MSVC caps a string literal at
 # 64 KB. Each byte is a character literal ('\x41'), not an integer, since
 # `char x[] = {0xe2}` is a narrowing error in C++.
@@ -490,7 +490,7 @@ add_library(mep_audiodec STATIC src/audio_decoders.c)
 target_include_directories(mep_audiodec PUBLIC src)
 
 # --- Converted units -----------------------------------------------------------
-# Every unit C_MIGRATION_PLAN.md has turned into C, compiled as C, in one
+# Every unit turned into C, compiled as C, in one
 # static library every later target links -- so a unit's .c file leaves
 # the per-target source lists it was in (mep_core, the LSP servers, the
 # test binaries that compile sources directly) and lives here instead, and
@@ -1689,6 +1689,8 @@ mep_grammar(prolog Prolog)
 # OCaml (.ml) and its interface dialect (.mli): tree-sitter-ocaml, vendored.
 mep_grammar(ocaml Ocaml)
 mep_grammar(ocaml_interface OcamlInterface)
+# Kotlin (.kt, .kts): mep's own grammar with fwcd/tree-sitter-kotlin 0.3.8's node API.
+mep_grammar(kotlin Kotlin)
 
 # Standalone parsers have no editor dependencies. Let Ninja build their
 # archives while mep_c is compiling.
@@ -2078,7 +2080,7 @@ add_library(mep_core STATIC
     # implementor (compiled to nothing without MEP_GUI_EMBED_X11), and
     # gui_embed_webview_x11.c :Browser's web view there -- the mep-webview
     # program below, adopted like any other (also nothing without it).
-    # C (C_MIGRATION_PLAN.md Stage 8), but here rather than in mep_c: the
+    # C, but here rather than in mep_c: the
     # backend gui_embed.c picks follows mep_core's MEP_GUI_EMBED_*
     # definitions, and on macOS its implementors are mep_core's .m files.
     src/gui_embed.c
@@ -2228,7 +2230,7 @@ if(NOT EMSCRIPTEN AND NOT WIN32 AND NOT APPLE)
 endif()
 if(APPLE)
     # gui_embed.h's macOS implementor (plain Objective-C, ARC, on the C
-    # API -- C_MIGRATION_PLAN.md D7): Accessibility and CGWindowList from
+    # API): Accessibility and CGWindowList from
     # ApplicationServices, pictures from ScreenCaptureKit (weak: its
     # screenshot API is macOS 14+, checked at run time). WebKit is
     # :Browser's web view in mep's own window (gui_embed_webkit_macos.m).
@@ -2250,7 +2252,7 @@ if(APPLE)
         message(STATUS "Xlib headers not found (install XQuartz): X11 programs will not embed without Accessibility")
     endif()
 endif()
-# file_dialog.h (C_MIGRATION_PLAN.md Stage 2, in mep_c): NSOpenPanel on
+# file_dialog.h (in mep_c): NSOpenPanel on
 # macOS -- plain Objective-C now its header is C -- and elsewhere the
 # Windows common dialog (comdlg32) or the no-dialog stub.
 if(APPLE)
@@ -2360,7 +2362,7 @@ mep_add_gfx_native_smoke(mep-gfx-native-integration-smoke src/gfx/native_gfx_smo
 # IsSoundPlaying, volume, unload) -- see gfx/native_audio_smoke_main.cpp.
 mep_add_gfx_native_smoke(mep-gfx-native-audio-smoke src/gfx/native_audio_smoke_main.c)
 
-# Microphone capture (audio_capture.h, C_MIGRATION_PLAN.md Stage 3): its own
+# Microphone capture (audio_capture.h): its own
 # small library rather than mep_c, so only what records audio links the
 # platform audio stack -- AudioQueue/AVFoundation (audio_capture_macos.m),
 # WASAPI (ole32) or ALSA. mep-audio-capture-test needs no microphone
@@ -2423,7 +2425,7 @@ mep_add_gfx_native_smoke(mep-gfx-native-index32-smoke src/gfx/native_index32_smo
 
 # The Part 0.6 vertical slice on screen: mesh -> solve -> colour -> draw,
 # with a framebuffer check that the result really is a contour plot. The
-# FEM units it uses are C now, in mep_c (C_MIGRATION_PLAN.md Stage 6).
+# FEM units it uses are C now, in mep_c.
 mep_add_gfx_native_smoke(mep-gfx-native-fem-smoke src/gfx/native_fem_smoke_main.c)
 
 # Part B.5 on screen: B-rep solids tessellated and drawn. Catches what a

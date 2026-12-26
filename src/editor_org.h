@@ -1,8 +1,8 @@
 #ifndef MEP_EDITOR_ORG_H
 #define MEP_EDITOR_ORG_H
 
-// The editor's Org line parsers and outline queries (C_MIGRATION_PLAN.md
-// Stage 10, editor_org): the headline parse behind mep.org_parse_headline
+// The editor's Org line parsers and outline queries:
+// the headline parse behind mep.org_parse_headline
 // and the editor's own Org commands, the drawer / property / clock line
 // matchers, and the subtree and property queries over a buffer's lines.
 // Each is a port of the Lua pattern the builtin Org modules used before

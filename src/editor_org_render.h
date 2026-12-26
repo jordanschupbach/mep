@@ -1,8 +1,8 @@
 #ifndef MEP_EDITOR_ORG_RENDER_H
 #define MEP_EDITOR_ORG_RENDER_H
 
-// A buffer's rendered-in-place records (C_MIGRATION_PLAN.md Stage 10,
-// editor_org_render): inline images and videos (org_image_rows,
+// A buffer's rendered-in-place records:
+// inline images and videos (org_image_rows,
 // mepml_hidden_videos), whole-row LaTeX renders and mepml HTML/styled
 // results (org_latex_rows, mepml_html_rows), inline-maths spans
 // (org_latex_inline), the maths preview popup's fragment

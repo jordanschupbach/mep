@@ -1,4 +1,4 @@
-Noto Sans Symbols 2, subsetted and embedded as src/symbol_font_data.h.
+Noto Sans Symbols 2, subsetted and embedded from assets/fonts/NotoSansSymbols2-subset.ttf.
 A fallback symbol tier for terminal (and general UI) rendering, covering
 ordinary Unicode symbols (Miscellaneous Symbols, Dingbats, media-control
 symbols) that are in neither the embedded JetBrains Mono nor the

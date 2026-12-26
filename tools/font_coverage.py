@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Audit the Unicode coverage of mep's embedded font headers.
+"""Audit the Unicode coverage of mep's embedded fonts.
 
-mep embeds every font it uses as a C byte array in src/*_font_data.h /
-src/font_data.h, so the usual on-disk tools (fc-query) can't answer "does
-this font actually contain codepoint X?" without first reconstructing the
-TTF. This script parses the hex bytes straight out of a header, walks the
+mep embeds every font it uses from assets/fonts/*.ttf (CMakeLists.txt's
+mep_embed_fonts turns them into C byte arrays at configure time). This
+script reads a font file -- or the bytes of a C byte-array header, such as
+a generated <build>/generated/*font_data.h -- walks the
 sfnt table directory and cmap (formats 4 and 12 -- the only ones
 src/gfx/truetype.cpp reads), and reports coverage. Stdlib only; no
 fontTools needed.
@@ -13,17 +13,17 @@ Why you care: the renderer's GetGlyphIndex falls back to '?' (or atlas
 glyph 0) for a codepoint missing from a font's *bake list*, and a
 codepoint on the bake list but missing from the font's cmap silently
 bakes nothing -- so whenever a kXxxCodepointRanges table in main.cpp or a
-pyftsubset regen command in a font header changes, run this to confirm
+pyftsubset regen command in assets/fonts/README.md changes, run this to confirm
 the font really has what the ranges promise.
 
 Usage:
-  tools/font_coverage.py --check U+2744,U+1F995 src/*_font_data.h src/font_data.h
+  tools/font_coverage.py --check U+2744,U+1F995 assets/fonts/*.ttf
       Per-font YES/no matrix for the given codepoints.
-  tools/font_coverage.py --sfnt src/emoji_font_data.h
+  tools/font_coverage.py --sfnt assets/fonts/NotoEmoji-Regular-subset.ttf
       Print each font's sfnt flavor (glyf vs CFF/'OTTO') and table list.
       src/gfx/truetype.cpp renders glyf ONLY -- a CFF-flavored subset
       would silently draw nothing; check this after every regen.
-  tools/font_coverage.py --diff-ranges "U+1F300-1F5FF,U+2600-27BF" src/emoji_font_data.h
+  tools/font_coverage.py --diff-ranges "U+1F300-1F5FF,U+2600-27BF" assets/fonts/NotoEmoji-Regular-subset.ttf
       Codepoints inside the given ranges that the font does NOT cover
       (for trimming a ranges table down to reality), plus covered count.
 """
@@ -35,7 +35,10 @@ import sys
 
 
 def parse_header_bytes(path):
-    """Extract the first C byte-array literal from a header as bytes."""
+    """A font file's bytes, or the first C byte-array literal in a header."""
+    if not path.endswith((".h", ".c", ".inc")):
+        with open(path, "rb") as f:
+            return f.read()
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         text = f.read()
     # Everything between the array's opening and closing brace; headers
@@ -118,7 +121,7 @@ def main():
     ap.add_argument("--check", help="comma-separated codepoints (U+XXXX) to test per font")
     ap.add_argument("--sfnt", action="store_true", help="print sfnt flavor + tables per font")
     ap.add_argument("--diff-ranges", help="ranges spec; report uncovered codepoints per font")
-    ap.add_argument("headers", nargs="+", help="src/*_font_data.h paths")
+    ap.add_argument("headers", nargs="+", help="font files (assets/fonts/*.ttf) or C byte-array headers")
     args = ap.parse_args()
     if not (args.check or args.sfnt or args.diff_ranges):
         ap.error("pick at least one of --check / --sfnt / --diff-ranges")

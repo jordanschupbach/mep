@@ -2,6 +2,7 @@
 
 # Generated parser tables are already compressed. Never convert line endings.
 *.tar.zst binary
+*.ttf binary
 
 # GitHub source archives (including github: flake downloads) are build inputs.
 # Keep sample documents, screenshots and development history in Git checkouts.
@@ -24,7 +25,6 @@ grammars/*/src/parser.c linguist-generated=true
 grammars/*/src/parser.tar.zst linguist-generated=true
 grammars/*/src/grammar.json linguist-generated=true
 grammars/*/src/node-types.json linguist-generated=true
-src/*font_data*.h linguist-generated=true
 src/tex/gen/** linguist-generated=true
 /src/cpp_lsp_std_names.c linguist-generated=true
 /src/csharp_errors.inc linguist-generated=true

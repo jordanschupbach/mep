@@ -1,6 +1,6 @@
 Liberation Sans (Regular/Bold/Italic/BoldItalic) -- https://github.com/liberationfonts/liberation-fonts
-Embedded (as byte arrays, same pattern as src/font_data.h's JetBrains Mono) in
-src/office_font_data.h for the WYSIWYG office-document pane's body text, chosen
+Embedded (from assets/fonts/LiberationSans-*.ttf, the same way as JetBrains Mono)
+for the WYSIWYG office-document pane's body text, chosen
 as a metric-compatible Arial substitute -- the same font LibreOffice itself uses
 for this exact purpose. Sourced from this system's own liberation-fonts-2.1.5
 Nix package build (upstream ships no prebuilt-TTF release asset, only FontForge

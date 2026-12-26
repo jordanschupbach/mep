@@ -21,8 +21,8 @@ interface (=backend.h=). There is no raylib, GLFW or SDL in the build.
 | Audio | =backend_native_audio.c= (ALSA) |
 | Math | =vecmath.h= (no backend dependency at all) |
 
-The embedded font is JetBrains Mono Regular, compiled into the binary as
-=src/font_data.h= so both builds start with a real font and no asset
+The embedded font is JetBrains Mono Regular, compiled into the binary from
+=assets/fonts/JetBrainsMono-Regular.ttf= (see =assets/fonts/README.md=) so both builds start with a real font and no asset
 fetch or preload step (license:
 =third_party_licenses/JetBrainsMono-OFL.txt=).
 

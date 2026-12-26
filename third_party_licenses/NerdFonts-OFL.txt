@@ -1,5 +1,5 @@
 Nerd Fonts (Symbols Nerd Font Mono), subsetted and embedded as
-src/icon_font_data.h. Covers the Private-Use-Area icon glyphs used by
+assets/fonts/SymbolsNerdFontMono-subset.ttf. Covers the Private-Use-Area icon glyphs used by
 mep's own UI and, for terminal rendering, by real CLI tools emitting
 Nerd Font icons (starship, eza/lsd, git-aware prompts, lazygit, yazi,
 k9s, and similar).

@@ -248,6 +248,7 @@
           # across a nixpkgs bump.
           cmakeFlags = [ "-DCMAKE_BUILD_TYPE=Release" "-GNinja" ]
           ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+            "-DMEP_LTO=ON"
             # mep-webview's GIO TLS module (the devShell exports the same
             # path as MEP_GIO_MODULES).
             "-DMEP_GIO_MODULES_DIR=${pkgs.glib-networking}/lib/gio/modules"

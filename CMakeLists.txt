@@ -147,6 +147,18 @@ endif()
 # recognize -fuse-ld=lld) falls back to the default linker instead of
 # breaking every link in the project. Linux-only: mepPackage/the devShell
 # only provision either linker there.
+# Link-time optimization: about 7% faster across the benchmarks, but relinking
+# after any edit takes half a minute instead of a second -- for packages, not
+# for development (flake.nix's release package turns it on). Clang and lld only.
+option(MEP_LTO "Optimize across source files when linking (slow to relink)" OFF)
+if(MEP_LTO)
+    if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang" OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "MEP_LTO needs Clang on Linux.")
+    endif()
+    add_compile_options(-flto=thin)
+    add_link_options(-flto=thin -fuse-ld=lld)
+endif()
+
 set(MEP_LINKER "auto" CACHE STRING "Linker to use for mep's own build: auto, lld, mold, or default")
 set_property(CACHE MEP_LINKER PROPERTY STRINGS auto lld mold default)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT MEP_LINKER STREQUAL "default" AND NOT CMAKE_C_COMPILER_ID STREQUAL "TinyCC")

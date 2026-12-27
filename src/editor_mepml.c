@@ -11,6 +11,7 @@
 #include "base/fs.h"
 #include "base/mem.h"
 #include "base/thread.h"
+#include "base/tls.h"
 #include "editor_mepml_present.h"
 #include "editor_mepml_runs.h"
 #include "editor_state.h"
@@ -944,15 +945,22 @@ static void editor_mepml_parse_cache_free(EditorMepmlStyles *s) {
     }
 }
 
+MEP_TLS_DEFINE(static, size_t, mepml_lines_differed)
+#ifdef __TINYC__
+#define MEPML_LINES_DIFFERED (*mepml_lines_differed_slot())
+#else
+#define MEPML_LINES_DIFFERED mepml_lines_differed
+#endif
+
 static bool mepml_lines_equal(const StrList *a, const StrList *b) {
     if (a->len != b->len) return false;
     // While a parse of the edited text is pending this is asked many times a
     // frame, and the row that differed last time still does.
-    static _Thread_local size_t differed;
-    if (differed < a->len && !sv_eq(str_view(&a->items[differed]), str_view(&b->items[differed]))) return false;
+    size_t *differed = &MEPML_LINES_DIFFERED;
+    if (*differed < a->len && !sv_eq(str_view(&a->items[*differed]), str_view(&b->items[*differed]))) return false;
     for (size_t i = 0; i < a->len; i++) {
         if (sv_eq(str_view(&a->items[i]), str_view(&b->items[i]))) continue;
-        differed = i;
+        *differed = i;
         return false;
     }
     return true;

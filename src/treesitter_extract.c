@@ -30,6 +30,19 @@ static void report_code_block(TSNode node, StrView text, TsCodeBlockReportFn *re
     if (last >= first) report(context, language, first, last);
 }
 
+// Whether `node` may have a code block somewhere inside. Its code is on rows
+// of its own, so nothing within a single row does; nor do the blocks that hold
+// only text (unless the parser was recovering from an error in them). That
+// skips the words and markup of the prose, most of the tree.
+static bool may_hold_code_block(TSNode node) {
+    if (ts_node_start_point(node).row == ts_node_end_point(node).row) return false;
+    static const char *const text_blocks[] = {"paragraph", "list", "table", "display_math", "comment", "html_block", "svg_block"};
+    const char *type = ts_node_type(node);
+    for (size_t i = 0; i < sizeof text_blocks / sizeof *text_blocks; ++i)
+        if (strcmp(type, text_blocks[i]) == 0) return ts_node_has_error(node);
+    return true;
+}
+
 void ts_extract_mepml_code_blocks(TSNode root, StrView text, TsCodeBlockReportFn *report, void *context) {
     TSTreeCursor cursor = ts_tree_cursor_new(root);
     // Code blocks can occur inside containers such as sections and slides.
@@ -37,7 +50,7 @@ void ts_extract_mepml_code_blocks(TSNode root, StrView text, TsCodeBlockReportFn
         TSNode node = ts_tree_cursor_current_node(&cursor);
         if (strcmp(ts_node_type(node), "code_block") == 0) {
             report_code_block(node, text, report, context);
-        } else if (ts_tree_cursor_goto_first_child(&cursor)) {
+        } else if (may_hold_code_block(node) && ts_tree_cursor_goto_first_child(&cursor)) {
             continue;
         }
         while (!ts_tree_cursor_goto_next_sibling(&cursor)) {

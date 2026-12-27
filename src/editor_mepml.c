@@ -10,6 +10,7 @@
 #include "base/array.h"
 #include "base/fs.h"
 #include "base/mem.h"
+#include "base/thread.h"
 #include "editor_mepml_present.h"
 #include "editor_mepml_runs.h"
 #include "editor_state.h"
@@ -896,6 +897,25 @@ static void mepml_async_result_free(void *ctx) {
     free(r);
 }
 
+static void mepml_async_result_init(EditorMepmlAsyncResult *r) {
+    memset(r, 0, sizeof *r);
+    mepml_document_init(&r->plain);
+    mepml_element_paths_init(&r->plain_paths);
+    mepml_document_init(&r->imports);
+    mepml_element_paths_init(&r->imports_paths);
+}
+
+// Empties `r`, freeing what it held on a thread of its own: a large document
+// is some hundred thousand allocations, milliseconds of a frame.
+static void mepml_async_result_discard(EditorMepmlAsyncResult *r) {
+    EditorMepmlAsyncResult *old = xmalloc(sizeof *old);
+    *old = *r;
+    mepml_async_result_init(r);
+    Thread thread;
+    if (thread_start(&thread, mepml_async_result_free, old)) thread_detach(&thread);
+    else mepml_async_result_free(old);
+}
+
 static IntMap *mepml_parse_map(EditorMepmlStyles *s, bool with_imports) {
     IntMap *m = &s->parse[with_imports ? 1 : 0];
     if (m->core.value_size == 0) intmap_init(m, sizeof(EditorMepmlParse *));
@@ -926,8 +946,15 @@ static void editor_mepml_parse_cache_free(EditorMepmlStyles *s) {
 
 static bool mepml_lines_equal(const StrList *a, const StrList *b) {
     if (a->len != b->len) return false;
-    for (size_t i = 0; i < a->len; i++)
-        if (!sv_eq(str_view(&a->items[i]), str_view(&b->items[i]))) return false;
+    // While a parse of the edited text is pending this is asked many times a
+    // frame, and the row that differed last time still does.
+    static _Thread_local size_t differed;
+    if (differed < a->len && !sv_eq(str_view(&a->items[differed]), str_view(&b->items[differed]))) return false;
+    for (size_t i = 0; i < a->len; i++) {
+        if (sv_eq(str_view(&a->items[i]), str_view(&b->items[i]))) continue;
+        differed = i;
+        return false;
+    }
     return true;
 }
 
@@ -1119,21 +1146,21 @@ static int mepml_async_parse_run(void *ctx, MepJob *job) {
     return 0;
 }
 
-// Moves a finished parse's document, spans, tree and block nodes into `e`.
+// Exchanges a finished parse's document, spans, tree and block nodes with `e`'s old ones.
 static void mepml_parse_install(EditorMepmlStyles *s, EditorMepmlParse *e, MepmlDocument *doc, MepmlSpans *spans,
                                 MepmlElementPaths *paths, MepmlInts *nodes) {
-    mepml_document_free(&e->doc);
+    const MepmlDocument old_doc = e->doc;
+    const MepmlSpans old_spans = e->spans;
+    const MepmlElementPaths old_paths = e->paths;
+    const MepmlInts old_nodes = e->block_nodes;
     e->doc = *doc;
-    mepml_document_init(doc);
-    mepml_spans_free(&e->spans);
     e->spans = *spans;
-    memset(spans, 0, sizeof *spans);
-    mepml_element_paths_free(&e->paths);
     e->paths = *paths;
-    mepml_element_paths_init(paths);
-    free(e->block_nodes.items);
     e->block_nodes = *nodes;
-    memset(nodes, 0, sizeof *nodes);
+    *doc = old_doc;
+    *spans = old_spans;
+    *paths = old_paths;
+    *nodes = old_nodes;
     e->spans_valid = true;
     e->valid = true;
     e->generation = ++s->parse_generation;
@@ -1163,7 +1190,6 @@ bool editor_mepml_parse_ready(EditorState *editor, int buffer_id, const BufferCo
         a->running = false;
         if (mepml_lines_equal(&r->lines, &buf->lines)) {
             mepml_parse_install(s, plain, &r->plain, &r->plain_spans, &r->plain_paths, &r->plain_nodes);
-            mepml_lines_copy(&plain->lines, &r->lines);
             plain->has_imports = r->has_imports;
             if (r->has_imports) {
                 EditorMepmlParse *imp = mepml_parse_slot(s, buffer_id, true);
@@ -1174,23 +1200,25 @@ bool editor_mepml_parse_ready(EditorState *editor, int buffer_id, const BufferCo
                 imp->reads = r->reads;
                 memset(&r->reads, 0, sizeof r->reads);
             }
+            const StrList old_lines = plain->lines;
+            plain->lines = r->lines;
+            r->lines = old_lines;
+            mepml_async_result_discard(r);
             job_free(a->job);  // (frees the result)
             a->job = NULL;
             a->result = NULL;
             return true;
         }
+        mepml_async_result_discard(r);
         job_free(a->job);
         a->job = NULL;
         a->result = NULL;
     }
     if (!a->running) {
-        EditorMepmlAsyncResult *r = xcalloc(1, sizeof *r);
+        EditorMepmlAsyncResult *r = xmalloc(sizeof *r);
+        mepml_async_result_init(r);
         mepml_lines_copy(&r->lines, &buf->lines);
         editor_mepml_absolute_file(str_view(&buf->filename), &r->file);
-        mepml_document_init(&r->plain);
-        mepml_element_paths_init(&r->plain_paths);
-        mepml_document_init(&r->imports);
-        mepml_element_paths_init(&r->imports_paths);
         a->result = r;
         a->job = job_spawn_task((JobTask){mepml_async_parse_run, NULL, mepml_async_result_free, r});
         a->running = true;

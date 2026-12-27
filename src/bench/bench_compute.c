@@ -182,7 +182,7 @@ static void bench_fem(void *context) {
         double size;
     } cases[] = {{"mesh_tet4", "solve_tet4", "modal_tet4", "tetrahedra", 1, 0.8},
                  {"mesh_tet10", "solve_tet10", "modal_tet10", "tetrahedra", 2, 1.2},
-                 {"mesh_hex8", "solve_hex8", "modal_hex8", "sweep", 1, 0.5}};
+                 {"mesh_hex8", "solve_hex8", "modal_hex8", "sweep", 1, 1.5}};
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         work.order = cases[i].order;
         work.size = cases[i].size;

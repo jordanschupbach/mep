@@ -1831,6 +1831,7 @@ void editor_last_frame_stats(const EditorState *editor, double *ms, unsigned lon
     ms[1] = s->hooks_ms;
     ms[2] = s->draw_ms;
     ms[3] = s->swap_ms;
+    ms[4] = s->end;
     *frames = s->frames;
 }
 

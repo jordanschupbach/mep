@@ -320,6 +320,7 @@ typedef struct FrameStats {
     double hooks_ms;
     double draw_ms;
     double swap_ms;
+    double end;  // when the frame was done, in mep.clock() seconds
     unsigned long frames;
 } FrameStats;
 

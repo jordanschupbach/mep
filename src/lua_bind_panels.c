@@ -600,14 +600,14 @@ int l_font_size(lua_State *L) {
     return 1;
 }
 
-// mep.frame_stats(): {work=, hooks=, draw=, swap=, frames=} for the last
+// mep.frame_stats(): {work=, hooks=, draw=, swap=, clock=, frames=} for the last
 // complete frame, in ms (editor_last_frame_stats) -- the benchmark harness's view
-// of what a frame cost, independent of vsync and idle throttling.
+// of what a frame cost (`clock`: when it ended, as mep.clock() counts), independent of vsync and idle throttling.
 int l_frame_stats(lua_State *L) {
-    double ms[4];
+    double ms[5];
     unsigned long frames = 0;
     editor_last_frame_stats(lua_env_editor(L), ms, &frames);
-    lua_createtable(L, 0, 5);
+    lua_createtable(L, 0, 6);
     lua_pushnumber(L, ms[0]);
     lua_setfield(L, -2, "work");
     lua_pushnumber(L, ms[1]);
@@ -616,6 +616,8 @@ int l_frame_stats(lua_State *L) {
     lua_setfield(L, -2, "draw");
     lua_pushnumber(L, ms[3]);
     lua_setfield(L, -2, "swap");
+    lua_pushnumber(L, ms[4]);
+    lua_setfield(L, -2, "clock");
     lua_pushinteger(L, (lua_Integer)frames);
     lua_setfield(L, -2, "frames");
     return 1;

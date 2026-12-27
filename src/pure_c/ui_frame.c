@@ -156,6 +156,7 @@ void UpdateDrawFrame(void) {
     }
 #endif
     stats.work_ms = since_ms(start) - stats.swap_ms;
+    stats.end = (double)time_monotonic_ns() / 1e9;
     stats.frames = ed_last_frame_stats(&g_editor)->frames + 1;
     ed_set_last_frame_stats(&g_editor, &stats);
 }

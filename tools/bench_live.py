@@ -277,10 +277,10 @@ def profile(args):
             print(summarize_sample(report))
         else:
             data = report.replace(".txt", ".perf.data")
-            subprocess.run(["perf", "record", "-g", "-p", str(m.proc.pid), "-o", data, "--", "sleep", secs],
+            subprocess.run(["perf", "record", "-e", "cycles:u", "-F", "2000", "-p", str(m.proc.pid), "-o", data, "--", "sleep", secs],
                            capture_output=True)
             with open(report, "w") as f:
-                subprocess.run(["perf", "report", "-i", data, "--stdio", "--no-children"], stdout=f)
+                subprocess.run(["perf", "report", "-i", data, "--stdio", "--no-children", "--percent-limit", "0.3"], stdout=f)
         hooks = os.path.join(home, "r.jsonl")
         deadline = time.monotonic() + 15
         while not os.path.exists(done) and time.monotonic() < deadline:
@@ -315,7 +315,7 @@ def key_latency(m, home, quick):
     m.cmd("lua KEY_ROW = math.max(1, math.floor(mep.line_count() / 2)); mep.set_cursor(KEY_ROW, 1);"
           " KEY_LOG = io.open(%s, 'w'); mep.on_frame(function()"
           "  local size = #mep.get_line(KEY_ROW)"
-          "  if KEY_LAST and size ~= KEY_LAST then KEY_LOG:write(string.format('%%.6f\\n', mep.clock())) KEY_LOG:flush() end"
+          "  if KEY_LAST and size ~= KEY_LAST then KEY_LOG:write(string.format('%%.6f\\n', mep.frame_stats().clock or mep.clock())) KEY_LOG:flush() end"
           "  KEY_LAST = size end)" % lua_str(seen))
     rpc(m.sock, "ui.key_press", {"key": "i"})
     time.sleep(0.5)

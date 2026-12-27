@@ -152,7 +152,17 @@ typedef struct Decoration {
 } Decoration;
 
 
-typedef ARRAY(Decoration) DecorationList;
+// One namespace's decorations, in the order they were added. The first three
+// fields are an ARRAY(Decoration); the rest answers "which are on these rows"
+// without reading every (large) Decoration, and is made again on the first
+// question after editor_decorations_get handed the list out to be changed.
+typedef struct DecorationList {
+    Decoration *items;
+    size_t len, cap;
+    bool indexed;
+    bool ordered;  // rows never decrease along the list
+    int *rows;     // each item's row, when they are not ordered
+} DecorationList;
 
 void editor_decoration_init(Decoration *decoration);
 void editor_decoration_free(Decoration *decoration);
@@ -160,8 +170,14 @@ void editor_decoration_copy(Decoration *decoration, const Decoration *source);
 void editor_decoration_move(Decoration *decoration, Decoration *source);
 
 DecorationList *editor_decorations_find(const IntMap *namespaces, int id);
+/** @brief The list, created when missing, to be changed now (a pointer kept across a query must not be written through). */
 DecorationList *editor_decorations_get(IntMap *namespaces, int id);
 DecorationList *editor_decorations_at(const IntMap *namespaces, size_t index);
+/**
+ * @brief The next decoration at or after index `from` whose row is in [first_row, end_row), or list->len.
+ * Walking `for (i = next(list, 0, ..); i < list->len; i = next(list, i + 1, ..))` visits them in list order.
+ */
+size_t editor_decorations_next_in_rows(DecorationList *list, size_t from, int first_row, int end_row);
 void editor_decorations_remove(IntMap *namespaces, int id);
 void editor_decorations_free(IntMap *namespaces);
 void editor_decorations_copy(IntMap *target, const IntMap *source);

@@ -50,7 +50,39 @@ DecorationList *editor_decorations_get(IntMap *namespaces, int id) {
     bool added;
     DecorationList **slot = intmap_put(namespaces, namespace_key(id), &added);
     if (added) *slot = xcalloc(1, sizeof **slot);
+    (*slot)->indexed = false;
     return *slot;
+}
+
+static void index_rows(DecorationList *list) {
+    free(list->rows);
+    list->rows = NULL;
+    list->ordered = true;
+    for (size_t i = 1; i < list->len && list->ordered; ++i)
+        list->ordered = list->items[i - 1].row <= list->items[i].row;
+    if (!list->ordered) {
+        list->rows = xmalloc(xmul(list->len, sizeof *list->rows));
+        for (size_t i = 0; i < list->len; ++i) list->rows[i] = list->items[i].row;
+    }
+    list->indexed = true;
+}
+
+size_t editor_decorations_next_in_rows(DecorationList *list, size_t from, int first_row, int end_row) {
+    if (!list->indexed) index_rows(list);
+    if (list->ordered) {
+        if (from < list->len && list->items[from].row < first_row) {
+            size_t lo = from, hi = list->len;
+            while (lo < hi) {
+                const size_t mid = lo + (hi - lo) / 2;
+                if (list->items[mid].row < first_row) lo = mid + 1;
+                else hi = mid;
+            }
+            from = lo;
+        }
+        return from < list->len && list->items[from].row < end_row ? from : list->len;
+    }
+    while (from < list->len && (list->rows[from] < first_row || list->rows[from] >= end_row)) ++from;
+    return from;
 }
 
 DecorationList *editor_decorations_at(const IntMap *namespaces, size_t index) {
@@ -62,6 +94,7 @@ static void free_rows(DecorationList *rows) {
     for (size_t i = 0; i < rows->len; ++i)
         editor_decoration_free(&rows->items[i]);
     array_free(rows);
+    free(rows->rows);
     free(rows);
 }
 
@@ -94,6 +127,7 @@ void editor_decorations_shift(IntMap *namespaces, int at_row, int count, int lin
     const int removed = count < 0 ? -count : 0;
     for (size_t i = 0; i < intmap_len(namespaces); ++i) {
         DecorationList *rows = editor_decorations_at(namespaces, i);
+        rows->indexed = false;
         size_t keep = 0;
         for (size_t j = 0; j < rows->len; ++j) {
             Decoration *decoration = &rows->items[j];

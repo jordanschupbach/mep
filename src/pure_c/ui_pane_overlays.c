@@ -404,11 +404,12 @@ void CollectOrgOverlays(TextPaneCtx *tp) {
             if (g.close_row > tp->draw_first_row && g.open_row < deco_row_end) array_push(&tp->scope_guides, g);
         }
     for (size_t ns = 0; ns < intmap_len(&buf->decorations); ++ns) {
-        const DecorationList *list = editor_decorations_at(&buf->decorations, ns);
-        for (size_t di = 0; di < list->len; ++di) {
+        DecorationList *list = editor_decorations_at(&buf->decorations, ns);
+        const int first = tp->draw_first_row, end = deco_row_end;
+        for (size_t di = editor_decorations_next_in_rows(list, 0, first, end); di < list->len;
+             di = editor_decorations_next_in_rows(list, di + 1, first, end)) {
             const Decoration *d = &list->items[di];
             if (tp->org_plain && (d->virt_overlay || d->conceal)) continue;
-            if (d->row < tp->draw_first_row || d->row >= deco_row_end) continue;
             bool fresh;
             UiPaneDecoPtrList *row = intmap_put(&tp->decos_by_row, (uint64_t)d->row, &fresh);
             if (fresh) *row = (UiPaneDecoPtrList){0};

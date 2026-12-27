@@ -1589,6 +1589,7 @@ static void mscan_drop_rows(BufferCore *buf, int ns, const IntMap *rows) {
         v->items[w++] = v->items[i];
     }
     v->len = w;
+    v->indexed = false;
 }
 
 typedef struct MscanScan {

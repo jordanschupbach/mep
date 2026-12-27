@@ -7,23 +7,40 @@
 #include "base/mem.h"
 #include "base/thread.h"
 
+// Eight bytes as a little-endian number (one load, once compiled).
+static inline uint64_t load_le64(const unsigned char *p) {
+    return (uint64_t)p[0] | (uint64_t)p[1] << 8 | (uint64_t)p[2] << 16 | (uint64_t)p[3] << 24 | (uint64_t)p[4] << 32 |
+           (uint64_t)p[5] << 40 | (uint64_t)p[6] << 48 | (uint64_t)p[7] << 56;
+}
+
 // -- CRC-32 (IEEE 802.3 polynomial, reflected) ----------------------------------------
 
-static uint32_t g_crc_table[256];
+// [0] is the usual byte table; [k][b] is byte b's effect k bytes further on,
+// so eight bytes are folded in at once.
+static uint32_t g_crc_table[8][256];
 static Once g_crc_once = ONCE_INIT;
 
 static void make_crc_table(void) {
     for (uint32_t i = 0; i < 256; i++) {
         uint32_t c = i;
         for (int k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
-        g_crc_table[i] = c;
+        g_crc_table[0][i] = c;
     }
+    for (int k = 1; k < 8; k++)
+        for (int i = 0; i < 256; i++)
+            g_crc_table[k][i] = g_crc_table[0][g_crc_table[k - 1][i] & 0xFF] ^ (g_crc_table[k - 1][i] >> 8);
 }
 
 uint32_t deflate_crc32(uint32_t crc, const unsigned char *data, size_t len) {
     once_run(&g_crc_once, make_crc_table);
     uint32_t c = crc ^ 0xFFFFFFFFu;
-    for (size_t i = 0; i < len; i++) c = g_crc_table[(c ^ data[i]) & 0xFF] ^ (c >> 8);
+    for (; len >= 8; len -= 8, data += 8) {
+        const uint64_t v = load_le64(data) ^ c;
+        c = g_crc_table[7][v & 0xFF] ^ g_crc_table[6][(v >> 8) & 0xFF] ^ g_crc_table[5][(v >> 16) & 0xFF] ^
+            g_crc_table[4][(v >> 24) & 0xFF] ^ g_crc_table[3][(v >> 32) & 0xFF] ^ g_crc_table[2][(v >> 40) & 0xFF] ^
+            g_crc_table[1][(v >> 48) & 0xFF] ^ g_crc_table[0][v >> 56];
+    }
+    for (size_t i = 0; i < len; i++) c = g_crc_table[0][(c ^ data[i]) & 0xFF] ^ (c >> 8);
     return c ^ 0xFFFFFFFFu;
 }
 
@@ -241,8 +258,68 @@ static int decode_symbol(BitReader *br, const HuffTable *h) {
     return -1;
 }
 
+// The bulk of a block, while there are eight input bytes to load at once: that is
+// at least 57 bits, enough for two literals (9 bits each here) and a whole
+// match (9 + 5 + 9 + 13). It stops, with `br` before a symbol, at anything
+// else -- a long code, the end of the block or input, an error -- which
+// the careful loop in inflate_block_data then takes.
+static void inflate_fast(BitReader *br, const HuffTable *lit_table, const HuffTable *dist_table, Str *out) {
+    const uint32_t mask = (1u << FAST_BITS) - 1u;
+    while (br->len - br->byte_pos >= 8) {
+        // The longest match, two literals, and what an 8-byte copy overruns.
+        str_reserve(out, out->len + 258 + 2 + 8);
+        uint64_t bits = load_le64(br->data + br->byte_pos) >> br->bit_pos;
+        int used = 0;
+        uint16_t e = lit_table->fast[bits & mask];
+        for (int k = 0; k < 2 && e != 0 && (e & 0x1FF) < 256; k++) {
+            out->ptr[out->len++] = (char)(e & 0xFF);
+            bits >>= e >> 12;
+            used += e >> 12;
+            e = lit_table->fast[bits & mask];
+        }
+        const int sym = e & 0x1FF;
+        if (e == 0 || sym == 256 || sym - 257 >= 29) {
+            br_skip_bits(br, used);
+            break;
+        }
+        if (sym > 256) {
+            int n = e >> 12;
+            uint64_t rest = bits >> n;
+            const int idx = sym - 257;
+            const size_t length = kLengthBase[idx] + (size_t)(rest & ((1u << kLengthExtra[idx]) - 1u));
+            rest >>= kLengthExtra[idx];
+            n += kLengthExtra[idx];
+            const uint16_t d = dist_table->fast[rest & mask];
+            const int dsym = d & 0x1FF;
+            if (d == 0 || dsym >= 30) {
+                br_skip_bits(br, used);
+                break;
+            }
+            rest >>= d >> 12;
+            n += d >> 12;
+            const size_t distance = kDistBase[dsym] + (size_t)(rest & ((1u << kDistExtra[dsym]) - 1u));
+            n += kDistExtra[dsym];
+            if (distance > out->len) {
+                br_skip_bits(br, used);
+                break;
+            }
+            char *dst = out->ptr + out->len;
+            const char *src = dst - distance;
+            if (distance >= 8)
+                for (size_t i = 0; i < length; i += 8) memcpy(dst + i, src + i, 8);
+            else
+                for (size_t i = 0; i < length; i++) dst[i] = src[i];
+            out->len += length;
+            used += n;
+        }
+        br_skip_bits(br, used);
+    }
+    if (out->ptr) out->ptr[out->len] = '\0';
+}
+
 static bool inflate_block_data(BitReader *br, const HuffTable *lit_table, const HuffTable *dist_table, Str *out) {
     for (;;) {
+        inflate_fast(br, lit_table, dist_table, out);
         const int sym = decode_symbol(br, lit_table);
         if (sym < 0) return false;
         if (sym < 256) {
@@ -415,29 +492,29 @@ bool deflate_inflate_raw(const unsigned char *data, size_t len, Str *out, size_t
 
 typedef struct BitWriter {
     Str *out;
-    unsigned bitbuf;
-    int bitcount;
+    uint64_t bitbuf;
+    int bitcount;  // < 8 between calls
 } BitWriter;
 
-static void bw_put_bit(BitWriter *bw, int bit) {
-    bw->bitbuf |= (unsigned)(bit & 1) << bw->bitcount;
-    bw->bitcount++;
-    if (bw->bitcount == 8) {
-        str_push(bw->out, (char)bw->bitbuf);
-        bw->bitbuf = 0;
-        bw->bitcount = 0;
+// Raw multi-bit value, LSB-first, of at most 32 bits.
+static void bw_put_bits(BitWriter *bw, uint32_t val, int n) {
+    bw->bitbuf |= (uint64_t)val << bw->bitcount;
+    bw->bitcount += n;
+    while (bw->bitcount >= 8) {
+        str_push(bw->out, (char)(bw->bitbuf & 0xFF));
+        bw->bitbuf >>= 8;
+        bw->bitcount -= 8;
     }
 }
 
-// Raw multi-bit value, LSB-first.
-static void bw_put_bits(BitWriter *bw, uint32_t val, int n) {
-    for (int i = 0; i < n; i++) bw_put_bit(bw, (int)((val >> i) & 1));
-}
-
-// Huffman code, MSB-of-code-first (RFC 1951 3.1.1: "Huffman codes are
-// packed starting with the most-significant bit of the code").
-static void bw_put_huffman(BitWriter *bw, uint16_t code, int len) {
-    for (int i = len - 1; i >= 0; i--) bw_put_bit(bw, (code >> i) & 1);
+// Huffman codes are packed starting with their most significant bit (RFC
+// 1951 3.1.1), so the encoder keeps them reversed for bw_put_bits.
+static void reverse_codes(uint16_t *codes, const uint8_t *lengths, int n) {
+    for (int i = 0; i < n; i++) {
+        unsigned rev = 0;
+        for (int b = 0; b < lengths[i]; b++) rev |= ((codes[i] >> b) & 1u) << (lengths[i] - 1 - b);
+        codes[i] = (uint16_t)rev;
+    }
 }
 
 static void bw_finish_byte(BitWriter *bw) {
@@ -500,7 +577,14 @@ static void find_matches(const unsigned char *data, size_t n, Tokens *tokens) {
             while (cand >= 0 && tries-- > 0) {
                 if (i - (size_t)cand > WINDOW_SIZE) break;
                 const size_t max_len = n - i < MAX_MATCH ? n - i : MAX_MATCH;
+                // Only a longer match counts, so one that differs at best_len is out.
+                if ((size_t)best_len >= max_len) break;
+                if (data[(size_t)cand + (size_t)best_len] != data[i + (size_t)best_len]) {
+                    cand = prev[cand];
+                    continue;
+                }
                 size_t len = 0;
+                while (len + 8 <= max_len && memcmp(data + (size_t)cand + len, data + i + len, 8) == 0) len += 8;
                 while (len < max_len && data[(size_t)cand + len] == data[i + len]) len++;
                 if ((int)len > best_len) {
                     best_len = (int)len;
@@ -564,6 +648,8 @@ void deflate_raw(const unsigned char *data, size_t len, Str *out) {
     uint16_t lit_codes[288], dist_codes[30];
     construct_encode_codes(lit_lengths, 288, lit_codes);
     construct_encode_codes(dist_lengths, 30, dist_codes);
+    reverse_codes(lit_codes, lit_lengths, 288);
+    reverse_codes(dist_codes, dist_lengths, 30);
     BitWriter bw = {out, 0, 0};
     // BFINAL: a single block covers the whole input -- simplest valid
     // encoding, no size limit that matters for mep's own document-sized payloads.
@@ -574,20 +660,20 @@ void deflate_raw(const unsigned char *data, size_t len, Str *out) {
     for (size_t k = 0; k < tokens.len; k++) {
         const Token *t = &tokens.items[k];
         if (!t->is_match) {
-            bw_put_huffman(&bw, lit_codes[t->literal], lit_lengths[t->literal]);
+            bw_put_bits(&bw, lit_codes[t->literal], lit_lengths[t->literal]);
         } else {
             int extra_bits = 0, extra_val = 0;
             const int lsym = length_symbol(t->length, &extra_bits, &extra_val);
-            bw_put_huffman(&bw, lit_codes[lsym], lit_lengths[lsym]);
+            bw_put_bits(&bw, lit_codes[lsym], lit_lengths[lsym]);
             if (extra_bits > 0) bw_put_bits(&bw, (uint32_t)extra_val, extra_bits);
             int dextra_bits = 0, dextra_val = 0;
             const int dsym = dist_symbol(t->distance, &dextra_bits, &dextra_val);
-            bw_put_huffman(&bw, dist_codes[dsym], dist_lengths[dsym]);
+            bw_put_bits(&bw, dist_codes[dsym], dist_lengths[dsym]);
             if (dextra_bits > 0) bw_put_bits(&bw, (uint32_t)dextra_val, dextra_bits);
         }
     }
     free(tokens.items);
-    bw_put_huffman(&bw, lit_codes[256], lit_lengths[256]);  // end-of-block
+    bw_put_bits(&bw, lit_codes[256], lit_lengths[256]);  // end-of-block
     bw_finish_byte(&bw);
 }
 

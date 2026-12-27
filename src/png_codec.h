@@ -31,6 +31,13 @@
 // free (matches stbi_image_free's contract).
 unsigned char *png_decode(const unsigned char *data, size_t len, int *width, int *height, Str *out_error);
 
+/**
+ * @brief Undoes one scanline's filter (PNG spec section 6): `n` filtered bytes to `out`, given the unfiltered row
+ * above (`prior`, zeros for the first) and the bytes per pixel. false: no such filter type.
+ */
+bool png_unfilter_row(int type, const unsigned char *filt, const unsigned char *prior, size_t n, size_t bpp,
+                      unsigned char *out);
+
 // Encodes pixel data (row-major, `stride_bytes` per row, `comp` channels
 // per pixel: 1=gray, 2=gray+alpha, 3=RGB, 4=RGBA, all at 8 bits/channel)
 // into a complete, ready-to-write PNG file appended to `out`. Appends nothing

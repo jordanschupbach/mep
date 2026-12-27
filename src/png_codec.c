@@ -44,6 +44,33 @@ static int channels_for_color_type(int color_type) {
     }
 }
 
+bool png_unfilter_row(int type, const unsigned char *filt, const unsigned char *prior, size_t n, size_t bpp,
+                      unsigned char *out) {
+    const size_t lead = n < bpp ? n : bpp;  // no pixel to the left
+    switch (type) {
+    case 0:
+        if (n) memcpy(out, filt, n);
+        return true;
+    case 1:
+        if (lead) memcpy(out, filt, lead);
+        for (size_t x = lead; x < n; x++) out[x] = (unsigned char)(filt[x] + out[x - bpp]);
+        return true;
+    case 2:
+        for (size_t x = 0; x < n; x++) out[x] = (unsigned char)(filt[x] + prior[x]);
+        return true;
+    case 3:
+        for (size_t x = 0; x < lead; x++) out[x] = (unsigned char)(filt[x] + prior[x] / 2);
+        for (size_t x = lead; x < n; x++) out[x] = (unsigned char)(filt[x] + (out[x - bpp] + prior[x]) / 2);
+        return true;
+    case 4:
+        for (size_t x = 0; x < lead; x++) out[x] = (unsigned char)(filt[x] + prior[x]);
+        for (size_t x = lead; x < n; x++)
+            out[x] = (unsigned char)(filt[x] + paeth_predictor(out[x - bpp], prior[x], prior[x - bpp]));
+        return true;
+    default: return false;
+    }
+}
+
 // Reverses the per-scanline filtering (PNG spec section 6), producing the
 // unfiltered "raw" byte stream (still bit-packed per bit_depth, not yet
 // expanded to samples) in a malloc'd buffer of row_bytes * height bytes.
@@ -59,35 +86,21 @@ static unsigned char *unfilter(const Str *inflated, int width, int height, int c
         return NULL;
     }
     unsigned char *raw = (unsigned char *)xcalloc(row_bytes * (size_t)height + 1, 1);
-    unsigned char *prior = (unsigned char *)xcalloc(row_bytes + 1, 1);
+    unsigned char *zeros = (unsigned char *)xcalloc(row_bytes + 1, 1);
     const unsigned char *src = (const unsigned char *)inflated->ptr;
+    const unsigned char *prior = zeros;
     for (int y = 0; y < height; y++) {
-        const unsigned char filter_type = src[0];
-        const unsigned char *filt = src + 1;
         unsigned char *out = raw + (size_t)y * row_bytes;
-        for (size_t x = 0; x < row_bytes; x++) {
-            const int a = x >= (size_t)bpp ? out[x - (size_t)bpp] : 0;
-            const int b = prior[x];
-            const int c = x >= (size_t)bpp ? prior[x - (size_t)bpp] : 0;
-            int raw_val;
-            switch (filter_type) {
-            case 0: raw_val = filt[x]; break;
-            case 1: raw_val = filt[x] + a; break;
-            case 2: raw_val = filt[x] + b; break;
-            case 3: raw_val = filt[x] + (a + b) / 2; break;
-            case 4: raw_val = filt[x] + paeth_predictor(a, b, c); break;
-            default:
-                *error = "PNG: invalid scanline filter type";
-                free(prior);
-                free(raw);
-                return NULL;
-            }
-            out[x] = (unsigned char)(raw_val & 0xFF);
+        if (!png_unfilter_row(src[0], src + 1, prior, row_bytes, (size_t)bpp, out)) {
+            *error = "PNG: invalid scanline filter type";
+            free(zeros);
+            free(raw);
+            return NULL;
         }
-        if (row_bytes) memcpy(prior, out, row_bytes);
+        prior = out;
         src += 1 + row_bytes;
     }
-    free(prior);
+    free(zeros);
     return raw;
 }
 
@@ -310,36 +323,41 @@ static void write_chunk(Str *out, const char *type, StrView data) {
     write_u32be(out, crc);
 }
 
-// Picks, per scanline, whichever of PNG's 5 filter types minimizes the sum
-// of absolute (signed) filtered-byte values -- the standard "minimum sum of
-// absolute differences" heuristic real encoders (including libpng's
-// default) use. `best` receives the filter byte then the filtered row.
-static void filter_scanline(const unsigned char *row, const unsigned char *prior, size_t row_bytes, int bpp,
-                            unsigned char *candidate, unsigned char *best) {
-    long best_score = -1;
-    for (int ftype = 0; ftype < 5; ftype++) {
-        long score = 0;
-        for (size_t x = 0; x < row_bytes; x++) {
-            const int a = x >= (size_t)bpp ? row[x - (size_t)bpp] : 0;
-            const int b = prior ? prior[x] : 0;
-            const int c = (prior && x >= (size_t)bpp) ? prior[x - (size_t)bpp] : 0;
-            int v;
-            switch (ftype) {
-            case 0: v = row[x]; break;
-            case 1: v = row[x] - a; break;
-            case 2: v = row[x] - b; break;
-            case 3: v = row[x] - (a + b) / 2; break;
-            default: v = row[x] - paeth_predictor(a, b, c); break;
-            }
-            const signed char sv = (signed char)(v & 0xFF);
-            score += iabs((int)sv);
-            candidate[x] = (unsigned char)(v & 0xFF);
-        }
-        if (best_score < 0 || score < best_score) {
-            best_score = score;
-            best[0] = (unsigned char)ftype;
-            if (row_bytes) memcpy(best + 1, candidate, row_bytes);
-        }
+static long filtered_score(const unsigned char *bytes, size_t n) {
+    long score = 0;
+    for (size_t x = 0; x < n; x++) score += iabs((int)(signed char)bytes[x]);
+    return score;
+}
+
+// The Paeth predictor, free of branches so the loop over a row vectorizes.
+static inline unsigned char paeth_byte(short a, short b, short c) {
+    const short pb_ = (short)(a - c), pa_ = (short)(b - c), pc_ = (short)(pa_ + pb_);
+    const short pa = pa_ < 0 ? (short)-pa_ : pa_, pb = pb_ < 0 ? (short)-pb_ : pb_, pc = pc_ < 0 ? (short)-pc_ : pc_;
+    const short bc = pb <= pc ? b : c;
+    return (unsigned char)(((pa <= pb) & (pa <= pc)) ? a : bc);
+}
+
+static void filter_row(int type, const unsigned char *restrict row, const unsigned char *restrict prior, size_t n,
+                       size_t bpp, unsigned char *restrict out) {
+    const size_t lead = n < bpp ? n : bpp;  // no pixel to the left
+    switch (type) {
+    case 0: memcpy(out, row, n); break;
+    case 1:
+        memcpy(out, row, lead);
+        for (size_t x = lead; x < n; x++) out[x] = (unsigned char)(row[x] - row[x - bpp]);
+        break;
+    case 2:
+        for (size_t x = 0; x < n; x++) out[x] = (unsigned char)(row[x] - prior[x]);
+        break;
+    case 3:
+        for (size_t x = 0; x < lead; x++) out[x] = (unsigned char)(row[x] - prior[x] / 2);
+        for (size_t x = lead; x < n; x++) out[x] = (unsigned char)(row[x] - (row[x - bpp] + prior[x]) / 2);
+        break;
+    default:
+        for (size_t x = 0; x < lead; x++) out[x] = (unsigned char)(row[x] - prior[x]);
+        for (size_t x = lead; x < n; x++)
+            out[x] = (unsigned char)(row[x] - paeth_byte(row[x - bpp], prior[x], prior[x - bpp]));
+        break;
     }
 }
 
@@ -353,15 +371,32 @@ void png_encode(int width, int height, int comp, const unsigned char *pixels, in
     str_reserve(&filtered, (size_t)height * (row_bytes + 1));
     unsigned char *candidate = (unsigned char *)xmalloc(row_bytes + 1);
     unsigned char *best = (unsigned char *)xmalloc(row_bytes + 1);
-    const unsigned char *prior = NULL;
+    unsigned char *zeros = (unsigned char *)xcalloc(row_bytes, 1);
+    const unsigned char *prior = zeros;
     for (int y = 0; y < height; y++) {
         const unsigned char *row = pixels + (size_t)y * (size_t)stride_bytes;
-        filter_scanline(row, prior, row_bytes, bpp, candidate, best);
+        // Per scanline, whichever of PNG's 5 filter types minimizes the sum
+        // of absolute (signed) filtered-byte values -- the standard "minimum
+        // sum of absolute differences" heuristic real encoders (including
+        // libpng's default) use. Each buffer is a filter byte, then the row.
+        long best_score = -1;
+        for (int type = 0; type < 5; type++) {
+            candidate[0] = (unsigned char)type;
+            filter_row(type, row, prior, row_bytes, (size_t)bpp, candidate + 1);
+            const long score = filtered_score(candidate + 1, row_bytes);
+            if (best_score < 0 || score < best_score) {
+                best_score = score;
+                unsigned char *swap = best;
+                best = candidate;
+                candidate = swap;
+            }
+        }
         str_append_n(&filtered, (const char *)best, row_bytes + 1);
         prior = row;
     }
     free(best);
     free(candidate);
+    free(zeros);
     Str compressed = STR_INIT;
     deflate_zlib((const unsigned char *)str_cstr(&filtered), filtered.len, &compressed);
     str_free(&filtered);

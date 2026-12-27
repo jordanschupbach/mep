@@ -7,14 +7,7 @@
 #include "ccitt_codec.h"
 #include "deflate.h"
 #include "jpeg_codec.h"
-
-static int paeth_predictor(int a, int b, int c) {
-    int p = a + b - c;
-    int pa = abs(p - a), pb = abs(p - b), pc = abs(p - c);
-    if (pa <= pb && pa <= pc) return a;
-    if (pb <= pc) return b;
-    return c;
-}
+#include "png_codec.h"
 
 // PNG-style predictors (10-15 all select this reversal -- the actual
 // per-row filter type, 0-4, is carried in each row's own leading byte,
@@ -39,43 +32,19 @@ static bool unfilter_png(StrView inflated, int columns, int colors, int bpc, Str
 
     unsigned char *dst = (unsigned char *)xcalloc(row_bytes * rows + 1, 1);
     const unsigned char *src = (const unsigned char *)inflated.ptr;
-    unsigned char *prior = (unsigned char *)xcalloc(row_bytes, 1);
+    unsigned char *zeros = (unsigned char *)xcalloc(row_bytes, 1);
+    const unsigned char *prior = zeros;
     for (size_t y = 0; y < rows; ++y) {
-        unsigned char filter_type = src[0];
-        const unsigned char *filt = src + 1;
         unsigned char *row_out = dst + y * row_bytes;
-        for (size_t x = 0; x < row_bytes; ++x) {
-            int a = x >= (size_t)bpp ? row_out[x - (size_t)bpp] : 0;
-            int b = prior[x];
-            int c = x >= (size_t)bpp ? prior[x - (size_t)bpp] : 0;
-            int value;
-            switch (filter_type) {
-                case 0:
-                    value = filt[x];
-                    break;
-                case 1:
-                    value = filt[x] + a;
-                    break;
-                case 2:
-                    value = filt[x] + b;
-                    break;
-                case 3:
-                    value = filt[x] + (a + b) / 2;
-                    break;
-                case 4:
-                    value = filt[x] + paeth_predictor(a, b, c);
-                    break;
-                default:
-                    free(prior);
-                    free(dst);
-                    return false;  // unrecognized filter type: caller falls back to no-predictor output
-            }
-            row_out[x] = (unsigned char)(value & 0xFF);
+        if (!png_unfilter_row(src[0], src + 1, prior, row_bytes, (size_t)bpp, row_out)) {
+            free(zeros);
+            free(dst);
+            return false;  // unrecognized filter type: caller falls back to no-predictor output
         }
-        memcpy(prior, row_out, row_bytes);
+        prior = row_out;
         src += stride;
     }
-    free(prior);
+    free(zeros);
     str_set(out, sv_make((const char *)dst, row_bytes * rows));
     free(dst);
     return true;

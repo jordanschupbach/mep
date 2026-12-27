@@ -687,10 +687,10 @@ static void print_do(Hf *h, TSNode n, bool applicand) {
         array_free(&stmts);
         return;
     }
-    // the statements' layout is their own span
+    // the layout is the whole block's span, `do` included, as ormolu's is:
+    // `do` ending a line puts even a single statement on the next
     const HfCtx c = hf_save(h);
-    HfSpan s = hf_span(stmts.items[0]);
-    s = span_union(s, hf_span(stmts.items[stmts.len - 1]));
+    HfSpan s = span_union(hf_span(n), hf_span(stmts.items[stmts.len - 1]));
     h->multiline = !span_one_line(s);
     print_stmts(h, n, stmts.items, stmts.len, applicand);
     hf_restore(h, c);

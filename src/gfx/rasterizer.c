@@ -109,6 +109,22 @@ typedef struct Crossing {
 #define CROSSING_LESS(a, b) ((a)->x < (b)->x)
 SORT_LIKE_STD_DEFINE(sort_crossings, Crossing, CROSSING_LESS)
 
+// Nearly every scanline has a handful of crossings, mostly in order already
+// (`active` keeps the order the edges came in). Up to 16 elements std::sort is
+// a stable insertion sort, so this gives the very same order.
+static void order_crossings(Crossing *c, size_t n) {
+    if (n > 16) {
+        sort_crossings(c, n);
+        return;
+    }
+    for (size_t i = 1; i < n; i++) {
+        const Crossing v = c[i];
+        size_t k = i;
+        for (; k > 0 && v.x < c[k - 1].x; k--) c[k] = c[k - 1];
+        c[k] = v;
+    }
+}
+
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : hi < v ? hi : v; }
 
 // Scanline fill with an active-edge list: edges sorted by ymin enter the
@@ -122,6 +138,81 @@ static int clamp_row(double v) {
     if (!(v >= (double)INT_MIN)) return INT_MIN;
     if (v > (double)INT_MAX) return INT_MAX;
     return (int)v;
+}
+
+// One stretch of a sub-scanline inside the shape, clipped to the output; `lo`
+// to `hi` are the pixels it covers completely.
+typedef struct Span {
+    float x0, x1;
+    int lo, hi;
+} Span;
+
+typedef struct SpanList {
+    Span *items;
+    size_t len, cap;
+} SpanList;
+
+// Writes one pixel row from its sub-scanlines' spans (`count[s]` of them for
+// sub-scanline s, in order). `sums` is zeroed scratch, `width` long, and is
+// left zeroed.
+static void write_row(unsigned char *out, float *sums, int width, SpanList *spans, const size_t count[SUPERSAMPLE]) {
+    if (spans->len == 0) return;
+    // Where every sub-scanline has the same number of spans, the pixels the
+    // i-th ones all cover are solid: no need to add them up 16 times. What is
+    // left of a wide shape is then little more than its outline.
+    size_t per_line = count[0];
+    for (int s = 1; s < SUPERSAMPLE; s++)
+        if (count[s] != per_line) per_line = 0;
+    // (With per_line 0 there is one empty solid range, which every span uses.)
+    enum { MAX_SOLID = 32 };
+    int solid_lo[MAX_SOLID] = {0}, solid_hi[MAX_SOLID] = {0};
+    if (per_line > MAX_SOLID) per_line = 0;
+    for (size_t i = 0; i < per_line; i++) {
+        int lo = 0, hi = width;
+        for (size_t k = i; k < spans->len; k += per_line) {
+            if (spans->items[k].lo > lo) lo = spans->items[k].lo;
+            if (spans->items[k].hi < hi) hi = spans->items[k].hi;
+        }
+        if (hi - lo < 8) lo = hi = 0;  // not worth splitting around
+        solid_lo[i] = lo;
+        solid_hi[i] = hi;
+    }
+    int touched_lo = width, touched_hi = 0;
+    for (size_t k = 0; k < spans->len; k++) {
+        const Span *sp = &spans->items[k];
+        const int ix0 = sp->lo - 1, ix1 = sp->hi;
+        if (ix0 < touched_lo) touched_lo = ix0;
+        const int end = ix1 + 1 < width ? ix1 + 1 : width;
+        if (end > touched_hi) touched_hi = end;
+        if (ix0 == ix1) {
+            sums[ix0] += (sp->x1 - sp->x0);
+            continue;
+        }
+        sums[ix0] += ((float)(ix0 + 1) - sp->x0);
+        const size_t i = per_line ? k % per_line : 0;
+        if (solid_hi[i] > solid_lo[i]) {
+            for (int px = ix0 + 1; px < solid_lo[i]; px++) sums[px] += 1.0f;
+            for (int px = solid_hi[i]; px < ix1; px++) sums[px] += 1.0f;
+        } else {
+            for (int px = ix0 + 1; px < ix1; px++) sums[px] += 1.0f;
+        }
+        if (ix1 < width) sums[ix1] += (sp->x1 - (float)ix1);
+    }
+    int x = touched_lo;
+    for (size_t i = 0; i <= per_line; i++) {
+        const bool solid = i < per_line;
+        if (solid && solid_hi[i] <= solid_lo[i]) continue;
+        const int stop = solid ? solid_lo[i] : touched_hi;
+        for (; x < stop; x++) {
+            const float coverage = clampf(sums[x] / (float)SUPERSAMPLE, 0.0f, 1.0f);
+            out[x] = (unsigned char)(coverage * 255.0f + 0.5f);
+            sums[x] = 0.0f;
+        }
+        if (solid) {
+            memset(out + solid_lo[i], 255, (size_t)(solid_hi[i] - solid_lo[i]));
+            x = solid_hi[i];
+        }
+    }
 }
 
 unsigned char *raster_fill_region(RasterEdge *edges, size_t nedges, int x0, int y0, int width, int height,
@@ -149,10 +240,11 @@ unsigned char *raster_fill_region(RasterEdge *edges, size_t nedges, int x0, int 
         const RasterEdge **items;
         size_t len, cap;
     } active = {NULL, 0, 0};
+    SpanList spans = {NULL, 0, 0};
     size_t next_edge = 0;
     for (int y = row_lo; y < row_hi; y++) {
-        // Only [touched_lo, touched_hi) of row_coverage was written this row.
-        int touched_lo = width, touched_hi = 0;
+        size_t span_count[SUPERSAMPLE] = {0};
+        spans.len = 0;
         for (int s = 0; s < SUPERSAMPLE; s++) {
             const float sy = (float)(y + y0) + ((float)s + 0.5f) / (float)SUPERSAMPLE;
             while (next_edge < nedges && edges[next_edge].ymin <= sy) array_push(&active, &edges[next_edge++]);
@@ -168,7 +260,7 @@ unsigned char *raster_fill_region(RasterEdge *edges, size_t nedges, int x0, int 
                 array_push(&crossings, c);
             }
             if (crossings.len == 0) continue;
-            sort_crossings(crossings.items, crossings.len);
+            order_crossings(crossings.items, crossings.len);
             // Walk spans between consecutive crossings where the
             // "inside" test (nonzero accumulated winding, or even-odd
             // crossing parity) holds, adding exact fractional horizontal
@@ -197,30 +289,19 @@ unsigned char *raster_fill_region(RasterEdge *edges, size_t nedges, int x0, int 
                     const float sx0 = clampf(span_start, 0.0f, (float)width);
                     const float sx1 = clampf(cr->x, 0.0f, (float)width);
                     if (sx1 > sx0) {
-                        const int ix0 = (int)floorf(sx0);
-                        const int ix1 = (int)floorf(sx1);
-                        if (ix0 < touched_lo) touched_lo = ix0;
-                        const int end = ix1 + 1 < width ? ix1 + 1 : width;
-                        if (end > touched_hi) touched_hi = end;
-                        if (ix0 == ix1) {
-                            row_coverage[ix0] += (sx1 - sx0);
-                        } else {
-                            row_coverage[ix0] += ((float)(ix0 + 1) - sx0);
-                            for (int px = ix0 + 1; px < ix1; px++) row_coverage[px] += 1.0f;
-                            if (ix1 < width) row_coverage[ix1] += (sx1 - (float)ix1);
-                        }
+                        // (Neither is negative, so converting rounds down.)
+                        const Span sp = {sx0, sx1, (int)sx0 + 1, (int)sx1};
+                        array_push(&spans, sp);
+                        span_count[s]++;
                     }
                     in_span = false;
                 }
             }
         }
-        for (int x = touched_lo; x < touched_hi; x++) {
-            const float coverage = clampf(row_coverage[x] / (float)SUPERSAMPLE, 0.0f, 1.0f);
-            out[(size_t)y * (size_t)width + (size_t)x] = (unsigned char)(coverage * 255.0f + 0.5f);
-            row_coverage[x] = 0.0f;
-        }
+        write_row(out + (size_t)y * (size_t)width, row_coverage, width, &spans, span_count);
     }
     free(row_coverage);
+    array_free(&spans);
     array_free(&crossings);
     array_free(&active);
     return out;

@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <limits.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -74,16 +75,30 @@ static void canvas_alloc(Canvas *c, int w, int h) {
 static void canvas_paint(Canvas *canvas, const unsigned char *coverage, int x0, int y0, int cw, int ch, const SvgPaint *paint) {
     const float a = (float)paint->a / 255.0f;
     const float r = (float)paint->r / 255.0f, g = (float)paint->g / 255.0f, b = (float)paint->b / 255.0f;
+    float alpha[256];
+    for (int c = 0; c < 256; ++c) alpha[c] = a * (float)c / 255.0f;
+    const int xlo = max_i(0, -x0), xhi = min_i(cw, canvas->w - x0);
     for (int y = 0; y < ch; ++y) {
         const int py = y0 + y;
         if (py < 0 || py >= canvas->h) continue;
-        for (int x = 0; x < cw; ++x) {
-            const int pxx = x0 + x;
-            if (pxx < 0 || pxx >= canvas->w) continue;
-            const unsigned char c = coverage[(size_t)y * (size_t)cw + (size_t)x];
-            if (!c) continue;
-            const float sa = a * (float)c / 255.0f;
-            float *d = &canvas->px[((size_t)py * (size_t)canvas->w + (size_t)pxx) * 4];
+        const unsigned char *row = coverage + (size_t)y * (size_t)cw;
+        float *const line = &canvas->px[(size_t)py * (size_t)canvas->w * 4];
+        for (int x = xlo; x < xhi; ++x) {
+            const unsigned char c = row[x];
+            if (!c) {
+                uint64_t word;
+                while (x + 9 <= xhi && (memcpy(&word, row + x + 1, 8), word == 0)) x += 8;
+                continue;
+            }
+            const float sa = alpha[c];
+            float *d = line + (size_t)(x0 + x) * 4;
+            if (sa >= 1.0f) {  // opaque: nothing underneath shows
+                d[0] = r;
+                d[1] = g;
+                d[2] = b;
+                d[3] = 1.0f;
+                continue;
+            }
             d[0] = r * sa + d[0] * (1.0f - sa);
             d[1] = g * sa + d[1] * (1.0f - sa);
             d[2] = b * sa + d[2] * (1.0f - sa);

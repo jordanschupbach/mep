@@ -617,15 +617,42 @@ static void composite_coverage(PdfCanvas *canvas, const Coverage *coverage, cons
         xlo = max_i(xlo, clip->cov.x0 - coverage->x0);
         xhi = min_i(xhi, clip->cov.x0 + clip->cov.w - coverage->x0);
     }
+    const double fill_alpha = (double)clamp_f(alpha, 0.0f, 1.0f);
+    const bool solid_fill = !clip && fill_alpha >= 1.0;
+    const unsigned char opaque[4] = {r, g, b, 255};  // (the canvas's alpha is 255 everywhere)
+    double unclipped[256];
+    for (int c = 0; c < 256; ++c) unclipped[c] = (double)c / 255.0 * fill_alpha;
     for (int y = ylo; y < yhi; ++y) {
+        const unsigned char *row = coverage->data + (size_t)y * (size_t)coverage->w;
+        const unsigned char *clip_row = NULL;  // indexed by the same x as `row`
+        size_t clip_x = 0;
+        if (clip) {
+            clip_row = clip->cov.data + (size_t)(coverage->y0 + y - clip->cov.y0) * (size_t)clip->cov.w;
+            clip_x = (size_t)(coverage->x0 + xlo - clip->cov.x0);
+        }
+        unsigned char *line = &canvas->rgba[((size_t)(coverage->y0 + y) * (size_t)canvas->width + (size_t)coverage->x0) * 4];
         for (int x = xlo; x < xhi; ++x) {
-            unsigned char c = coverage->data[(size_t)y * (size_t)coverage->w + (size_t)x];
+            // Most of a stroke's rectangle is empty and most of a filled
+            // shape is solid: take both by the word.
+            uint64_t word;
+            while (x + 8 <= xhi && (memcpy(&word, row + x, 8), word == 0 || (solid_fill && word == UINT64_MAX))) {
+                if (word)
+                    for (int k = 0; k < 8; ++k) memcpy(line + (size_t)(x + k) * 4, opaque, 4);
+                x += 8;
+            }
+            if (x >= xhi) break;
+            const unsigned char c = row[x];
             if (c == 0) continue;
-            size_t i = (size_t)(coverage->y0 + y) * (size_t)canvas->width + (size_t)(coverage->x0 + x);
-            double cov = (double)c / 255.0 * clip_factor(clip, coverage->x0 + x, coverage->y0 + y);
-            double a = cov * (double)clamp_f(alpha, 0.0f, 1.0f);
+            const unsigned char in_clip = clip_row ? clip_row[clip_x + (size_t)(x - xlo)] : 255;
+            const double a = in_clip == 255 ? unclipped[c] : (double)c / 255.0 * ((double)in_clip / 255.0) * fill_alpha;
             if (a <= 0.0) continue;
-            unsigned char *px = &canvas->rgba[i * 4];
+            unsigned char *px = line + (size_t)x * 4;
+            if (a >= 1.0) {
+                px[0] = r;
+                px[1] = g;
+                px[2] = b;
+                continue;
+            }
             px[0] = (unsigned char)(px[0] + ((double)r - px[0]) * a + 0.5);
             px[1] = (unsigned char)(px[1] + ((double)g - px[1]) * a + 0.5);
             px[2] = (unsigned char)(px[2] + ((double)b - px[2]) * a + 0.5);

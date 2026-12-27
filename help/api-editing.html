@@ -17,7 +17,7 @@
 <p>This page is generated from mep's own binding table, so it lists what
 the running editor actually exposes. Call any of these from
 <code>init.lua</code>, from <code>:lua</code>, or from a <code>mep-lua</code> org block.</p>
-<h1>The bindings (288)</h1>
+<h1>The bindings (290)</h1>
 <p>A dash means that binding has no doc comment in the source yet, not
 that it does nothing.</p>
 <table>
@@ -133,7 +133,7 @@ that it does nothing.</p>
 <tr><td><code>mep.format_perl</code></td><td>the text formatted as Perl, or nil plus an error message</td></tr>
 <tr><td><code>mep.format_swift</code></td><td>the text formatted as Swift, or nil plus an error message</td></tr>
 <tr><td><code>mep.format_vb</code></td><td>the text formatted as Visual Basic, or nil plus an error message</td></tr>
-<tr><td><code>mep.frame_stats</code></td><td>{work, hooks, draw, swap, frames} for the last</td></tr>
+<tr><td><code>mep.frame_stats</code></td><td>{work, hooks, draw, swap, frames, clock} for the last</td></tr>
 <tr><td><code>mep.get_line</code></td><td>returns the text of a 1-indexed line</td></tr>
 <tr><td><code>mep.get_lines</code></td><td>array of the current buffer's lines</td></tr>
 <tr><td><code>mep.hook_profile</code></td><td>start (true; resets) or stop timing every frame hook</td></tr>
@@ -190,6 +190,7 @@ that it does nothing.</p>
 <tr><td><code>mep.mod1_name</code></td><td>returns the display name of whichever modifier is currently mod1</td></tr>
 <tr><td><code>mep.model3d_set_blend_importer</code></td><td>--</td></tr>
 <tr><td><code>mep.native_file_dialog</code></td><td>the platform's own modal "open file" dialog (file_dialog.h)</td></tr>
+<tr><td><code>mep.ns_version</code></td><td>a number that changes whenever the namespace's decorations do</td></tr>
 <tr><td><code>mep.panebar_set_visible</code></td><td>shows or hides the header strip above every pane outright</td></tr>
 <tr><td><code>mep.panebar_toggle</code></td><td>shows/hides the header strip above every pane</td></tr>
 <tr><td><code>mep.panebar_visible</code></td><td>returns whether the per-pane header strips are shown</td></tr>
@@ -254,6 +255,7 @@ that it does nothing.</p>
 <tr><td><code>mep.sketch_set_point</code></td><td>bool</td></tr>
 <tr><td><code>mep.sketch_set_point_fixed</code></td><td>bool</td></tr>
 <tr><td><code>mep.sketch_solve</code></td><td>table</td></tr>
+<tr><td><code>mep.spell_scan</code></td><td>the buffer's misspelled words by row, keeping unchanged rows from the last scan</td></tr>
 <tr><td><code>mep.split_below</code></td><td>opens a new horizontal split below the focused pane</td></tr>
 <tr><td><code>mep.statusbar_set_visible</code></td><td>shows or hides the status line outright</td></tr>
 <tr><td><code>mep.statusbar_toggle</code></td><td>shows/hides the status line at the foot of the window</td></tr>

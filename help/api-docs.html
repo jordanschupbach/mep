@@ -17,7 +17,7 @@
 <p>This page is generated from mep's own binding table, so it lists what
 the running editor actually exposes. Call any of these from
 <code>init.lua</code>, from <code>:lua</code>, or from a <code>mep-lua</code> org block.</p>
-<h1>The bindings (227)</h1>
+<h1>The bindings (228)</h1>
 <p>A dash means that binding has no doc comment in the source yet, not
 that it does nothing.</p>
 <table>
@@ -59,6 +59,7 @@ that it does nothing.</p>
 <tr><td><code>mep.image_size</code></td><td>reads a PNG's pixel dimensions from just its signature + IHDR chunk, without a full decode</td></tr>
 <tr><td><code>mep.is_image_path</code></td><td>checks whether a path's extension is a recognized image format</td></tr>
 <tr><td><code>mep.is_pdf_buffer</code></td><td>bool: whether `buffer_id` is a PDF</td></tr>
+<tr><td><code>mep.md_conceal_moved</code></td><td>patches the concealment for a cursor move between two rows</td></tr>
 <tr><td><code>mep.md_conceal_scan</code></td><td>runs the link/emphasis concealment scan over the current buffer</td></tr>
 <tr><td><code>mep.md_fold</code></td><td>computes Markdown heading-based folds for the current buffer</td></tr>
 <tr><td><code>mep.md_table_align</code></td><td>reflows the GFM table under the cursor into aligned columns</td></tr>

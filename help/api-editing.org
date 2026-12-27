@@ -11,7 +11,7 @@ This page is generated from mep's own binding table, so it lists what
 the running editor actually exposes. Call any of these from
 =init.lua=, from =:lua=, or from a =mep-lua= org block.
 
-* The bindings (288)
+* The bindings (290)
 
 A dash means that binding has no doc comment in the source yet, not
 that it does nothing.
@@ -129,7 +129,7 @@ that it does nothing.
 | =mep.format_perl= | the text formatted as Perl, or nil plus an error message |
 | =mep.format_swift= | the text formatted as Swift, or nil plus an error message |
 | =mep.format_vb= | the text formatted as Visual Basic, or nil plus an error message |
-| =mep.frame_stats= | {work, hooks, draw, swap, frames} for the last |
+| =mep.frame_stats= | {work, hooks, draw, swap, frames, clock} for the last |
 | =mep.get_line= | returns the text of a 1-indexed line |
 | =mep.get_lines= | array of the current buffer's lines |
 | =mep.hook_profile= | start (true; resets) or stop timing every frame hook |
@@ -186,6 +186,7 @@ that it does nothing.
 | =mep.mod1_name= | returns the display name of whichever modifier is currently mod1 |
 | =mep.model3d_set_blend_importer= | -- |
 | =mep.native_file_dialog= | the platform's own modal "open file" dialog (file_dialog.h) |
+| =mep.ns_version= | a number that changes whenever the namespace's decorations do |
 | =mep.panebar_set_visible= | shows or hides the header strip above every pane outright |
 | =mep.panebar_toggle= | shows/hides the header strip above every pane |
 | =mep.panebar_visible= | returns whether the per-pane header strips are shown |
@@ -250,6 +251,7 @@ that it does nothing.
 | =mep.sketch_set_point= | bool |
 | =mep.sketch_set_point_fixed= | bool |
 | =mep.sketch_solve= | table |
+| =mep.spell_scan= | the buffer's misspelled words by row, keeping unchanged rows from the last scan |
 | =mep.split_below= | opens a new horizontal split below the focused pane |
 | =mep.statusbar_set_visible= | shows or hides the status line outright |
 | =mep.statusbar_toggle= | shows/hides the status line at the foot of the window |

@@ -1476,6 +1476,7 @@ void ed_md_table_insert_row(EditorState *e);
 // void MdTableInsertCol()  [src/editor.cpp:11766]
 void ed_md_table_insert_col(EditorState *e);
 // void MdConceal(int ns)  [src/editor.cpp:12047]
+bool ed_md_conceal_moved(EditorState *e, int ns, int from, int to);
 void ed_md_conceal(EditorState *e, int ns);
 // std::vector<std::string> CompletionScanBufferWords(const std::string &prefix) const  [src/editor.cpp:12186]
 StrList ed_completion_scan_buffer_words(EditorState *e, StrView prefix);

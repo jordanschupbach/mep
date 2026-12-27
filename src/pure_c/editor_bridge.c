@@ -1417,6 +1417,10 @@ void editor_md_table_insert_col(EditorState *editor) {
     ed_md_table_insert_col(editor);
 }
 
+bool editor_md_conceal_moved(EditorState *editor, int ns, int from, int to) {
+    return ed_md_conceal_moved(editor, ns, from, to);
+}
+
 void editor_md_conceal(EditorState *editor, int ns) {
     ed_md_conceal(editor, ns);
 }

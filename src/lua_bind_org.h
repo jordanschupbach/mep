@@ -67,6 +67,7 @@ int l_md_table_align(struct lua_State *L);
 int l_md_table_insert_row(struct lua_State *L);
 int l_md_table_insert_col(struct lua_State *L);
 int l_md_conceal_scan(struct lua_State *L);
+int l_md_conceal_moved(struct lua_State *L);
 int l_buf_set_image_row(struct lua_State *L);
 int l_buf_clear_image_rows(struct lua_State *L);
 int l_org_images_toggle(struct lua_State *L);

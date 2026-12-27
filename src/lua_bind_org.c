@@ -350,6 +350,17 @@ int l_md_conceal_scan(lua_State *L) {
     return 0;
 }
 
+/**
+ * @brief Implements mep.md_conceal_moved(ns, from, to): patches the concealment for a cursor move between two rows.
+ * @return Number of values pushed (1: false when the document must be scanned again instead).
+ */
+int l_md_conceal_moved(lua_State *L) {
+    const int ns = (int)luaL_checkinteger(L, 1);
+    const int from = (int)luaL_checkinteger(L, 2) - 1, to = (int)luaL_checkinteger(L, 3) - 1;
+    lua_pushboolean(L, editor_md_conceal_moved(lua_env_editor(L), ns, from, to));
+    return 1;
+}
+
 // mep.buf_set_image_row(row, path) -- row 1-indexed, matching mep.deco_add/
 // mep.fold_create's own convention. Registers `path` (already resolved by
 // the caller, mep.org_image_scan in kBuiltinOrgImages) as the current

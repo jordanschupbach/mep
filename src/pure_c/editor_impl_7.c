@@ -1453,6 +1453,124 @@ Str edh_md_table_cell_display_text(StrView cell, bool conceal, OrgDocTableCellLi
 
 bool MdFenceCloseLine(StrView line, StrView fence) { return md_fence_close(line, fence); }
 
+// One prose row of ed_md_conceal: its rule, list marker and inline markup.
+static void md_conceal_row(EditorState *e, int ns, int row, StrView line, bool conceal_row,
+                           const MepmlElement *paragraph) {
+    const StrView media = SV_LIT("md");
+    int rule_from = 0, rule_to = 0;
+    if (md_rule_line(line, &rule_from, &rule_to)) {
+        ed_doc_rule_decorations(e, ns, row, rule_from, rule_to, conceal_row, media);
+        return;
+    }
+    DocListMarkerArgs args;
+    doc_list_marker_args_init(&args);
+    args.conceal = conceal_row;
+    args.star_bullets = true;
+    str_set(&args.media, media);
+    ed_doc_list_marker_decorations(e, ns, row, line, &args);
+    doc_list_marker_args_free(&args);
+    MdInlineSpanList spans = scan_md_inline_spans(line);
+    for (size_t k = 0; k < spans.len; k++) {
+        const MdInlineSpan *sp = &spans.items[k];
+        MepmlElement element;
+        mepml_element_make(&element, sv_from_cstr(sp->element));
+        const MepmlComputed *st = doc_style2(e, paragraph, &element, NULL, media);
+        const StrView inner = sv_sub(line, (size_t)sp->inner_start, (size_t)(sp->inner_end - sp->inner_start));
+        const int start = sp->start, end = sp->end, inner_start = sp->inner_start, inner_end = sp->inner_end;
+        const EdIntPair markers[2] = {{start, inner_start}, {inner_end, end}};
+        if (sp->tag) {
+            // The tags hide (pure concealment, no replacement text);
+            // the text between them is styled where it is, so what is
+            // nested inside it can be scanned on its own.
+            if (conceal_row) {
+                for (size_t mi = 0; mi < 2; mi++) {
+                    Decoration d;
+                    editor_decoration_init(&d);
+                    d.row = row;
+                    d.col_start = markers[mi].first;
+                    d.col_end = markers[mi].second;
+                    d.virt_overlay = true;
+                    d.conceal = true;
+                    d.priority = 10;
+                    ed_add_decoration(e, ns, d);
+                }
+                add_styled_source(e, ns, row, inner_start, inner_end, st, NULL, 0, st);
+            } else {
+                Str msrc = media_source(media);
+                const MepmlComputed *markup = doc_style2(e, paragraph, &element, "markup", str_view(&msrc));
+                str_free(&msrc);
+                add_styled_source(e, ns, row, inner_start, inner_end, st, markers, 2, markup);
+            }
+            mepml_element_free(&element);
+            continue;
+        }
+        if (conceal_row) {
+            add_styled_overlay(e, ns, row, start, end, inner, st);
+        } else {
+            Str msrc = media_source(media);
+            const MepmlComputed *markup = doc_style2(e, paragraph, &element, "markup", str_view(&msrc));
+            str_free(&msrc);
+            add_styled_source(e, ns, row, inner_start, inner_end, st, markers, 2, markup);
+        }
+        mepml_element_free(&element);
+    }
+    array_free(&spans);
+}
+
+static void md_conceal_remember(EditorState *e, int ns) {
+    BufferCore *buf = ed_buf(e);
+    MdRowScanState *st = &e->md_row_scan_;
+    buffer_content_key_free(&st->key);
+    st->key = ed_content_key_of(e, buf);
+    st->buffer_id = ed_current_buffer_id(e);
+    st->ns = ns;
+    st->theme_epoch = e->theme_epoch_;
+    st->conceal_on = e->org_conceal_visible_;
+    st->view = buf->mepml_view;
+    const DecorationList *have = editor_decorations_find(&buf->decorations, ns);
+    st->decorations = have ? have->len : 0;
+    st->valid = true;
+}
+
+bool ed_md_conceal_moved(EditorState *e, int ns, int from, int to) {
+    BufferCore *buf = ed_buf(e);
+    const MdRowScanState *st = &e->md_row_scan_;
+    const int n = buf_line_count(buf);
+    if (!st->valid || st->buffer_id != ed_current_buffer_id(e) || st->ns != ns || st->theme_epoch != e->theme_epoch_ ||
+        st->conceal_on != e->org_conceal_visible_ || st->view != buf->mepml_view || st->skipped.len != (size_t)n ||
+        from < 0 || to < 0 || from >= n || to >= n)
+        return false;
+    DecorationList *have = editor_decorations_find(&buf->decorations, ns);
+    if ((have ? have->len : 0) != st->decorations) return false;
+    BufferContentKey key = ed_content_key_of(e, buf);
+    const bool same = buffer_content_key_equal(&st->key, &key);
+    buffer_content_key_free(&key);
+    if (!same) return false;
+    if (st->view || !st->conceal_on) return true;  // no row steps aside for the cursor
+    int items[2] = {from, to};
+    const EdIntList rows = {items, from == to ? 1 : 2, 2};
+    if (have) {
+        size_t keep = 0;
+        for (size_t k = 0; k < have->len; k++) {
+            const int r = have->items[k].row;
+            if (r == from || r == to) editor_decoration_free(&have->items[k]);
+            else if (keep != k) have->items[keep++] = have->items[k];
+            else keep++;
+        }
+        have->len = keep;
+        have->indexed = false;
+    }
+    MepmlElement paragraph;
+    mepml_element_make(&paragraph, SV_LIT("paragraph"));
+    for (size_t k = 0; k < rows.len; k++)
+        if (!st->skipped.items[items[k]])
+            md_conceal_row(e, ns, items[k], line_at(buf, items[k]), items[k] != to, &paragraph);
+    mepml_element_free(&paragraph);
+    ed_doc_conceal_runs_rebuild_rows(e, &rows);
+    md_conceal_remember(e, ns);
+    return true;
+}
+
 void ed_md_conceal(EditorState *e, int ns) {
     BufferCore *buf = ed_buf(e);
     {
@@ -1478,6 +1596,9 @@ void ed_md_conceal(EditorState *e, int ns) {
     Str fence = STR_INIT;
     bool in_frontmatter = false;
     const int n = buf_line_count(buf);
+    EdByteList skipped = ARRAY_INIT;
+    array_resize(&skipped, (size_t)n);
+    if (n) memset(skipped.items, 1, (size_t)n);
     for (int row = 0; row < n; row++) {
         const StrView line = line_at(buf, row);
         if (fence.len != 0) {
@@ -1506,70 +1627,16 @@ void ed_md_conceal(EditorState *e, int ns) {
             ed_doc_heading_style(e, buf, row, level, media);
             continue;
         }
-        const bool conceal_row = conceal_on && row != cur_row;
-        int rule_from = 0, rule_to = 0;
-        if (md_rule_line(line, &rule_from, &rule_to)) {
-            ed_doc_rule_decorations(e, ns, row, rule_from, rule_to, conceal_row, media);
-            continue;
-        }
-        DocListMarkerArgs args;
-        doc_list_marker_args_init(&args);
-        args.conceal = conceal_row;
-        args.star_bullets = true;
-        str_set(&args.media, media);
-        ed_doc_list_marker_decorations(e, ns, row, line, &args);
-        doc_list_marker_args_free(&args);
-        MdInlineSpanList spans = scan_md_inline_spans(line);
-        for (size_t k = 0; k < spans.len; k++) {
-            const MdInlineSpan *sp = &spans.items[k];
-            MepmlElement element;
-            mepml_element_make(&element, sv_from_cstr(sp->element));
-            const MepmlComputed *st = doc_style2(e, &paragraph, &element, NULL, media);
-            const StrView inner = sv_sub(line, (size_t)sp->inner_start, (size_t)(sp->inner_end - sp->inner_start));
-            const int start = sp->start, end = sp->end, inner_start = sp->inner_start, inner_end = sp->inner_end;
-            const EdIntPair markers[2] = {{start, inner_start}, {inner_end, end}};
-            if (sp->tag) {
-                // The tags hide (pure concealment, no replacement text);
-                // the text between them is styled where it is, so what is
-                // nested inside it can be scanned on its own.
-                if (conceal_row) {
-                    for (size_t mi = 0; mi < 2; mi++) {
-                        Decoration d;
-                        editor_decoration_init(&d);
-                        d.row = row;
-                        d.col_start = markers[mi].first;
-                        d.col_end = markers[mi].second;
-                        d.virt_overlay = true;
-                        d.conceal = true;
-                        d.priority = 10;
-                        ed_add_decoration(e, ns, d);
-                    }
-                    add_styled_source(e, ns, row, inner_start, inner_end, st, NULL, 0, st);
-                } else {
-                    Str msrc = media_source(media);
-                    const MepmlComputed *markup = doc_style2(e, &paragraph, &element, "markup", str_view(&msrc));
-                    str_free(&msrc);
-                    add_styled_source(e, ns, row, inner_start, inner_end, st, markers, 2, markup);
-                }
-                mepml_element_free(&element);
-                continue;
-            }
-            if (conceal_row) {
-                add_styled_overlay(e, ns, row, start, end, inner, st);
-            } else {
-                Str msrc = media_source(media);
-                const MepmlComputed *markup = doc_style2(e, &paragraph, &element, "markup", str_view(&msrc));
-                str_free(&msrc);
-                add_styled_source(e, ns, row, inner_start, inner_end, st, markers, 2, markup);
-            }
-            mepml_element_free(&element);
-        }
-        array_free(&spans);
+        skipped.items[row] = 0;
+        md_conceal_row(e, ns, row, line, conceal_on && row != cur_row, &paragraph);
     }
     str_free(&fence);
     mepml_element_free(&paragraph);
     e->doc_conceal_namespaces_[0] = ns;
     ed_doc_conceal_runs_rebuild(e);
+    array_free(&e->md_row_scan_.skipped);
+    e->md_row_scan_.skipped = skipped;
+    md_conceal_remember(e, ns);
 }
 
 // One decoration's concealed run, if it is one (DocConcealRunsRebuild's

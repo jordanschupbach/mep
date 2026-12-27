@@ -324,6 +324,8 @@ void editor_md_table_align(EditorState *editor);
 void editor_md_table_insert_row(EditorState *editor);
 void editor_md_table_insert_col(EditorState *editor);
 void editor_md_conceal(EditorState *editor, int ns);
+/** @brief Patches the last editor_md_conceal for a cursor that moved between two rows (0-based); false when it must run again. */
+bool editor_md_conceal_moved(EditorState *editor, int ns, int from, int to);
 void editor_org_highlight_emphasis(EditorState *editor, int ns);
 void editor_org_link_scan(EditorState *editor, int ns);
 bool editor_org_rescan_rows(EditorState *editor, int link_ns, int emphasis_ns, const int *rows, size_t n);

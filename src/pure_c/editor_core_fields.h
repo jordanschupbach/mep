@@ -30,6 +30,7 @@ int doc_conceal_namespaces_[2];
 int64_t mepml_sheets_checked_;
 // [6946]
 OrgRowScanState org_row_scan_;
+MdRowScanState md_row_scan_;
 // [10019] = "python3"
 Str notebook_python_;
 // [10020] = "figures/"

@@ -508,6 +508,16 @@ typedef struct DocListMarkerArgs {
     Str media;
 } DocListMarkerArgs;
 
+// What the last ed_md_conceal went by, so that a cursor move patches the two
+// rows whose markup it shows and hides instead of scanning the document.
+typedef struct MdRowScanState {
+    BufferContentKey key;
+    int buffer_id, ns, theme_epoch;
+    bool valid, conceal_on, view;
+    size_t decorations;  // the namespace's length then
+    EdByteList skipped;  // 1 for a row with nothing to conceal (code, headings)
+} MdRowScanState;
+
 typedef struct OrgRowScanState {
     BufferContentKey key;
     int buffer_id;          // -1

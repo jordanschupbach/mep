@@ -800,6 +800,8 @@ void ed_core_fields_free(EditorState *e) {
     intmap_free(&e->mepml_parse_cxx_);
     intmap_free(&e->doc_sheet_styles_cxx_);
     org_row_scan_state_free(&e->org_row_scan_);
+    buffer_content_key_free(&e->md_row_scan_.key);
+    array_free(&e->md_row_scan_.skipped);
     str_free(&e->notebook_python_);
     str_free(&e->notebook_fig_path_);
     editor_notebook_specs_free(&e->notebook_kernels_);

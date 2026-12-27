@@ -279,6 +279,7 @@ static const luaL_Reg kMepFuncs[] = {
     {"md_table_insert_row", l_md_table_insert_row},
     {"md_table_insert_col", l_md_table_insert_col},
     {"md_conceal_scan", l_md_conceal_scan},
+    {"md_conceal_moved", l_md_conceal_moved},
     {"completion_scan_buffer_words", l_completion_scan_buffer_words},
     {"completion_path_prefix", l_completion_path_prefix},
     {"completion_rank", l_completion_rank},

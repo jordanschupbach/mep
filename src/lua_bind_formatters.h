@@ -8,6 +8,7 @@ struct lua_State;
 
 int l_format_bash(struct lua_State *lua);
 int l_format_d(struct lua_State *lua);
+int l_format_haskell(struct lua_State *lua);
 int l_format_sql(struct lua_State *lua);
 int l_format_scheme(struct lua_State *lua);
 int l_format_rust(struct lua_State *lua);

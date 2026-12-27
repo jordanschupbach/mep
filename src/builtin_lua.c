@@ -16272,6 +16272,8 @@ const char *kBuiltinFormat =
     "  nix = {builtin = 'format_nix', name = \"mep's Nix formatter\", width = 100},\n"
     "  d = {builtin = 'format_d', name = \"mep's D formatter\", width = 80},\n"
     "  di = {builtin = 'format_d', name = \"mep's D formatter\", width = 80},\n"
+    // ormolu's style, which has no options (help/formatting.org).
+    "  hs = {builtin = 'format_haskell', name = \"mep's Haskell formatter\"},\n"
     "  vb = {builtin = 'format_vb', name = \"mep's Visual Basic formatter\", width = 100},\n"
     // PHP: mep's own (src/php_format.c), PSR-12 indentation and spacing;
     // only whitespace changes, and it refuses a template (`?>` ... `<?php`)

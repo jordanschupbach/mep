@@ -2179,6 +2179,8 @@ add_library(mep_core STATIC
     ${MEP_OCAML_FORMAT_SOURCES}
     # mep.format_d: mep's own D formatter.
     src/lua_bind_d.c ${MEP_D_FORMAT_SOURCES}
+    # mep.format_haskell: mep's own Haskell formatter (src/haskell_format*.c, in mep_c).
+    src/lua_bind_haskell.c
     ${MEP_JULIA_FORMAT_SOURCES}
     ${MEP_GAP_FORMAT_SOURCES}
     ${MEP_FORTRAN_FORMAT_SOURCES}

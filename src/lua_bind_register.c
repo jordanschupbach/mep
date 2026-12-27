@@ -87,6 +87,7 @@ static const luaL_Reg kMepFuncs[] = {
     {"format_clojure", l_format_clojure},
     {"format_nix", l_format_nix},
     {"format_d", l_format_d},
+    {"format_haskell", l_format_haskell},
     {"format_vb", l_format_vb},
     {"format_php", l_format_php},
     {"format_perl", l_format_perl},

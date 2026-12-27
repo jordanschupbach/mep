@@ -51,6 +51,7 @@ stale copy from disk.</p>
 <tr><td>JavaScript (<code>.js</code>, <code>.jsx</code>, <code>.mjs</code>, <code>.cjs</code>)</td><td><b>built in</b> -- mep's own, nothing to install</td></tr>
 <tr><td>TypeScript (<code>.ts</code>, <code>.tsx</code>, <code>.mts</code>, <code>.cts</code>)</td><td><b>built in</b> -- the JavaScript formatter, nothing to install</td></tr>
 <tr><td>APL (<code>.apl</code>, <code>.apls</code>, <code>.aplf</code>, <code>.aplo</code>, <code>.apln</code>, <code>.aplc</code>, <code>.apli</code>, <code>.dyalog</code>)</td><td><b>built in</b> -- mep's own, nothing to install</td></tr>
+<tr><td>Haskell (<code>.hs</code>)</td><td><b>built in</b> -- ormolu's style, nothing to install</td></tr>
 <tr><td>mepml (<code>.mepml</code>)</td><td><b>built in</b> -- see <i>mepml documents</i> below</td></tr>
 <tr><td>anything else</td><td><code>mep.lsp_format</code>, if a server is attached</td></tr>
 </table>
@@ -58,11 +59,11 @@ stale copy from disk.</p>
 behind their language server, so the table only carries the cases where a
 dedicated tool is clearly better.</p>
 <p>C, C++, Python, R, Maxima, shell scripts, Clojure, Common Lisp, Crystal,
-C#, SQL, Nix, Lua and JavaScript/TypeScript need nothing installed at all: all fourteen
+C#, SQL, Nix, Lua, JavaScript/TypeScript and Haskell need nothing installed at all: all fifteen
 formatters are built into mep, so <code>gf</code> on a <code>.c</code>, <code>.cpp</code>, <code>.h</code>, <code>.py</code>, <code>.R</code>,
-<code>.mac</code>, <code>.sh</code>, <code>.clj</code>, <code>.lisp</code>, <code>.cr</code>, <code>.cs</code>, <code>.sql</code>, <code>.nix</code>, <code>.lua</code>, <code>.js</code> or <code>.ts</code>
+<code>.mac</code>, <code>.sh</code>, <code>.clj</code>, <code>.lisp</code>, <code>.cr</code>, <code>.cs</code>, <code>.sql</code>, <code>.nix</code>, <code>.lua</code>, <code>.js</code>, <code>.ts</code> or <code>.hs</code>
 buffer works on a machine with no <code>clang-format</code>, no <code>black</code>, no <code>air</code>, no
-<code>shfmt</code>, no <code>cljfmt</code>, no <code>sqlfluff</code>, no <code>nixfmt</code>, no <code>stylua</code>, no <code>prettier</code>,
+<code>shfmt</code>, no <code>cljfmt</code>, no <code>sqlfluff</code>, no <code>nixfmt</code>, no <code>stylua</code>, no <code>prettier</code>, no <code>ormolu</code>,
 no Node, no Emacs and no Python, R, Maxima, JVM, Lisp, Crystal, .NET or
 Haskell toolchain, and answers instantly because nothing is spawned.</p>
 <h1>Org code blocks</h1>
@@ -1571,12 +1572,54 @@ file changes nothing. The same formatter answers the
 <div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">lua</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="lua"><span class="tok-cyan">mep</span>.format_languages.apl.indent = <span class="tok-cyan">2</span>   <span class="tok-comment">-- columns per level (default 4)</span></code></pre></div>
 <p>The same entries exist for <code>apls</code>, <code>aplf</code>, <code>aplo</code>, <code>apln</code>, <code>aplc</code>, <code>apli</code>
 and <code>dyalog</code>.</p>
+<h1>The Haskell formatter</h1>
+<p>Haskell files are laid out the way <code>ormolu</code> lays them out, by mep itself,
+over the same tree-sitter parse mep's
+<a href="haskell-lsp.html">Haskell language server</a> uses, with no GHC or
+ormolu installed:</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">haskell</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="haskell"><span class="tok-purple">module</span> <span class="tok-orange">Main</span> <span class="tok-purple">where</span>
+<span class="tok-purple">import</span> <span class="tok-purple">qualified</span> <span class="tok-orange">Data</span>.<span class="tok-orange">Map</span> <span class="tok-purple">as</span> <span class="tok-orange">M</span>
+<span class="tok-purple">import</span> <span class="tok-orange">Data</span>.<span class="tok-orange">List</span> (sortBy,foldl')
+<span class="tok-blue">main</span> :: <span class="tok-orange">IO</span> ()
+<span class="tok-blue">main</span> = <span class="tok-purple">do</span>
+    <span class="tok-purple">let</span> xs = [<span class="tok-cyan">3</span>,<span class="tok-cyan">1</span>,<span class="tok-cyan">2</span>]
+    <span class="tok-blue">print</span> (<span class="tok-blue">sortBy</span> compare xs)</code></pre></div>
+<p>becomes, exactly as <code>ormolu</code> prints it,</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">haskell</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="haskell"><span class="tok-purple">module</span> <span class="tok-orange">Main</span> <span class="tok-purple">where</span>
+
+<span class="tok-purple">import</span> <span class="tok-orange">Data</span>.<span class="tok-orange">List</span> (foldl', sortBy)
+<span class="tok-purple">import</span> <span class="tok-purple">qualified</span> <span class="tok-orange">Data</span>.<span class="tok-orange">Map</span> <span class="tok-purple">as</span> <span class="tok-orange">M</span>
+
+<span class="tok-blue">main</span> :: <span class="tok-orange">IO</span> ()
+<span class="tok-blue">main</span> = <span class="tok-purple">do</span>
+  <span class="tok-purple">let</span> xs = [<span class="tok-cyan">3</span>, <span class="tok-cyan">1</span>, <span class="tok-cyan">2</span>]
+  <span class="tok-blue">print</span> (<span class="tok-blue">sortBy</span> compare xs)</code></pre></div>
+<p>As in ormolu, a construct written on one line stays on one line and one
+written across several is laid out vertically -- the line breaks you write
+are the layout you get, so there is no line width. Indentation is two
+spaces, imports are sorted and merged, and <code>LANGUAGE</code> pragmas are split
+and sorted. Like ormolu, it has no options.</p>
+<h2>How close it is</h2>
+<p>Over 1,916 files -- the repository's own and seventeen widely used Hackage
+packages (aeson, pandoc, lens, ShellCheck, ormolu itself ...) -- mep's output
+is byte-identical to ormolu 0.8's (<code>--no-cabal</code>) for 53% of the files both
+format, and 90% of lines agree. <code>just format-compare haskell</code> reruns the
+comparison.</p>
+<h2>It refuses what it cannot format safely</h2>
+<p>The output is parsed again and must give the same tree as the input (up to
+the changes the formatter makes on purpose: import order, pragma
+splitting, commas, parentheses around a single constraint) and the same
+comments. A file with a syntax error, a CPP directive (<code>#if</code>), tab
+indentation or anything that check rejects is left as it was, and <code>gf</code>
+says why and on which line.</p>
+<p>To use <code>ormolu</code> itself instead:</p>
+<div class="org-code-block"><div class="org-code-header"><span class="org-code-lang">lua</span> <span class="org-code-copy" role="button" tabindex="0" onclick="mepCopyCode(this)">Copy</span></div><pre class="org-code-pre"><code class="org-code-body" data-lang="lua"><span class="tok-cyan">mep</span>.format_languages.hs = <span class="tok-blue">{</span><span class="tok-green">'ormolu'</span>, <span class="tok-green">'--stdin-input-file'</span>, <span class="tok-green">'{}'</span><span class="tok-blue">}</span></code></pre></div>
 <h1>Line width</h1>
 <p>The built-in formatters wrap at <b>100 columns</b> for C++ and Nix, <b>88</b> for Python
 and <b>80</b> for C, R and SQL -- <code>width</code> in each one's table entry, and the subsections
 above change it. The Bash one does not wrap: like <code>shfmt</code>, it keeps a
 script's own line breaks, and so do the Clojure, Common Lisp, Crystal,
-C# and Tcl ones.
+C#, Tcl and Haskell ones.
 <code>clang-format</code>, if you put it back for C or C++, takes its margin from the
 project's own <code>.clang-format</code> instead.</p>
 <h1>Adding one</h1>

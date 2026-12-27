@@ -60,7 +60,12 @@ int main(void) {
     CHECK(lua_env_do_string(&env, "assert(mep.format_sql('select a;',80,{keyword_case='preserve'})=='select a;')"));
     CHECK(lua_env_do_string(&env, "local s,msg,line=mep.format_sql('select 1;\\nselect from;'); "
                                   "assert(not s and msg:find('syntax error') and line==2)"));
+    CHECK(lua_env_do_string(&env, "assert(mep.format_haskell('main=do\\n    print   1\\n')"
+                                  "=='main = do\\n  print 1\\n')"));
+    CHECK(lua_env_do_string(&env, "local s,msg,line=mep.format_haskell('main = do\\n  print (\\n'); "
+                                  "assert(not s and #msg>0 and line==1)"));
     CHECK(ed_load_builtin_scripts(e, &env, SV_LIT("assets/spell/en_US.words")));
+    CHECK(lua_env_do_string(&env, "assert(mep.format_languages.hs.builtin=='format_haskell')"));
     int ns = ed_create_namespace(e, SV_LIT("owned-decorations"));
     Decoration mark;
     editor_decoration_init(&mark);

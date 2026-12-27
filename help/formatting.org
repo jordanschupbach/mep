@@ -45,6 +45,7 @@ stale copy from disk.
 | JavaScript (=.js=, =.jsx=, =.mjs=, =.cjs=) | *built in* -- mep's own, nothing to install |
 | TypeScript (=.ts=, =.tsx=, =.mts=, =.cts=) | *built in* -- the JavaScript formatter, nothing to install |
 | APL (=.apl=, =.apls=, =.aplf=, =.aplo=, =.apln=, =.aplc=, =.apli=, =.dyalog=) | *built in* -- mep's own, nothing to install |
+| Haskell (=.hs=)      | *built in* -- ormolu's style, nothing to install |
 | mepml (=.mepml=)     | *built in* -- see /mepml documents/ below |
 | anything else        | =mep.lsp_format=, if a server is attached |
 
@@ -53,11 +54,11 @@ behind their language server, so the table only carries the cases where a
 dedicated tool is clearly better.
 
 C, C++, Python, R, Maxima, shell scripts, Clojure, Common Lisp, Crystal,
-C#, SQL, Nix, Lua and JavaScript/TypeScript need nothing installed at all: all fourteen
+C#, SQL, Nix, Lua, JavaScript/TypeScript and Haskell need nothing installed at all: all fifteen
 formatters are built into mep, so =gf= on a =.c=, =.cpp=, =.h=, =.py=, =.R=,
-=.mac=, =.sh=, =.clj=, =.lisp=, =.cr=, =.cs=, =.sql=, =.nix=, =.lua=, =.js= or =.ts=
+=.mac=, =.sh=, =.clj=, =.lisp=, =.cr=, =.cs=, =.sql=, =.nix=, =.lua=, =.js=, =.ts= or =.hs=
 buffer works on a machine with no =clang-format=, no =black=, no =air=, no
-=shfmt=, no =cljfmt=, no =sqlfluff=, no =nixfmt=, no =stylua=, no =prettier=,
+=shfmt=, no =cljfmt=, no =sqlfluff=, no =nixfmt=, no =stylua=, no =prettier=, no =ormolu=,
 no Node, no Emacs and no Python, R, Maxima, JVM, Lisp, Crystal, .NET or
 Haskell toolchain, and answers instantly because nothing is spawned.
 
@@ -2294,13 +2295,73 @@ mep.format_languages.apl.indent = 2   -- columns per level (default 4)
 The same entries exist for =apls=, =aplf=, =aplo=, =apln=, =aplc=, =apli=
 and =dyalog=.
 
+* The Haskell formatter
+
+Haskell files are laid out the way =ormolu= lays them out, by mep itself,
+over the same tree-sitter parse mep's
+[[file:haskell-lsp.html][Haskell language server]] uses, with no GHC or
+ormolu installed:
+
+#+begin_src haskell
+module Main where
+import qualified Data.Map as M
+import Data.List (sortBy,foldl')
+main :: IO ()
+main = do
+    let xs = [3,1,2]
+    print (sortBy compare xs)
+#+end_src
+
+becomes, exactly as =ormolu= prints it,
+
+#+begin_src haskell
+module Main where
+
+import Data.List (foldl', sortBy)
+import qualified Data.Map as M
+
+main :: IO ()
+main = do
+  let xs = [3, 1, 2]
+  print (sortBy compare xs)
+#+end_src
+
+As in ormolu, a construct written on one line stays on one line and one
+written across several is laid out vertically -- the line breaks you write
+are the layout you get, so there is no line width. Indentation is two
+spaces, imports are sorted and merged, and =LANGUAGE= pragmas are split
+and sorted. Like ormolu, it has no options.
+
+** How close it is
+
+Over 1,916 files -- the repository's own and seventeen widely used Hackage
+packages (aeson, pandoc, lens, ShellCheck, ormolu itself ...) -- mep's output
+is byte-identical to ormolu 0.8's (=--no-cabal=) for 53% of the files both
+format, and 90% of lines agree. =just format-compare haskell= reruns the
+comparison.
+
+** It refuses what it cannot format safely
+
+The output is parsed again and must give the same tree as the input (up to
+the changes the formatter makes on purpose: import order, pragma
+splitting, commas, parentheses around a single constraint) and the same
+comments. A file with a syntax error, a CPP directive (=#if=), tab
+indentation or anything that check rejects is left as it was, and =gf=
+says why and on which line.
+
+To use =ormolu= itself instead:
+
+#+begin_src lua
+mep.format_languages.hs = {'ormolu', '--stdin-input-file', '{}'}
+#+end_src
+
 * Line width
 
 The built-in formatters wrap at *100 columns* for C++ and Nix, *88* for Python
 and *80* for C, R and SQL -- =width= in each one's table entry, and the subsections
 above change it. The Bash one does not wrap: like =shfmt=, it keeps a
 script's own line breaks, and so do the Clojure, Common Lisp, Crystal,
-C# and Tcl ones.
+C#, Tcl and Haskell ones.
 =clang-format=, if you put it back for C or C++, takes its margin from the
 project's own =.clang-format= instead.
 

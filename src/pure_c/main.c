@@ -195,16 +195,26 @@ static int export_org(const char *input, const char *output) {
 static double idle_wait(void) {
     static double last_input, last_activity;
     static unsigned long last_epoch;
+    static int frames_due;
     double now = gfx_get_time();
     if (gfx_events_this_frame()) last_input = now;
     unsigned long epoch = activity_epoch();
+    // Whatever happened is drawn by the next frame, and once more for what a
+    // frame lays out for the one after it. More would keep mep drawing flat out
+    // beside anything that updates steadily (a spinner in a terminal); the next
+    // thing to happen ends the wait at once.
     if (epoch != last_epoch) {
         last_epoch = epoch;
         last_activity = now;
+        frames_due = 2;
     }
     int fps = ed_idle_fps(&g_editor);
     if (fps <= 0 || ed_wants_full_frame_rate(&g_editor)) return 0;
-    if (now - last_input < 1.0 || now - last_activity < 0.2) return 0;
+    if (now - last_input < 1.0) return 0;
+    if (frames_due > 0) {
+        frames_due--;
+        return 0;
+    }
     if (fps > 2 && now - last_input > 10.0 && now - last_activity > 10.0 && !ed_terminal_run_timer_active(&g_editor))
         fps = 2;
     return 1.0 / (double)fps;

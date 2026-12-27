@@ -27,7 +27,7 @@ static void measure_outline(void *context) {
 
 static void bench_org(void *context) {
     BenchSession *session = context;
-    Str text = read_fixture("README.org");
+    Str text = read_fixture("src/bench/data/sample.org.txt");
     StrList split = bench_split_lines(str_view(&text));
     LineViews source = ARRAY_INIT;
     array_reserve(&source, split.len);
@@ -66,13 +66,13 @@ static void measure_html(void *context) {
 
 static void bench_html(void *context) {
     BenchSession *session = context;
-    Str html = read_fixture("README.html");
+    Str html = read_fixture("examples/language/orgmode_example.html");
     if (html.len) {
         HtmlWorkload workload = {str_view(&html), true};
         long long kb = (long long)(html.len / 1024);
-        bench_measure(session, "parse_and_style_readme", kb, measure_html, &workload);
+        bench_measure(session, "parse_and_style_page", kb, measure_html, &workload);
         workload.style = false;
-        bench_measure(session, "parse_only_readme", kb, measure_html, &workload);
+        bench_measure(session, "parse_only_page", kb, measure_html, &workload);
     }
     str_free(&html);
 }

@@ -5157,12 +5157,15 @@ endif()
 # drive a real windowless Editor. Run through tools/bench.py / `just bench`.
 if(NOT EMSCRIPTEN AND NOT WIN32)
     add_executable(mep-bench EXCLUDE_FROM_ALL src/bench/mep_bench_main.c src/bench/bench_core.c
-        src/bench/bench_syntax.c src/bench/bench_editor.c src/bench/editor_ui_stubs.c src/bench/bench_project.c src/bench/bench_docs.c src/bench/fixtures.c
+        src/bench/bench_syntax.c src/bench/bench_editor.c src/bench/editor_ui_stubs.c src/bench/bench_project.c src/bench/bench_docs.c
+        src/bench/bench_libs.c src/bench/bench_format.c src/bench/bench_compute.c src/bench/fixtures.c
         src/collab_session.c ${MEP_COLLAB_WEBSOCKET_SOURCE})
     mep_link_editor(mep-bench)
     target_link_libraries(mep-bench PRIVATE Threads::Threads)
     target_include_directories(mep-bench PRIVATE src)
     target_compile_definitions(mep-bench PRIVATE MEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    set_source_files_properties(src/bench_util.c PROPERTIES COMPILE_DEFINITIONS
+        "MEP_BENCH_BUILD=\"${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION} ${CMAKE_BUILD_TYPE}\"")
     target_compile_options(mep-bench PRIVATE ${MEP_STRICT_FLAGS} ${MEP_SANITIZE_FLAGS})
     target_link_options(mep-bench PRIVATE ${MEP_SANITIZE_FLAGS})
     if(OpenSSL_FOUND)

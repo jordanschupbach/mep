@@ -16,6 +16,9 @@ int main(int argc, char **argv) {
     bench_register_editor(&session);
     bench_register_project(&session);
     bench_register_docs(&session);
+    bench_register_libs(&session);
+    bench_register_format(&session);
+    bench_register_compute(&session);
     int status = bench_run(&session);
     bench_session_free(&session);
     return status;

@@ -11,10 +11,14 @@
 
 #include <stdio.h>
 
+// 1.8 MB of C: the frozen sample, repeated.
 static Str read_source(void) {
-    Str path = bench_repo_path(SV_LIT("src/clojure_lsp_analysis.c"));
+    Str path = bench_repo_path(SV_LIT("src/bench/data/sample.c.txt"));
     Str text = bench_read_file_or_empty(str_cstr(&path));
     str_free(&path);
+    const size_t once = text.len;
+    str_reserve(&text, once * 20);
+    for (int i = 1; i < 20; i++) str_append(&text, sv_make(text.ptr, once));
     return text;
 }
 
@@ -59,9 +63,9 @@ static void bench_regex(void *context) {
         const char *name, *pattern;
         bool ignore_case;
     } cases[] = {
-        {"literal", "PushUndo", false},
-        {"literal_rare", "ShiftDecorationsForLineEdit", false},
-        {"word_boundary", "\\bstatus_message_\\b", false},
+        {"literal", "sv_from_cstr", false},
+        {"literal_rare", "ZzNoSuchIdentifierZz", false},
+        {"word_boundary", "\\bconst\\b", false},
         {"class_star", "[A-Z][a-z]+[A-Z][A-Za-z]*\\(", false},
         {"alternation", "TODO|FIXME|XXX|HACK", false},
         {"dot_star_anchor", "^\\s*//.*plan", false},
@@ -115,9 +119,9 @@ static void bench_deflate(void *context) {
     Str packed = STR_INIT;
     deflate_zlib((const unsigned char *)str_cstr(&text), text.len, &packed);
     long long kb = (long long)(text.len / 1024);
-    bench_measure(context, "inflate_source_1.9mb", kb, inflate_work, &packed);
-    bench_measure(context, "deflate_source_1.9mb", kb, deflate_work, &text);
-    bench_measure(context, "crc32_1.9mb", kb, crc_work, &text);
+    bench_measure(context, "inflate_source_1.8mb", kb, inflate_work, &packed);
+    bench_measure(context, "deflate_source_1.8mb", kb, deflate_work, &text);
+    bench_measure(context, "crc32_1.8mb", kb, crc_work, &text);
     str_free(&packed);
     str_free(&text);
 }

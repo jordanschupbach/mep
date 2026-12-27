@@ -57,20 +57,22 @@ def gen_fixtures(work):
         return path
 
     return {
-        "cpp_2k": lambda: grow("examples/language/cpp_example.cpp", 2000, "cpp_2k.cpp"),
-        "cpp_60k": lambda: grow("examples/language/cpp_example.cpp", 60000, "cpp_60k.cpp"),
-        "py_20k": lambda: grow("tools/mepml_editor_bench.py", 20000, "py_20k.py"),
-        "md_20k": lambda: grow("plans/CAD_FEM_PLAN.md", 20000, "md_20k.md"),
-        "org_20k": lambda: grow("README.org", 20000, "org_20k.org"),
+        "cpp_2k": lambda: grow("src/bench/data/sample.c.txt", 2000, "cpp_2k.cpp"),
+        "cpp_60k": lambda: grow("src/bench/data/sample.c.txt", 60000, "cpp_60k.cpp"),
+        "py_20k": lambda: grow("src/bench/data/sample.py.txt", 20000, "py_20k.py"),
+        "md_20k": lambda: grow("src/bench/data/sample.md.txt", 20000, "md_20k.md"),
+        "org_20k": lambda: grow("src/bench/data/sample.org.txt", 20000, "org_20k.org"),
         # test.mepml uses every mepml construct; its imports and exec
         # blocks stay inert (nothing runs until asked).
-        "mepml_20k": lambda: grow("test.mepml", 20000, "mepml_20k.mepml"),
+        "mepml_20k": lambda: grow("src/bench/data/sample.mepml.txt", 20000, "mepml_20k.mepml"),
         # A minified JSON document on one 1 MB line: what wrapping, drawing
         # and highlighting a single enormous line costs.
         "longline_1mb": lambda: longline(os.path.join(work, "longline_1mb.json")),
         # Org prose with an inline image every few lines (8 distinct PNGs):
         # the per-frame texture-cache lookups of the image getters.
         "org_images": lambda: org_images(work),
+        # No file: megabytes of output through a shell in a :terminal pane.
+        "terminal": lambda: os.path.join(work, "empty.txt"),
     }
 
 
@@ -175,7 +177,8 @@ class Mep:
             time.sleep(0.02)
         if '"pid":%d' % self.proc.pid not in info:
             self.close()
-            raise RuntimeError("mep never answered on its agent socket (%s)" % self.sock)
+            raise RuntimeError("mep never answered on its agent socket (%s): %s" % (
+                self.sock, open(log.name).read()[-400:]))
         self.startup_ms = (time.monotonic() - t0) * 1000.0
 
     def cmd(self, cmd):
@@ -256,7 +259,8 @@ def profile(args):
     os.makedirs(outdir, exist_ok=True)
     report = os.path.join(outdir, "%s_%s.txt" % (fixture, scenario))
     log = open(os.path.join(work, "mep.log"), "w")
-    m = Mep(args.build_dir, home, empty, log)
+    xvfb, display = start_xvfb() if shutil.which("Xvfb") else (None, None)
+    m = Mep(args.build_dir, home, empty, log, display)
     try:
         done = os.path.join(home, "done")
         cfg = "BENCH_LIVE = {fixture = {name = %s, path = %s}, out = %s, done = %s, loop = %s, seconds = %g}" % (
@@ -290,8 +294,45 @@ def profile(args):
     finally:
         m.close()
         log.close()
+        if xvfb:
+            xvfb.terminate()
         shutil.rmtree(work, ignore_errors=True)
     return 0
+
+
+# Fixtures that also run the split, zoom, theme, picker and undo scenarios.
+EXTRA = ("cpp_2k", "cpp_60k")
+# Fixtures whose keystrokes are timed from the X event to the end of the frame that shows them.
+LATENCY = ("cpp_2k", "cpp_60k", "py_20k", "md_20k", "org_20k", "mepml_20k", "longline_1mb")
+
+
+def key_latency(m, home, quick):
+    """[ms] from sending a real key press to the end of the frame in which the buffer has it. The pauses
+    between keys are uneven, as a person's are, so the wake-up from idle is part of what is measured."""
+    seen = os.path.join(home, "keys")
+    # Hooks run at the top of a frame, before its input: the first hook to see the new text runs right after
+    # the frame that took the key and drew it.
+    m.cmd("lua KEY_ROW = math.max(1, math.floor(mep.line_count() / 2)); mep.set_cursor(KEY_ROW, 1);"
+          " KEY_LOG = io.open(%s, 'w'); mep.on_frame(function()"
+          "  local size = #mep.get_line(KEY_ROW)"
+          "  if KEY_LAST and size ~= KEY_LAST then KEY_LOG:write(string.format('%%.6f\\n', mep.clock())) KEY_LOG:flush() end"
+          "  KEY_LAST = size end)" % lua_str(seen))
+    rpc(m.sock, "ui.key_press", {"key": "i"})
+    time.sleep(0.5)
+    out = []
+    for i in range(10 if quick else 60):
+        have = os.path.getsize(seen) if os.path.exists(seen) else 0
+        sent = time.monotonic()
+        rpc(m.sock, "ui.key_press", {"key": "x"})
+        deadline = sent + 2.0
+        while time.monotonic() < deadline and (not os.path.exists(seen) or os.path.getsize(seen) == have):
+            time.sleep(0.002)
+        lines = open(seen).read().split() if os.path.exists(seen) else []
+        if len(lines) > len(out) and float(lines[-1]) >= sent:
+            out.append((float(lines[-1]) - sent) * 1000.0)
+        time.sleep(0.03 + 0.017 * (i % 9))
+    rpc(m.sock, "ui.key_press", {"key": "Escape"})
+    return sorted(out)
 
 
 def run_fixture(args, name, path, work, log, display):
@@ -305,8 +346,9 @@ def run_fixture(args, name, path, work, log, display):
     try:
         out = os.path.join(home, "results.jsonl")
         done = os.path.join(home, "done")
-        cfg = "BENCH_LIVE = {fixture = {name = %s, path = %s}, out = %s, done = %s, quick = %s}" % (
-            lua_str(name), lua_str(path), lua_str(out), lua_str(done), "true" if args.quick else "false")
+        cfg = "BENCH_LIVE = {fixture = {name = %s, path = %s}, out = %s, done = %s, quick = %s, extra = %s}" % (
+            lua_str(name), lua_str(path), lua_str(out), lua_str(done), "true" if args.quick else "false",
+            "true" if name in EXTRA else "false")
         m.cmd("lua " + cfg)
         m.cmd("source " + os.path.join(bc.REPO, "tools", "bench_live.lua"))
         deadline = time.monotonic() + 600
@@ -320,6 +362,13 @@ def run_fixture(args, name, path, work, log, display):
                     r = json.loads(line)
                     extra = {k: float(v) for k, v in r.items() if k not in ("fixture", "scenario", "n", "ms")}
                     results[r["scenario"]] = (int(r["n"]), float(r["ms"]), extra)
+        if name in LATENCY:
+            ms = key_latency(m, home, args.quick)
+            if ms:
+                results["key_latency"] = (len(ms), ms[len(ms) // 2], {"p95": ms[int(len(ms) * 0.95)], "p99": ms[int(len(ms) * 0.99)],
+                                                                     "max": ms[-1], "min": ms[0]})
+            else:
+                print("bench_live: no key press reached %s" % name, file=sys.stderr)
         m.cmd("lua collectgarbage('collect')")
         time.sleep(0.3)
         mem = m.memory_mb()
@@ -339,6 +388,20 @@ def run_fixture(args, name, path, work, log, display):
     return results
 
 
+def start_xvfb():
+    """A private display, ready for clients. -noreset: mep reconnects after choosing its GL driver, and a
+    server that resets when its last client leaves refuses that second connection now and then."""
+    r, w = os.pipe()
+    p = subprocess.Popen(["Xvfb", "-noreset", "-displayfd", str(w), "-screen", "0", "1600x1000x24"], pass_fds=(w,),
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    os.close(w)
+    with os.fdopen(r) as f:
+        number = f.readline().strip()
+    if not number:
+        raise RuntimeError("Xvfb did not start")
+    return p, ":" + number
+
+
 def lua_str(s):
     return "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
@@ -351,7 +414,6 @@ def main():
     ap.add_argument("--no-record", action="store_true")
     ap.add_argument("--json", default="")
     ap.add_argument("--build-dir", default=os.path.join(bc.REPO, "build/native"))
-    ap.add_argument("--display", default=":93")
     ap.add_argument("--profile", default="", help="FIXTURE:SCENARIO, e.g. cpp_60k:typing")
     ap.add_argument("--seconds", type=float, default=8.0)
     ap.add_argument("--rounds", type=int, default=1,
@@ -382,10 +444,7 @@ def main():
     display = None
     if platform.system() == "Linux":
         if shutil.which("Xvfb"):
-            display = args.display
-            xvfb = subprocess.Popen(["Xvfb", display, "-screen", "0", "1600x1000x24"], stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL)
-            time.sleep(1.0)
+            xvfb, display = start_xvfb()
         elif not os.environ.get("DISPLAY"):
             print("bench_live: no Xvfb and no DISPLAY; skipped", file=sys.stderr)
             return 0
@@ -455,6 +514,7 @@ def main():
         log.close()
         if xvfb:
             xvfb.terminate()
+        shutil.rmtree(work, ignore_errors=True)
 
     if not args.no_record:
         bc.append_records(bc.HISTORY, records)

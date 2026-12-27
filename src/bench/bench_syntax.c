@@ -11,12 +11,51 @@ typedef struct SyntaxFixture {
 } SyntaxFixture;
 
 static const SyntaxFixture fixtures[] = {
-    {"syntax/cpp", "cpp", "examples/language/cpp_example.cpp", 40000},
-    {"syntax/py", "py", "tools/mepml_editor_bench.py", 20000},
-    {"syntax/lua", "lua", "tools/mepml_editor_bench.lua", 20000},
-    {"syntax/md", "md", "plans/CAD_FEM_PLAN.md", 20000},
-    {"syntax/org", "org", "README.org", 20000},
-    {"syntax/mepml", "mepml", "test.mepml", 20000},
+    {"syntax/c", "c", "src/bench/data/sample.c.txt", 40000},
+    {"syntax/cpp", "cpp", "src/bench/data/sample.c.txt", 40000},
+    {"syntax/py", "py", "src/bench/data/sample.py.txt", 20000},
+    {"syntax/lua", "lua", "src/bench/data/sample.lua.txt", 20000},
+    {"syntax/md", "md", "src/bench/data/sample.md.txt", 20000},
+    {"syntax/org", "org", "src/bench/data/sample.org.txt", 20000},
+    {"syntax/mepml", "mepml", "src/bench/data/sample.mepml.txt", 20000},
+    // Every other bundled grammar, at the size of a large hand-written file.
+    {"syntax/clojure", "clj", "examples/language/clojure_example.clj", 5000},
+    {"syntax/lisp", "lisp", "examples/language/common_lisp_example.lisp", 5000},
+    {"syntax/bash", "sh", "examples/language/bash_example.sh", 5000},
+    {"syntax/crystal", "cr", "examples/language/crystal_example.cr", 5000},
+    {"syntax/csharp", "cs", "examples/language/csharp_example.cs", 5000},
+    {"syntax/d", "d", "examples/language/d_example.d", 5000},
+    {"syntax/fish", "fish", "examples/language/fish_example.fish", 5000},
+    {"syntax/fortran", "f90", "examples/language/fortran_example.f90", 5000},
+    {"syntax/gap", "gap", "examples/language/gap_example.g", 5000},
+    {"syntax/go", "go", "examples/language/go_example.go", 5000},
+    {"syntax/java", "java", "examples/language/java_example.java", 5000},
+    {"syntax/javascript", "js", "examples/language/javascript_example.js", 5000},
+    {"syntax/julia", "jl", "examples/language/julia_example.jl", 5000},
+    {"syntax/kotlin", "kt", "examples/language/kotlin_example.kt", 5000},
+    {"syntax/maxima", "mac", "examples/language/maxima_example.mac", 5000},
+    {"syntax/nim", "nim", "examples/language/nim_example.nim", 5000},
+    {"syntax/nix", "nix", "examples/language/nix_example.nix", 5000},
+    {"syntax/perl", "pl", "examples/language/perl_example.pl", 5000},
+    {"syntax/php", "php", "examples/language/php_example.php", 5000},
+    {"syntax/r", "r", "examples/language/r_example.r", 5000},
+    {"syntax/ruby", "rb", "examples/language/ruby_example.rb", 5000},
+    {"syntax/rust", "rs", "examples/language/rust_example.rs", 5000},
+    {"syntax/scheme", "scm", "examples/language/scheme_example.scm", 5000},
+    {"syntax/sql", "sql", "examples/language/sql_example.sql", 5000},
+    {"syntax/tcl", "tcl", "examples/language/tcl_example.tcl", 5000},
+    {"syntax/typescript", "ts", "examples/language/typescript_example.ts", 5000},
+    {"syntax/zig", "zig", "examples/language/zig_example.zig", 5000},
+    {"syntax/haskell", "hs", "examples/language/haskell_example.hs", 5000},
+    {"syntax/ocaml", "ml", "examples/language/ocaml_example.ml", 5000},
+    {"syntax/octave", "m", "examples/language/octave_example.m", 5000},
+    {"syntax/ada", "adb", "test/fixtures/ada/example.adb", 5000},
+    {"syntax/dart", "dart", "test/fixtures/dart/example.dart", 5000},
+    {"syntax/objc", "mm", "test/fixtures/objc/Shapes.m", 5000},
+    {"syntax/pascal", "pas", "test/fixtures/pascal/example.pas", 5000},
+    {"syntax/prolog", "pro", "test/fixtures/prolog/example.pl", 5000},
+    {"syntax/swift", "swift", "test/fixtures/swift/example.swift", 5000},
+    {"syntax/vb", "vb", "test/fixtures/vb/Kitchen.vb", 5000},
 };
 
 typedef ARRAY(StrView) LineViews;
@@ -157,10 +196,11 @@ static void bench_language(BenchSession *session, const SyntaxFixture *fixture) 
     bench_measure(session, "highlight_rows_keystroke", n, edit_rows, &work);
     highlight_full(ft, work.text, work.full_key);
     bench_measure(session, "highlight_full_keystroke", n, edit_full, &work);
-    bench_measure(session, "highlight_rows_unchanged", n, unchanged, &work);
-    bench_measure(session, "switch_files_shared_key", n, switch_shared, &work);
-    bench_measure(session, "switch_files_own_keys", n, switch_own, &work);
-    bench_measure(session, "join_buffer_text", n, join_buffer, &work);
+    const bool everything = fixture->lines > 5000;  // the rest measure caching, not the grammar
+    if (everything) bench_measure(session, "highlight_rows_unchanged", n, unchanged, &work);
+    if (everything) bench_measure(session, "switch_files_shared_key", n, switch_shared, &work);
+    if (everything) bench_measure(session, "switch_files_own_keys", n, switch_own, &work);
+    if (everything) bench_measure(session, "join_buffer_text", n, join_buffer, &work);
     if (ts_fold_query(ft)) bench_measure(session, "fold_ranges", n, fold_ranges, &work);
 
     str_free(&other);

@@ -1008,6 +1008,17 @@ bench-compare name *args: build-native
 bench-ab ref *args: build-native
     python3 tools/bench.py ab --ref {{ref}} {{args}}
 
+# How much each benchmark moves on an unchanged build (bench_results/noise.json);
+# comparisons only flag changes past it. Run it on a quiet machine.
+bench-noise *args: build-native
+    python3 tools/bench.py noise {{args}}
+
+# About a minute: one or two measurements per area against the saved baseline
+# `smoke` (made by `just bench-save smoke <the same patterns>`), to notice a
+# large regression before it is committed. Nothing is recorded.
+bench-smoke: build-native
+    python3 tools/bench.py smoke
+
 # Latest vs previous record of every benchmark in the history file.
 bench-report *args:
     python3 tools/bench.py report {{args}}

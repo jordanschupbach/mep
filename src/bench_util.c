@@ -132,6 +132,37 @@ static void json_escape(Str *out, const char *value) {
     }
 }
 
+#ifndef MEP_BENCH_BUILD
+#define MEP_BENCH_BUILD "unknown"
+#endif
+// Which inputs a result was measured on; bumped when a fixture changes (src/bench/data/README.md).
+// 1 was the unnumbered set used until December 2026. Mirrored by FIXTURES in tools/bench_common.py.
+#define BENCH_FIXTURES 2
+
+// The processor's name: results from two of them are not comparable.
+static const char *cpu_name(void) {
+    static char name[128];
+    if (*name) return name;
+#ifdef __linux__
+    FILE *in = fopen("/proc/cpuinfo", "r");
+    char line[256];
+    while (in && !*name && fgets(line, sizeof line, in)) {
+        if (strncmp(line, "model name", 10) != 0) continue;
+        const char *value = strchr(line, ':');
+        if (value) snprintf(name, sizeof name, "%.*s", (int)strcspn(value + 2, "\r\n"), value + 2);
+    }
+    if (in) fclose(in);
+#elif defined(__APPLE__)
+    FILE *in = popen("sysctl -n machdep.cpu.brand_string", "r");
+    if (in) {
+        if (fgets(name, sizeof name, in)) name[strcspn(name, "\r\n")] = '\0';
+        pclose(in);
+    }
+#endif
+    if (!*name) strcpy(name, "unknown");
+    return name;
+}
+
 static const char *commit_hash(void) {
     static char hash[256];
     if (*hash) return hash;
@@ -181,22 +212,24 @@ void bench_record(const BenchSession *s, const char *binary, const char *path, B
         char timestamp[32] = "";
         struct tm *utc = gmtime(&now);
         if (utc) strftime(timestamp, sizeof timestamp, "%Y-%m-%dT%H:%M:%SZ", utc);
-        Str fields[3] = {STR_INIT, STR_INIT, STR_INIT};
+        Str fields[4] = {STR_INIT, STR_INIT, STR_INIT, STR_INIT};
         json_escape(&fields[0], binary);
         json_escape(&fields[1], result.scenario);
         json_escape(&fields[2], str_cstr(&id));
+        json_escape(&fields[3], cpu_name());
         Str line = STR_INIT;
         str_appendf(&line,
                     "{\"timestamp\":\"%s\",\"commit\":\"%s\",\"binary\":\"%s\",\"scenario\":\"%s\",\"id\":\"%s\","
-                    "\"n\":%lld,\"ms\":%.6g,\"ops_per_sec\":%.6g,\"min_ms\":%.6g,\"p95_ms\":%.6g,\"reps\":%d}\n",
+                    "\"n\":%lld,\"ms\":%.6g,\"ops_per_sec\":%.6g,\"min_ms\":%.6g,\"p95_ms\":%.6g,\"reps\":%d,"
+                    "\"cpu\":\"%s\",\"build\":\"" MEP_BENCH_BUILD "\",\"fixtures\":%d}\n",
                     timestamp, commit_hash(), str_cstr(&fields[0]), str_cstr(&fields[1]), str_cstr(&fields[2]),
                     result.n, result.ms, result.ms > 0 ? (double)result.n / result.ms * 1000 : 0,
                     result.min_ms > 0 ? result.min_ms : result.ms, result.p95_ms > 0 ? result.p95_ms : result.ms,
-                    result.reps > 0 ? result.reps : 1);
+                    result.reps > 0 ? result.reps : 1, str_cstr(&fields[3]), BENCH_FIXTURES);
         if (s->record) append_line(*path ? path : history_path, str_cstr(&line));
         if (*s->json_out) append_line(s->json_out, str_cstr(&line));
         str_free(&line);
-        for (size_t i = 0; i < 3; i++) str_free(&fields[i]);
+        for (size_t i = 0; i < 4; i++) str_free(&fields[i]);
     }
     str_free(&id);
 }

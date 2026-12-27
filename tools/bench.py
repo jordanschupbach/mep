@@ -10,6 +10,7 @@ One front end over every benchmark mep has:
   mep-vterm-bench            the terminal emulator                   (src/vterm_bench.cpp)
   mep-pdf-bench              PDF render/text (needs `just pdf-fixtures`)
   mep-mepml-bench            the mepml toolchain                     (src/mepml_bench.c)  
+  lsp                        every bundled language server, over stdio (tools/bench_lsp.py)
   live                       a real running mep: startup, open, hooks, frame cost, memory (tools/bench_live.py)
 
 Every benchmark has an id like `editor/cpp_60k` (an entry) and
@@ -27,6 +28,9 @@ are globs; one without glob characters is a prefix.
       --threshold PCT        changes smaller than this are not flagged (default 5)
       --rounds N             live tier: N fresh mep runs per fixture, median recorded (steadier)
   bench.py compare BASE [NEW] [PAT...]       compare two saved baselines (NEW defaults to the latest run)
+  bench.py noise [PAT...] [--rounds N]       how much each benchmark moves on an unchanged build; comparisons
+                                             then only flag changes past that (bench_results/noise.json)
+  bench.py smoke                             about a minute of quick checks against the baseline `smoke`
   bench.py report [PAT...]                   latest vs previous record per benchmark, from history.jsonl
   bench.py ab (--ref REV | --before-dir DIR) [PAT...] [--rounds N] [--quick]
                                              A/B: the same benchmarks from two builds, interleaved round by
@@ -39,6 +43,8 @@ Run from anywhere; paths resolve against the repo root. `just bench`,
 """
 
 import argparse
+import glob
+import json
 import os
 import shutil
 import subprocess
@@ -64,6 +70,8 @@ NATIVE = [
 
 
 class Suite:
+    broken = []  # suites whose binary failed to list its entries
+
     def __init__(self, name, target, argv):
         self.name = name
         self.target = target  # cmake target to build, or None
@@ -71,7 +79,7 @@ class Suite:
         self._entries = None
 
     def exists(self):
-        return os.path.exists(self.argv[-1]) if self.target else True
+        return os.path.exists(self.argv[0]) if self.target else True
 
     def entries(self):
         if self._entries is None:
@@ -79,12 +87,26 @@ class Suite:
                 self._entries = []
             else:
                 r = subprocess.run(self.argv + ["--list"], cwd=bc.REPO, capture_output=True, text=True)
+                if r.returncode != 0:
+                    print("bench: %s cannot run (status %d): %s" % (self.name, r.returncode, r.stderr.strip()[-400:]),
+                          file=sys.stderr)
+                    Suite.broken.append(self.name)
                 self._entries = [l.strip() for l in r.stdout.splitlines() if l.strip()]
         return self._entries
 
 
+def pdf_fixtures():
+    """The PDFs mep-pdf-bench renders: generated once, plus test/pdf_fixtures when `just pdf-fixtures` made it."""
+    out = os.path.join(bc.REPO, "build", "bench-fixtures", "pdf")
+    if not os.path.exists(os.path.join(out, "vectors_4p.pdf")):
+        subprocess.run([sys.executable, os.path.join(bc.REPO, "tools", "bench_pdf_fixtures.py"), out], check=True)
+    return sorted(glob.glob(os.path.join(out, "*.pdf")) + glob.glob(os.path.join(bc.REPO, "test", "pdf_fixtures", "*.pdf")))
+
+
 def suites(build_dir, live=True):
-    out = [Suite(n, n, [os.path.join(build_dir, n)]) for n in NATIVE]
+    out = [Suite(n, n, [os.path.join(build_dir, n)] + (pdf_fixtures() if n == "mep-pdf-bench" else [])) for n in NATIVE]
+    out.append(Suite("lsp", None, [sys.executable, os.path.join(bc.REPO, "tools", "bench_lsp.py"),
+                                   "--build-dir", build_dir]))
     if live:
         out.append(Suite("live", None, [sys.executable, os.path.join(bc.REPO, "tools", "bench_live.py"),
                                         "--build-dir", build_dir]))
@@ -115,6 +137,18 @@ def fmt_ms(ms):
     return "%.1f us" % (ms * 1000)
 
 
+NOISE = os.path.join(bc.REPO, "bench_results", "noise.json")
+
+
+def noise_floor():
+    """id -> the change (%) an unchanged build showed in `bench.py noise`."""
+    try:
+        with open(NOISE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
 def print_comparison(new, old, threshold, title_old):
     """new/old: id -> record. Prints a table and returns (faster, slower) counts."""
     ids = sorted(new, key=lambda k: bc.record_id(new[k]))
@@ -125,6 +159,7 @@ def print_comparison(new, old, threshold, title_old):
     print("\n%-*s %12s %12s %9s" % (width, "benchmark", "now", title_old, "change"))
     print("-" * (width + 36))
     faster = slower = 0
+    noise = noise_floor()
     for i in ids:
         r = new[i]
         name = bc.record_id(r)
@@ -142,10 +177,12 @@ def print_comparison(new, old, threshold, title_old):
         if o and o.get("ms", 0) > 0 and r["ms"] > 0:
             pct = (r["ms"] - o["ms"]) / o["ms"] * 100.0
             mark = ""
-            if pct <= -threshold:
+            # A change counts when it is past what the benchmark does on its own.
+            limit = max(threshold, noise.get(name, 0.0))
+            if pct <= -limit:
                 mark = "  faster"
                 faster += 1
-            elif pct >= threshold:
+            elif pct >= limit:
                 mark = "  SLOWER"
                 slower += 1
             change = "%+.1f%%%s" % (pct, mark)
@@ -237,7 +274,8 @@ def cmd_run(args):
     faster, slower = print_comparison(new, old, args.threshold, title)
     print("\n%d results; %d faster, %d slower than %s (threshold %g%%)" % (len(new), faster, slower, title,
                                                                          args.threshold))
-    return 0
+    args.slower = slower
+    return 1 if Suite.broken else 0
 
 
 def cmd_compare(args):
@@ -366,6 +404,54 @@ def cmd_ab(args):
     return 0
 
 
+def cmd_noise(args):
+    """Runs the same build N times and stores each benchmark's largest move from its median."""
+    seen = {}
+    for rnd in range(args.rounds):
+        collect = tempfile.mktemp(prefix="mep-bench-noise-", suffix=".jsonl")
+        for s in suites(args.build_dir, live=not args.no_live):
+            if not any(bc.entry_wanted(args.patterns, e) for e in s.entries()):
+                continue
+            argv = s.argv + [a for p in args.patterns for a in ("--filter", p)] + ["--no-record", "--json", collect]
+            if args.quick:
+                argv.append("--quick")
+            print("== round %d: %s" % (rnd + 1, s.name), flush=True)
+            subprocess.run(argv, cwd=bc.REPO, stdout=subprocess.DEVNULL)
+        for r in bc.load_records(collect):
+            if r.get("ms", 0) > 0:
+                seen.setdefault(bc.record_id(r), []).append(r["ms"])
+        if os.path.exists(collect):
+            os.remove(collect)
+    noise = noise_floor()
+    for ident, ms in seen.items():
+        mid = sorted(ms)[len(ms) // 2]
+        noise[ident] = round(max(abs(m - mid) for m in ms) / mid * 100.0, 1)
+    with open(NOISE, "w") as f:
+        json.dump(noise, f, indent=0, sort_keys=True)
+        f.write("\n")
+    worst = sorted(((noise[i], i) for i in seen), reverse=True)
+    print("%d benchmarks; median noise %.1f%%; noisiest:" % (len(worst), worst[len(worst) // 2][0] if worst else 0))
+    for pct, ident in worst[:15]:
+        print("  %6.1f%%  %s" % (pct, ident))
+    return 0
+
+
+# One or two measurements per area, chosen to finish in about a minute together.
+SMOKE = ["editor/cpp_60k", "syntax/cpp/highlight_rows_keystroke", "syntax/md/highlight_rows_keystroke", "core/regex",
+         "core/json", "core/js", "core/deflate", "docs/html_big", "docs/sheet/xlsx", "project/search", "project/git_large",
+         "vterm", "lsp/c", "lsp/python", "live/cpp_2k"]
+
+
+def cmd_smoke(args):
+    """A quick run of SMOKE against the baseline `smoke`; status 1 on a slowdown over 30% that is past the noise."""
+    baseline = bc.load_records(os.path.join(BASELINES, "smoke.jsonl"))
+    run = argparse.Namespace(build_dir=args.build_dir, patterns=SMOKE, quick=True, no_record=True, no_build=False,
+                             no_live=False, save="" if baseline else "smoke", compare="smoke" if baseline else "",
+                             threshold=30.0, rounds=1)
+    status = cmd_run(run)
+    return status or (1 if baseline and run.slower else 0)
+
+
 def cmd_report(args):
     history = bc.load_records(bc.HISTORY)
     # The latest record of each benchmark that has an id, against the
@@ -421,6 +507,14 @@ def main():
     p.add_argument("--threshold", type=float, default=5.0)
     p.add_argument("--save", default="", help="also save both sides as baselines NAME-before / NAME-after")
 
+    p = sub.add_parser("noise")
+    p.add_argument("patterns", nargs="*")
+    p.add_argument("--rounds", type=int, default=4)
+    p.add_argument("--quick", action="store_true")
+    p.add_argument("--no-live", action="store_true")
+
+    sub.add_parser("smoke")
+
     p = sub.add_parser("report")
     p.add_argument("patterns", nargs="*")
     p.add_argument("--threshold", type=float, default=5.0)
@@ -432,7 +526,8 @@ def main():
     if not shutil.which("cmake") and args.cmd == "run" and not getattr(args, "no_build", True):
         print("cmake not found; pass --no-build", file=sys.stderr)
         return 1
-    return {"list": cmd_list, "run": cmd_run, "compare": cmd_compare, "report": cmd_report, "ab": cmd_ab}[args.cmd](args)
+    return {"list": cmd_list, "run": cmd_run, "compare": cmd_compare, "report": cmd_report, "ab": cmd_ab,
+            "noise": cmd_noise, "smoke": cmd_smoke}[args.cmd](args)
 
 
 if __name__ == "__main__":

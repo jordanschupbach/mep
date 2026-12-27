@@ -1,0 +1,541 @@
+//? Title: A Test Document
+//? Lang: en
+//? Import: opts.mepml
+//? Style: test.mepss
+
+\abstract(
+This document exercises *every* construct mepml has, from ~inline markup~ and
+$e^{i\pi} + 1 = 0$ to executable code blocks and the results they write back.
+
+An abstract can run over several paragraphs; a blank line separates them.
+)
+
+> Analysis
+//? Import: refs.mepml
+//? MACRO: Let's worry about this one later...
+
+\toc
+
+// This is a comment. The above options can be int, double, or string valued
+
+// Space between text (i.e. new line characters on their own line) indicates new paragraphs.
+
+\import(refs.mepml)
+// NOTE: this doesnt need to be a mepml file, but does need to be compatible.
+// also note, the above syntax for NOTE: is special, that allow for special
+// formatting of notes. There are others by default WARNING, ERROR, INFO, and
+// others that might make sense here
+
+> Heading level 1
+
+Here, we have some _underlined_ text and we have some *bold text* and we have
+some `verbatim text` and we have some [my website|https://yabla.com]. and here
+we have some ~italic text~ and we have some ^superscript^ and we have some
+,,subscript,, and we have some <small text> and we have some >big text< and we
+have some |monospaced text| and we have some =highlighted text= and we have some
+-strikethrough text- and we have some +inserted text+ and we have some !deleted
+text!. Here's some \f(Helvetica, \fs(12, Helvetica, font size 12)) text and
+here's some \fs(24, font size 24) text. Here's some \color(red, red text) and
+here's some \color(blue, blue text) . Here's some \fs(16, \color(red, font size
+16 red text)). Here's a \fn(footnote here). And here's a citation: \cite(asdf1),
+and here's a parenthetical citation: \citep(asdf1).
+
+Here's some latex math: here's inline $E=mc^2$ and here's some display math:
+$$
+  \int_{-\infty}^{\infty} e^{-x^2} dx = \sqrt{\pi}
+$$
+\alttext(Some alternative text describing the equation)
+
+Other syntax works too like this inline \(\frac{a}{b}\)\alttext(More alt text) and this display math
+\[ 
+  \sum_{n=1}^{\infty} \frac{1}{n^2} = \frac{\pi^2}{6} 
+\]
+
+Note that we can optionally include
+
+// Some comment about the code block to come
+//? Option: Option1=value1
+//? Option: Option2=value2
+```{bash, Option3="value3"}
+echo "Hello, world"
+```
+// result_begin:
+// Results will show here
+// result_end
+
+>> Heading Level 2
+
+\image(./filepath/img1.png)
+\caption(Caption here)
+\alttext(Alttext here)
+
+\image(./filepath/img2.png) // NOTE: captions and alttext are optional
+
+// An empty alttext says the picture only decorates: a screen reader skips it.
+\image(./filepath/ornament.png)
+\alttext()
+
+// A figure that plays: a file= with a video's extension makes the block's result a
+// \video() line, which the editor plays in place (the HTML export writes a <video>).
+// The program writes the file itself, at $MEP_FILE; no plot device is opened for it.
+```{python, file="orbit.mp4"}
+import math, os
+import matplotlib
+matplotlib.use("Agg")
+from matplotlib import animation, pyplot as plt
+fig, ax = plt.subplots(figsize=(3, 3))
+ax.set_xlim(-1.2, 1.2); ax.set_ylim(-1.2, 1.2); ax.set_aspect("equal")
+dot, = ax.plot([1], [0], "o", markersize=12)
+def step(i):
+    t = 2 * math.pi * i / 60
+    dot.set_data([math.cos(t)], [math.sin(t)])
+    return dot,
+animation.FuncAnimation(fig, step, frames=60).save(os.environ["MEP_FILE"], writer="ffmpeg", fps=20)
+print("saved")
+```
+// result_begin:
+// saved
+// \video(orbit.mp4)
+// result_end
+\caption(One orbit, drawn by Python)
+\alttext(A dot going round a circle)
+
+>>> Heading Level 3
+
+| Col 1 | Col 2 |
+| ----- | ----- |
+| item1 | item2 |
+| item3 | item4 |
+| item5 | item6 |
+\caption(Here's my  caption here)
+\alttext(Three rows of two items each, under the headers Col 1 and Col 2)
+
+-------------------------------------------------------------------------------
+
+A dividing line is 3 or more horizontal characters (any one of - = _ *)
+
+=================
+
+> Additions beyond the original sketch
+
+// NOTE: everything below this heading was added while implementing the
+// parser; see help/mepml.org for the full reference.
+
+// INFO: subscript is `,,x,,` rather than `_x_` because `_x_` is already underline.
+
+// WARNING: a line starting with `>` and a space is always a heading, so
+// `>big<` text at the very start of a line must not have a space after the `>`.
+
+Lists use -, * or + for bullets and 1. or 1) for numbers; indent to nest:
+
+- first item with *bold* inside
+- second item
+  - a nested item
+  - [ ] an open task
+  - [x] a finished task
+1. numbered
+2. and another
+
+Commands are `\name(arguments, text)`: the arguments end at the first commas,
+so the text may hold commas of its own, and an unmatched parenthesis in it
+takes a backslash, \). The older \fs{12}{braced} spelling still reads, as
+do the @image{...}, @caption{...} and other @name{...} directives; only the
+abstract must be written \abstract(...).
+
+Escape any marker with a backslash: \*not bold\*, \$5 and \$6, \\. A lone
+dollar amount like $5 is never math. Inline text // a trailing comment is hidden.
+
+Tables can align columns with colons in the separator row, and the pipes
+don't need to line up in the source (mep lines the columns up when drawing):
+
+| Left | Centre | Right |
+| :--- | :----: | ----: |
+| a | b | 1 |
+| `c` | *d* | 2.50 |
+| a longer cell | >big< | 100 |
+\caption(An aligned table)
+
+GitHub-flavoured Markdown tables work as they are. After a header and a
+delimiter row, the outer pipes are optional, and \| is a pipe inside a cell:
+
+Species | Petal length | Petal width
+:------ | -----------: | ----------:
+~setosa~ | 1.46 | 0.25
+versicolor | 4.26 | 1.33
+| virginica | 5.55 | 2.03 |
+\caption(A Markdown table)
+
+SVG and HTML can be written straight into the document, as Markdown allows:
+a line that starts with `<svg` or with an HTML block tag (`<div`, `<table`,
+`<details` ...) opens markup that runs to where its element closes, blank
+lines and all. mep draws it in place; the HTML exports write it as it is. An
+SVG is a figure, captioned and described like an image:
+
+<svg width="240" height="80" viewBox="0 0 240 80" xmlns="http://www.w3.org/2000/svg">
+  <rect x="4" y="4" width="232" height="72" rx="12" fill="#0b5cad"/>
+
+  <circle cx="44" cy="40" r="20" fill="#ffffff" opacity="0.85"/>
+  <text x="140" y="48" font-size="24" text-anchor="middle" fill="#ffffff">mepml</text>
+</svg>
+\caption(A badge drawn in *SVG*)
+\alttext(A blue rounded badge with a white circle and the word mepml)
+
+<details open>
+<summary>HTML, laid out in place</summary>
+<p>Markup the document's own syntax has no word for: <b>bold</b>, a
+<a href="https://example.com">link</a> and a <code>&lt;tag&gt;</code>.</p>
+</details>
+
+Code blocks take options in the header or from //? lines right above them,
+and a ```lang header works too. Results are written back between the markers
+when the block is run (C-c C-c in mep):
+
+```{python, eval=true}
+print(sum(range(10)))
+```
+
+```r
+x <- 1:10
+mean(x)
+```
+
+A block with a file= option draws a figure: R and Python have their plotting
+pointed at that file, and after a run the image is shown in the block's
+results, numbered and captioned like any other figure:
+
+```{r, file="squares.png"}
+x <- 1:10
+plot(x, x^2, type = "b", main = "Squares")
+```
+\caption(Squares, drawn by R)
+\alttext(A line plot of x squared for x from 1 to 10)
+
+A block with results=html prints HTML: its results keep that markup, and mep
+draws it in place of the text (move the cursor into it to see the markup).
+The exports embed it as HTML:
+
+```{python, results=html}
+rows = [("apple", 3), ("banana", 5), ("cherry", 12)]
+print("<p><b>Fruit</b> counted by <i>Python</i>:</p>")
+print("<table>")
+print("<tr><th>Fruit</th><th>Count</th></tr>")
+for name, n in rows:
+    print(f"<tr><td>{name}</td><td>{n}</td></tr>")
+print("</table>")
+```
+// result_begin: html
+// <p><b>Fruit</b> counted by <i>Python</i>:</p>
+// <table>
+// <tr><th>Fruit</th><th>Count</th></tr>
+// <tr><td>apple</td><td>3</td></tr>
+// <tr><td>banana</td><td>5</td></tr>
+// <tr><td>cherry</td><td>12</td></tr>
+// </table>
+// result_end
+
+A block with results=markdown prints Markdown, which is written out as it
+is and read as part of the document: a table it prints is a table, numbered
+and captioned like any other. (R's knitr::kable() prints one.)
+
+```{python, results=markdown}
+rows = [("apple", 7), ("banana", 5)]
+print("| Fruit | Count |")
+print("|:------|------:|")
+for name, n in rows:
+    print(f"| {name} | {n} |")
+```
+// result_begin: markdown
+| Fruit | Count |
+|:------|------:|
+| apple | 7 |
+| banana | 5 |
+// result_end
+\caption(Fruit, counted by Python)
+
+The exports show each block's code and its results. `exports=` (code,
+results, both or none) or knitr's `echo=false` (results only) changes that for
+one block, and an `Exports:` line in the header for every block. The editor
+always shows everything; this block appears in no export:
+
+```{r, exports=none}
+cat("only in the editor")
+```
+// result_begin:
+// only in the editor
+// result_end
+
+An exec block runs a program in a terminal inside its results: C-c C-c starts
+it, Enter (or a click) types into it, Ctrl-\ Ctrl-N comes back to the text,
+and C-c C-k (or the stop button) stops it. When it ends, its last screen is
+kept as the results:
+
+```{exec, rows=8}
+python3 -q
+```
+// result_begin: terminal
+// >>> print(6*7, [c.upper() for c in "mep"])
+// 42 ['M', 'E', 'P']
+// >>>
+// result_end
+
+With results=exec, a block in any language is the program: it is compiled
+(when the language is) and then run in the same kind of terminal:
+
+```{c, results=exec, rows=6}
+#include <stdio.h>
+int main(void) {
+    char name[64];
+    printf("What is your name? ");
+    fflush(stdout);
+    if (fgets(name, sizeof name, stdin)) printf("Hello, %s", name);
+    return 0;
+}
+```
+// result_begin: terminal
+// What is your name? Jordan
+// Hello, Jordan
+// result_end
+
+An exec-gui block runs a program with a window of its own, and shows that
+window inside the results: Enter or a click hands it the keyboard, Ctrl-\
+takes it back, and when it closes its last picture is kept. This one is
+xeyes, written in tkinter -- the pupils follow the mouse pointer:
+
+```{python, results=exec-gui, rows=12}
+import math
+import tkinter as tk
+
+root = tk.Tk()
+root.title("xeyes")
+canvas = tk.Canvas(root, bg="white", highlightthickness=0)
+canvas.pack(fill="both", expand=True)
+
+eyes = []  # (centre x, centre y, half width, half height, pupil item)
+
+
+def layout(event=None):
+    """Draw two eyes side by side, filling the window."""
+    global eyes
+    canvas.delete("all")
+    eyes = []
+    w, h = canvas.winfo_width(), canvas.winfo_height()
+    rx, ry = w * 0.23, h * 0.45  # an eye's half width and half height
+    line = max(3, min(w, h) * 0.04)
+    for cx in (w * 0.27, w * 0.73):
+        cy = h / 2
+        canvas.create_oval(cx - rx, cy - ry, cx + rx, cy + ry,
+                           fill="white", outline="black", width=line)
+        pupil = canvas.create_oval(0, 0, 0, 0, fill="black", outline="black")
+        eyes.append((cx, cy, rx, ry, pupil))
+    look()
+
+
+def look(event=None):
+    """Point each pupil at the mouse, keeping it inside its eye."""
+    px, py = root.winfo_pointerxy()
+    ox, oy = canvas.winfo_rootx(), canvas.winfo_rooty()
+    for cx, cy, rx, ry, pupil in eyes:
+        pr = min(rx, ry) * 0.3  # pupil radius
+        # Pupil centre moves inside an ellipse smaller than the eye by the
+        # pupil's radius and the eye's outline.
+        ax, ay = max(1.0, rx - pr * 1.6), max(1.0, ry - pr * 1.6)
+        dx, dy = px - ox - cx, py - oy - cy
+        d = math.hypot(dx / ax, dy / ay)
+        if d > 1:
+            dx, dy = dx / d, dy / d
+        x, y = cx + dx, cy + dy
+        canvas.coords(pupil, x - pr, y - pr, x + pr, y + pr)
+
+
+def watch():
+    look()
+    root.after(40, watch)
+
+
+canvas.bind("<Configure>", layout)
+watch()
+root.mainloop()
+```
+// result_begin:
+// result_end
+
+```{python, results=exec-gui, rows=10}
+import math
+import tkinter as tk
+
+root = tk.Tk()
+root.title("smile")
+canvas = tk.Canvas(root, bg="black", highlightthickness=0)
+canvas.pack(fill="both", expand=True)
+
+def draw(event=None):
+    canvas.delete("all")
+    w, h = canvas.winfo_width(), canvas.winfo_height()
+    a = min(w * 0.38, h * 1.6)  # half the smile's width
+    b = h * 0.4                 # how deep it curves
+    cx, cy = w / 2, h * 0.18
+    line = max(4, h * 0.03)
+
+    def lip(x):  # the smile's height at x
+        return cy + b * math.sqrt(max(0.0, 1 - ((x - cx) / a) ** 2))
+
+    # The tongue, out of the smile halfway to its right end, leaning that way.
+    tx = cx + a / 2
+    tw, tl = h * 0.24, h * 0.34
+    lean = tw * 0.35
+    left, right = tx - tw / 2, tx + tw / 2
+    pts = [left, lip(left), left, lip(left),
+           left + lean * 0.2, lip(tx) + tl * 0.7,
+           tx + lean * 0.6, lip(tx) + tl,
+           right + lean, lip(tx) + tl * 0.62,
+           right, lip(right), right, lip(right)]
+    canvas.create_polygon(pts, smooth=True, fill="white", outline="white")
+    canvas.create_line(tx + lean * 0.05, lip(tx) + line * 1.5, tx + lean * 0.35, lip(tx) + tl * 0.55,
+                       fill="black", width=max(2, line * 0.4), capstyle="round")
+    # The smile, drawn over the tongue's root.
+    canvas.create_arc(cx - a, cy - b, cx + a, cy + b, start=190, extent=160,
+                      style="arc", outline="white", width=line)
+
+canvas.bind("<Configure>", draw)
+root.mainloop()
+```
+// result_begin:
+// \image(test-gui-7481ee16.png)
+// [stopped]
+// result_end
+
+A block with include= takes its code from a file instead of from its own
+lines, which stay empty. The path is relative to the document, as an
+import's is. Everything that reads the block reads the file: the exports
+show its text and running the block runs it. In the editor the card shows
+the options, with the path a link to the file (click it, or <leader>kl):
+
+```{python, include="examples/fit.py"}
+```
+
+lines= keeps part of the file: 12-30 (1-based, both ends in), 12 for one
+line, 12- to the end, -30 from the start:
+
+```{python, include="examples/fit.py", lines=6-7}
+```
+
+region= keeps the lines between a marker comment and the endregion after
+it, written in the file's own comment syntax (`# region model` ...
+`# endregion` in Python, the same after a C or Lua comment opener), so the
+block follows the code as it moves. dedent strips the indentation the lines
+share, which shows a method out of its class; a lines= inside a region
+counts within it:
+
+```{python, include="examples/fit.py", region=model, dedent}
+```
+
+```{python, include="examples/fit.py", region=model, lines=2-3, dedent}
+```
+
+A file that cannot be read, a range the file does not have or a region it
+lacks is an error on the fence, and lines written inside such a block are
+a warning, since the file's replace them.
+
+Slides: `\slide(` on a line of its own, then the slide's content -- any
+blocks at all -- and a line holding just `)` to end it (`\slide{` ... `}`
+and `@slide{` ... `}` work too). A slide's first heading is its title.
+
+\slide(
+>> A slide
+- Its points are ordinary blocks
+- *Formatting* works as it does anywhere else
+)
+
+@slide{
+Two slides in a row, this one untitled.
+}
+
+Boxes: `\definition(Title,` on a line of its own, then the box's content --
+any blocks -- and a line holding just `)` to close it. `\theorem`, `\lemma`,
+`\proposition`, `\corollary`, `\fact`, `\example`, `\remark`, `\proof`,
+`\note`, `\tip`, `\warning` and `\important` work the same way, each in its own colour. The title is everything before
+the first comma; text after it on the same line starts the box's first
+paragraph, and a box closed where its text ends needs no line of its own.
+
+\definition(Orthogonal projection,
+The point of a subspace $S$ closest to $\mathbf{y}$:
+
+$$
+\hat{\mathbf{y}} = P\mathbf{y}, \qquad P = X (X^\top X)^{-1} X^\top
+$$
+
+- $P$ is *symmetric*
+- $P^2 = P$
+)
+
+\theorem(Pythagoras, If $\mathbf{a} \perp \mathbf{b}$, the squared lengths
+add up: $\| \mathbf{a} + \mathbf{b} \|^2 = \| \mathbf{a} \|^2 + \| \mathbf{b} \|^2$.
+)
+
+\proof(
+Expand the square; the cross term is $2\, \mathbf{a}^\top \mathbf{b} = 0$.
+
+\remark(Nested, Boxes nest, each closing before the one around it.)
+)
+
+\example(No comma means no title: this box is all text.)
+
+\note(
+A note for the reader is a box. A comment with a keyword (a callout, like
+the NOTE and WARNING lines above) is a note to yourself: the editor draws
+it, and no export writes it.
+)
+
+\warning(Read before running, This block deletes its output directory.)
+
+User commands: `\define(name(params), template)` makes a command of your
+own, and `\name(args)` calls it -- the template with `#param` replaced by
+the arguments. A template (or any text) can choose what each export gets
+with `\when(formats, text)` and `\otherwise(text)`, and write an export's
+own markup with `\raw(formats, text)`.
+
+\define(glossary(term, body),
+\raw(html, <div class="definition">)
+
+*Definition (#term).* #body
+
+\raw(html, </div>)
+)
+
+\glossary(Literate programming, Prose and code in one document, the code
+run and its results kept beside it.)
+
+This paragraph was exported as \when(html, a web page) \otherwise(anything
+but a web page)\raw(tex, \footnote{typeset by \LaTeX}).
+
+\raw(tex, \clearpage)
+
+How all of this looks is not part of the document: the header's `Style:`
+line names a style sheet, `test.mepss` beside this file, whose rules
+restyle what mep's default sheet draws -- here the level-3 headings, the
+bullets and the colour of a remark. See `docs/mepml-spec/`.
+
+\remark(A sheet is CSS in syntax,
+`box[kind=remark] { --accent: theme(Purple, #6a51a3); }` is the rule that
+colours this box.
+)
+
+A sheet can be written here too, as a `raw` block for the format `style`
+(no export has it, so the block is in none of them). It gives a look to
+two things that have none of their own: a box of a kind of this document's
+own, and text with a class.
+
+\raw(style,
+box[kind=axiom] { --accent: theme(Orange, #b3f900); }
+.term { color: theme(Green, #2f7d32); font-weight: bold; }
+)
+
+\boxed(axiom, Extensionality,
+Two sets with the same \class(term, elements) are the same set.
+)
+
+A bibtex-style entry works as well (so a .bib file can be @imported):
+
+Knuth coined the term literate programming \citep(knuth84).
+
+\bibliography

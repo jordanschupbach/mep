@@ -178,7 +178,7 @@ class Mep:
                     break
             if self.proc.poll() is not None:
                 break
-            time.sleep(0.02)
+            time.sleep(0.001)
         if '"pid":%d' % self.proc.pid not in info:
             self.close()
             raise RuntimeError("mep never answered on its agent socket (%s): %s" % (
@@ -190,6 +190,10 @@ class Mep:
 
     def cpu_seconds(self):
         """Total CPU time (user + system, all threads) the process has used."""
+        if platform.system() == "Linux":  # (ps only gives whole seconds)
+            with open("/proc/%d/stat" % self.proc.pid) as f:
+                user, system = f.read().rsplit(")", 1)[1].split()[11:13]
+            return (int(user) + int(system)) / os.sysconf("SC_CLK_TCK")
         out = subprocess.run(["ps", "-o", "time=", "-p", str(self.proc.pid)], capture_output=True, text=True).stdout
         total = 0.0
         for part in out.strip().replace("-", ":").split(":"):
@@ -362,6 +366,7 @@ def typing_frames(m, home, quick):
 
 # A program that leaves 20,000 lines of scrollback and then redraws one status line ten times a second.
 SPINNER = """import sys, time
+open(__file__ + ".running", "w").close()
 for i in range(20000):
     print("\\x1b[3%dm line %d of the scrollback with some text in it\\x1b[0m" % (i % 8, i))
 i = 0
@@ -379,8 +384,11 @@ def spinner_cpu(m, home, quick):
     with open(script, "w") as f:
         f.write(SPINNER)
     m.cmd("terminal")
-    m.cmd("lua mep.terminal_write(mep.current_buffer(), %s)" % lua_str("%s %s\n" % (sys.executable, script)))
+    m.cmd("lua mep.terminal_write(mep.current_buffer(), " + lua_str("%s %s" % (sys.executable, script)) + " .. '\\n')")
     time.sleep(5)
+    if not os.path.exists(script + ".running"):
+        print("bench_live: the animated program never started", file=sys.stderr)
+        return None
     seconds = 3 if quick else 10
     c0, w0 = m.cpu_seconds(), time.monotonic()
     time.sleep(seconds)
@@ -426,8 +434,6 @@ def run_fixture(args, name, path, work, log, display):
                 results["typing_keys"] = (len(ms), ms[int(len(ms) * 0.95)], {
                     "p50": ms[len(ms) // 2], "p99": ms[int(len(ms) * 0.99)], "max": ms[-1],
                     "over_8ms": float(sum(v > 8.3 for v in ms))})
-        if name == "terminal":
-            results["spinner_cpu_ms_per_s"] = (1, spinner_cpu(m, home, args.quick), {})
         m.cmd("lua collectgarbage('collect')")
         time.sleep(0.3)
         mem = m.memory_mb()
@@ -442,6 +448,10 @@ def run_fixture(args, name, path, work, log, display):
             time.sleep(10)
             per_s = (m.cpu_seconds() - c0) / (time.monotonic() - w0) * 1000.0
             results["idle_cpu_ms_per_s"] = (1, per_s, {})
+        if name == "terminal":
+            cpu = spinner_cpu(m, home, args.quick)
+            if cpu is not None:
+                results["spinner_cpu_ms_per_s"] = (1, cpu, {})
     finally:
         m.close()
     return results

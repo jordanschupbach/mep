@@ -345,6 +345,14 @@ bool mep_ts_async_schedule_slow(const MepTsAsyncSchedule *schedule, StrView key)
     return cost && *cost > 8.0;  // Half a 60 Hz frame.
 }
 
+// A document not highlighted yet has no measured cost. The first pass over a
+// large one holds the window for up to half a second (60,000 lines), so it
+// goes to the worker: its text is drawn plain until the colours arrive.
+static bool first_pass_slow(const MepTsAsyncSchedule *schedule, StrView key, StrView text) {
+    enum { FIRST_PASS_BYTES = 128 * 1024 };  // About 30 ms.
+    return text.len > FIRST_PASS_BYTES && !strmap_has(&schedule->cost_ms, key);
+}
+
 void mep_ts_async_schedule_measure(MepTsAsyncSchedule *schedule, StrView key, double ms) {
     *(double *)strmap_put(&schedule->cost_ms, key, NULL) = ms;
 }
@@ -553,7 +561,8 @@ MepTsRowsAnswer mep_ts_highlight_rows_maybe_async(StrView filetype, StrView text
 #if !defined(__EMSCRIPTEN__)
     mutex_lock(&highlighter.mutex);
     bool owned = mep_ts_async_schedule_owns(&highlighter.schedule, key);
-    if (owned || mep_ts_async_schedule_slow(&highlighter.schedule, key)) {
+    if (owned || mep_ts_async_schedule_slow(&highlighter.schedule, key) ||
+        first_pass_slow(&highlighter.schedule, key, text)) {
         const MepTsAsyncResult *done = mep_ts_async_worker_result(&highlighter, key);
         MepTsRowsAnswer answer = {.pending = true};
         if (done && sv_eq(str_view(&done->text), text)) {

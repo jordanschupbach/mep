@@ -15,12 +15,17 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 
 #if defined(__GNUC__) || defined(__clang__)
 #define MEP_PRINTF(fmt, args) __attribute__((format(printf, fmt, args)))
 #else
 #define MEP_PRINTF(fmt, args)
 #endif
+
+// The smallest of these are defined here rather than in str.c so that a loop
+// over a buffer's lines does not make a call or two for each one.
 
 /** @brief "Not found" for the sv_find family (as std::string::npos was). */
 #define SV_NPOS SIZE_MAX
@@ -51,9 +56,9 @@ static inline StrView sv_make(const char *ptr, size_t len) {
 /** @brief A view of the NUL-terminated `s` (NULL is the empty view). */
 StrView sv_from_cstr(const char *s);
 /** @brief A view of `s`'s current contents; invalidated by any change to `s`. */
-StrView str_view(const Str *s);
+static inline StrView str_view(const Str *s) { return sv_make(s->ptr ? s->ptr : "", s->len); }
 
-bool sv_eq(StrView a, StrView b);
+static inline bool sv_eq(StrView a, StrView b) { return a.len == b.len && (a.len == 0 || memcmp(a.ptr, b.ptr, a.len) == 0); }
 bool sv_eq_cstr(StrView a, const char *b);
 bool sv_eq_ignore_ascii_case(StrView a, StrView b);
 /** @brief <0, 0, >0 by bytes (unsigned), the shorter first on a common prefix. */
@@ -70,9 +75,13 @@ size_t sv_rfind_char(StrView s, char c);
 size_t sv_find_any(StrView s, const char *set, size_t from);
 
 /** @brief Up to `len` bytes from `pos`, clamped to `s` (substr without the exception). */
-StrView sv_sub(StrView s, size_t pos, size_t len);
+static inline StrView sv_sub(StrView s, size_t pos, size_t len) {
+    if (pos > s.len) pos = s.len;
+    if (len > s.len - pos) len = s.len - pos;
+    return sv_make(s.ptr + pos, len);
+}
 /** @brief Everything from `pos` on (empty past the end). */
-StrView sv_tail(StrView s, size_t pos);
+static inline StrView sv_tail(StrView s, size_t pos) { return sv_sub(s, pos, SV_NPOS); }
 StrView sv_trim(StrView s);
 StrView sv_trim_left(StrView s);
 StrView sv_trim_right(StrView s);
@@ -96,14 +105,21 @@ uint64_t sv_hash(StrView s);
 
 // --- Str -------------------------------------------------------------------
 
-void str_init(Str *s);
-void str_free(Str *s);
+static inline void str_init(Str *s) {
+    s->ptr = NULL;
+    s->len = 0;
+    s->cap = 0;
+}
+static inline void str_free(Str *s) {
+    free(s->ptr);
+    str_init(s);
+}
 /** @brief Empties `s`, keeping its buffer. */
 void str_clear(Str *s);
 /** @brief Ensures room for `cap` bytes plus the terminator. */
 void str_reserve(Str *s, size_t cap);
 /** @brief The contents as a C string; "" (static) for an empty Str with no buffer. */
-const char *str_cstr(const Str *s);
+static inline const char *str_cstr(const Str *s) { return s->ptr ? s->ptr : ""; }
 /** @brief Hands the buffer to the caller (who frees it) and leaves `s` empty. Never NULL. */
 char *str_take(Str *s);
 
@@ -112,10 +128,17 @@ Str str_from_cstr(const char *c);
 /** @brief Replaces the contents of `s` with `v` (which may point into `s`). */
 void str_set(Str *s, StrView v);
 
-void str_push(Str *s, char c);
 void str_append(Str *s, StrView v);
 void str_append_cstr(Str *s, const char *c);
 void str_append_n(Str *s, const char *p, size_t n);
+static inline void str_push(Str *s, char c) {
+    if (s->ptr && s->len < s->cap) {  // room already: the common case, kept cheap
+        s->ptr[s->len++] = c;
+        s->ptr[s->len] = '\0';
+        return;
+    }
+    str_append_n(s, &c, 1);
+}
 void str_appendf(Str *s, const char *fmt, ...) MEP_PRINTF(2, 3);
 void str_vappendf(Str *s, const char *fmt, va_list ap) MEP_PRINTF(2, 0);
 /** @brief A fresh Str of the printf-formatted text. */

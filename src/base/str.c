@@ -13,10 +13,6 @@
 
 StrView sv_from_cstr(const char *s) { return s ? sv_make(s, strlen(s)) : sv_make("", 0); }
 
-StrView str_view(const Str *s) { return sv_make(str_cstr(s), s->len); }
-
-bool sv_eq(StrView a, StrView b) { return a.len == b.len && (a.len == 0 || memcmp(a.ptr, b.ptr, a.len) == 0); }
-
 bool sv_eq_cstr(StrView a, const char *b) {
     // (No strlen: a mismatch, or b's end, settles it at the first byte.)
     for (size_t i = 0; i < a.len; i++)
@@ -80,14 +76,6 @@ size_t sv_find_any(StrView s, const char *set, size_t from) {
         if (s.ptr[i] != '\0' && strchr(set, s.ptr[i])) return i;
     return SV_NPOS;
 }
-
-StrView sv_sub(StrView s, size_t pos, size_t len) {
-    if (pos > s.len) pos = s.len;
-    if (len > s.len - pos) len = s.len - pos;
-    return sv_make(s.ptr + pos, len);
-}
-
-StrView sv_tail(StrView s, size_t pos) { return sv_sub(s, pos, SV_NPOS); }
 
 static bool is_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'; }
 
@@ -166,17 +154,6 @@ uint64_t sv_hash(StrView s) {
 
 // --- Str -------------------------------------------------------------------
 
-void str_init(Str *s) {
-    s->ptr = NULL;
-    s->len = 0;
-    s->cap = 0;
-}
-
-void str_free(Str *s) {
-    free(s->ptr);
-    str_init(s);
-}
-
 void str_clear(Str *s) {
     s->len = 0;
     if (s->ptr) s->ptr[0] = '\0';
@@ -190,8 +167,6 @@ void str_reserve(Str *s, size_t cap) {
     s->cap = grown;
     s->ptr[s->len] = '\0';
 }
-
-const char *str_cstr(const Str *s) { return s->ptr ? s->ptr : ""; }
 
 char *str_take(Str *s) {
     char *p = s->ptr ? s->ptr : xstrdup("");
@@ -231,14 +206,6 @@ void str_set(Str *s, StrView v) {
     str_append(s, v);
 }
 
-void str_push(Str *s, char c) {
-    if (s->ptr && s->len < s->cap) {  // room already: the common case, kept cheap
-        s->ptr[s->len++] = c;
-        s->ptr[s->len] = '\0';
-        return;
-    }
-    str_append_n(s, &c, 1);
-}
 void str_append(Str *s, StrView v) { str_append_n(s, v.ptr, v.len); }
 void str_append_cstr(Str *s, const char *c) { str_append(s, sv_from_cstr(c)); }
 

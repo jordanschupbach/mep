@@ -131,9 +131,10 @@ void editor_buffer_undo_reset(BufferCore *buffer, bool keep_current_text) {
 
 void editor_buffer_undo_checkpoint(BufferCore *buffer, size_t limit) {
     BufferHistory *history = &buffer->history;
-    capture_checkpoint(buffer, limit);
     // Edits made outside a checkpoint become the baseline for the next one.
-    sync_lines(&history->base, &buffer->lines, NULL);
+    // (Capturing one leaves the baseline the same as the buffer already.)
+    if (history->pending) capture_checkpoint(buffer, limit);
+    else sync_lines(&history->base, &buffer->lines, NULL);
     history->pending = true;
     copy_folds(&history->pending_folds, buffer->folds.items, buffer->folds.len);
     clear_stack(&history->redo);

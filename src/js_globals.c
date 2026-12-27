@@ -766,10 +766,7 @@ static JsValue collection_ctor(void *cap_, JsVals *args, bool *threw, Str *err) 
             JsValue entry = js_get_prop(list, js_index_key(i, buf));
             JsVals *entries = &collection->collection_entries;
             if (set) {
-                bool exists = false;
-                for (size_t k = 0; k + 1 < entries->len; k += 2)
-                    if (js_strict_equals(entries->items[k], entry)) exists = true;
-                if (!exists) {
+                if (js_collection_find(collection, entry) == SIZE_MAX) {
                     js_vals_push(entries, entry);
                     js_vals_push(entries, entry);
                 }

@@ -322,6 +322,15 @@ typedef JsValue (*JsNativeFn)(void *cap, JsVals *args, bool *threw, Str *err);
 // and DOM element wrappers (`dom_node`) -- a real engine would split these
 // into a class hierarchy; one struct is simpler here since nothing but
 // property get/set (below) ever needs to branch on which kind it is.
+// A hash table over a Map/Set's keys (js_collection_find).
+typedef struct JsCollectionIndex {
+    uint32_t *slots;  // open-addressed: 0 empty, UINT32_MAX deleted, else pair number + 1
+    size_t cap;       // a power of two
+    size_t used;      // live + deleted slots
+    size_t pairs;     // the leading pairs of collection_entries that are in it
+    bool duplicates;  // a pair was left out because an earlier one has its key
+} JsCollectionIndex;
+
 struct JsObject {
     JsProps props;
     JsProps *getters;  // key -> function object (values are Obj); NULL until used
@@ -364,6 +373,7 @@ struct JsObject {
     JsObject *proxy_target;
     JsObject *proxy_handler;
     JsVals collection_entries;  // Map/Set: key, value pairs, flattened
+    JsCollectionIndex *collection_index;  // finds a key in them; NULL while small
     JsObject *super_class;      // set on methods declared by an extends class
 
     const JsAst *fn_node;  // function/arrow AST node (params+body); owned by the runtime's programs
@@ -458,6 +468,10 @@ void js_display_append(Str *out, JsValue v);
 JsStr *js_display(JsValue v);
 double js_to_number(JsValue v);
 bool js_strict_equals(JsValue a, JsValue b);
+/** @brief Where in a Map/Set's collection_entries `key` first is, or SIZE_MAX. */
+size_t js_collection_find(JsObject *collection, JsValue key);
+/** @brief Removes the pair at `at` (from js_collection_find). */
+void js_collection_erase(JsObject *collection, size_t at);
 long js_array_length(const JsObject *obj);
 StrView js_property_key(JsValue v, Str *scratch);
 JsStr *js_property_key_str(JsValue v);

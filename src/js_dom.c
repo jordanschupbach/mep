@@ -533,21 +533,15 @@ static JsValue collection_method(void *cap_, JsVals *args, bool *threw, Str *err
     JsVals *entries = &obj->collection_entries;
     if (key == C_CLEAR) {
         entries->len = 0;
+        obj->collection_index = NULL;
         return js_undef();
     }
-    size_t it = SIZE_MAX;
-    if (args->len)
-        for (size_t i = 0; i + 1 < entries->len; i += 2)
-            if (js_strict_equals(entries->items[i], args->items[0])) {
-                it = i;
-                break;
-            }
+    const size_t it = args->len ? js_collection_find(obj, args->items[0]) : SIZE_MAX;
     if (key == C_HAS) return js_bool(it != SIZE_MAX);
     if (key == C_GET) return it == SIZE_MAX ? js_undef() : entries->items[it + 1];
     if (key == C_DELETE) {
         if (it == SIZE_MAX) return js_bool(false);
-        js_vals_erase(entries, it);
-        js_vals_erase(entries, it);
+        js_collection_erase(obj, it);
         return js_bool(true);
     }
     if (key == C_SET || key == C_ADD) {

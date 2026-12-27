@@ -407,6 +407,7 @@ JsObject *js_obj_clone(const JsObject *src) {
     ptrs_dup(&o->promise_reactions, &src->promise_reactions);
     ptrs_dup(&o->regexp_group_names, &src->regexp_group_names);
     js_vals_copy(&o->collection_entries, &src->collection_entries);
+    o->collection_index = NULL;
     if (src->canvas) {
         o->canvas = (JsCanvas *)js_gc_alloc(sizeof(JsCanvas), JS_GC_SCANNED);
         *o->canvas = *src->canvas;
@@ -793,6 +794,88 @@ bool js_strict_equals(JsValue a, JsValue b) {
             return a.obj == b.obj;
     }
     return false;
+}
+
+// Equal keys (js_strict_equals) hash equal.
+static uint32_t key_hash(JsValue v) {
+    uint64_t h = 0;
+    if (v.type == JS_STRING) h = js_str_hash(v.str);
+    else if (v.type == JS_BOOLEAN) h = v.boolean;
+    else if (v.type == JS_OBJECT) h = (uint64_t)(uintptr_t)v.obj;
+    else if (v.type == JS_NUMBER) {
+        const double d = v.num == 0 ? 0.0 : v.num;  // -0 is 0
+        memcpy(&h, &d, sizeof h);
+    }
+    h = (h ^ (uint64_t)v.type) * 0x9E3779B97F4A7C15ULL;
+    return (uint32_t)(h >> 32);
+}
+
+enum { COLLECTION_INDEX_MIN = 8 };  // pairs; scanning fewer is as fast
+#define SLOT_DELETED UINT32_MAX
+
+// Brings the index up to date with pairs added since the last lookup.
+static JsCollectionIndex *collection_index(JsObject *c) {
+    const JsVals *entries = &c->collection_entries;
+    const size_t pairs = entries->len / 2;
+    JsCollectionIndex *ix = c->collection_index;
+    if (!ix) ix = c->collection_index = (JsCollectionIndex *)js_gc_alloc(sizeof *ix, JS_GC_SCANNED);
+    if (ix->pairs == pairs) return ix;
+    if ((ix->used + (pairs - ix->pairs)) * 2 > ix->cap) {
+        size_t cap = 32;
+        while (cap < pairs * 4) cap *= 2;
+        ix->slots = (uint32_t *)js_gc_alloc(cap * sizeof *ix->slots, JS_GC_ATOMIC);
+        memset(ix->slots, 0, cap * sizeof *ix->slots);
+        ix->cap = cap;
+        ix->used = ix->pairs = 0;
+        ix->duplicates = false;
+    }
+    for (; ix->pairs < pairs; ix->pairs++) {
+        const JsValue key = entries->items[ix->pairs * 2];
+        size_t i = key_hash(key) & (ix->cap - 1);
+        while (ix->slots[i] &&
+               (ix->slots[i] == SLOT_DELETED || !js_strict_equals(entries->items[(ix->slots[i] - 1) * 2], key)))
+            i = (i + 1) & (ix->cap - 1);
+        if (ix->slots[i]) {
+            ix->duplicates = true;
+            continue;
+        }
+        ix->slots[i] = (uint32_t)(ix->pairs + 1);
+        ix->used++;
+    }
+    return ix;
+}
+
+size_t js_collection_find(JsObject *collection, JsValue key) {
+    const JsVals *entries = &collection->collection_entries;
+    if (entries->len / 2 <= COLLECTION_INDEX_MIN) {
+        for (size_t i = 0; i + 1 < entries->len; i += 2)
+            if (js_strict_equals(entries->items[i], key)) return i;
+        return SIZE_MAX;
+    }
+    const JsCollectionIndex *ix = collection_index(collection);
+    for (size_t i = key_hash(key) & (ix->cap - 1); ix->slots[i]; i = (i + 1) & (ix->cap - 1))
+        if (ix->slots[i] != SLOT_DELETED && js_strict_equals(entries->items[(ix->slots[i] - 1) * 2], key))
+            return ((size_t)ix->slots[i] - 1) * 2;
+    return SIZE_MAX;
+}
+
+void js_collection_erase(JsObject *collection, size_t at) {
+    JsVals *entries = &collection->collection_entries;
+    JsCollectionIndex *ix = collection->collection_index;
+    if (ix) {
+        const uint32_t slot = (uint32_t)(at / 2 + 1);
+        if (ix->duplicates || at / 2 >= ix->pairs) {
+            collection->collection_index = NULL;  // a pair it left out may be the key's first now
+        } else {
+            for (size_t i = 0; i < ix->cap; i++) {
+                const uint32_t s = ix->slots[i];
+                ix->slots[i] = s == slot ? SLOT_DELETED : s > slot && s != SLOT_DELETED ? s - 1 : s;
+            }
+            ix->pairs--;
+        }
+    }
+    js_vals_erase(entries, at);
+    js_vals_erase(entries, at);
 }
 
 /**

@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "base/array.h"
+#include "base/map.h"
 #include "base/mem.h"
 #include "base/sort.h"
 #include "html_doc.h"
@@ -150,8 +151,14 @@ typedef struct CssRule {
 
 typedef ARRAY(CssRule) CssRuleArray;
 
+// Rules by what their rightmost part requires (its id, else its first class,
+// else its tag, else nothing), so an element is only tested against rules it
+// could match. A map's value is the first rule of a chain through `next`.
 struct HtmlCssRuleCache {
     CssRuleArray rules;
+    StrMap by_id, by_class, by_tag;  // -> int
+    int any;                         // chain of the rules that require none of them
+    int *next;                       // per rule; -1 ends a chain
 };
 
 static void simple_free(CssSimpleSelector *s) {
@@ -185,7 +192,34 @@ void html_css_cache_free(HtmlCssRuleCache *cache) {
         selector_free(&r->parsed);
     }
     array_free(&cache->rules);
+    strmap_free(&cache->by_id);
+    strmap_free(&cache->by_class);
+    strmap_free(&cache->by_tag);
+    free(cache->next);
     free(cache);
+}
+
+static void index_rules(HtmlCssRuleCache *cache) {
+    strmap_init(&cache->by_id, sizeof(int));
+    strmap_init(&cache->by_class, sizeof(int));
+    strmap_init(&cache->by_tag, sizeof(int));
+    cache->any = -1;
+    cache->next = xcalloc(cache->rules.len ? cache->rules.len : 1, sizeof(int));
+    for (size_t i = 0; i < cache->rules.len; i++) {
+        const ParsedSelector *parsed = &cache->rules.items[i].parsed;
+        if (!parsed->valid) continue;
+        const CssSimpleSelector *last = &parsed->parts.items[parsed->parts.len - 1];
+        int *head = &cache->any;
+        StrMap *map = last->id.len ? &cache->by_id : last->classes.len ? &cache->by_class : last->tag.len ? &cache->by_tag : NULL;
+        if (map) {
+            const Str *name = last->id.len ? &last->id : last->classes.len ? &last->classes.items[0] : &last->tag;
+            bool added = false;
+            head = (int *)strmap_put(map, str_view(name), &added);
+            if (added) *head = -1;
+        }
+        cache->next[i] = *head;
+        *head = (int)i;
+    }
 }
 
 static bool is_css_ident_char(char c) { return isalnum((unsigned char)c) || c == '-' || c == '_'; }
@@ -1877,6 +1911,20 @@ static int match_cmp(const void *pa, const void *pb, void *ctx) {
     return x < y ? -1 : x > y ? 1 : 0;
 }
 
+typedef ARRAY(CssMatch) CssMatchList;
+
+static void collect_chain(const DomNode *n, const HtmlCssRuleCache *cache, const int *head, CssMatchList *matches) {
+    for (int i = head ? *head : -1; i >= 0; i = cache->next[i]) {
+        // r->parsed was built once when the rule was collected -- matching is
+        // pure reads from here on.
+        const CssRule *r = &cache->rules.items[i];
+        if (matches_selector_at(n, &r->parsed, (int)r->parsed.parts.len - 1, NULL)) {
+            CssMatch m = {r};
+            array_push(matches, m);
+        }
+    }
+}
+
 // Cascade for one element: gather every matching rule (plus the element's
 // inline style) in specificity/source order, then apply. Custom properties
 // are handled in two passes so var() resolves against the element's *final*
@@ -1892,18 +1940,21 @@ static int match_cmp(const void *pa, const void *pb, void *ctx) {
 // ~2000 map clones per html_compute_styles).
 // Applies to `style` (the ComputedStyle walk_and_style is still building up
 // for `n`), not `n->style` directly.
-static void apply_matching_rules(const DomNode *n, ComputedStyle *style, const CssRuleArray *rules, const UMap *inline_decls,
+static void apply_matching_rules(const DomNode *n, ComputedStyle *style, const HtmlCssRuleCache *cache, const UMap *inline_decls,
                                  const UMap **vars_ptr, UMap *own_vars) {
-    ARRAY(CssMatch) matches = ARRAY_INIT;
-    for (size_t i = 0; i < rules->len; i++) {
-        const CssRule *r = &rules->items[i];
-        // r->parsed was built once when the rule was collected -- matching is
-        // pure reads from here on (the per-pair parse this replaces
-        // dominated html_compute_styles' whole runtime).
-        if (r->parsed.valid && matches_selector_at(n, &r->parsed, (int)r->parsed.parts.len - 1, NULL)) {
-            CssMatch m = {r};
-            array_push(&matches, m);
-        }
+    CssMatchList matches = ARRAY_INIT;
+    collect_chain(n, cache, &cache->any, &matches);
+    collect_chain(n, cache, strmap_get(&cache->by_tag, str_view(&n->tag)), &matches);
+    const StrView id = dom_node_id(n);
+    if (id.len) collect_chain(n, cache, strmap_get(&cache->by_id, id), &matches);
+    const StrView cls = dom_node_class(n);
+    for (size_t i = 0; i < cls.len;) {
+        while (i < cls.len && is_space_c(cls.ptr[i])) ++i;
+        const size_t start = i;
+        while (i < cls.len && !is_space_c(cls.ptr[i])) ++i;
+        const StrView name = sv_make(cls.ptr + start, i - start);
+        // A class written twice must not match its rules twice.
+        if (name.len && !word_in(sv_make(cls.ptr, start), name)) collect_chain(n, cache, strmap_get(&cache->by_class, name), &matches);
     }
     sort_stable(matches.items, matches.len, sizeof *matches.items, match_cmp, NULL);
     // Cascade layers, lowest priority first: matched rules (already sorted),
@@ -2278,7 +2329,7 @@ static void presentational_hints(const DomNode *n, UMap *h) {
 /**
  * @brief Recursively computes and assigns the ComputedStyle for `n` and its descendants: tag defaults, inheritance from `parent`, matching CSS rules, then the inline style="" attribute, plus list-item nesting/marker bookkeeping.
  */
-static void walk_and_style(DomNode *n, const ComputedStyle *parent, const CssRuleArray *rules, int list_depth, bool in_ordered,
+static void walk_and_style(DomNode *n, const ComputedStyle *parent, const HtmlCssRuleCache *rules, int list_depth, bool in_ordered,
                            const UMap *parent_vars) {
     if (n->type != DOM_ELEMENT) return;
     // Custom properties inherit: this element reads its parent's set and only
@@ -2464,11 +2515,12 @@ void html_compute_styles(HtmlDoc *doc) {
     if (!doc->css_rules_cache || doc->css_rules_key != key) {
         HtmlCssRuleCache *cache = xcalloc(1, sizeof *cache);
         collect_style_rules(doc->root, &cache->rules);
+        index_rules(cache);
         html_css_cache_free(doc->css_rules_cache);
         doc->css_rules_cache = cache;
         doc->css_rules_key = key;
     }
-    const CssRuleArray *rules = &doc->css_rules_cache->rules;
+    const HtmlCssRuleCache *rules = doc->css_rules_cache;
     ComputedStyle root_style;  // no color/bold/italic -- layout falls back to the pane's theme colors
     html_style_init(&root_style);
     const UMap root_vars = UMAP_INIT;  // custom properties cascade down from here

@@ -414,7 +414,9 @@ void CollectOrgOverlays(TextPaneCtx *tp) {
             UiPaneDecoPtrList *row = intmap_put(&tp->decos_by_row, (uint64_t)d->row, &fresh);
             if (fresh) *row = (UiPaneDecoPtrList){0};
             // Insert after equal priorities to preserve namespace and source order.
+            // (Nearly always the end; a very long line has 100,000 of them.)
             size_t lo = 0, hi = row->len;
+            if (hi && row->items[hi - 1]->priority <= d->priority) lo = hi;
             while (lo < hi) {
                 size_t mid = lo + (hi - lo) / 2;
                 if (row->items[mid]->priority <= d->priority)

@@ -167,12 +167,11 @@ int editor_row_headroom_slots(const EditorState *ed, const BufferCore *buf, int 
     int math = 0, math_bottom = 0;
     if (!folded) editor_row_inline_math_pad(ed, buf, row, &math, &math_bottom);
     if (!ed->org_conceal_visible_) return math;  // scaled runs are only drawn while concealing
-    const uint64_t hash = editor_mepml_text_hash(rows_line(buf, row));
     float scale = 1.0f;
     if (folded) {
         // Only a folded mepml header's summary has a large title.
         const MepmlFoldSummaryEntry *s = rows_get(&buf->mepml_fold_summaries, row);
-        if (!s || s->value.text_hash != hash) return 0;
+        if (!s || s->value.text_hash != editor_mepml_text_hash(rows_line(buf, row))) return 0;
         scale = s->value.title_scale;
     } else {
         // A table row drawn as its wrapped layout has its formulas' room
@@ -181,7 +180,7 @@ int editor_row_headroom_slots(const EditorState *ed, const BufferCore *buf, int 
         const int pics = editor_row_table_image_boxes(ed, buf, row, NULL);
         if (pics) return rows_max(pics, math);
         const MepmlRowScaleEntry *e = rows_get(&buf->mepml_row_scale, row);
-        if (!e || hash != e->value.text_hash) return math;
+        if (!e || editor_mepml_text_hash(rows_line(buf, row)) != e->value.text_hash) return math;
         if (ed->org_images_visible_ && rows_get(&buf->org_image_rows, row)) return 0;
         scale = e->value.scale;
     }

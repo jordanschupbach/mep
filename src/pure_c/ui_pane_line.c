@@ -748,12 +748,23 @@ static double linear_channel(unsigned char v) {
     return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
 }
 
+// Whether no part of display columns [start, end) is in the visible band
+// (what ForEachWrapPiece would find, before any colour is looked up).
+static bool span_off_screen(const SpanPaint *p, int start, int end) {
+    const int cols = p->layout->row_wrap_cols, pitch = p->layout->row_pitch;
+    if (cols <= 0 || pitch <= 0 || end <= start) return false;
+    const float ly = p->layout->ly;
+    return ly + (float)(((end - 1) / cols + 1) * pitch) < g_wrap_cull_top ||
+           ly + (float)(start / cols * pitch) > g_wrap_cull_bottom;
+}
+
 static bool paint_source(SpanPaint *p) {
     const Decoration *d = p->d;
     DisplayLine *line = p->line;
     if (d->whole_line || d->col_end <= d->col_start) return false;
     int a = row_min((int)line->raw.len, d->col_start), b = row_min((int)line->raw.len, d->col_end);
     int start = display_col(line, span_col(line, a)), end = display_col(line, span_col(line, b));
+    if (!d->has_fg_color && span_off_screen(p, start, end)) return d->has_bg_color || d->bg_fill;
     if (d->has_bg_color || d->bg_fill) {
         GfxColor bg;
         if (d->has_bg_color) {

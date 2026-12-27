@@ -1719,13 +1719,27 @@ int l_org_src_block_at_global(lua_State *L) {
     return 1;
 }
 
+static bool strlist_same(const StrList *a, const StrList *b) {
+    if (a->len != b->len) return false;
+    for (size_t i = 0; i < a->len; i++)
+        if (!sv_eq(str_view(&a->items[i]), str_view(&b->items[i]))) return false;
+    return true;
+}
+
 /**
  * @brief Implements the bare global mep_org_src_blocks_all(): mep_org_src_block_at of every #+begin_src row, in order.
  * @param L Lua state.
  * @return Number of values pushed (1: the array of source block tables).
  */
 int l_org_src_blocks_all_global(lua_State *L) {
+    // Several callers ask after each edit: the answer is kept until the text
+    // changes. (They read the table and leave it as it is.)
+    static StrList seen;
+    static const char kept_key = 0;
     const StrList *lines = current_lines(lua_env_editor(L));
+    if (strlist_same(&seen, lines) && lua_rawgetp(L, LUA_REGISTRYINDEX, &kept_key) == LUA_TTABLE) return 1;
+    strlist_free(&seen);
+    for (size_t i = 0; i < lines->len; i++) strlist_push(&seen, str_view(&lines->items[i]));
     StrView *v = lua_org_views(lines);
     OrgRowList properties = {0};
     editor_org_property_rows(v, lines->len, &properties);
@@ -1743,6 +1757,8 @@ int l_org_src_blocks_all_global(lua_State *L) {
     editor_org_src_block_free(&blk);
     free(properties.items);
     free(v);
+    lua_pushvalue(L, -1);
+    lua_rawsetp(L, LUA_REGISTRYINDEX, &kept_key);
     return 1;
 }
 

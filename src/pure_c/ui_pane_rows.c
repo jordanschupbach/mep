@@ -70,9 +70,10 @@ static int fold_summary(TextPaneCtx *tp, int fold_row, float fold_ly) {
     StrView line = star_hide > 0 ? str_view(&collapsed) : raw;
     DrawLineFast(line, tp->text_x, fold_ly, g_font_size, ResolveHlGroup(SV_LIT("Normal")), 0);
     const UiPaneDecoPtrList *list = intmap_get(&tp->decos_by_row, (uint64_t)fold_row);
+    UiPaneDecoWalk walk = {0};
     if (list)
-        for (size_t i = 0; i < list->len; ++i) {
-            const Decoration d = *list->items[i];
+        for (const Decoration *each; (each = ui_pane_next_deco(list, &walk)) != NULL;) {
+            const Decoration d = *each;
             if (d.whole_line || d.underline || d.bold || d.italic || d.col_end <= d.col_start) continue;
             if (!d.hl_group.len && !d.has_fg_color) continue;
             const int dstart = d.col_start - star_shift;

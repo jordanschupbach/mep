@@ -138,9 +138,43 @@ typedef struct OrgCardConcealedRow {
 } OrgCardConcealedRow;
 
 typedef ARRAY(GfxColor) UiPaneColorList;             // std::vector<gfx::Color>
+// A row's highlight spans (HighlightRow) in its decoration list: an inert
+// Decoration with this id, standing where they paint. ui_pane_next_deco
+// gives them one at a time.
+enum { UI_PANE_SPANS_ID = -2 };
+typedef struct UiPaneSpans {
+    Decoration at;
+    const DecorationList *list;
+    const HighlightRow *row;
+} UiPaneSpans;
+
 typedef ARRAY(const Decoration *) UiPaneDecoPtrList; // std::vector<const Decoration *>
 
 // C++ `static const std::vector<const Decoration *> kNoDecos;`
+typedef struct UiPaneDecoWalk {
+    size_t next, span;
+    Decoration scratch;
+} UiPaneDecoWalk;
+
+/** @brief The list's next decoration in painting order (valid until the next call), or NULL. */
+static inline const Decoration *ui_pane_next_deco(const UiPaneDecoPtrList *list, UiPaneDecoWalk *walk) {
+    while (walk->next < list->len) {
+        const Decoration *d = list->items[walk->next];
+        if (d->id != UI_PANE_SPANS_ID) {
+            ++walk->next;
+            return d;
+        }
+        const UiPaneSpans *spans = (const UiPaneSpans *)(const void *)d;
+        if (walk->span < spans->row->len) {
+            walk->scratch = editor_decorations_span(spans->list, d->row, &spans->row->items[walk->span++]);
+            return &walk->scratch;
+        }
+        walk->span = 0;
+        ++walk->next;
+    }
+    return NULL;
+}
+
 static const UiPaneDecoPtrList kNoDecos = {0};
 
 // DrawTextPane's state shared between its phases (TextPaneLayout,
@@ -220,6 +254,7 @@ typedef struct TextPaneCtx {
     int latex_cursor_row;
     UiScopeGuideList scope_guides;
     IntMap decos_by_row; // int -> UiPaneDecoPtrList (owned)
+    ARRAY(UiPaneSpans *) span_blocks; // what the lists' spans entries point at (owned)
     int row;
     float pane_text_x_left;
     float pane_w;
@@ -260,6 +295,8 @@ static inline void TextPaneCtxFree(TextPaneCtx *tp) {
     for (size_t i = 0; i < intmap_len(&tp->decos_by_row); i++)
         array_free((UiPaneDecoPtrList *)intmap_value_at(&tp->decos_by_row, i));
     intmap_free(&tp->decos_by_row);
+    for (size_t i = 0; i < tp->span_blocks.len; i++) free(tp->span_blocks.items[i]);
+    array_free(&tp->span_blocks);
 }
 
 // ---------------------------------------------------------------------------

@@ -15409,8 +15409,13 @@ const char *kBuiltinSyntax =
     // next, by language and text: an edit is in one block at most, and
     // parsing every block again was most of an Org keystroke.
     "local mep_syntax_org_src_captures = {}\n"
-    "local function mep_syntax_highlight_org_src_blocks(ns)\n"
+    // With a namespace of its own (`own`), nothing is redone while every
+    // block has the row and captures it was last given and no edit has
+    // touched the namespace.
+    "local mep_syntax_org_src_applied = nil\n"
+    "local function mep_syntax_highlight_org_src_blocks(ns, own)\n"
     "  local old, kept, done = mep_syntax_org_src_captures, {}, 0\n"
+    "  local rows, found = {}, {}\n"
     "  for _, blk in ipairs(mep_org_src_blocks_all()) do\n"
     // (A begin line inside a block already done is that block's text.)
     "    if blk.start_row > done and (blk.lang or '') ~= '' then\n"
@@ -15421,11 +15426,27 @@ const char *kBuiltinSyntax =
     "        local captures = kept[key] or old[key] or mep.ts_captures(embed_ft, blk.body) or false\n"
     "        kept[key] = captures\n"
     // (Priority 1: drawn over the org layer, which is another namespace.)
-    "        if captures then mep.ts_apply_captures(ns, captures, mep.ts_capture_hl, blk.start_row, 1) end\n"
+    "        if captures then rows[#rows + 1], found[#found + 1] = blk.start_row, captures end\n"
     "      end\n"
     "    end\n"
     "  end\n"
     "  mep_syntax_org_src_captures = kept\n"
+    "  local last = own and mep_syntax_org_src_applied\n"
+    "  local buf = mep.current_buffer()\n"
+    "  if last and last.buf == buf and last.groups == mep.ts_capture_hl and #last.rows == #rows\n"
+    "      and last.version == mep.ns_version(ns) then\n"
+    "    local same = true\n"
+    "    for i = 1, #rows do\n"
+    "      if rows[i] ~= last.rows[i] or found[i] ~= last.found[i] then same = false break end\n"
+    "    end\n"
+    "    if same then return end\n"
+    "  end\n"
+    "  if own then mep.ns_clear(ns) end\n"
+    "  for i = 1, #rows do mep.ts_apply_captures(ns, found[i], mep.ts_capture_hl, rows[i], 1) end\n"
+    "  if own then\n"
+    "    mep_syntax_org_src_applied = {buf = buf, groups = mep.ts_capture_hl, rows = rows, found = found,\n"
+    "                                  version = mep.ns_version(ns)}\n"
+    "  end\n"
     "end\n"
     // Jupyter notebook buffers (.ipynb, opened as percent-format cell text
     // by ed_open_notebook_in_place -- see notebook_doc.h): no grammar
@@ -15506,8 +15527,7 @@ const char *kBuiltinSyntax =
     // maths several times the cost of the parse itself.
     "  if ft == 'org' and mep.ts_highlight_buffer(mep_syntax_ns, 'org', mep.ts_capture_hl, 'buf:' .. mep.current_buffer() .. ':org') then\n"
     "    if not mep_syntax_org_src_ns then mep_syntax_org_src_ns = mep.ns_create('syntax_org_src') end\n"
-    "    mep.ns_clear(mep_syntax_org_src_ns)\n"
-    "    mep_syntax_highlight_org_src_blocks(mep_syntax_org_src_ns)\n"
+    "    mep_syntax_highlight_org_src_blocks(mep_syntax_org_src_ns, true)\n"
     "    return\n"
     "  end\n"
     "  local layered = (ft == 'ipynb' and mep.notebook_is_buffer()) or ft == 'org'\n"
@@ -21426,15 +21446,21 @@ const char *kBuiltinOrgPolyglot =
     // (mep_mepml_run_block), so a block's `flags="$(pkg-config ...)"`
     // reaches the language server as it reaches the compiler. A block
     // with no body or no language has nothing to analyse.
+    // (mep.mepml_code_blocks answers with the same table until the document is
+    // parsed again, and so does this.)
+    "local mep_polyglot_mepml_from, mep_polyglot_mepml_list = nil, nil\n"
     "local function mep_polyglot_mepml_blocks()\n"
+    "  local parsed = mep.mepml_code_blocks()\n"
+    "  if parsed == mep_polyglot_mepml_from then return mep_polyglot_mepml_list end\n"
     "  local blocks = {}\n"
-    "  for _, b in ipairs(mep.mepml_code_blocks()) do\n"
+    "  for _, b in ipairs(parsed) do\n"
     "    if b.lang ~= '' and not b.included then\n"
     "      local args = {}\n"
     "      for _, o in ipairs(b.option_list) do args[#args + 1] = ':' .. o.name .. ' ' .. o.value end\n"
     "      blocks[#blocks + 1] = {lang = b.lang, start_row = b.first - 1, end_row = b.last + 1, args_str = table.concat(args, ' ')}\n"
     "    end\n"
     "  end\n"
+    "  mep_polyglot_mepml_from, mep_polyglot_mepml_list = parsed, blocks\n"
     "  return blocks\n"
     "end\n"
     // The bridge serves org `#+begin_src` blocks and mepml ``` blocks
@@ -21465,9 +21491,27 @@ const char *kBuiltinOrgPolyglot =
     "  if mep_polyglot_is_rmd() then return mep_polyglot_rmd_blocks() end\n"
     "  return mep_org_src_blocks_all()\n"
     "end\n"
+    "local mep_polyglot_block_seen = nil\n"
     "local function mep_polyglot_block_at(row)\n"
     "  if not mep_polyglot_is_mepml() and not mep_polyglot_is_rmd() then return mep_org_src_block_at(row) end\n"
-    "  for _, blk in ipairs(mep_polyglot_blocks_all()) do\n"
+    // Completion asks on every key, before a large mepml document's
+    // background parse of that key can be in: while the document has the
+    // lines it had and the block's own fences are as they were, the last
+    // parse's blocks are where they were.
+    "  if mep_polyglot_is_mepml() and not mep.mepml_parse_ready() then\n"
+    "    local seen = mep_polyglot_block_seen\n"
+    "    if seen and seen.buf == mep.current_buffer() and seen.count == mep.line_count() then\n"
+    "      if not mep.get_line(row):find('```', 1, true) then\n"
+    "        for _, blk in ipairs(seen.blocks) do\n"
+    "          if row >= blk.start_row and row <= blk.end_row then return blk end\n"
+    "        end\n"
+    "        return nil\n"
+    "      end\n"
+    "    end\n"
+    "  end\n"
+    "  local blocks = mep_polyglot_blocks_all()\n"
+    "  mep_polyglot_block_seen = {buf = mep.current_buffer(), count = mep.line_count(), blocks = blocks}\n"
+    "  for _, blk in ipairs(blocks) do\n"
     "    if row >= blk.start_row and row <= blk.end_row then return blk end\n"
     "  end\n"
     "  return nil\n"

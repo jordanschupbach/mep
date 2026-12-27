@@ -134,6 +134,35 @@ static void append_str(Str *line, const Str *s) {
     str_append(line, sv_make(s->ptr, s->len));
 }
 
+static void push_decoration_line(lua_State *L, const Decoration *d) {
+    char nums[256];
+    snprintf(nums, sizeof nums, "%d|%d|%d|%d|%d%d%d%d|%d%d|%d|%d|%d%d%d%d|%g|%g", d->row, d->col_start, d->col_end,
+             d->priority, d->whole_line, d->underline, d->bold, d->italic, d->virt_overlay, d->virt_text_eol,
+             d->sign_badge, d->strikethrough, d->has_swatch, d->has_fg_color, d->conceal, d->bg_fill,
+             (double)d->virt_scale, (double)d->virt_raise);
+    Str line = str_from_cstr(nums);
+    append_str(&line, &d->hl_group);
+    append_str(&line, &d->virt_text);
+    append_str(&line, &d->virt_text_hl);
+    append_str(&line, &d->sign);
+    append_str(&line, &d->sign_hl);
+    append_str(&line, &d->sign_shape);
+    append_str(&line, &d->virt_family);
+    lua_pushlstring(L, str_cstr(&line), line.len);
+    str_free(&line);
+}
+
+/**
+ * @brief Implements mep.ns_version(ns): a number that changes whenever `ns` may have changed in the current buffer.
+ * @return Number of values pushed (1: the number; 0 with nothing there).
+ */
+int l_ns_version(lua_State *L) {
+    const int ns = (int)luaL_checkinteger(L, 1);
+    const DecorationList *list = editor_decorations_find(editor_current_buffer_decorations(lua_env_editor(L)), ns);
+    lua_pushinteger(L, list ? (lua_Integer)list->version : 0);
+    return 1;
+}
+
 // mep.ns_decorations(ns) -> array of strings: every decoration of `ns` in
 // the current buffer, in insertion order, each as one line holding all of
 // its fields but its id (row first). For tests that compare two ways of
@@ -148,26 +177,17 @@ static void append_str(Str *line, const Str *s) {
 int l_ns_decorations(lua_State *L) {
     const int ns = (int)luaL_checkinteger(L, 1);
     const DecorationList *list = editor_decorations_find(editor_current_buffer_decorations(lua_env_editor(L)), ns);
-    const size_t count = list ? list->len : 0;
-    lua_createtable(L, (int)count, 0);
-    for (size_t i = 0; i < count; ++i) {
-        const Decoration *d = &list->items[i];
-        char nums[256];
-        snprintf(nums, sizeof nums, "%d|%d|%d|%d|%d%d%d%d|%d%d|%d|%d|%d%d%d%d|%g|%g", d->row, d->col_start, d->col_end,
-                 d->priority, d->whole_line, d->underline, d->bold, d->italic, d->virt_overlay, d->virt_text_eol,
-                 d->sign_badge, d->strikethrough, d->has_swatch, d->has_fg_color, d->conceal, d->bg_fill,
-                 (double)d->virt_scale, (double)d->virt_raise);
-        Str line = str_from_cstr(nums);
-        append_str(&line, &d->hl_group);
-        append_str(&line, &d->virt_text);
-        append_str(&line, &d->virt_text_hl);
-        append_str(&line, &d->sign);
-        append_str(&line, &d->sign_hl);
-        append_str(&line, &d->sign_shape);
-        append_str(&line, &d->virt_family);
-        lua_pushlstring(L, str_cstr(&line), line.len);
-        str_free(&line);
-        lua_rawseti(L, -2, (lua_Integer)(i + 1));
+    lua_newtable(L);
+    lua_Integer n = 0;
+    for (size_t row = 0; list && row < list->span_rows; ++row)
+        for (size_t i = 0; i < list->spans[row].len; ++i) {
+            const Decoration d = editor_decorations_span(list, (int)row, &list->spans[row].items[i]);
+            push_decoration_line(L, &d);
+            lua_rawseti(L, -2, ++n);
+        }
+    for (size_t i = 0; list && i < list->len; ++i) {
+        push_decoration_line(L, &list->items[i]);
+        lua_rawseti(L, -2, ++n);
     }
     return 1;
 }

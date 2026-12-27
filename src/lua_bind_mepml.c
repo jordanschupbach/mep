@@ -176,7 +176,17 @@ int l_mepml_block_at(lua_State *L) {
  * @return Number of values pushed (1: the array).
  */
 int l_mepml_code_blocks(lua_State *L) {
-    const MepmlDocument *doc = mepml_bind_current(lua_env_editor(L), true);
+    // The list is kept until the document is parsed again: callers read it
+    // after each edit and leave it as it is.
+    static const char kept_key = 0;
+    static unsigned long kept_generation = 0;
+    EditorState *ed = lua_env_editor(L);
+    const struct EditorMepmlParse *parse = editor_mepml_parse_entry(ed, editor_mepml_host_current_buffer(ed),
+                                                             editor_mepml_host_current_core(ed), true);
+    const MepmlDocument *doc = &parse->doc;
+    if (parse->generation && kept_generation == parse->generation &&
+        lua_rawgetp(L, LUA_REGISTRYINDEX, &kept_key) == LUA_TTABLE)
+        return 1;
     lua_newtable(L);
     lua_Integer k = 1;
     for (size_t bi = 0; bi < doc->blocks.len; bi++) {
@@ -199,6 +209,9 @@ int l_mepml_code_blocks(lua_State *L) {
         lua_setfield(L, -2, "option_list");
         lua_rawseti(L, -2, k++);
     }
+    kept_generation = parse->generation;
+    lua_pushvalue(L, -1);
+    lua_rawsetp(L, LUA_REGISTRYINDEX, &kept_key);
     return 1;
 }
 

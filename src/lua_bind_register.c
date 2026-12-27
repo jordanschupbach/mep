@@ -236,6 +236,7 @@ static const luaL_Reg kMepFuncs[] = {
     {"ns_create", l_ns_create},
     {"ns_clear", l_ns_clear},
     {"ns_decorations", l_ns_decorations},
+    {"ns_version", l_ns_version},
     {"deco_add", l_deco_add},
     {"ts_captures", l_ts_captures},
     {"ts_fold_ranges", l_ts_fold_ranges},

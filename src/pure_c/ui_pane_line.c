@@ -499,8 +499,8 @@ static bool draw_heading(TextPaneCtx *tp, const TextRowLayout *layout, DisplayLi
             gfx_draw_rectangle((int)(x + indent), (int)(y + fs * 0.98f), (int)(width - indent), thick, c);
         if (look.strike) gfx_draw_rectangle((int)(x + indent), (int)(y + fs * 0.56f), (int)(width - indent), thick, c);
     }
-    for (size_t i = 0; i < line->decos.len; i++) {
-        const Decoration *d = line->decos.items[i];
+    UiPaneDecoWalk walk = {0};
+    for (const Decoration *d; (d = ui_pane_next_deco(&line->decos, &walk)) != NULL;) {
         if (d->whole_line || d->virt_overlay || !d->hl_group.len || d->has_fg_color || d->underline ||
             d->strikethrough || d->col_end <= d->col_start)
             continue;
@@ -629,8 +629,8 @@ static void draw_wrapped_table(const TextPaneCtx *tp, const TextRowLayout *layou
     draw_wrapped_base(tp, layout, line);
     if (!layout->tbl_wrap_runs) return;
     const OrgTableWrapRow *table = layout->tbl_wrap;
-    for (size_t i = 0; i < line->decos.len; i++) {
-        const Decoration *d = line->decos.items[i];
+    UiPaneDecoWalk walk = {0};
+    for (const Decoration *d; (d = ui_pane_next_deco(&line->decos, &walk)) != NULL;) {
         if (d->whole_line || d->virt_text_eol || d->col_end <= d->col_start || (d->virt_overlay && !d->virt_text.len))
             continue;
         if (layout->plain_row && !sv_eq_cstr(str_view(&d->hl_group), "IncSearch")) continue;
@@ -869,8 +869,8 @@ static void paint_virtual(SpanPaint *p) {
 }
 
 static void draw_decorations(TextPaneCtx *tp, const TextRowLayout *layout, DisplayLine *line) {
-    for (size_t i = 0; i < line->decos.len; i++) {
-        const Decoration *d = line->decos.items[i];
+    UiPaneDecoWalk walk = {0};
+    for (const Decoration *d; (d = ui_pane_next_deco(&line->decos, &walk)) != NULL;) {
         if (layout->plain_row && !d->whole_line && !d->virt_text_eol && !d->virt_insert &&
             !sv_eq_cstr(str_view(&d->hl_group), "IncSearch"))
             continue;

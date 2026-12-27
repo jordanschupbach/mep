@@ -133,76 +133,19 @@ void editor_syntax_highlight_text(BufferCore *buffer, int ns, StrView filetype, 
     strmap_free(&resolved);
 }
 
-typedef struct SyntaxRowState {
-    size_t seen;
-    bool changed;
-} SyntaxRowState;
-
-int editor_syntax_reconcile(BufferCore *buffer, int ns, const EditorSyntaxSpan *spans,
-                            const uint32_t *row_start, size_t rows) {
-    DecorationList *have = editor_decorations_get(&buffer->decorations, ns);
-    SyntaxRowState *state = rows ? xcalloc(rows, sizeof(*state)) : NULL;
-    bool stray = false;
-    for (size_t i = 0; i < have->len; ++i) {
-        const Decoration *decoration = &have->items[i];
-        if (decoration->row < 0 || (size_t)decoration->row >= rows) {
-            stray = true;
-            continue;
-        }
-        size_t row = (size_t)decoration->row;
-        if (state[row].changed) continue;
-        size_t at = row_start[row] + state[row].seen++;
-        state[row].changed = at >= row_start[row + 1] || decoration->col_start != spans[at].col_start ||
-            decoration->col_end != spans[at].col_end || decoration->whole_line ||
-            !sv_eq(str_view(&decoration->hl_group), spans[at].group);
-    }
-    int changed = 0;
-    for (size_t row = 0; row < rows; ++row) {
-        if (state[row].seen != row_start[row + 1] - row_start[row]) state[row].changed = true;
-        if (state[row].changed) ++changed;
-    }
-    if (changed || stray) {
-        size_t kept = 0;
-        for (size_t i = 0; i < have->len; ++i) {
-            Decoration *decoration = &have->items[i];
-            if (decoration->row < 0 || (size_t)decoration->row >= rows || state[decoration->row].changed)
-                editor_decoration_free(decoration);
-            else
-                have->items[kept++] = *decoration;
-        }
-        have->len = kept;
-        for (size_t row = 0; row < rows; ++row) {
-            if (!state[row].changed) continue;
-            for (uint32_t i = row_start[row]; i < row_start[row + 1]; ++i) {
-                const EditorSyntaxSpan *span = &spans[i];
-                Decoration decoration;
-                editor_decoration_init(&decoration);
-                decoration.row = (int)row;
-                decoration.col_start = span->col_start;
-                decoration.col_end = span->col_end;
-                decoration.hl_group = str_from(span->group);
-                editor_buffer_add_decoration(buffer, ns, &decoration);
-            }
-        }
-    }
-    free(state);
-    return changed;
-}
-
 typedef struct SyntaxApplied {
     Str key;
     uint64_t generation;
     int buffer_id;
-    size_t count;
+    uint64_t span_version;
     bool embedded;
-    const Decoration *data;
 } SyntaxApplied;
 
 static bool already_applied(const SyntaxApplied *applied, const DecorationList *current, int buffer_id,
                             StrView key, uint64_t generation, bool embedded) {
     return applied && applied->buffer_id == buffer_id && applied->generation == generation &&
-        applied->embedded == embedded && applied->count == (current ? current->len : 0) &&
-        applied->data == (current ? current->items : NULL) && sv_eq(str_view(&applied->key), key);
+        applied->embedded == embedded && current && !current->len && applied->span_version == current->span_version &&
+        sv_eq(str_view(&applied->key), key);
 }
 
 static void remember_applied(EditorState *editor, const BufferCore *buffer, int ns, int buffer_id,
@@ -215,11 +158,19 @@ static void remember_applied(EditorState *editor, const BufferCore *buffer, int 
     applied->generation = generation;
     applied->buffer_id = buffer_id;
     applied->embedded = embedded;
-    applied->count = current ? current->len : 0;
-    applied->data = current ? current->items : NULL;
+    applied->span_version = current ? current->span_version : 0;
 }
 
 typedef ARRAY(EditorSyntaxSpan) SyntaxSpans;
+
+// A capture's group, remembered by the address of its name (the query's own).
+typedef struct CaptureCache {
+    struct {
+        const char *name;
+        size_t len;
+        const Str *group;
+    } slots[128];
+} CaptureCache;
 
 static bool resolved_span(StrMap *resolved, const StrMap *groups, const MepTsHighlightSpan *span,
                           EditorSyntaxSpan *out) {
@@ -233,17 +184,23 @@ static bool resolved_span(StrMap *resolved, const StrMap *groups, const MepTsHig
 
 static uint32_t *collect_document_spans(const MepTsHighlightRows *rows, const StrMap *groups, SyntaxSpans *spans) {
     uint32_t *row_start = xcalloc(rows->len + 1, sizeof(*row_start));
-    StrMap resolved;
-    strmap_init(&resolved, sizeof(const Str *));
+    CaptureCache cache = {0};
     for (size_t row = 0; row < rows->len; ++row) {
         const MepTsHighlightSpans *line = &rows->items[row];
         for (size_t i = 0; i < line->len; ++i) {
-            EditorSyntaxSpan span;
-            if (resolved_span(&resolved, groups, &line->items[i], &span)) array_push(spans, span);
+            const MepTsHighlightSpan *span = &line->items[i];
+            const size_t slot = ((uintptr_t)span->capture.ptr >> 3) % 128;
+            if (!cache.slots[slot].name || cache.slots[slot].name != span->capture.ptr ||
+                cache.slots[slot].len != span->capture.len) {
+                cache.slots[slot].name = span->capture.ptr;
+                cache.slots[slot].len = span->capture.len;
+                cache.slots[slot].group = editor_syntax_capture_group(groups, span->capture);
+            }
+            const Str *group = cache.slots[slot].group;
+            if (group) array_push(spans, ((EditorSyntaxSpan){span->col_start, span->col_end, str_view(group)}));
         }
         row_start[row + 1] = (uint32_t)spans->len;
     }
-    strmap_free(&resolved);
     return row_start;
 }
 
@@ -262,7 +219,7 @@ void editor_syntax_highlight_buffer(EditorState *editor, BufferCore *buffer, int
     if (!already_applied(applied, current, buffer_id, key, answer.generation, false)) {
         SyntaxSpans spans = {0};
         uint32_t *row_start = collect_document_spans(answer.rows, groups, &spans);
-        editor_syntax_reconcile(buffer, ns, spans.items, row_start, answer.rows->len);
+        editor_decorations_set_spans(editor_decorations_get(&buffer->decorations, ns), spans.items, row_start, answer.rows->len);
         remember_applied(editor, buffer, ns, buffer_id, key, answer.generation, false);
         array_free(&spans);
         free(row_start);
@@ -359,7 +316,7 @@ void editor_syntax_highlight_mepml(EditorState *editor, BufferCore *buffer, int 
                 array_push(&combined, blocks.items[block++].span);
             row_start[row + 1] = (uint32_t)combined.len;
         }
-        editor_syntax_reconcile(buffer, ns, combined.items, row_start, count);
+        editor_decorations_set_spans(editor_decorations_get(&buffer->decorations, ns), combined.items, row_start, count);
         remember_applied(editor, buffer, ns, buffer_id, str_view(&key), generation, true);
         free(row_start);
         free(document_start);

@@ -148,7 +148,8 @@ class Mep:
 
     def __init__(self, build_dir, home, first_file, log, display=None):
         data = os.path.join(home, "d")
-        env = dict(os.environ, XDG_DATA_HOME=data, XDG_CONFIG_HOME=os.path.join(home, "c"),
+        # (HOME too: rendered maths is cached under ~/.cache/mep.)
+        env = dict(os.environ, HOME=home, XDG_DATA_HOME=data, XDG_CONFIG_HOME=os.path.join(home, "c"),
                    XDG_STATE_HOME=os.path.join(home, "s"),
                    # macOS: no App Nap / background QoS for the benchmark window (backend_native_macos.m).
                    MEP_BENCH_NO_THROTTLE="1")

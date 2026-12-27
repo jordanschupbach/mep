@@ -1132,17 +1132,7 @@ OrgDocLatexFragments ed_org_latex_scan_fragments(EditorState *e) {
 }
 
 OrgDocLatexFragments ed_org_latex_scan_delta(EditorState *e, int cursor_row, StrView variant) {
-    if (ed_is_mepml_buffer(e)) {
-        OrgDocLatexFragments f = ed_org_latex_scan_fragments(e);
-        ed_clear_org_latex_inline_spans(e);
-        return f;
-    }
-    BufferCore *buf = ed_buf(e);
-    StrView *views = lines_views(&buf->lines);
-    OrgDocLatexFragments f;
-    memset(&f, 0, sizeof f);
-    editor_org_latex_scan(views, buf->lines.len, nb_is_rmd_path(str_view(&buf->filename)), &f);
-    free(views);
+    OrgDocLatexFragments f = ed_org_latex_scan_fragments(e);
     editor_org_latex_scan_delta(e, ed_buf(e), cursor_row, ed_cur_pane(e)->cursor.row, variant,
                                 intmap_len(&ed_buf(e)->org_table_wrap_rows) != 0, &f);
     return f;

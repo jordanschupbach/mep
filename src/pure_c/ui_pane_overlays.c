@@ -1,4 +1,5 @@
 #include "ui_pane_internal.h"
+#include "base/mem.h"
 
 typedef struct {
     int start, count;
@@ -43,6 +44,24 @@ static int overlay_max(int a, int b) {
 }
 static int overlay_min(int a, int b) {
     return a < b ? a : b;
+}
+
+static void add_row_deco(TextPaneCtx *tp, const Decoration *d) {
+    bool fresh;
+    UiPaneDecoPtrList *row = intmap_put(&tp->decos_by_row, (uint64_t)d->row, &fresh);
+    if (fresh) *row = (UiPaneDecoPtrList){0};
+    // Insert after equal priorities to preserve namespace and source order.
+    // (Nearly always the end; a very long line has 100,000 of them.)
+    size_t lo = 0, hi = row->len;
+    if (hi && row->items[hi - 1]->priority <= d->priority) lo = hi;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (row->items[mid]->priority <= d->priority)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    array_insert(row, lo, d);
 }
 
 void CollectOrgOverlays(TextPaneCtx *tp) {
@@ -406,25 +425,21 @@ void CollectOrgOverlays(TextPaneCtx *tp) {
     for (size_t ns = 0; ns < intmap_len(&buf->decorations); ++ns) {
         DecorationList *list = editor_decorations_at(&buf->decorations, ns);
         const int first = tp->draw_first_row, end = deco_row_end;
+        const int span_end = overlay_min(end, (int)list->span_rows);
+        if (first < span_end) {
+            UiPaneSpans *block = xcalloc((size_t)(span_end - first), sizeof *block);
+            array_push(&tp->span_blocks, block);
+            for (int row = first; row < span_end; ++row, ++block) {
+                if (!list->spans[row].len) continue;
+                *block = (UiPaneSpans){.at = {.id = UI_PANE_SPANS_ID, .row = row}, .list = list, .row = &list->spans[row]};
+                add_row_deco(tp, &block->at);
+            }
+        }
         for (size_t di = editor_decorations_next_in_rows(list, 0, first, end); di < list->len;
              di = editor_decorations_next_in_rows(list, di + 1, first, end)) {
             const Decoration *d = &list->items[di];
             if (tp->org_plain && (d->virt_overlay || d->conceal)) continue;
-            bool fresh;
-            UiPaneDecoPtrList *row = intmap_put(&tp->decos_by_row, (uint64_t)d->row, &fresh);
-            if (fresh) *row = (UiPaneDecoPtrList){0};
-            // Insert after equal priorities to preserve namespace and source order.
-            // (Nearly always the end; a very long line has 100,000 of them.)
-            size_t lo = 0, hi = row->len;
-            if (hi && row->items[hi - 1]->priority <= d->priority) lo = hi;
-            while (lo < hi) {
-                size_t mid = lo + (hi - lo) / 2;
-                if (row->items[mid]->priority <= d->priority)
-                    lo = mid + 1;
-                else
-                    hi = mid;
-            }
-            array_insert(row, lo, d);
+            add_row_deco(tp, d);
         }
     }
 }

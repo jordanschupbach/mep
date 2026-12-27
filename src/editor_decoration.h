@@ -152,6 +152,24 @@ typedef struct Decoration {
 } Decoration;
 
 
+// A plain coloured span: what a highlighter gives each token of a document,
+// hundreds of thousands in a large file. Kept apart from Decoration, which is
+// some twenty times the size.
+typedef struct HighlightSpan {
+    int col_start, col_end;
+    uint32_t group;  // in the list's `groups`
+} HighlightSpan;
+
+typedef struct HighlightRow {
+    HighlightSpan *items;
+    size_t len;
+} HighlightRow;
+
+typedef struct EditorSyntaxSpan {
+    int col_start, col_end;
+    StrView group;
+} EditorSyntaxSpan;
+
 // One namespace's decorations, in the order they were added. The first three
 // fields are an ARRAY(Decoration); the rest answers "which are on these rows"
 // without reading every (large) Decoration, and is made again on the first
@@ -162,6 +180,13 @@ typedef struct DecorationList {
     bool indexed;
     bool ordered;  // rows never decrease along the list
     int *rows;     // each item's row, when they are not ordered
+    // The document's highlighting by row, painted before `items` as if each
+    // span were a Decoration of priority 0 with only a hl_group.
+    HighlightRow *spans;
+    size_t span_rows;
+    StrList groups;
+    uint64_t version;       // changes whenever the list may have
+    uint64_t span_version;  // changes whenever the spans do; 0 = none set yet
 } DecorationList;
 
 void editor_decoration_init(Decoration *decoration);
@@ -170,6 +195,14 @@ void editor_decoration_copy(Decoration *decoration, const Decoration *source);
 void editor_decoration_move(Decoration *decoration, Decoration *source);
 
 DecorationList *editor_decorations_find(const IntMap *namespaces, int id);
+/**
+ * @brief Makes `spans` (row r's are [row_start[r], row_start[r + 1])) the list's whole content.
+ * @return How many rows changed; the others are left as they are.
+ */
+int editor_decorations_set_spans(DecorationList *list, const EditorSyntaxSpan *spans, const uint32_t *row_start,
+                                 size_t rows);
+/** @brief `span` as a Decoration on `row`. Its hl_group is the list's own: do not free or keep it. */
+Decoration editor_decorations_span(const DecorationList *list, int row, const HighlightSpan *span);
 /** @brief The list, created when missing, to be changed now (a pointer kept across a query must not be written through). */
 DecorationList *editor_decorations_get(IntMap *namespaces, int id);
 DecorationList *editor_decorations_at(const IntMap *namespaces, size_t index);

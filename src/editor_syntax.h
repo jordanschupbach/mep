@@ -20,15 +20,8 @@ void editor_syntax_add_capture(BufferCore *buffer, int ns, int row, int col_star
 void editor_syntax_highlight_text(BufferCore *buffer, int ns, StrView filetype, StrView text, StrView key,
                                   int row_offset, const StrMap *groups);
 
-typedef struct EditorSyntaxSpan {
-    int col_start, col_end;
-    StrView group;
-} EditorSyntaxSpan;
-
 struct EditorState;
 
-int editor_syntax_reconcile(BufferCore *buffer, int ns, const EditorSyntaxSpan *spans,
-                            const uint32_t *row_start, size_t rows);
 void editor_syntax_highlight_buffer(struct EditorState *editor, BufferCore *buffer, int buffer_id,
                                     int ns, StrView filetype, StrView cache_key, const StrMap *groups);
 typedef void EditorSyntaxResolveLanguage(void *context, StrView language, Str *filetype);

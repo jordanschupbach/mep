@@ -72,6 +72,7 @@ static const luaL_Reg kMepFuncs[] = {
     {"visual_range", l_visual_range},
     {"spell_ready", l_spell_ready},
     {"spell_bad", l_spell_bad},
+    {"spell_scan", l_spell_scan},
     {"spell_suggest", l_spell_suggest},
     {"format_python", l_format_python},
     {"format_cpp", l_format_cpp},
@@ -977,6 +978,8 @@ void lua_bind_register(lua_State *L) {
     // as the other bare globals above.
     lua_pushcfunction(L, l_org_src_block_at_global);
     lua_setglobal(L, "mep_org_src_block_at");
+    lua_pushcfunction(L, l_org_src_blocks_all_global);
+    lua_setglobal(L, "mep_org_src_blocks_all");
     lua_pushcfunction(L, l_org_babel_should_wrap_main_global);
     lua_setglobal(L, "mep_org_babel_should_wrap_main");
 

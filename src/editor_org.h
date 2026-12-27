@@ -182,6 +182,17 @@ void editor_org_src_block_init(EditorOrgSrcBlock *b);
 void editor_org_src_block_free(EditorOrgSrcBlock *b);
 void editor_org_src_block_at(const StrView *lines, size_t n, int row, EditorOrgSrcBlock *out);
 
+// 1-based rows.
+typedef struct OrgRowList {
+    int *items;
+    size_t len, cap;
+} OrgRowList;
+/** @brief Appends the document's #+PROPERTY: rows. */
+void editor_org_property_rows(const StrView *lines, size_t n, OrgRowList *out);
+/** @brief editor_org_src_block_at, for asking about many rows: `properties` is editor_org_property_rows' answer. */
+void editor_org_src_block_at_with(const StrView *lines, size_t n, int row, const OrgRowList *properties,
+                                  EditorOrgSrcBlock *out);
+
 // --- Buffer commands ----------------------------------------------------------------------
 
 // What the Org commands need from the editor (the current pane's buffer).

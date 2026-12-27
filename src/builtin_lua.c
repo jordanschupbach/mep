@@ -15402,46 +15402,30 @@ const char *kBuiltinSyntax =
     // mep.org_highlight_emphasis (lua_bind_org.c, backed by
     // ed_org_highlight_emphasis in editor_impl_7.c), called directly from
     // mep.syntax_highlight below.
-    // Scans `lines` (a 1-indexed array mirroring the current buffer, same
-    // shape mep.syntax_highlight already builds) for
-    // `#+begin_src <lang>` / `#+end_src` pairs and runs each one's own
-    // body through mep.ts_captures under the *embedded* language's own
-    // filetype, translating every capture's row from body-relative back to
-    // absolute buffer row before adding it to `ns`. A light, standalone
-    // rescan of the case-insensitive begin/end pattern (mirrors
-    // mep_org_src_block_at's own in kBuiltinOrgBabel) rather than a shared
-    // call -- that function is `local` to its own DoString chunk and
-    // Lua chunks don't share locals, and this scan only ever needs a
-    // block's language tag and body span, not the full header-arg parse
-    // (:var/:tangle/:cache/...) that function also does.
-    "local function mep_syntax_highlight_org_src_blocks(ns, lines)\n"
-    "  local i = 1\n"
-    "  local n = #lines\n"
-    "  while i <= n do\n"
-    "    local lang = lines[i]:match('^%s*#%+[Bb][Ee][Gg][Ii][Nn]_[Ss][Rr][Cc]%s+(%S+)')\n"
-    "    if lang then\n"
-    "      local hdr = i\n"
-    "      local endr = nil\n"
-    "      for j = hdr + 1, n do\n"
-    "        if lines[j]:match('^%s*#%+[Ee][Nn][Dd]_[Ss][Rr][Cc]') then endr = j break end\n"
-    "      end\n"
-    "      if endr then\n"
-    "        local embed_ft = mep_org_babel_lang_ts_ft[lang:lower()]\n"
-    "        if embed_ft then\n"
-    "          local body = {}\n"
-    "          for k = hdr + 1, endr - 1 do body[#body + 1] = lines[k] end\n"
-    "          local captures = mep.ts_captures(embed_ft, table.concat(body, '\\n'))\n"
+    // Runs each `#+begin_src <lang>` block's body through mep.ts_captures
+    // under the *embedded* language's own filetype, translating every
+    // capture's row from body-relative back to absolute buffer row before
+    // adding it to `ns`. A body's captures are kept from one pass to the
+    // next, by language and text: an edit is in one block at most, and
+    // parsing every block again was most of an Org keystroke.
+    "local mep_syntax_org_src_captures = {}\n"
+    "local function mep_syntax_highlight_org_src_blocks(ns)\n"
+    "  local old, kept, done = mep_syntax_org_src_captures, {}, 0\n"
+    "  for _, blk in ipairs(mep_org_src_blocks_all()) do\n"
+    // (A begin line inside a block already done is that block's text.)
+    "    if blk.start_row > done and (blk.lang or '') ~= '' then\n"
+    "      done = blk.end_row\n"
+    "      local embed_ft = mep_org_babel_lang_ts_ft[blk.lang]\n"
+    "      if embed_ft then\n"
+    "        local key = embed_ft .. '\\n' .. blk.body\n"
+    "        local captures = kept[key] or old[key] or mep.ts_captures(embed_ft, blk.body) or false\n"
+    "        kept[key] = captures\n"
     // (Priority 1: drawn over the org layer, which is another namespace.)
-    "          if captures then mep.ts_apply_captures(ns, captures, mep.ts_capture_hl, hdr, 1) end\n"
-    "        end\n"
-    "        i = endr + 1\n"
-    "      else\n"
-    "        i = i + 1\n"
+    "        if captures then mep.ts_apply_captures(ns, captures, mep.ts_capture_hl, blk.start_row, 1) end\n"
     "      end\n"
-    "    else\n"
-    "      i = i + 1\n"
     "    end\n"
     "  end\n"
+    "  mep_syntax_org_src_captures = kept\n"
     "end\n"
     // Jupyter notebook buffers (.ipynb, opened as percent-format cell text
     // by ed_open_notebook_in_place -- see notebook_doc.h): no grammar
@@ -15523,7 +15507,7 @@ const char *kBuiltinSyntax =
     "  if ft == 'org' and mep.ts_highlight_buffer(mep_syntax_ns, 'org', mep.ts_capture_hl, 'buf:' .. mep.current_buffer() .. ':org') then\n"
     "    if not mep_syntax_org_src_ns then mep_syntax_org_src_ns = mep.ns_create('syntax_org_src') end\n"
     "    mep.ns_clear(mep_syntax_org_src_ns)\n"
-    "    mep_syntax_highlight_org_src_blocks(mep_syntax_org_src_ns, mep.get_lines())\n"
+    "    mep_syntax_highlight_org_src_blocks(mep_syntax_org_src_ns)\n"
     "    return\n"
     "  end\n"
     "  local layered = (ft == 'ipynb' and mep.notebook_is_buffer()) or ft == 'org'\n"
@@ -15576,7 +15560,7 @@ const char *kBuiltinSyntax =
     "  if mep.ts_highlight(mep_syntax_ns, ft, table.concat(lines, '\\n'), mep.ts_capture_hl, 0,\n"
     "                      'buf:' .. mep.current_buffer() .. ':' .. ft) then\n"
     "    if ft == 'org' then\n"
-    "      mep_syntax_highlight_org_src_blocks(mep_syntax_ns, lines)\n"
+    "      mep_syntax_highlight_org_src_blocks(mep_syntax_ns)\n"
     "    end\n"
     "    return\n"
     "  end\n"
@@ -15734,21 +15718,17 @@ const char *kBuiltinSpell =
     "  end\n"
     "  return false\n"
     "end\n"
-    // Each line's misspelled words, keyed by the line's text: an edit
-    // changes a line or two, and re-checking every word of every line was
-    // 51 ms a pass in a 16k-line document (plans/MEPML_PERFORMANCE_PLAN.md).
-    // Rebuilt from the lines seen each pass, so it holds only what is in
-    // the buffer now, and dropped whenever the personal dictionary changes
-    // (mep.spell_add / mep.spell_wrong, wrapped below). The literal spans
-    // (code, maths, links: mep.org_literal_spans) are only fetched when
+    // mep.spell_scan keeps each row's misspelled words, so an edit only looks
+    // its own rows' words up; it starts over when the personal dictionary
+    // changes (mep.spell_add / mep.spell_wrong, wrapped below). The literal
+    // spans (code, maths, links: mep.org_literal_spans) are only fetched when
     // there is a misspelling to test against them.
-    "local mep_spell_line_cache = {}\n"
-    "local mep_spell_no_bad = {}\n"
+    "local mep_spell_rescan = false\n"
     "for _, name in ipairs({'spell_add', 'spell_wrong'}) do\n"
     "  local orig = mep[name]\n"
     "  if orig then\n"
     "    mep[name] = function(...)\n"
-    "      mep_spell_line_cache = {}\n"
+    "      mep_spell_rescan = true\n"
     "      return orig(...)\n"
     "    end\n"
     "  end\n"
@@ -15757,33 +15737,15 @@ const char *kBuiltinSpell =
     "  if not mep_spell_ns then mep_spell_ns = mep.ns_create('spell') end\n"
     "  mep.ns_clear(mep_spell_ns)\n"
     "  if not mep_spell_active_here() then return end\n"
-    "  local old, cache = mep_spell_line_cache, {}\n"
-    "  local bad_rows = {}\n"
-    "  local n = mep.line_count()\n"
-    "  for row = 1, n do\n"
-    "    local line = mep.get_line(row) or ''\n"
-    "    local bad = cache[line] or old[line]\n"
-    "    if not bad then\n"
-    "      bad = mep_spell_no_bad\n"
-    "      mep_spell_each_word(line, function(word, ws, we)\n"
-    "        if mep.spell_bad(word) then\n"
-    "          if bad == mep_spell_no_bad then bad = {} end\n"
-    "          bad[#bad + 1] = ws\n"
-    "          bad[#bad + 1] = we\n"
-    "        end\n"
-    "      end)\n"
-    "    end\n"
-    "    cache[line] = bad\n"
-    "    if bad ~= mep_spell_no_bad then bad_rows[#bad_rows + 1] = row end\n"
-    "  end\n"
-    "  mep_spell_line_cache = cache\n"
+    "  local bad_rows = mep.spell_scan(mep_spell_rescan)\n"
+    "  mep_spell_rescan = false\n"
     "  if #bad_rows == 0 then return end\n"
     "  local wanted = {}\n"
-    "  for _, row in ipairs(bad_rows) do wanted[row] = true end\n"
+    "  for _, bad in ipairs(bad_rows) do wanted[bad[1]] = true end\n"
     "  local skip = mep_spell_skip_index(wanted)\n"
-    "  for _, row in ipairs(bad_rows) do\n"
-    "    local bad = cache[mep.get_line(row) or '']\n"
-    "    for k = 1, #bad, 2 do\n"
+    "  for _, bad in ipairs(bad_rows) do\n"
+    "    local row = bad[1]\n"
+    "    for k = 2, #bad, 2 do\n"
     "      local ws, we = bad[k], bad[k + 1]\n"
     "      if not mep_spell_skipped(skip, row, ws, we) then\n"
     "        mep.deco_add(mep_spell_ns, {row=row, col_start=ws, col_end=we+1, hl_group='SpellBad', underline=true})\n"
@@ -21455,16 +21417,6 @@ const char *kBuiltinOrgPolyglot =
     // (Phase 34) only ever needed the one under the cursor; a shared
     // shadow needs every same-language block's body, not just the
     // nearest one.
-    "function mep_org_src_blocks_all()\n"
-    "  local blocks = {}\n"
-    "  for i = 1, mep.line_count() do\n"
-    "    if mep.get_line(i):match('^%s*#%+[Bb][Ee][Gg][Ii][Nn]_[Ss][Rr][Cc]') then\n"
-    "      local blk = mep_org_src_block_at(i)\n"
-    "      if blk then blocks[#blocks + 1] = blk end\n"
-    "    end\n"
-    "  end\n"
-    "  return blocks\n"
-    "end\n"
     // A mepml document's code blocks, in the shape mep_org_src_block_at
     // gives an org one: start_row/end_row are the fence rows around the
     // body, and args_str is the block's options as babel header
@@ -21477,8 +21429,7 @@ const char *kBuiltinOrgPolyglot =
     "  for _, b in ipairs(mep.mepml_code_blocks()) do\n"
     "    if b.lang ~= '' and not b.included then\n"
     "      local args = {}\n"
-    "      local full = mep.mepml_block_at(b.first)\n"
-    "      for _, o in ipairs(full and full.option_list or {}) do args[#args + 1] = ':' .. o.name .. ' ' .. o.value end\n"
+    "      for _, o in ipairs(b.option_list) do args[#args + 1] = ':' .. o.name .. ' ' .. o.value end\n"
     "      blocks[#blocks + 1] = {lang = b.lang, start_row = b.first - 1, end_row = b.last + 1, args_str = table.concat(args, ' ')}\n"
     "    end\n"
     "  end\n"
@@ -22229,11 +22180,12 @@ const char *kBuiltinOrgPolyglot =
     "  if not mep_org_lsp_status_doc() then return end\n"
     // A large mepml buffer's parse runs in the background; asking for its
     // blocks before it lands would parse on this thread every frame.
-    "  if not mep.mepml_parse_ready() then return end\n"
     "  local sig = mep.filename() .. '|' .. tostring(mep.buffer_change_epoch()) ..\n"
     "    '|' .. tostring(mep_polyglot_epoch)\n"
     "  local now = mep.now()\n"
     "  if sig == mep_org_lsp_status_sig and now - mep_org_lsp_status_last_at < 2.0 then return end\n"
+    // (After the cheap test: asking compares the whole buffer with its parse.)
+    "  if not mep.mepml_parse_ready() then return end\n"
     "  mep_org_lsp_status_sig = sig\n"
     "  mep_org_lsp_status_last_at = now\n"
     "  mep.org_lsp_status_scan()\n"

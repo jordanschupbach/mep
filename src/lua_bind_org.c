@@ -1708,6 +1708,33 @@ int l_org_src_block_at_global(lua_State *L) {
     return 1;
 }
 
+/**
+ * @brief Implements the bare global mep_org_src_blocks_all(): mep_org_src_block_at of every #+begin_src row, in order.
+ * @param L Lua state.
+ * @return Number of values pushed (1: the array of source block tables).
+ */
+int l_org_src_blocks_all_global(lua_State *L) {
+    const StrList *lines = current_lines(lua_env_editor(L));
+    StrView *v = lua_org_views(lines);
+    OrgRowList properties = {0};
+    editor_org_property_rows(v, lines->len, &properties);
+    EditorOrgSrcBlock blk;
+    editor_org_src_block_init(&blk);
+    lua_newtable(L);
+    lua_Integer found = 0;
+    for (size_t i = 0; i < lines->len; i++) {
+        if (!editor_org_is_src_block_open(v[i])) continue;
+        editor_org_src_block_at_with(v, lines->len, (int)i + 1, &properties, &blk);
+        if (!blk.found) continue;
+        push_src_block(L, &blk);
+        lua_rawseti(L, -2, ++found);
+    }
+    editor_org_src_block_free(&blk);
+    free(properties.items);
+    free(v);
+    return 1;
+}
+
 // mep_org_resolve_path(path) -> resolved path: see ed_org_resolve_path.
 // Bare global, same reason as the Org-0/mep_lsp_* primitives.
 /**

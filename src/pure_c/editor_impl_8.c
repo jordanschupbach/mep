@@ -304,6 +304,18 @@ static const CssColor kCssColors[] = {
 };
 
 static const char *css_color_find(StrView word) {
+    // Most words of a text are ruled out by their length and first letters:
+    // the names are 3 to 20 letters, all lower case.
+    static unsigned second[26];  // per first letter, the second letters in use
+    static bool ready = false;
+    if (!ready) {
+        for (size_t i = 0; i < sizeof kCssColors / sizeof kCssColors[0]; i++)
+            second[kCssColors[i].name[0] - 'a'] |= 1u << (kCssColors[i].name[1] - 'a');
+        ready = true;
+    }
+    if (word.len < 3 || word.len > 20) return NULL;
+    const char a = word.ptr[0], b = word.ptr[1];
+    if (a < 'a' || a > 'z' || b < 'a' || b > 'z' || !(second[a - 'a'] >> (b - 'a') & 1u)) return NULL;
     size_t lo = 0, hi = sizeof kCssColors / sizeof kCssColors[0];
     while (lo < hi) {
         const size_t mid = lo + (hi - lo) / 2;
@@ -398,16 +410,23 @@ void ed_colorize(EditorState *e) {
     const int n = line_count(ed_buf(e));
     if (n > kColorizeMaxLines) return;
     bool *covered = NULL;
+    size_t covered_cap = 0;
     for (int row = 0; row < n; row++) {
         const StrView line = line_at(ed_buf(e), row);
         const char *s = line.ptr;
         const int len = (int)line.len;
-        free(covered);
-        covered = calloc(len > 0 ? (size_t)len : 1, sizeof *covered);
+        if ((size_t)len >= covered_cap) {
+            free(covered);
+            covered_cap = (size_t)len * 2 + 64;
+            covered = xmalloc(covered_cap * sizeof *covered);
+        }
+        memset(covered, 0, (size_t)len * sizeof *covered);
+        // The `#` passes only when the line has one.
+        const int hash_len = len && memchr(s, '#', (size_t)len) ? len : 0;
 
         // #RRGGBBAA (8 hex) -- unconditional (first to claim), alpha
         // consumed but unused for the swatch color.
-        for (int i = 0; i < len;) {
+        for (int i = 0; i < hash_len;) {
             if (s[i] == '#' && i + 9 <= len && all_hex_digits(line, i + 1, 8)) {
                 add_swatch(e, ns, row, i, i + 9, hex_pair_val(s[i + 1], s[i + 2]), hex_pair_val(s[i + 3], s[i + 4]),
                            hex_pair_val(s[i + 5], s[i + 6]));
@@ -421,7 +440,7 @@ void ed_colorize(EditorState *e) {
         // pass, but the scan itself still advances past every match
         // found either way (mirrors gmatch's own non-overlapping
         // progression, independent of the covered check).
-        for (int i = 0; i < len;) {
+        for (int i = 0; i < hash_len;) {
             if (s[i] == '#' && i + 7 <= len && all_hex_digits(line, i + 1, 6)) {
                 if (!covered[i]) {
                     add_swatch(e, ns, row, i, i + 7, hex_pair_val(s[i + 1], s[i + 2]), hex_pair_val(s[i + 3], s[i + 4]),
@@ -436,7 +455,7 @@ void ed_colorize(EditorState *e) {
         // #RGB (3 hex, each digit doubled) -- same claim-check as above,
         // but (matching the original exactly) doesn't itself mark
         // covered afterward.
-        for (int i = 0; i < len;) {
+        for (int i = 0; i < hash_len;) {
             if (s[i] == '#' && i + 4 <= len && all_hex_digits(line, i + 1, 3)) {
                 if (!covered[i]) {
                     int r = hex_pair_val(s[i + 1], s[i + 1]);
@@ -459,7 +478,7 @@ void ed_colorize(EditorState *e) {
         for (int i = 0; i < len;) {
             int p = i;
             bool matched = false;
-            if (p + 3 <= len && memcmp(s + p, "rgb", 3) == 0) {
+            if (s[p] == 'r' && p + 3 <= len && memcmp(s + p, "rgb", 3) == 0) {
                 p += 3;
                 if (p < len && s[p] == 'a') p++;
                 if (p < len && s[p] == '(') {

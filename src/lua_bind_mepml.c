@@ -86,6 +86,20 @@ static void mepml_bind_push_value(lua_State *L, const MepmlValue *v) {
 
 static void mepml_bind_push_str(lua_State *L, const Str *s) { lua_pushlstring(L, s->ptr ? s->ptr : "", s->len); }
 
+// A code block's options in order, as {{name =, value =}, ...}.
+static void push_option_list(lua_State *L, const MepmlBlock *b) {
+    lua_newtable(L);
+    lua_Integer k = 1;
+    for (size_t i = 0; i < b->options.len; i++) {
+        lua_newtable(L);
+        mepml_bind_push_str(L, &b->options.items[i].name);
+        lua_setfield(L, -2, "name");
+        mepml_bind_push_str(L, &b->options.items[i].value.s);
+        lua_setfield(L, -2, "value");
+        lua_rawseti(L, -2, k++);
+    }
+}
+
 // mep.mepml_block_at(row) -> the code block covering 1-based `row` (its
 // //? option lines, fences, body or results region), or nil:
 //   { lang, code, fence_row (1-based), options = {name = value, ...},
@@ -123,16 +137,7 @@ int l_mepml_block_at(lua_State *L) {
             lua_setfield(L, -2, str_cstr(&b->options.items[i].name));
         }
         lua_setfield(L, -2, "options");
-        lua_newtable(L);
-        lua_Integer k = 1;
-        for (size_t i = 0; i < b->options.len; i++) {
-            lua_newtable(L);
-            mepml_bind_push_str(L, &b->options.items[i].name);
-            lua_setfield(L, -2, "name");
-            mepml_bind_push_str(L, &b->options.items[i].value.s);
-            lua_setfield(L, -2, "value");
-            lua_rawseti(L, -2, k++);
-        }
+        push_option_list(L, b);
         lua_setfield(L, -2, "option_list");
         if (for_run && (mepml_find_code_option(b, SV_LIT("use")) || mepml_find_code_option(b, SV_LIT("id")) ||
                         mepml_find_code_option(b, SV_LIT("cache")))) {
@@ -190,6 +195,8 @@ int l_mepml_code_blocks(lua_State *L) {
             lua_pushboolean(L, 1);
             lua_setfield(L, -2, "included");
         }
+        push_option_list(L, b);
+        lua_setfield(L, -2, "option_list");
         lua_rawseti(L, -2, k++);
     }
     return 1;

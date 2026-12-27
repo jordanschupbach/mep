@@ -123,6 +123,7 @@ int l_org_timestamp_at(struct lua_State *L);
 int l_org_footnote_jump(struct lua_State *L);
 int l_org_set_planning(struct lua_State *L);
 int l_org_src_block_at_global(struct lua_State *L);
+int l_org_src_blocks_all_global(struct lua_State *L);
 int l_org_resolve_path_global(struct lua_State *L);
 int l_org_doc_dir_global(struct lua_State *L);
 int l_org_doc_base_global(struct lua_State *L);

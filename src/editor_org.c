@@ -839,11 +839,19 @@ void editor_org_babel_format_literal(StrView raw, Str *out) {
     str_push(out, '"');
 }
 
-void editor_org_header_arg_layers(const StrView *lines, size_t n, int start_row, StrView lang, StrList *out) {
-    StrList per_lang = STRLIST_INIT, affiliated = STRLIST_INIT;
+void editor_org_property_rows(const StrView *lines, size_t n, OrgRowList *out) {
     const int count = LineCount(n);
-    for (int i = 1; i <= count && i < start_row; i++) {
-        StrView line = lines[i - 1];
+    size_t k;
+    for (int i = 1; i <= count; i++)
+        if (IsHashPlusAt(lines[i - 1], &k) && MatchCi(lines[i - 1], k, "PROPERTY:")) array_push(out, i);
+}
+
+// `properties`: the document's #+PROPERTY: rows (editor_org_property_rows).
+static void header_arg_layers(const StrView *lines, size_t n, int start_row, StrView lang, const OrgRowList *properties,
+                              StrList *out) {
+    StrList per_lang = STRLIST_INIT, affiliated = STRLIST_INIT;
+    for (size_t p = 0; p < properties->len && properties->items[p] < start_row; p++) {
+        StrView line = lines[properties->items[p] - 1];
         size_t k;
         if (!IsHashPlusAt(line, &k) || !MatchCi(line, k, "PROPERTY:")) continue;
         k = SkipWsFrom(line, k + 9);
@@ -874,6 +882,13 @@ void editor_org_header_arg_layers(const StrView *lines, size_t n, int start_row,
     for (size_t i = affiliated.len; i-- > 0;) strlist_push(out, str_view(&affiliated.items[i]));
     strlist_free(&per_lang);
     strlist_free(&affiliated);
+}
+
+void editor_org_header_arg_layers(const StrView *lines, size_t n, int start_row, StrView lang, StrList *out) {
+    OrgRowList properties = ARRAY_INIT;
+    editor_org_property_rows(lines, start_row > 0 && (size_t)start_row < n ? (size_t)start_row : n, &properties);
+    header_arg_layers(lines, n, start_row, lang, &properties, out);
+    array_free(&properties);
 }
 
 StrView editor_org_affiliated_name(const StrView *lines, size_t n, int start_row) {
@@ -909,6 +924,11 @@ void editor_org_src_block_free(EditorOrgSrcBlock *b) {
 }
 
 void editor_org_src_block_at(const StrView *lines, size_t n, int row, EditorOrgSrcBlock *out) {
+    editor_org_src_block_at_with(lines, n, row, NULL, out);
+}
+
+void editor_org_src_block_at_with(const StrView *lines, size_t n, int row, const OrgRowList *properties,
+                                  EditorOrgSrcBlock *out) {
     editor_org_src_block_free(out);
     const int count = LineCount(n);
     int start_row = 0;
@@ -940,7 +960,8 @@ void editor_org_src_block_at(const StrView *lines, size_t n, int row, EditorOrgS
         str_append(&out->body, lines[i - 1]);
     }
     StrList layers = STRLIST_INIT;
-    editor_org_header_arg_layers(lines, n, start_row, str_view(&out->lang), &layers);
+    if (properties) header_arg_layers(lines, n, start_row, str_view(&out->lang), properties, &layers);
+    else editor_org_header_arg_layers(lines, n, start_row, str_view(&out->lang), &layers);
     strlist_push(&layers, args);
     StrView *views = (StrView *)malloc(layers.len * sizeof *views);
     if (!views) abort();

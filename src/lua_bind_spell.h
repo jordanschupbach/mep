@@ -5,6 +5,7 @@ struct lua_State;
 
 int l_spell_ready(struct lua_State *lua);
 int l_spell_bad(struct lua_State *lua);
+int l_spell_scan(struct lua_State *lua);
 int l_spell_suggest(struct lua_State *lua);
 int l_spell_add(struct lua_State *lua);
 int l_spell_wrong(struct lua_State *lua);

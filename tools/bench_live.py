@@ -11,6 +11,9 @@ tools/bench_live.lua inside it, and records:
   live/<fixture>/open_cmd           `:e` of the fixture
   live/<fixture>/hook_*             the per-edit hooks, called directly
   live/<fixture>/frame_*            per-frame CPU work (median; p95/max/hooks/draw alongside)
+  live/<fixture>/key_latency        real key press -> end of the frame that shows it (median; p95/p99/max alongside)
+  live/<fixture>/typing_keys        frame work while real keys arrive 25 a second (p95; p50/p99/max alongside)
+  live/terminal/spinner_cpu_ms_per_s  mep's CPU time a second beside a program redrawing a status line at 10 Hz
   live/<fixture>/memory_mb          memory at the end of the run: physical footprint / VmRSS (n = MB, ms = 0)
 
 Linux: runs on a private Xvfb display when Xvfb exists (never takes focus).
@@ -336,6 +339,54 @@ def key_latency(m, home, quick):
     return sorted(out)
 
 
+def typing_frames(m, home, quick):
+    """[ms] of work in every frame while real keys arrive 25 a second, as in fast typing. Unlike the scripted
+    `typing` scenario this includes whatever the editor puts off until a pause that never comes."""
+    out = os.path.join(home, "typed")
+    m.cmd("lua TYPED = {}; TYPING = true; local last; mep.set_cursor(math.max(1, math.floor(mep.line_count() / 2)), 1);"
+          " mep.on_frame(function() if not TYPING then return end local s = mep.frame_stats()"
+          "  if s.frames ~= last then TYPED[#TYPED + 1] = s.work last = s.frames end end)")
+    rpc(m.sock, "ui.key_press", {"key": "i"})
+    start = time.monotonic()
+    for k in range(25 if quick else 150):
+        rpc(m.sock, "ui.key_press", {"key": "abcdefgh"[k % 8]})
+        time.sleep(max(0.0, start + (k + 1) * 0.04 - time.monotonic()))
+    rpc(m.sock, "ui.key_press", {"key": "Escape"})
+    m.cmd("lua TYPING = false; local f = io.open(%s, 'w'); f:write(table.concat(TYPED, '\\n')); f:close()" % lua_str(out))
+    deadline = time.monotonic() + 5
+    while not os.path.exists(out) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    time.sleep(0.1)
+    return sorted(float(v) for v in open(out).read().split()) if os.path.exists(out) else []
+
+
+# A program that leaves 20,000 lines of scrollback and then redraws one status line ten times a second.
+SPINNER = """import sys, time
+for i in range(20000):
+    print("\\x1b[3%dm line %d of the scrollback with some text in it\\x1b[0m" % (i % 8, i))
+i = 0
+while True:
+    i += 1
+    sys.stdout.write("\\r\\x1b[K\\x1b[35m* Working... (%ds, %d tokens)\\x1b[0m" % (i // 10, i * 7))
+    sys.stdout.flush()
+    time.sleep(0.1)
+"""
+
+
+def spinner_cpu(m, home, quick):
+    """ms of mep's CPU time (all threads) a second beside such a program in a terminal pane."""
+    script = os.path.join(home, "spin.py")
+    with open(script, "w") as f:
+        f.write(SPINNER)
+    m.cmd("terminal")
+    m.cmd("lua mep.terminal_write(mep.current_buffer(), %s)" % lua_str("%s %s\n" % (sys.executable, script)))
+    time.sleep(5)
+    seconds = 3 if quick else 10
+    c0, w0 = m.cpu_seconds(), time.monotonic()
+    time.sleep(seconds)
+    return (m.cpu_seconds() - c0) / (time.monotonic() - w0) * 1000.0
+
+
 def run_fixture(args, name, path, work, log, display):
     """One fresh mep through tools/bench_live.lua on `path`: {scenario: (n, ms, extra)}."""
     results = {}
@@ -370,6 +421,13 @@ def run_fixture(args, name, path, work, log, display):
                                                                      "max": ms[-1], "min": ms[0]})
             else:
                 print("bench_live: no key press reached %s" % name, file=sys.stderr)
+            ms = typing_frames(m, home, args.quick)
+            if ms:
+                results["typing_keys"] = (len(ms), ms[int(len(ms) * 0.95)], {
+                    "p50": ms[len(ms) // 2], "p99": ms[int(len(ms) * 0.99)], "max": ms[-1],
+                    "over_8ms": float(sum(v > 8.3 for v in ms))})
+        if name == "terminal":
+            results["spinner_cpu_ms_per_s"] = (1, spinner_cpu(m, home, args.quick), {})
         m.cmd("lua collectgarbage('collect')")
         time.sleep(0.3)
         mem = m.memory_mb()

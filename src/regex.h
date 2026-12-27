@@ -33,6 +33,10 @@ typedef struct MepRegex {
     Str required;
     Str prefix;
     bool literal_only;
+    // has_first: a match cannot be empty, and starts with a byte whose
+    // `first` entry is set, so other start positions are skipped untried.
+    bool has_first;
+    bool first[256];
 } MepRegex;
 
 /**

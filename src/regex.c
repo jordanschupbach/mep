@@ -382,14 +382,17 @@ struct Matcher {
 
 static bool match(Matcher *m, const RegexNode *n, int pos, const Cont *k);
 
+// Captures to put back when an attempt fails. A pattern without groups has
+// none (match_at sets the whole match's pair only once it is known).
 static int *save_groups(const Matcher *m) {
+    if (m->ngroups <= 1) return NULL;
     int *copy = (int *)xmalloc(m->ngroups * 2 * sizeof *copy);
     memcpy(copy, m->groups, m->ngroups * 2 * sizeof *copy);
     return copy;
 }
 
 static void restore_groups(Matcher *m, int *saved) {
-    memcpy(m->groups, saved, m->ngroups * 2 * sizeof *saved);
+    if (saved) memcpy(m->groups, saved, m->ngroups * 2 * sizeof *saved);
     free(saved);
 }
 
@@ -521,6 +524,68 @@ static bool repeat_try_more(Matcher *m, const RegexNode *child, int count, int m
     return matched;
 }
 
+static bool is_single_char(const RegexNode *n) {
+    return n->kind == NODE_LITERAL || n->kind == NODE_ANY_CHAR || n->kind == NODE_CHAR_CLASS;
+}
+
+// Whether the one-character node `n` matches at `pos`, and where it ends.
+static bool single_char_at(const Matcher *m, const RegexNode *n, int pos, int *next) {
+    if ((size_t)pos >= m->text.len) return false;
+    const int32_t cp = codepoint_at(m, pos, next);
+    if (n->kind == NODE_LITERAL) return cp == n->literal;
+    if (n->kind == NODE_CHAR_CLASS) return class_matches(n, cp);
+    return cp != '\n' && !(m->byte_mode && cp == '\r');
+}
+
+static bool take_step(Matcher *m) {
+    if (!m->steps_left) return true;
+    if (*m->steps_left == 0) return false;
+    --*m->steps_left;
+    return true;
+}
+
+// match_repeat_n for a one-character child, which captures nothing and always
+// advances: a loop in place of a recursion per repetition. False in `*done`
+// if the run cannot be walked backwards a byte at a time (greedy, over
+// non-ASCII text); nothing has been tried then.
+static bool match_repeat_char(Matcher *m, const RegexNode *child, int min_n, int max_n, bool greedy, int pos, const Cont *k,
+                              bool *done) {
+    *done = true;
+    int next;
+    if (!greedy) {
+        for (int count = 0;; count++) {
+            if (count >= min_n && k->fn(k, m, pos)) return true;
+            if (max_n >= 0 && count >= max_n) return false;
+            if (!take_step(m) || !single_char_at(m, child, pos, &next)) return false;
+            pos = next;
+        }
+    }
+    size_t *const steps = m->steps_left;
+    const size_t steps_before = steps ? *steps : 0;
+    int count = 0;
+    while ((max_n < 0 || count < max_n) && take_step(m) && single_char_at(m, child, pos, &next)) {
+        if (next != pos + 1) {
+            if (steps) *steps = steps_before;
+            *done = false;
+            return false;
+        }
+        pos = next;
+        count++;
+    }
+    for (; count >= min_n; count--, pos--)
+        if (k->fn(k, m, pos)) return true;
+    return false;
+}
+
+static bool match_repeat(Matcher *m, const RegexNode *child, int min_n, int max_n, bool greedy, int pos, const Cont *k) {
+    if (is_single_char(child)) {
+        bool done;
+        const bool matched = match_repeat_char(m, child, min_n, max_n, greedy, pos, k, &done);
+        if (done) return matched;
+    }
+    return match_repeat_n(m, child, 0, min_n, max_n, greedy, pos, k);
+}
+
 static bool match_repeat_n(Matcher *m, const RegexNode *child, int count, int min_n, int max_n, bool greedy, int pos,
                            const Cont *k) {
     const bool can_stop = count >= min_n;
@@ -582,10 +647,10 @@ static bool match(Matcher *m, const RegexNode *n, int pos, const Cont *k) {
         GroupCont g = {{group_end}, n->group_index, pos, k};
         return match(m, n->child, pos, &g.base);
     }
-    case NODE_STAR: return match_repeat_n(m, n->child, 0, 0, -1, n->greedy, pos, k);
-    case NODE_PLUS: return match_repeat_n(m, n->child, 0, 1, -1, n->greedy, pos, k);
-    case NODE_QUEST: return match_repeat_n(m, n->child, 0, 0, 1, n->greedy, pos, k);
-    case NODE_REPEAT: return match_repeat_n(m, n->child, 0, n->min_rep, n->max_rep, n->greedy, pos, k);
+    case NODE_STAR: return match_repeat(m, n->child, 0, -1, n->greedy, pos, k);
+    case NODE_PLUS: return match_repeat(m, n->child, 1, -1, n->greedy, pos, k);
+    case NODE_QUEST: return match_repeat(m, n->child, 0, 1, n->greedy, pos, k);
+    case NODE_REPEAT: return match_repeat(m, n->child, n->min_rep, n->max_rep, n->greedy, pos, k);
     }
     return false;
 }
@@ -643,6 +708,42 @@ static bool is_zero_width(const RegexNode *n) {
     return n->kind == NODE_START_ANCHOR || n->kind == NODE_WORD_BOUNDARY || n->kind == NODE_NOT_WORD_BOUNDARY;
 }
 
+// Marks every byte a non-empty match of `n` can start with; true if `n` can
+// also match without consuming anything. A byte over 0x7f may begin any
+// codepoint (or stand for itself), so those always count.
+static bool first_bytes(const RegexNode *n, bool ignore_case, bool set[256]) {
+    switch (n->kind) {
+    case NODE_LITERAL:
+    case NODE_ANY_CHAR:
+    case NODE_CHAR_CLASS:
+        for (int b = 0; b < 0x80; b++) {
+            const int32_t cp = ignore_case ? fold_case(b) : b;
+            if (n->kind == NODE_ANY_CHAR || (n->kind == NODE_LITERAL ? cp == n->literal : class_matches(n, cp))) set[b] = true;
+        }
+        for (int b = 0x80; b < 0x100; b++) set[b] = true;
+        return false;
+    case NODE_START_ANCHOR:
+    case NODE_END_ANCHOR:
+    case NODE_WORD_BOUNDARY:
+    case NODE_NOT_WORD_BOUNDARY: return true;
+    case NODE_CONCAT:
+        for (size_t i = 0; i < n->nchildren; i++)
+            if (!first_bytes(n->children[i], ignore_case, set)) return false;
+        return true;
+    case NODE_ALTERNATE: {
+        bool empty = false;
+        for (size_t i = 0; i < n->nchildren; i++) empty |= first_bytes(n->children[i], ignore_case, set);
+        return empty;
+    }
+    case NODE_GROUP:
+    case NODE_PLUS: return first_bytes(n->child, ignore_case, set);
+    case NODE_STAR:
+    case NODE_QUEST: first_bytes(n->child, ignore_case, set); return true;
+    case NODE_REPEAT: return first_bytes(n->child, ignore_case, set) || n->min_rep == 0;
+    }
+    return true;
+}
+
 static void regex_init_mode(MepRegex *re, StrView pattern, bool ignore_case, bool byte_mode) {
     memset(re, 0, sizeof *re);
     re->ignore_case = ignore_case;
@@ -662,6 +763,7 @@ static void regex_init_mode(MepRegex *re, StrView pattern, bool ignore_case, boo
     re->root = root;
     re->group_count = ps.next_group;
     re->ok = true;
+    re->has_first = !first_bytes(root, ignore_case, re->first);
     const RegexNode **seq;
     size_t nseq;
     top_sequence(root, &seq, &nseq);
@@ -774,6 +876,10 @@ static bool search_impl(const MepRegex *re, StrView text, int from, size_t *step
             const size_t at = find_literal(text, str_view(&re->prefix), (size_t)start, re->ignore_case);
             if (at == SV_NPOS) break;
             start = (int)at;
+        } else if (re->has_first) {
+            // (Only ASCII bytes are ever skipped, so this stays aligned too.)
+            while ((size_t)start < text.len && !re->first[(unsigned char)text.ptr[start]]) start++;
+            if ((size_t)start == text.len) break;
         }
         for (size_t g = 0; g < ngroups * 2; g++) groups[g] = -1;
         Matcher m = {text, re->ignore_case, re->byte_mode, steps_left, groups, ngroups};

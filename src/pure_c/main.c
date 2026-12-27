@@ -306,6 +306,7 @@ int main(int argc, char **argv) {
 #if !defined(__EMSCRIPTEN__)
     restore_window(argc, argv);
     StartFontBakesAsync(IconFontBaseSize());
+    ed_compile_builtin_scripts_async();
 #ifndef _WIN32
     signal(SIGPIPE, SIG_IGN);
     signal(SIGCHLD, SIG_DFL);

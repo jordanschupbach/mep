@@ -82,6 +82,14 @@ bool lua_env_do_string(LuaEnvState *env, const char *code) {
     return true;
 }
 
+bool lua_env_do_bytecode(LuaEnvState *env, const char *code, size_t len) {
+    if (luaL_loadbufferx(env->L, code, len, "bytecode", "b") != LUA_OK || lua_pcall(env->L, 0, LUA_MULTRET, 0) != LUA_OK) {
+        lua_env_report_error(env);
+        return false;
+    }
+    return true;
+}
+
 bool lua_env_do_file(LuaEnvState *env, const char *path) {
     if (luaL_dofile(env->L, path) != LUA_OK) {
         lua_env_report_error(env);

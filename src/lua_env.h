@@ -58,6 +58,8 @@ LuaEnvState *lua_env_from_state(struct lua_State *L);
 void lua_env_report_error(LuaEnvState *env);
 
 bool lua_env_do_string(LuaEnvState *env, const char *code);
+/** @brief lua_env_do_string for a chunk already compiled by lua_dump. */
+bool lua_env_do_bytecode(LuaEnvState *env, const char *code, size_t len);
 bool lua_env_do_file(LuaEnvState *env, const char *path);
 
 // True when `ref` names nothing to call (LUA_NOREF, LUA_REFNIL or 0).

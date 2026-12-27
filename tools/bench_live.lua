@@ -192,6 +192,35 @@ if cfg.loop then
   return
 end
 
+-- The terminal fixture: megabytes of output through a real shell into a :terminal pane.
+if fx.name == 'terminal' then
+  local bytes = quick and 4 or 32
+  local term
+  push(function()
+    mep.cmd('terminal')
+    settle(1.5, function() term = mep.current_buffer() next_step() end)
+  end)
+  push(function()
+    local t, flag = mep.clock(), cfg.done .. '.flood'
+    mep.terminal_write(term, string.format("head -c %dM /dev/zero | tr '\\0' 'x' | fold -w 100; echo ok > '%s'\n", bytes, flag))
+    local samples = {work = {}, hooks = {}, draw = {}}
+    mep.on_frame(function()
+      local s = mep.frame_stats()
+      samples.work[#samples.work + 1], samples.hooks[#samples.hooks + 1], samples.draw[#samples.draw + 1] = s.work, s.hooks, s.draw
+      local f = io.open(flag)
+      if f then
+        f:close()
+        emit('flood_until_done', bytes, (mep.clock() - t) * 1000)
+        report_frames('frame_flood', bytes, samples)
+        next_step()
+        return true
+      end
+    end)
+  end)
+  next_step()
+  return
+end
+
 push(function()
   local t = mep.clock()
   mep.cmd('e ' .. fx.path)
@@ -271,6 +300,63 @@ push(function()
     next_step()
   end)
 end)
+-- Four panes on the same buffer: decorations, folds and guides are paid per pane.
+if cfg.extra then
+  push(function()
+    mep.cmd('vsplit') mep.cmd('split') mep.cmd('split')
+    mep.set_cursor(1, 1)
+    settle(1.0, next_step)
+  end)
+  push(function()
+    local n = mep.line_count()
+    frame_scenario(frames, function(i) mep.set_cursor(math.min(n, i * 20 + 1), 1) end, function(s)
+      report_frames('frame_scroll_4_panes', n, s)
+      mep.cmd('only')
+      settle(0.5, next_step)
+    end)
+  end)
+  -- Each zoom step bakes the font at a new size.
+  push(function()
+    local size, n = mep.font_size(), mep.line_count()
+    frame_scenario(quick and 8 or 24, function(i) mep.font_size(size + i % 8) end, function(s)
+      report_frames('frame_zoom', n, s)
+      mep.font_size(size)
+      settle(0.5, next_step)
+    end)
+  end)
+  push(function()
+    local names, n = mep.theme_names(), mep.line_count()
+    frame_scenario(quick and 8 or 24, function(i) mep.colorscheme(names[i % #names + 1]) end, function(s)
+      report_frames('frame_theme_switch', n, s)
+      settle(0.5, next_step)
+    end)
+  end)
+  -- A file picker over 20,000 paths, a character typed per frame.
+  push(function()
+    local items, n = {}, 20000
+    for i = 1, n do items[i] = {display = string.format('src/module_%d/component_%d.c', i % 97, i), data = tostring(i)} end
+    local t = mep.clock()
+    mep.picker_open('bench', items, function() end)
+    emit('picker_open_20k', n, (mep.clock() - t) * 1000)
+    local query = 'component12'
+    frame_scenario(33, function(i) mep.picker_set_query(query:sub(1, i % #query + 1)) end, function(s)
+      report_frames('frame_picker_query_20k', n, s)
+      mep.picker_close()
+      settle(0.3, next_step)
+    end)
+  end)
+  -- Undo and redo of the whole file's worth of edits, as the editor does it with every hook live.
+  push(function()
+    local n = mep.line_count()
+    mep.cmd('%s/return/RETURN/g')
+    settle(0.5, function()
+      frame_scenario(quick and 6 or 12, function(i) mep.cmd(i % 2 == 1 and 'normal u' or 'normal \18') end, function(s)
+        report_frames('frame_undo_redo_whole_file', n, s)
+        next_step()
+      end)
+    end)
+  end)
+end
 -- The frames right after typing stops: the deferred hooks catching up.
 push(function()
   frame_scenario(quick and 20 or 40, function() end, function(s)

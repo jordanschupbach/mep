@@ -29,9 +29,12 @@ nix develop</pre>
 <tr><td><code>just test</code></td><td>build and run every test that needs no display</td></tr>
 <tr><td><code>just clean</code></td><td>remove all build output</td></tr>
 </table>
-<p>For a faster edit/test loop there is <code>just build-native-dev</code>, an <code>-O0</code> build
-in its own directory that never collides with the release one. Use it for
-iteration, not for anything performance-sensitive.</p>
+<p>On Linux, <code>just build</code> compiles the C libraries and objects with TinyCC
+in <code>build/c-dev</code>. Run <code>just test-c</code> for the C suite or =just test-c
+mep-base-test= for a single test. The Linux Nix shell includes TinyCC.</p>
+<p>During the pure C sprint, <code>just build-native-dev</code> builds the runnable
+C++ editor with <code>-O0</code> in <code>build/native-dev</code>. Use the release build for
+performance measurements.</p>
 <h1>The command line</h1>
 <pre>mep [--project &lt;dir&gt;] [--no-session] [file]
 mep --export-org &lt;in.org&gt; &lt;out.html&gt;</pre>

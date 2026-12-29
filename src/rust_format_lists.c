@@ -4,23 +4,23 @@
 #include "rust_format_internal.h"
 #include "rust_format_list_layout.h"
 
-_Static_assert(RF_DLT_VERTICAL == RUST_LIST_VERTICAL, "dlt");
-_Static_assert(RF_DLT_HORIZONTAL == RUST_LIST_HORIZONTAL, "dlt");
-_Static_assert(RF_DLT_MIXED == RUST_LIST_MIXED, "dlt");
-_Static_assert(RF_DLT_SPECIAL_MACRO == RUST_LIST_SPECIAL_MACRO, "dlt");
-_Static_assert(RF_LT_VERTICAL == RUST_LIST_WANT_VERTICAL, "lt");
-_Static_assert(RF_LT_HORIZONTAL == RUST_LIST_WANT_HORIZONTAL, "lt");
-_Static_assert(RF_LT_HORIZONTAL_VERTICAL == RUST_LIST_WANT_HORIZONTAL_VERTICAL, "lt");
-_Static_assert(RF_LT_LIMITED_HORIZONTAL_VERTICAL == RUST_LIST_WANT_LIMITED, "lt");
-_Static_assert(RF_LT_MIXED == RUST_LIST_WANT_MIXED, "lt");
-_Static_assert(RF_SEP_TACTIC_ALWAYS == RUST_LIST_TRAILING_ALWAYS, "st");
-_Static_assert(RF_SEP_TACTIC_NEVER == RUST_LIST_TRAILING_NEVER, "st");
-_Static_assert(RF_SEP_TACTIC_VERTICAL == RUST_LIST_TRAILING_VERTICAL, "st");
-_Static_assert(RF_SEP_PLACE_FRONT == RUST_LIST_SEPARATOR_FRONT, "sp");
-_Static_assert(RF_SEP_PLACE_BACK == RUST_LIST_SEPARATOR_BACK, "sp");
-_Static_assert(RF_LICS_SAME_LINE == RUST_LIST_COMMENT_SAME_LINE, "lics");
-_Static_assert(RF_LICS_DIFFERENT_LINE == RUST_LIST_COMMENT_DIFFERENT_LINE, "lics");
-_Static_assert(RF_LICS_NONE == RUST_LIST_COMMENT_NONE, "lics");
+_Static_assert((int)RF_DLT_VERTICAL == (int)RUST_LIST_VERTICAL, "dlt");
+_Static_assert((int)RF_DLT_HORIZONTAL == (int)RUST_LIST_HORIZONTAL, "dlt");
+_Static_assert((int)RF_DLT_MIXED == (int)RUST_LIST_MIXED, "dlt");
+_Static_assert((int)RF_DLT_SPECIAL_MACRO == (int)RUST_LIST_SPECIAL_MACRO, "dlt");
+_Static_assert((int)RF_LT_VERTICAL == (int)RUST_LIST_WANT_VERTICAL, "lt");
+_Static_assert((int)RF_LT_HORIZONTAL == (int)RUST_LIST_WANT_HORIZONTAL, "lt");
+_Static_assert((int)RF_LT_HORIZONTAL_VERTICAL == (int)RUST_LIST_WANT_HORIZONTAL_VERTICAL, "lt");
+_Static_assert((int)RF_LT_LIMITED_HORIZONTAL_VERTICAL == (int)RUST_LIST_WANT_LIMITED, "lt");
+_Static_assert((int)RF_LT_MIXED == (int)RUST_LIST_WANT_MIXED, "lt");
+_Static_assert((int)RF_SEP_TACTIC_ALWAYS == (int)RUST_LIST_TRAILING_ALWAYS, "st");
+_Static_assert((int)RF_SEP_TACTIC_NEVER == (int)RUST_LIST_TRAILING_NEVER, "st");
+_Static_assert((int)RF_SEP_TACTIC_VERTICAL == (int)RUST_LIST_TRAILING_VERTICAL, "st");
+_Static_assert((int)RF_SEP_PLACE_FRONT == (int)RUST_LIST_SEPARATOR_FRONT, "sp");
+_Static_assert((int)RF_SEP_PLACE_BACK == (int)RUST_LIST_SEPARATOR_BACK, "sp");
+_Static_assert((int)RF_LICS_SAME_LINE == (int)RUST_LIST_COMMENT_SAME_LINE, "lics");
+_Static_assert((int)RF_LICS_DIFFERENT_LINE == (int)RUST_LIST_COMMENT_DIFFERENT_LINE, "lics");
+_Static_assert((int)RF_LICS_NONE == (int)RUST_LIST_COMMENT_NONE, "lics");
 
 static size_t search_uncommented(StrView text, StrView pattern) {
     RfOptSize r = rf_find_uncommented(text, pattern);

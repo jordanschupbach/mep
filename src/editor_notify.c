@@ -139,7 +139,7 @@ static const char *level_tag(EditorNotifyLevel level) {
 }
 
 static void refresh_panel(EditorState *editor, const EditorNotifyPanelOps *ops, void *context) {
-    EditorNotifyRow rows[max_history];
+    EditorNotifyRow rows[max_history] = {0};
     Str texts[max_history];
     size_t count = editor->notify_history_.len;
     for (size_t i = 0; i < count; i++) {

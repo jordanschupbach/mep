@@ -298,7 +298,7 @@ HfLoc hf_enter(Hf *h, TSNode n) {
 
 void hf_leave(Hf *h, HfLoc loc) {
     hf_restore(h, loc.ctx);
-    if (h->enclosing.len) array_pop(&h->enclosing);
+    if (h->enclosing.len) (void)array_pop(&h->enclosing);
     hf_spit_following(h, loc.node);
 }
 

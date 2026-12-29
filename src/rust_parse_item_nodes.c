@@ -249,7 +249,7 @@ ModParse rp_parse_mod(Parser *self,ExpTok term){
     m.attrs = rp_parse_inner_attributes(self);if(self->failed)return (ModParse){0};
 
     rp_parse_mod_context context={.parser=self,.items=&m.items};
-    static const RustParseModuleOps ops=(RustParseModuleOps){
+    static const RustParseModuleOps ops={
         rp_parse_mod_part,
         rp_parse_mod_part_2,
     };
@@ -461,6 +461,7 @@ Item * rp_recover_import_as_use(Parser *self){
         rp_restore_snapshot(self,snapshot);
         return NULL;
     }done_1:;}
+    return NULL;
 }
 Item * rp_parse_use_item(Parser *self){
     UseTree * tree=rp_parse_use_tree(self);if(self->failed)return NULL;
@@ -783,7 +784,7 @@ ItemPtrVec rp_parse_item_list(Parser *self,AttrVec * attrs,ItemContext which){
     for(size_t item1=0;item1<inner.len;++item1){Attribute *a=&inner.items[item1];arena_push(self->arena_,attrs,((*a)));}
 
     rp_parse_item_list_context context={.parser=self,.which=which,.items=&items};
-    static const RustParseItemListOps ops=(RustParseItemListOps){
+    static const RustParseItemListOps ops={
         rp_parse_item_list_part,
         rp_parse_item_list_part_2,
         rp_parse_item_list_part_3,
@@ -2001,7 +2002,7 @@ bool rp_check_fn_front_matter(Parser *self,bool check_pub,Case c){
     // `const const`, `fn const` won't parse, but we're not stepping over other syntax either.
     // `pub` is added in case users got confused with the ordering like `async pub fn`,
     // only if it wasn't preceded by `default` as `default pub` is invalid.
-    static const ExpKw ALL_QUALS[] = {KW(Pub), KW(Gen), KW(Const), KW(Async), KW(Unsafe), KW(Safe), KW(Extern)};
+    static const ExpKw ALL_QUALS[] = {KW_INIT(Pub), KW_INIT(Gen), KW_INIT(Const), KW_INIT(Async), KW_INIT(Unsafe), KW_INIT(Safe), KW_INIT(Extern)};
     const ExpKw * quals=check_pub ? ALL_QUALS : ALL_QUALS + 1;
     size_t nquals=check_pub ? 7 : 6;
 
@@ -2510,4 +2511,5 @@ bool rp_recover_self_param(Parser *self){
     }goto done_1;recover_1:;if(self->fatal)return false;PErr caught_1=self->error;(void)caught_1;self->failed=false;{
         return false;
     }done_1:;}
+    return false;
 }

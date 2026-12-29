@@ -4,12 +4,12 @@
 #include "rust_format_internal.h"
 #include "rust_format_type_core.h"
 
-_Static_assert(BoundConstnessKind_Never == RUST_BOUND_CONST_NEVER, "bound constness");
-_Static_assert(BoundConstnessKind_Always == RUST_BOUND_CONST_ALWAYS, "bound constness");
-_Static_assert(BoundConstnessKind_Maybe == RUST_BOUND_CONST_MAYBE, "bound constness");
-_Static_assert(BoundPolarityKind_Positive == RUST_BOUND_POSITIVE, "bound polarity");
-_Static_assert(BoundPolarityKind_Negative == RUST_BOUND_NEGATIVE, "bound polarity");
-_Static_assert(BoundPolarityKind_Maybe == RUST_BOUND_MAYBE, "bound polarity");
+_Static_assert((int)BoundConstnessKind_Never == (int)RUST_BOUND_CONST_NEVER, "bound constness");
+_Static_assert((int)BoundConstnessKind_Always == (int)RUST_BOUND_CONST_ALWAYS, "bound constness");
+_Static_assert((int)BoundConstnessKind_Maybe == (int)RUST_BOUND_CONST_MAYBE, "bound constness");
+_Static_assert((int)BoundPolarityKind_Positive == (int)RUST_BOUND_POSITIVE, "bound polarity");
+_Static_assert((int)BoundPolarityKind_Negative == (int)RUST_BOUND_NEGATIVE, "bound polarity");
+_Static_assert((int)BoundPolarityKind_Maybe == (int)RUST_BOUND_MAYBE, "bound polarity");
 
 // A non-NULL view (a C++ std::string's data() is never null).
 static StrView present(StrView s) { return s.ptr ? s : sv_make("", 0); }

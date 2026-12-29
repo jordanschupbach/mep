@@ -1602,7 +1602,8 @@ JsfDoc *jsf_PrintModuleSpecifier(JsfPrinter *pr) {
     bool shorthand = false;
     if ((n->type == JSN_ImportSpecifier || n->type == JSN_ExportSpecifier) && left_node && right_node) {
         const JsNode *local = jn_local(n);
-        const JsNode *other = n->type == JSN_ImportSpecifier ? jn_imported(n) : jn_exported(n);
+        // An export's exported name is kept where an import's imported one is.
+        const JsNode *other = jn_imported(n);
         if (local->type == other->type && HasSameLoc(local, other)) {
             if (jsf_IsStringLiteral(local)) {
                 shorthand = sv_eq(local->str2, other->str2) && sv_eq(jsf_Raw(local), jsf_Raw(other));

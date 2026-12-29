@@ -512,7 +512,7 @@ static void bw_put_bits(BitWriter *bw, uint32_t val, int n) {
 static void reverse_codes(uint16_t *codes, const uint8_t *lengths, int n) {
     for (int i = 0; i < n; i++) {
         unsigned rev = 0;
-        for (int b = 0; b < lengths[i]; b++) rev |= ((codes[i] >> b) & 1u) << (lengths[i] - 1 - b);
+        for (int b = 0; b < lengths[i]; b++) rev |= (((unsigned)codes[i] >> b) & 1u) << (lengths[i] - 1 - b);
         codes[i] = (uint16_t)rev;
     }
 }

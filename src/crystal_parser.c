@@ -1429,7 +1429,7 @@ static CrNode *parse_prefix(CrParser *self) {
     };
     return ((CrNode *)crystal_parse_prefix(&ops, self));
 }
-const CrTokens kAtomicWithMethodCheck = (CrTokens){(CrystalTokenKind[]){CRYSTAL_TOK_IDENT,
+const CrTokens kAtomicWithMethodCheck = {(CrystalTokenKind[]){CRYSTAL_TOK_IDENT,
                                                                         CRYSTAL_TOK_CONST,
                                                                         CRYSTAL_TOK_OP_PLUS,
                                                                         CRYSTAL_TOK_OP_MINUS,
@@ -3122,7 +3122,7 @@ static CrNode *parse_call_block_arg_after_dot(CrParser *self, CrNode *obj) {
     return call;
 }
 const CrTokens kStatementEnd =
-    (CrTokens){(CrystalTokenKind[]){CRYSTAL_TOK_OP_SEMICOLON, CRYSTAL_TOK_NEWLINE, CRYSTAL_TOK_SPACE}, 3};
+    {(CrystalTokenKind[]){CRYSTAL_TOK_OP_SEMICOLON, CRYSTAL_TOK_NEWLINE, CRYSTAL_TOK_SPACE}, 3};
 static CrNode *parse_class_def(CrParser *self, bool is_abstract, bool is_struct, const CrToken *doc_token) {
     self->type_nest++;
     bool has_doc = doc_token ? doc_token->has_doc : false;
@@ -5908,7 +5908,7 @@ static CrNode *parse_expression_inside_macro(CrParser *self) {
     self->in_macro_expression = false;
     return exp;
 }
-const CrTokens kDefOrMacroCheck2 = (CrTokens){(CrystalTokenKind[]){CRYSTAL_TOK_OP_LT_LT,
+const CrTokens kDefOrMacroCheck2 = {(CrystalTokenKind[]){CRYSTAL_TOK_OP_LT_LT,
                                                                    CRYSTAL_TOK_OP_LT,
                                                                    CRYSTAL_TOK_OP_LT_EQ,
                                                                    CRYSTAL_TOK_OP_EQ_EQ,
@@ -5940,7 +5940,7 @@ const CrTokens kDefOrMacroCheck2 = (CrTokens){(CrystalTokenKind[]){CRYSTAL_TOK_O
                                                                    CRYSTAL_TOK_OP_AMP_STAR,
                                                                    CRYSTAL_TOK_OP_AMP_STAR_STAR},
                                               31};
-const CrTokens kDefOrMacroCheck1 = (CrTokens){(CrystalTokenKind[]){CRYSTAL_TOK_IDENT,
+const CrTokens kDefOrMacroCheck1 = {(CrystalTokenKind[]){CRYSTAL_TOK_IDENT,
                                                                    CRYSTAL_TOK_CONST,
                                                                    CRYSTAL_TOK_OP_GRAVE,
                                                                    CRYSTAL_TOK_OP_LT_LT,

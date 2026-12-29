@@ -219,7 +219,7 @@ static void parse_charset(const unsigned char *data, int data_size, uint32_t off
     // Phase 10's CID<->GID mapping via an identity fallback.
     if (offset <= 2 || offset >= (uint32_t)data_size) return;
     array_clear(&info->charset);
-    array_push_zeroed(&info->charset, (size_t)num_glyphs);
+    (void)array_push_zeroed(&info->charset, (size_t)num_glyphs);
     uint16_t *out = info->charset.items;
     const unsigned char *p = data + offset;
     const size_t remaining = (size_t)data_size - offset;
@@ -327,7 +327,7 @@ static void parse_encoding(const unsigned char *data, int data_size, uint32_t of
 
 static void parse_fd_select(const unsigned char *data, int data_size, uint32_t offset, int num_glyphs, CffFontInfo *info) {
     array_clear(&info->fd_select);
-    array_push_zeroed(&info->fd_select, (size_t)num_glyphs);
+    (void)array_push_zeroed(&info->fd_select, (size_t)num_glyphs);
     uint8_t *out = info->fd_select.items;
     if (offset >= (uint32_t)data_size) return;
     const unsigned char *p = data + offset;

@@ -40,7 +40,7 @@ void DrawHtmlShadow(float x, float y, float w, float h, float radius_px, float b
     if (blur_px <= 0.0f || color.a == 0 || w <= 0.0f || h <= 0.0f) return;
     const int kSteps = 3;
     GfxColor step_color = color;
-    step_color.a = (unsigned char)(fmaxf(1, color.a / (kSteps + 1)));
+    step_color.a = (unsigned char)(fmaxf(1, (float)(color.a / (kSteps + 1))));
     for (int i = kSteps; i >= 1; --i) {
         float grow = blur_px * (float)(i) / (float)(kSteps);
         GfxRectangle rec = {x - grow, y - grow, w + 2.0f * grow, h + 2.0f * grow};

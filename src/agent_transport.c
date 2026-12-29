@@ -61,6 +61,7 @@ void agent_participant_list_free(AgentParticipantList *list) {
 #include <unistd.h>
 
 #include "base/fs.h"
+#include "base/would_block.h"
 #include "frame_activity.h"
 #include "persist.h"
 #include "rpc_framing.h"
@@ -160,7 +161,7 @@ bool agent_conn_flush(AgentConn *c) {
         const ssize_t n =
             send(c->fd, bytes->ptr + c->outbox_front_offset, bytes->len - c->outbox_front_offset, MSG_NOSIGNAL | MSG_DONTWAIT);
         if (n < 0) {
-            if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return true;  // not reading now -- retry next frame
+            if (error_would_block(errno) || errno == EINTR) return true;  // not reading now -- retry next frame
             atomic_int_store(&c->closed, 1);  // EPIPE/ECONNRESET/...: peer gone; the poll prunes it
             return false;
         }

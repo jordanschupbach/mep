@@ -124,7 +124,7 @@ static bool rp_parse_one_generic_param_part_4(void * p){Parser *self=(Parser*)p;
             return rp_tok_can_begin_type(parser,parser->st_.token);
         }
 RustParseGenericStep rp_parse_one_generic_param(Parser *self,GenericParamPtrVec * params,bool prev){
-    static const RustParseGenericChecks checks=(RustParseGenericChecks){.check_lifetime=rp_parse_one_generic_param_part,.check_const=rp_parse_one_generic_param_part_2,.check_identifier=rp_parse_one_generic_param_part_3,.can_begin_type=rp_parse_one_generic_param_part_4};
+    static const RustParseGenericChecks checks={.check_lifetime=rp_parse_one_generic_param_part,.check_const=rp_parse_one_generic_param_part_2,.check_identifier=rp_parse_one_generic_param_part_3,.can_begin_type=rp_parse_one_generic_param_part_4};
     AttrWrapper attrs=rp_parse_outer_attributes(self);if(self->failed)return (RustParseGenericStep){0};
     GenericParam * param=NULL;
     bool stop=false;

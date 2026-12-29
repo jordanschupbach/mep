@@ -596,7 +596,8 @@ static bool lang_parse_member_declaration_core_property_or_indexer(void *data, C
 }
 
 CsGreenNode *cs_lang_parse_member_declaration_core(CsParser *self, CsSyntaxKind parentKind) {
-    LangParseMemberDeclarationCoreContext context = {self, parentKind, cs_list_acquire(&self->_pool), NULL, {0}, false};
+    LangParseMemberDeclarationCoreContext context = {
+        .parser = self, .parent = parentKind, .modifiers = cs_list_acquire(&self->_pool)};
     const CsTerminatorState saved = self->_termState;
     static const CsNestedMemberOps ops = {
         lang_parse_member_declaration_core_attributes_and_modifiers,

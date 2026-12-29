@@ -1837,7 +1837,8 @@ JsfDoc *jsf_PrintArray(JsfPrinter *pr) {
                 should_break = false;
                 break;
             }
-            const size_t count = jsf_IsArrayExpression(e) ? jn_elements(e).count : jn_properties(e).count;
+            // An object's properties are kept where an array's elements are.
+            const size_t count = jn_elements(e).count;
             if (count <= 1) {
                 should_break = false;
                 break;

@@ -660,8 +660,7 @@ DLspSignatureHelp d_lsp_signature_at(const DLspDocument *doc, int line, int col)
     split_parameters(str_view(&help.label), &help.params);
     help.active_param = commas;
     if (help.params.len && help.active_param >= (int)help.params.len) {
-        const StrView last = str_view(&help.params.items[help.params.len - 1]);
-        help.active_param = sv_ends_with(last, SV_LIT("...")) ? (int)help.params.len - 1 : (int)help.params.len - 1;
+        help.active_param = (int)help.params.len - 1;
     }
     return help;
 }

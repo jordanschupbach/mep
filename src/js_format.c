@@ -129,16 +129,14 @@ void jsf_comments_push_tmp(JsfPrinter *pr, JsfComments *v, JsfComment *c) {
 }
 
 StrView jsf_printf(JsfPrinter *pr, const char *fmt, ...) {
-    va_list ap, ap2;
+    Str text = STR_INIT;
+    va_list ap;
     va_start(ap, fmt);
-    va_copy(ap2, ap);
-    int n = vsnprintf(NULL, 0, fmt, ap);
+    str_vappendf(&text, fmt, ap);
     va_end(ap);
-    if (n < 0) n = 0;
-    char *buf = (char *)arena_alloc(&pr->a->mem, (size_t)n + 1);
-    vsnprintf(buf, (size_t)n + 1, fmt, ap2);
-    va_end(ap2);
-    return sv_make(buf, (size_t)n);
+    const StrView copy = jsf_strdup(pr, str_view(&text));
+    str_free(&text);
+    return copy;
 }
 
 StrView jsf_strdup(JsfPrinter *pr, StrView s) {

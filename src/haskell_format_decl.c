@@ -979,7 +979,7 @@ static void print_instance(Hf *h, TSNode n) {
             hf_breakpoint(h);
             hf_txt_c(h, "where");
         }
-        array_pop(&h->enclosing);
+        (void)array_pop(&h->enclosing);
         hf_restore(h, c);
     }
     if (has_where && !ts_node_is_null(decls)) {

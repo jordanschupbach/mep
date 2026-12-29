@@ -404,6 +404,7 @@ Expr * rp_parse_expr_catch_underscore(Parser *self,Restrictions restrictions){
         }
         {rp_raise(self,err);return NULL;}
     }done_1:;}
+    return NULL;
 }
 static Expr * rp_parse_expr_paren_seq_part(Parser *self){ return rp_parse_expr_catch_underscore(self,R_EMPTY); }
 static void rp_parse_expr_paren_seq_part_read(Parser *self,void *data,void *out){(void)data;*(Expr * *)out=rp_parse_expr_paren_seq_part(self);if(self->failed)return ;}
@@ -1110,6 +1111,7 @@ Expr * rp_parse_expr_fn_call(Parser *self,Span lo,Expr * fun){
         }
         return rp_recover_seq_parse_error(self,EXP(OpenParen),EXP(CloseParen),lo,err);
     }done_1:;}
+    return NULL;
 }
 Expr * rp_parse_expr_index(Parser *self,Span lo,Expr * base){
     Span prev_span=self->st_.prev_token.span;
@@ -1661,6 +1663,7 @@ Expr * rp_maybe_suggest_brackets_instead_of_braces(Parser *self,Span unused0){(v
         rp_restore_snapshot(self,before);
         return NULL;
     }done_1:;}
+    return NULL;
 }
 static Expr * rp_suggest_missing_semicolon_before_array_part(Parser *self){ return rp_parse_expr(self); }
 static void rp_suggest_missing_semicolon_before_array_part_read(Parser *self,void *data,void *out){(void)data;*(Expr * *)out=rp_suggest_missing_semicolon_before_array_part(self);if(self->failed)return ;}
@@ -2289,6 +2292,7 @@ Expr * rp_parse_match_guard_condition(Parser *self){
         }
         {rp_raise(self,caught_1);return NULL;}
     }done_1:;}
+    return NULL;
 }
 Expr * rp_parse_try_block(Parser *self,Span span_lo){
     Ty * annotation=rp_eat_keyword(self,SYM(Bikeshed)) ? rp_parse_ty(self) : NULL;if(self->failed)return NULL;
@@ -2364,6 +2368,7 @@ Expr * rp_maybe_parse_struct_expr(Parser *self,QSelf * qself,Path * path,bool * 
         (*some) = false;
         return NULL;
     }done_1:;}
+    return NULL;
 }
 Expr * rp_maybe_recover_bad_struct_literal_path(Parser *self,bool is_underscore_entry_point){
     if (rp_may_recover(self) && rp_check_noexpect(self,RUST_TOK_OpenBrace) && !res_contains(self->st_.restrictions,R_NO_STRUCT_LITERAL) &&

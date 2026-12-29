@@ -324,6 +324,7 @@ static bool localVarRef(Checker *check, Gz g, Ri ri, ZigNodeIndex ident, ZigToke
         case ZIG_RESOLVE_OK:
         case ZIG_RESOLVE_TEST_LOCAL: return true;
     }
+    return true;
 }
 
 // ---- noreturn ------------------------------------------------------------
@@ -1090,6 +1091,7 @@ static bool builtinCall(Checker *check, Gz g, Ri ri, ZigNodeIndex node, ZigNodeS
             }
             return true;
     }
+    return true;
 }
 
 // ---- expr ----------------------------------------------------------------

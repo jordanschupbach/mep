@@ -460,7 +460,10 @@ static int shift_of(unsigned long m) {
 }
 
 // `v` already shifted down; `m` the shifted mask.
-static unsigned char scale(unsigned long v, unsigned long m) { return m ? (unsigned char)((v * 255) / m) : (unsigned char)0; }
+static unsigned char scale(unsigned long v, unsigned long m) {
+    if (!m) return 0;
+    return (unsigned char)((v * 255) / m);
+}
 
 static void win_capture(GuiEmbedWindow *self, GuiEmbedSnapshot *s) {
     X11Window *x = WIN(self);

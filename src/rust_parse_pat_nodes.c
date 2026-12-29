@@ -28,10 +28,12 @@ static bool float_is_middle_dot(StrView sym){
     bool in_ident=false;
     for(size_t item1=0;item1<sym.len;++item1){char c=sym.ptr[item1];{
         if (c == '.' || c == '+' || c == '-') {
-            if(comps.len==3)return false;storage[comps.len++]=c;
+            if(comps.len==3)return false;
+            storage[comps.len++]=c;
             in_ident = false;
         } else if (!in_ident) {
-            if(comps.len==3)return false;storage[comps.len++]='i';
+            if(comps.len==3)return false;
+            storage[comps.len++]='i';
             in_ident = true;
         }
     }}
@@ -120,7 +122,7 @@ static void * rp_parse_pat_no_top_guard_inner_part_6(void * opaque){Parser *self
         }
 PatPtrboolPair rp_parse_pat_no_top_guard_inner(Parser *self,Expected expected,RecoverComma rc,RecoverColon ra,CommaRecoveryMode rt,PatternLocation syntax_loc){
     rp_parse_pat_no_top_guard_inner_context context={.parser=self,.expected=expected,.recover_comma=rc,.recover_colon=ra,.comma_mode=rt,.location=syntax_loc,.leading=(OptSpan){0},.lo=(Span){0},.patterns=(PatPtrVec){0}};
-    static const RustParseOrOps ops=(RustParseOrOps){
+    static const RustParseOrOps ops={
         rp_parse_pat_no_top_guard_inner_part,
         rp_parse_pat_no_top_guard_inner_part_2,
         rp_parse_pat_no_top_guard_inner_part_3,
@@ -235,7 +237,7 @@ OptSpan rp_maybe_recover_trailing_expr(Parser *self,Span pat_span,bool is_end_bo
         rp_restore_snapshot(self,snapshot);
         return (OptSpan){0};
     }done_1:;}
-    self->st_.restrictions = ((Restrictions)self->st_.restrictions & ~R_IS_PAT);
+    self->st_.restrictions = (Restrictions)(self->st_.restrictions & ~R_IS_PAT);
 
     // Check if the expression is the start or end bound of a range pattern.
     bool is_bound=is_end_bound || rp_tok_is_range_separator(self,self->st_.token) ||

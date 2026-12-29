@@ -77,17 +77,22 @@ _Noreturn void rf_panic(const char *msg, uint32_t pos) {
     longjmp(c->jb, 1);
 }
 
+// The printf-formatted text, kept in the session's arena and NUL-terminated.
+MEP_PRINTF(1, 0)
+static StrView rf_vfmt(const char *fmt, va_list ap) {
+    Str text = STR_INIT;
+    str_vappendf(&text, fmt, ap);
+    const StrView kept = sv_make(arena_strndup(rf_arena(), text.len ? text.ptr : "", text.len), text.len);
+    str_free(&text);
+    return kept;
+}
+
 _Noreturn void rf_panicf(uint32_t pos, const char *fmt, ...) {
-    va_list ap, ap2;
+    va_list ap;
     va_start(ap, fmt);
-    va_copy(ap2, ap);
-    int n = vsnprintf(NULL, 0, fmt, ap);
+    const StrView text = rf_vfmt(fmt, ap);
     va_end(ap);
-    size_t len = n > 0 ? (size_t)n : 0;
-    char *p = arena_alloc(rf_arena(), len + 1);
-    vsnprintf(p, len + 1, fmt, ap2);
-    va_end(ap2);
-    rf_panic(p, pos);
+    rf_panic(text.ptr, pos);
 }
 
 _Noreturn void rf_repanic(void) {
@@ -203,16 +208,11 @@ StrView rf_concat4(StrView a, StrView b, StrView c, StrView d) {
 }
 
 StrView rf_fmt(const char *fmt, ...) {
-    va_list ap, ap2;
+    va_list ap;
     va_start(ap, fmt);
-    va_copy(ap2, ap);
-    int n = vsnprintf(NULL, 0, fmt, ap);
+    const StrView text = rf_vfmt(fmt, ap);
     va_end(ap);
-    size_t len = n > 0 ? (size_t)n : 0;
-    char *p = arena_alloc(rf_arena(), len + 1);
-    vsnprintf(p, len + 1, fmt, ap2);
-    va_end(ap2);
-    return sv_make(p, len);
+    return text;
 }
 
 StrView rf_take_str(Str *s) {

@@ -261,7 +261,7 @@ static void read_parent_tree(Reader *r, const PdfObj *pt) {
     w.budget = 100000;
     parent_tree_walk(&w, pt, 0);
     const int page_count = pdf_document_page_count(r->document);
-    array_push_zeroed(&tree->page_parents, (size_t)page_count);
+    (void)array_push_zeroed(&tree->page_parents, (size_t)page_count);
     PdfObj key_v = PDF_OBJ_INIT, arr = PDF_OBJ_INIT;
     for (int p = 0; p < page_count; ++p) {
         const PdfPage *page = pdf_document_page(r->document, p);

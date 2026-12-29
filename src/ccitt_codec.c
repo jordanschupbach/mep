@@ -300,7 +300,7 @@ bool ccitt_decode(StrView raw, const CcittParams *p, Str *out, int *out_rows) {
     if (p->columns <= 0 || p->columns > 1 << 16) return false;
     once_run(&g_tables_once, build_tables);
     const size_t stride = ((size_t)p->columns + 7) / 8;
-    const unsigned char white_bit = p->black_is_1 ? 0u : 1u;
+    const unsigned char white_bit = p->black_is_1 ? 0 : 1;
     const bool height_known = p->rows > 0;
     if (height_known) {
         const size_t total = stride * (size_t)p->rows;

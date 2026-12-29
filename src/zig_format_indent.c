@@ -1155,7 +1155,7 @@ bool zig_format_render_asm(ZigFormatIndent *indent, ZigFormatWriter *writer, Str
     if (!zig_format_render_token(indent, writer, source, ast, left, ZIG_FMT_SPACE_NONE, disabled_offset)) return false;
 
     size_t outputs = zig_ast_asm_outputs(ast, assembly.items);
-    ZigTokenIndex colons[3];
+    ZigTokenIndex colons[3] = {0};
     size_t count = asm_colons(source, ast, assembly, outputs, colons);
     zig_format_indent_push(indent, ZIG_FORMAT_INDENT_NORMAL, true);
     bool ok;

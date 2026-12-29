@@ -1067,6 +1067,7 @@ static const LfExpr *parse_primary(Parser *p) {
         return e;
     }
     parse_error(p, "expected an expression", NULL);
+    return NULL;
 }
 
 static const LfExpr *parse_expr_prec(Parser *p, const LfExpr *lhs, int prec) {
@@ -1162,6 +1163,7 @@ static bool walk_elem(W *w, LfNodeKind k, const void *v) {
     default:
         abort();
     }
+    return false;
 }
 
 static bool walk_list(W *w, const LfList *l, LfNodeKind elem) {
@@ -1370,6 +1372,7 @@ LfNodeKind lf_list_elem_kind(LfNodeKind list_kind) {
     default:
         abort();
     }
+    return LF_N_TOKREF;
 }
 
 bool lf_walk(LfNodeKind kind, const void *node, LfTokFn f, void *ud, bool node_order) {
@@ -1686,6 +1689,7 @@ static LfTokenRef *tok_path(Arena *a, LfNodeKind kind, void *node, bool last) {
         break;
     }
     abort();
+    return NULL;
 }
 
 const LfTokenRef *lf_first_tok(LfNodeKind kind, const void *node) { return tok_path(NULL, kind, (void *)node, false); }

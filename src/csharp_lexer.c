@@ -184,7 +184,7 @@ static void *lex_lex_token_with_trivia_finish(void *context) {
     LexLexTokenWithTriviaState *state = ((LexLexTokenWithTriviaState *)context);
     CsLexer *lexer = state->lexer;
     CsGreenNode *leading = state->directive ? NULL : cs_list_build(state->leading);
-    CsGreenNode *trailing = state->directive ? cs_list_build(state->trailing) : cs_list_build(state->trailing);
+    CsGreenNode *trailing = cs_list_build(state->trailing);
     CsGreenNode *result = cs_lex_create(lexer, &state->token, leading, trailing, state->errors);
     if (state->directive) lexer->_directiveTriviaCache = state->trailing;
     return result;
@@ -215,7 +215,7 @@ CsGreenNode *cs_lex_lex_syntax_trailing_trivia(CsLexer *self) {
 
 CsGreenNode *cs_lex_create(CsLexer *self, const CsTokenInfo *info, CsGreenNode *leadingNode, CsGreenNode *trailingNode,
                            CsErrors errors) {
-    CsGreenNode *token;
+    CsGreenNode *token = NULL;
     switch (cs_lexer_token_form(((CsSyntaxKind)info->Kind), info->RequiresTextForXmlEntity)) {
         case CS_LEXER_FORM_ENCODED:
             token = cs_text_token(leadingNode, info->Kind, info->Text_, info->StringValue, trailingNode);
@@ -628,7 +628,7 @@ bool cs_lex_scan_identifier_slow_path(CsLexer *self, CsTokenInfo *info) {
             // @0x[hexdigit]+
             const int objectAddressOffset = 2;
             CsGreenText valueText = cs_text_slice(cs_buffer_text(self->_identBuffer), ((size_t)objectAddressOffset),
-                                                  ((size_t)((int)self->_identBuffer.size) - objectAddressOffset));
+                                                  ((size_t)self->_identBuffer.size - (size_t)objectAddressOffset));
             if (!cs_lexer_valid_object_address((CsFactText){valueText.data, valueText.size})) goto Fail;
             // Parse hex value to check for overflow.
             cs_lex_get_value_u_int64(self, valueText, true, false);

@@ -403,7 +403,7 @@ static void default_actor(Str *out) {
     static const char alphabet[] = "abcdefghijklmnopqrstuvwxyz0123456789";
     uint64_t seed[16];
     if (!os_random_bytes(seed, sizeof seed))
-        for (int i = 0; i < 16; i++) seed[i] = (uint64_t)time_monotonic_ns() * 6364136223846793005ull + (uint64_t)i;
+        for (int i = 0; i < 16; i++) seed[i] = (uint64_t)time_monotonic_ns() * UINT64_C(6364136223846793005) + (uint64_t)i;
     str_set(out, SV_LIT("mep-"));
     for (int i = 0; i < 16; ++i) str_push(out, alphabet[seed[i] % (sizeof alphabet - 1)]);
 }

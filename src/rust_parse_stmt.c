@@ -108,6 +108,7 @@ Stmt * rp_parse_stmt(Parser *self,ForceCollect force_collect){
         rp_recover_stmt_(self,SemiColonMode_Break,BlockMode_Ignore);
         return NULL;
     }done_1:;}
+    return NULL;
 }
 Stmt * rp_parse_stmt_without_recovery(Parser *self,bool capture_semi,ForceCollect force_collect,bool force_full_expr){
     (void)capture_semi;
@@ -564,7 +565,7 @@ static void rp_parse_block_tail_part_4(void * opaque){Parser *self=((rp_parse_bl
 Block * rp_parse_block_tail(Parser *self,Span lo,BlockCheckMode s,AttemptLocalParseRecovery recover){
     StmtPtrVec stmts=(StmtPtrVec){0};
     rp_parse_block_tail_context context={.parser=self,.statements=&stmts,.recover=recover};
-    static const RustParseBlockOps ops=(RustParseBlockOps){.eat_close_brace=rp_parse_block_tail_part,.at_eof=rp_parse_block_tail_part_2,.snapshot_conflict=rp_parse_block_tail_part_3,.parse_statement=rp_parse_block_tail_part_4};
+    static const RustParseBlockOps ops={.eat_close_brace=rp_parse_block_tail_part,.at_eof=rp_parse_block_tail_part_2,.snapshot_conflict=rp_parse_block_tail_part_3,.parse_statement=rp_parse_block_tail_part_4};
     rust_parse_block_statements(&ops,&context);if(self->failed)return NULL;
     return rp_mk_block(self,stmts,s,span_to(lo,self->st_.prev_token.span));
 }

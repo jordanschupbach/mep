@@ -646,8 +646,8 @@ static void on_address_activate(GtkEntry *e, gpointer data) {
     app_address_entered((App *)data);
 }
 
-// The browser's usual keys, wherever in the window the keyboard is. (Ctrl-\
-// never arrives: mep holds a grab on it.)
+// The browser's usual keys, wherever in the window the keyboard is.
+// (Ctrl-\ never arrives: mep holds a grab on it.)
 static gboolean on_key(GtkEventControllerKey *c, guint keyval, guint keycode, GdkModifierType state, gpointer data) {
     (void)c;
     (void)keycode;

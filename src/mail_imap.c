@@ -18,6 +18,7 @@
 #include "base/map.h"
 #include "base/mem.h"
 #include "base/thread.h"
+#include "base/would_block.h"
 #include "mail.h"
 #include "mail_crypto.h"  // mail_wipe
 
@@ -306,7 +307,7 @@ static Io conn_write(Conn *c, StrView data, const Deadline *d) {
                 off += (size_t)n;
                 continue;
             }
-            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) wait_fd(c->fd, POLLOUT, 100);
+            if (n < 0 && (error_would_block(errno) || errno == EINTR)) wait_fd(c->fd, POLLOUT, 100);
             else return IO_FAILED;
         }
     }
@@ -340,7 +341,7 @@ static Io conn_fill(Conn *c, const Deadline *d, bool once) {
             str_append_n(&c->in, buf, (size_t)n);
             return IO_OK;
         }
-        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+        if (n < 0 && (error_would_block(errno) || errno == EINTR)) {
             if (once) return IO_OK;
             wait_fd(c->fd, POLLIN, 100);
             continue;

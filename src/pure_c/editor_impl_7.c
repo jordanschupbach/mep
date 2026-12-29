@@ -783,7 +783,7 @@ bool ed_org_highlight_emphasis(EditorState *e, int ns, EdIntList *only_rows) {
     editor_org_row_map_clear(&buf->mepml_heading_scale, mepml_row_plain_entry_free);
     editor_org_row_map_clear(&buf->mepml_heading_look, mepml_heading_look_entry_free);
     EdByteList state = ARRAY_INIT;
-    if (n > 0) array_push_zeroed(&state, (size_t)n);
+    if (n > 0) (void)array_push_zeroed(&state, (size_t)n);
     bool in_block = false, in_box = false;
     for (int row = 0; row < n; row++) {
         const StrView line = line_at(buf, row);

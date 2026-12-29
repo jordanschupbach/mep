@@ -864,7 +864,7 @@ static void walk_latex_node(const DomNode *node, LatexCtx *ctx, Str *out) {
     int level;
     if (ctx->beamer && is_heading_tag(tag, &level)) {
         str_append_cstr(out, "\n\\par");
-        char type[8];
+        char type[16];
         snprintf(type, sizeof(type), "H%d", level + 1 < 6 ? level + 1 : 6);
         const size_t el = tagger_begin_block0(tg, out, type);
         tagger_text(tg, out);

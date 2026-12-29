@@ -94,7 +94,7 @@ static void rp_parse_path_segments_part_5(void * opaque){Parser *self=((rp_parse
         }
 void rp_parse_path_segments(Parser *self,PathSegmentVec * segments,PathStyle style,const Generics * ty_generics){
     rp_parse_path_segments_context context={.parser=self,.segments=segments,.generics=ty_generics};
-    static const RustParsePathOps ops=(RustParsePathOps){.append_segment=rp_parse_path_segments_part,.is_import_coupler=rp_parse_path_segments_part_2,.eat_separator=rp_parse_path_segments_part_3,.single_colon_before_identifier=rp_parse_path_segments_part_4,.recover_adjacent_colon=rp_parse_path_segments_part_5};
+    static const RustParsePathOps ops={.append_segment=rp_parse_path_segments_part,.is_import_coupler=rp_parse_path_segments_part_2,.eat_separator=rp_parse_path_segments_part_3,.single_colon_before_identifier=rp_parse_path_segments_part_4,.recover_adjacent_colon=rp_parse_path_segments_part_5};
     rust_parse_path_segments(&ops,&context,((RustParsePathStyle)style));if(self->failed)return ;
 }
 bool rp_eat_path_sep(Parser *self){
@@ -278,6 +278,7 @@ AngleBracketedArgVec rp_parse_angle_args_with_leading_angle_bracket_recovery(Par
         --self->st_.angle_bracket_nesting;
         {rp_raise(self,e);return (AngleBracketedArgVec){0};}
     }done_1:;}
+    return (AngleBracketedArgVec){0};
 }
 AngleBracketedArgVec rp_parse_angle_args(Parser *self,const Generics * ty_generics){
     AngleBracketedArgVec args=(AngleBracketedArgVec){0};
@@ -721,6 +722,7 @@ Expr * rp_recover_unbraced_const_arg_that_can_begin_ty(Parser *self,ParserState 
     }goto done_1;recover_1:;if(self->fatal)return NULL;PErr caught_1=self->error;(void)caught_1;self->failed=false;{
         return NULL;
     }done_1:;}
+    return NULL;
 }
 GenericArg rp_dummy_const_arg_needs_braces(Parser *self,PErr err,Span span){
     rp_emit_err(self,err);

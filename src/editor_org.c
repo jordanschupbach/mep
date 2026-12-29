@@ -540,11 +540,13 @@ static time_t MakeLocal(int y, int mo, int d, int hh, int mm) {
     return mktime(&tmv);
 }
 
-static void AppendStrftime(Str *out, const char *fmt, const struct tm *tmv) {
-    char buf[32];
-    size_t n = strftime(buf, sizeof buf, fmt, tmv);
-    str_append(out, sv_make(buf, n));
-}
+// A macro, so that the compiler checks each format where it is written.
+#define AppendStrftime(out, fmt, tmv)                            \
+    do {                                                         \
+        char strftime_buf[32];                                   \
+        size_t strftime_len = strftime(strftime_buf, sizeof strftime_buf, fmt, tmv); \
+        str_append(out, sv_make(strftime_buf, strftime_len));    \
+    } while (0)
 
 void editor_org_format_timestamp_now(Str *out) {
     struct tm tmv;

@@ -329,6 +329,7 @@ Ty * rp_maybe_recover_ref_ty_no_leading_ampersand(Parser *self,Lifetime lt,Span 
         rp_restore_snapshot(self,snapshot);
         return NULL;
     }done_1:;}
+    return NULL;
 }
 Ty * rp_parse_remaining_bounds_path(Parser *self,GenericParamPtrVec generic_params,Path * path,Span lo,bool parse_plus,bool parens){
     GenericBound b=(GenericBound){0};
@@ -916,6 +917,7 @@ Path * rp_recover_path_from_fn(Parser *self){
         rp_restore_snapshot(self,snapshot);
         return NULL;
     }done_1:;}
+    return NULL;
 }
 GenericParamPtrVecOptSpanPair rp_parse_higher_ranked_binder(Parser *self){
     {bool condition_1=(rp_eat_keyword(self,KW(For)));if(self->failed)return (GenericParamPtrVecOptSpanPair){0};if (condition_1) {

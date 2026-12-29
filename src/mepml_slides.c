@@ -272,7 +272,7 @@ static void resolve_rel(StrView base_dir, StrView path, Str *out) {
 
 // Pixel size from a PNG or JPEG header; false for anything else.
 static bool image_size(const Str *bs, int *w, int *h, Str *ext) {
-    const unsigned char *b = (const unsigned char *)str_cstr(bs);
+    const unsigned char *b = (const unsigned char *)bs->ptr;  // only read below `size`
     const size_t size = bs->len;
 #define U8(i) ((unsigned)b[(i)])
     if (size > 24 && memcmp(b + 1, "PNG", 3) == 0) {

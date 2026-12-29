@@ -1039,10 +1039,8 @@ static void *document_parse_base_cref_parameter_list_parameter(void *context) {
 static void document_parse_base_cref_parameter_list_add(void *context, void *node, bool separator) {
     CsSyntaxBuilder **list = &((DocumentParseBaseCrefParameterListState *)context)->list;
     CsGreenNode *item = ((CsGreenNode *)node);
-    if (separator)
-        cs_list_add((*list), item);
-    else
-        cs_list_add((*list), item);
+    (void)separator;
+    cs_list_add((*list), item);
 }
 
 CsGreenNode *cs_document_parse_base_cref_parameter_list(CsParser *self, bool useSquareBrackets) {
@@ -1143,10 +1141,8 @@ static void *document_parse_type_arguments_invalid_type(void *context, void *nod
 static void document_parse_type_arguments_add(void *context, void *node, bool separator) {
     CsSyntaxBuilder **list = &((DocumentParseTypeArgumentsState *)context)->list;
     CsGreenNode *item = ((CsGreenNode *)node);
-    if (separator)
-        cs_list_add((*list), item);
-    else
-        cs_list_add((*list), item);
+    (void)separator;
+    cs_list_add((*list), item);
 }
 
 CsGreenNode *cs_document_parse_type_arguments(CsParser *self, bool typeArgumentsMustBeIdentifiers) {

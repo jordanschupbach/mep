@@ -426,11 +426,9 @@ static void parse_create(Parser *p, SqlStmt *st) {
         case SQL_STMT_CREATE_TRIGGER:
             create_trigger(p, st);
             return;
-            if (p->failed) return;
         case SQL_STMT_CREATE_VIRTUAL_TABLE:
             create_virtual_table(p, st);
             return;
-            if (p->failed) return;
         default: {
             fail(p);
             return;

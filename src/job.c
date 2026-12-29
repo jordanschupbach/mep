@@ -17,6 +17,7 @@
 #include "base/array.h"
 #include "base/mem.h"
 #include "base/thread.h"
+#include "base/would_block.h"
 #include "frame_activity.h"
 
 #if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
@@ -571,7 +572,7 @@ bool job_write_stdin(MepJob *j, StrView data) {
                 continue;
             }
             if (n < 0 && errno == EINTR) continue;
-            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (n < 0 && error_would_block(errno)) {
                 str_append(&j->stdin_queue, sv_tail(data, off));
                 break;
             }
@@ -603,7 +604,7 @@ void job_flush_stdin(MepJob *j) {
                 continue;
             }
             if (n < 0 && errno == EINTR) continue;
-            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
+            if (n < 0 && error_would_block(errno)) break;
             // The child closed its end: nothing queued can be delivered now.
             gone = true;
             break;

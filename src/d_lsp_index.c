@@ -575,8 +575,6 @@ static void visit_statement_scope(Builder *b, TSNode n, Ctx ctx) {
             b->ix->decls.items[d].loop_or_catch = true;
             TSNode type = first_child_of(n, "type");
             if (!ts_node_is_null(type)) append_collapsed(&b->ix->decls.items[d].type, node_text(b, type));
-        } else if (is(c, "if_condition")) {
-            walk(b, c, inner);
         } else {
             walk(b, c, inner);
         }

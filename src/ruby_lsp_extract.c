@@ -172,7 +172,7 @@ static Symbols symbols(const Extractor *extractor, TSNode args) {
         } else if ((is(item, "string") || is(item, "delimited_symbol")) && named_children(item) == 1) {
             TSNode content = ts_node_named_child(item, 0);
             if (is(content, "string_content")) {
-                Symbol entry = {text(extractor, content), {0}};
+                Symbol entry = {.name = text(extractor, content)};
                 array_push(&result, entry);
             }
         }

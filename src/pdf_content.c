@@ -1942,8 +1942,8 @@ static void show_text(Interpreter *in, StrView bytes) {
                     // the cache.
                 const int kPhaseSteps = 2;
                 const int px_phase = phase_of(origin_x), py_phase = phase_of(origin_y);
-                const float sub_x = (float)px_phase / kPhaseSteps;
-                const float sub_y = (float)py_phase / kPhaseSteps;
+                const float sub_x = (float)px_phase / (float)kPhaseSteps;
+                const float sub_y = (float)py_phase / (float)kPhaseSteps;
                     // Every glyph in a text run shares this matrix, and
                     // a page reuses a few dozen (code, matrix) pairs
                     // across thousands of occurrences, so this is where

@@ -925,7 +925,7 @@ static int member(Extractor *x, int start, int i, int e, StrView container, Ctx 
             }
             break;
         }
-        return k < e && is_p(token(x, k), ";") ? k + 1 : k + 1;
+        return k + 1;
     }
     if ((is_p(term, "{") || is_p(term, "(") || is_p(term, "[")) && match(x, j) > j) return match(x, j) + 1;
     return j + 1;

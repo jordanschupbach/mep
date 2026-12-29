@@ -144,7 +144,7 @@ static void m3_primitive_info(JsonValue *out, Model3DPrimitiveKind kind, StrView
 static bool m_model_primitive_info(AgentRpcCall *c) {
     if (arpc_has(c->params, "kind")) {
         const StrView name = arpc_str(c->params, "kind");
-        Model3DPrimitiveKind want;
+        Model3DPrimitiveKind want = MODEL3D_PRIM_NONE;
         if (!m3_primitive_kind(c, name, &want)) return false;
         m3_primitive_info(c->result, want, name);
         return true;
@@ -180,7 +180,7 @@ static bool m_model_scene_stats(AgentRpcCall *c) {
 
 static bool m_model_add_primitive(AgentRpcCall *c) {
     const int buffer_id = m3_buffer(c);
-    Model3DPrimitiveKind kind;
+    Model3DPrimitiveKind kind = MODEL3D_PRIM_NONE;
     if (!m3_primitive_kind(c, arpc_str(c->params, "kind"), &kind)) return false;
     const int id = editor_model3d_add_primitive(c->editor, buffer_id, kind);
     if (id < 0) return arpc_fail_int(c, -32602, "not a 3D-modeler buffer: ", buffer_id);

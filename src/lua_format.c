@@ -381,6 +381,7 @@ bool has_inline_comments(LfNodeKind kind, const void *n) {
     default:
         abort();
     }
+    return false;
 }
 
 bool punctuated_inline_comments(const LfCtx *ctx, const LfList *p, LfNodeKind elem, bool include_leading) {

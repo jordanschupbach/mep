@@ -239,7 +239,8 @@ bool failed,fatal;PErr error;
 #define INIT_TreeAhead {.tok={.kind=RUST_TOK_Question,.lit=RUST_LIT_Err}}
 #define INIT_Parser {.st_={.token={.kind=RUST_TOK_Question,.lit=RUST_LIT_Err},.prev_token={.kind=RUST_TOK_Question,.lit=RUST_LIT_Err}}}
 #define EXP(name) ((ExpTok){RUST_TOK_##name,RUST_EXPECT_##name})
-#define KW(name) ((ExpKw){RUST_KW_##name,RUST_EXPECT_Kw##name,NULL})
+#define KW_INIT(name) {RUST_KW_##name,RUST_EXPECT_Kw##name,NULL}
+#define KW(name) ((ExpKw)KW_INIT(name))
 #define SYM(name) ((ExpKw){RUST_KW_Sym##name,RUST_EXPECT_Sym##name,NULL})
 typedef bool (*TokenPredicate)(Parser *,Token);
 static inline void *rust_copy(Arena *a,const void *value,size_t size){return memcpy(arena_alloc(a,size),value,size);}

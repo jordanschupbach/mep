@@ -93,9 +93,10 @@ const TsFirstLast *ts_lr_first_last(const TsLrClosure *closure, TsRuleSymbol sym
     case TS_RULE_EXTERNAL: return &closure->externals[symbol.index];
     case TS_RULE_NONTERMINAL: return &closure->variables[symbol.index];
     case TS_RULE_END:
-    case TS_RULE_END_OF_EXTRA: abort();
+    case TS_RULE_END_OF_EXTRA: break;
     }
     abort();
+    return NULL;
 }
 
 const TsTokenSet *ts_lr_reserved(const TsLrClosure *closure, size_t id) {

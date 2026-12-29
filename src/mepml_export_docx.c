@@ -576,7 +576,7 @@ static void docx_body(DocxWriter *w, Str *body) {
                 else docx_p(body, sv_make("", 0), sv_of(&runs));
                 break;
             case MEPML_BLOCK_HEADING: {
-                char style[16];
+                char style[24];
                 snprintf(style, sizeof style, "Heading%d", b->level < 1 ? 1 : b->level > 6 ? 6 : b->level);
                 docx_inl(w, &b->inlines, &none, &runs);
                 docx_p_style(body, style, sv_of(&runs));

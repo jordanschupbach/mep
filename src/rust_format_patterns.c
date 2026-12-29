@@ -4,9 +4,9 @@
 #include "rust_format_internal.h"
 #include "rust_format_pattern_core.h"
 
-_Static_assert(RangeEndKind_Excluded == RUST_PATTERN_RANGE_EXCLUDED, "range end");
-_Static_assert(RangeEndKind_IncludedDotDotDot == RUST_PATTERN_RANGE_DOTS, "range end");
-_Static_assert(RangeEndKind_IncludedDotDotEq == RUST_PATTERN_RANGE_INCLUDED, "range end");
+_Static_assert((int)RangeEndKind_Excluded == (int)RUST_PATTERN_RANGE_EXCLUDED, "range end");
+_Static_assert((int)RangeEndKind_IncludedDotDotDot == (int)RUST_PATTERN_RANGE_DOTS, "range end");
+_Static_assert((int)RangeEndKind_IncludedDotDotEq == (int)RUST_PATTERN_RANGE_INCLUDED, "range end");
 
 // A non-NULL view (a C++ std::string's data() is never null).
 static StrView present(StrView s) { return s.ptr ? s : sv_make("", 0); }

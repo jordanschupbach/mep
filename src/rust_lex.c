@@ -47,9 +47,9 @@ LineCol rust_line_at(LineIndex lines,uint32_t offset){
 }
 
 
-_Static_assert(DocStyle_None == RAW_DOC_NONE,"lexer enum mismatch");
-_Static_assert(DocStyle_Outer == RAW_DOC_OUTER,"lexer enum mismatch");
-_Static_assert(DocStyle_Inner == RAW_DOC_INNER,"lexer enum mismatch");
+_Static_assert((int)DocStyle_None == (int)RAW_DOC_NONE,"lexer enum mismatch");
+_Static_assert((int)DocStyle_Outer == (int)RAW_DOC_OUTER,"lexer enum mismatch");
+_Static_assert((int)DocStyle_Inner == (int)RAW_DOC_INNER,"lexer enum mismatch");
 
 static Token project_token(Arena *a,RustLexStreamToken entry,StrView src) {
     const RustLexCookedToken cooked = entry.token;
@@ -78,9 +78,9 @@ static Token project_token(Arena *a,RustLexStreamToken entry,StrView src) {
     return token;
 }
 
-_Static_assert(Spacing_Alone == RUST_LEX_ALONE,"lexer enum mismatch");
-_Static_assert(Spacing_Joint == RUST_LEX_JOINT,"lexer enum mismatch");
-_Static_assert(Spacing_JointHidden == RUST_LEX_JOINT_HIDDEN,"lexer enum mismatch");
+_Static_assert((int)Spacing_Alone == (int)RUST_LEX_ALONE,"lexer enum mismatch");
+_Static_assert((int)Spacing_Joint == (int)RUST_LEX_JOINT,"lexer enum mismatch");
+_Static_assert((int)Spacing_JointHidden == (int)RUST_LEX_JOINT_HIDDEN,"lexer enum mismatch");
 
 static LexDiagVec project_diagnostics(Arena *a,const RustLexDiagnostic *src,size_t n){
  LexDiagVec out={arena_calloc(a,n,sizeof(LexDiag)),n,n};

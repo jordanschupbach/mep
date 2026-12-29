@@ -259,8 +259,9 @@ void ruby_lsp_document_free(RubyNativeDocument *doc) {
 }
 
 RubyInferOps ruby_document_infer(const RubyNativeDocument *doc) {
-    return (RubyInferOps){doc->file, doc->world, str_view(&doc->file->source),
-                          doc->file->tree ? ts_tree_root_node(doc->file->tree) : (TSNode){0}};
+    RubyInferOps ops = {.file = doc->file, .world = doc->world, .source = str_view(&doc->file->source)};
+    if (doc->file->tree) ops.root = ts_tree_root_node(doc->file->tree);
+    return ops;
 }
 
 StrView ruby_document_path(const RubyNativeDocument *doc) { return str_view(&doc->file->path); }

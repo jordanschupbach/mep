@@ -69,7 +69,7 @@ static void *lp_grow(Arena *ar, void *items, size_t *cap, size_t need, size_t el
     size_t nc = *cap ? *cap * 2 : 4;
     while (nc < need) nc *= 2;
     void *n = arena_alloc(ar, xmul(nc, elem));
-    if (*cap) memcpy(n, items, *cap * elem);
+    if (items) memcpy(n, items, *cap * elem);
     *cap = nc;
     return n;
 }
